@@ -27,3 +27,5 @@ npm run start
 Consulte [estado do projeto](docs/PROJECT_STATE.md), [roadmap](docs/ROADMAP.md) e [segurança](SECURITY.md).
 
 Na tela Remote Control, o proprietário pode solicitar um diagnóstico de conexão para um dispositivo pareado e acompanhar a sessão. No Bridge, execute `node apps/bridge/bridge.mjs review-session` para revisar a operação.
+
+O Feed importa títulos e links de um RSS colado no formulário. As entradas são privadas por conta.

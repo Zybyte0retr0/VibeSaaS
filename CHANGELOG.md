@@ -7,3 +7,4 @@
 - Bridge local com código de pareamento, heartbeat e revogação pelo proprietário. Solicitações de atividade com decisão local, prazo e cancelamento.
 - Migrações numeradas, pacote privado multiplataforma e cobertura HTTP para colaboração e dispositivos.
 - Sessões de diagnóstico do Bridge com aprovação, histórico SSE, cancelamento e revogação ativa.
+- Feed privado com importação manual de RSS, validação de XML e deduplicação por conta.

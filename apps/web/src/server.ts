@@ -1,3 +1,4 @@
+import { importFeed, InvalidFeed, listFeed, parseRss } from './feed.ts';
 import { cancelRemoteSession, createRemoteSession, isRemoteAction, listRemoteSessions, remoteDeviceSession, transitionRemoteSession } from './remote-sessions.ts';
 import { streamRemoteSession } from './remote-stream.ts';
 import { cancelBridgeRequest, decideBridgeRequest, listBridgeRequests, nextBridgeRequest, requestBridgeStatus } from './bridge-requests.ts';
@@ -8,7 +9,7 @@ import type { Database } from './database.ts';
 import { heartbeat, listDevices, newPairing, pairDevice, revokeDevice } from './bridge.ts';
 import { openStream, validCursor } from './live.ts';
 import { acceptInvite, createInvite, listCollaboration } from "./collaboration.ts";
-import { accessPage, authPage, devicesPage, remotePage, workspacePage, type Channel, type Message } from './views.ts';
+import { accessPage, authPage, devicesPage, feedPage, remotePage, workspacePage, type Channel, type Message } from './views.ts';
 
 const publicDirectory = new URL(
   import.meta.url.endsWith('.ts') ? '../public/' : '../../../../apps/web/public/',
@@ -219,6 +220,20 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
         await db.query('DELETE FROM session WHERE token_hash = $1', [hashToken(token)]);
         res.setHeader('Set-Cookie', sessionCookie('', 0, secure));
         return redirect(res, '/login');
+      }
+
+      if (method === 'GET' && path === '/feed') {
+        return html(res, feedPage(await listFeed(db, viewer.id)));
+      }
+      if (method === 'POST' && path === '/feed') {
+        const xml = (await form(req)).get('rss') ?? '';
+        try {
+          const count = await importFeed(db, viewer.id, parseRss(xml));
+          return html(res, feedPage(await listFeed(db, viewer.id), `${count} novas publicações importadas.`));
+        } catch (error) {
+          if (!(error instanceof InvalidFeed)) throw error;
+          return html(res, feedPage(await listFeed(db, viewer.id), error.message), 400);
+        }
       }
 
       if (method === 'POST' && path === '/invites/accept') {

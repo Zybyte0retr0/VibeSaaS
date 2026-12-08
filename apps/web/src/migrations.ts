@@ -109,4 +109,14 @@ export const migrations = [
       PRIMARY KEY (session_id, sequence)
     );
   `,
+  `
+    CREATE TABLE feed_entry (
+      account_id uuid NOT NULL REFERENCES account(id) ON DELETE CASCADE,
+      url text NOT NULL,
+      title text NOT NULL,
+      imported_at timestamptz NOT NULL DEFAULT now(),
+      PRIMARY KEY (account_id, url)
+    );
+    CREATE INDEX feed_entry_recent ON feed_entry(account_id, imported_at DESC, url);
+  `,
 ] as const;

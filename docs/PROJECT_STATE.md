@@ -30,3 +30,5 @@ Para publicar um snapshot, abra **Settings → Codex Cloud → Environments → 
 ## Continuidade v6.2
 
 A tela Remote Control e o Bridge suportam sessões de diagnóstico com aprovação local, recuperação de sessão, eventos ordenados, cancelamento, prazo e revogação durante a operação. O teste HTTP valida concorrência na criação, isolamento, rejeição de transições fora de ordem, replay e fechamento do stream quando o dispositivo é revogado. Os PRs #1 e #2 mantêm a ordem de revisão com CI aprovada. A integração com fornecedores de IA continua pendente de adaptação e validação.
+
+O Feed v6.2 importa RSS colado no navegador como fonte privada por conta, deduplica URLs e testa o isolamento e a rejeição de XML inválido. Atualização automática, Atom e integração com X continuam pendentes.

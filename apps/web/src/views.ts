@@ -63,6 +63,7 @@ export function workspacePage(viewer: Viewer, access: Access, channels: Channel[
     <aside>
       ${brand}
       <div class="workspace-label">${escapeHtml(access.workspace_name)}</div>
+      <a href="/feed">Feed</a>
       <nav aria-label="Workspaces">
         ${viewer.access.map(item => `<a href="/?workspace=${item.workspace_id}" ${item.workspace_id === access.workspace_id ? 'aria-current="page"' : ''}>${escapeHtml(item.workspace_name)}</a>`).join('')}
       </nav>
@@ -203,5 +204,22 @@ export function remotePage(access: Access, devices: Device[], sessions: RemoteSe
     ${active ? `<section data-remote-events="/remote/events${scope}&amp;session=${active.id}">
       <h2>Eventos da sessão</h2><p id="remote-connection" role="status"></p><ol aria-live="polite"></ol>
     </section><script src="/remote.js" defer></script>` : ''}
+  </main>`);
+}
+
+export function feedPage(entries: { title: string; url: string }[], status = '') {
+  return page('Feed', `<main class="access-panel">
+    ${brand}
+    <p><a href="/">Voltar ao workspace</a></p>
+    <h1>Feed</h1>
+    <form action="/feed" method="post">
+      <label>XML RSS<textarea name="rss" rows="6" maxlength="20000" required></textarea></label>
+      <button>Importar publicações</button>
+    </form>
+    ${status ? `<p role="status">${escapeHtml(status)}</p>` : ''}
+    <h2>Publicações importadas</h2>
+    ${entries.length ? `<ul>${entries.map(entry =>
+      `<li><a rel="noreferrer noopener" href="${escapeHtml(entry.url)}">${escapeHtml(entry.title)}</a></li>`
+    ).join('')}</ul>` : '<p>Importe um RSS para começar.</p>'}
   </main>`);
 }
