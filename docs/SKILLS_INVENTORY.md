@@ -1,0 +1,14 @@
+# Inventário de skills
+
+Consulta de leitura ao HEAD dos oito repositórios. Nenhuma coleção foi instalada. A revisão de licença, dependências, scripts, hooks, permissões, compatibilidade e versão permanece pendente antes da adoção de uma skill específica. A existência do repositório confirma a origem consultada.
+
+| Repositório | HEAD observado | Uso a avaliar |
+| --- | --- | --- |
+| openai/skills | `49f948faa9258a0c61caceaf225e179651397431` | Engenharia e testes no Codex |
+| goul4rt/lgpd-skills | `a6ba081a5d99e2dfb52ab6a25f199eb31846140b` | Inventário, retenção e direitos |
+| better-auth/skills | `20c9e88a5c007461a703f1c213572b073196113e` | Autenticação e recuperação de conta |
+| supabase/agent-skills | `c9be0e931b7930f7d02126d04774d904c381e7d7` | PostgreSQL e políticas de isolamento |
+| trailofbits/skills | `149d7b21f4067765b82e67029730b42d228ef4b4` | Revisão defensiva e modelagem de ameaças |
+| microsoft/postgres-skills | `eb191ef09bc0a71c64a3916e5ac9f094021e1c7e` | Transações, índices e diagnóstico |
+| mukul975/privacy-data-protection-skills | `9b2ef9eae161c00a17241d42a388571321b33e9f` | Minimização e retenção |
+| howardhsieh/agent-security-skills | `12dd0d9ef701677aacaf0ac5f52f3815c263b89d` | Revisão de permissões e dependências |

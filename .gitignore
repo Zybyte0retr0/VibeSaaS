@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.talkbyte/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.sqlite*
+*.log
+coverage/
+private/

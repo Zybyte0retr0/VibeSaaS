@@ -1,0 +1,16 @@
+rules:
+  - id: talkbyte-no-dynamic-eval
+    languages: [typescript, javascript]
+    message: Execução dinâmica de texto é proibida no servidor.
+    severity: ERROR
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: new Function(...)
+  - id: talkbyte-no-interpolated-sql
+    languages: [typescript]
+    message: Use parâmetros vinculados para dados em SQL.
+    severity: ERROR
+    patterns:
+      - pattern-either:
+          - pattern: $DB.query(`...${$VALUE}...`, ...)
+          - pattern: $DB.exec(`...${$VALUE}...`, ...)
