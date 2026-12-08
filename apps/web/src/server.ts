@@ -1,4 +1,3 @@
-import { AgentSessions, streamAgentSession, validLocalModel } from './agent-sessions.ts';
 import { importFeed, InvalidFeed, listFeed, parseRss } from './feed.ts';
 import { cancelRemoteSession, createRemoteSession, isRemoteAction, listRemoteSessions, remoteDeviceSession, transitionRemoteSession } from './remote-sessions.ts';
 import { streamRemoteSession } from './remote-stream.ts';
@@ -7,6 +6,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { readFile } from 'node:fs/promises';
 import { createSession, getViewer, hashPassword, hashToken, verifyPassword, permits, roles, type InviteRole } from './auth.ts';
 import type { Database } from './database.ts';
+import { AgentSessions, streamAgentSession, validLocalModel } from './agent-sessions.ts';
 import { getBridgeIdentity, heartbeat, listDevices, newPairing, pairDevice, revokeDevice } from './bridge.ts';
 import { openStream, validCursor } from './live.ts';
 import { acceptInvite, createInvite, listCollaboration } from "./collaboration.ts";

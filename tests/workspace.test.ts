@@ -405,32 +405,6 @@ test('sessão remota ordena eventos e bloqueia replay, concorrência e dispositi
   }
 });
 
-test('Feed RSS valida XML, deduplica publicações e preserva isolamento por conta', async () => {
-  const db = await openDatabase();
-  const app = await start(db);
-  try {
-    const first = session(await app.post('/register', account));
-    const second = session(await app.post('/register', { ...account, email: 'external@example.test' }));
-    const rss = `<rss version="2.0"><channel>
-      <item><title><![CDATA[<b>Primeiro item</b>]]></title><link>https://news.example.test/update</link></item>
-      <item><title>Ignorado</title><link>javascript:alert(1)</link></item>
-    </channel></rss>`;
-    assert.equal((await app.get('/feed')).status, 401);
-    assert.equal((await app.post('/feed', { rss }, first, 'https://other.example')).status, 403);
-    assert.match(await (await app.post('/feed', { rss }, first)).text(), /1 novas publicações/);
-    assert.match(await (await app.post('/feed', { rss }, first)).text(), /0 novas publicações/);
-    const listing = await (await app.get('/feed', first)).text();
-    assert.match(listing, /&lt;b&gt;Primeiro item&lt;\/b&gt;/);
-    assert.doesNotMatch(listing, /javascript:|Ignorado|<b>/);
-    assert.doesNotMatch(await (await app.get('/feed', second)).text(), /Primeiro item/);
-    assert.equal((await app.post('/feed', { rss: '<!DOCTYPE rss SYSTEM "file:///example"><rss/>' }, first)).status, 400);
-    assert.equal((await app.post('/feed', { rss: '<rss><channel>' }, first)).status, 400);
-  } finally {
-    await app.close();
-    await db.close();
-  }
-});
-
 test('geração remota transmite, cancela e revoga com o adaptador em transporte de teste', { timeout: 15000 }, async t => {
   const { pathToFileURL } = await import('node:url');
   const module = (name: string) => pathToFileURL(join(process.cwd(), 'apps/bridge/adapters', name)).href;
@@ -523,6 +497,32 @@ test('geração remota transmite, cancela e revoga com o adaptador em transporte
         assert.match(replayed, /event: closed/);
       }
     }
+  } finally {
+    await app.close();
+    await db.close();
+  }
+});
+
+test('Feed RSS valida XML, deduplica publicações e preserva isolamento por conta', async () => {
+  const db = await openDatabase();
+  const app = await start(db);
+  try {
+    const first = session(await app.post('/register', account));
+    const second = session(await app.post('/register', { ...account, email: 'external@example.test' }));
+    const rss = `<rss version="2.0"><channel>
+      <item><title><![CDATA[<b>Primeiro item</b>]]></title><link>https://news.example.test/update</link></item>
+      <item><title>Ignorado</title><link>javascript:alert(1)</link></item>
+    </channel></rss>`;
+    assert.equal((await app.get('/feed')).status, 401);
+    assert.equal((await app.post('/feed', { rss }, first, 'https://other.example')).status, 403);
+    assert.match(await (await app.post('/feed', { rss }, first)).text(), /1 novas publicações/);
+    assert.match(await (await app.post('/feed', { rss }, first)).text(), /0 novas publicações/);
+    const listing = await (await app.get('/feed', first)).text();
+    assert.match(listing, /&lt;b&gt;Primeiro item&lt;\/b&gt;/);
+    assert.doesNotMatch(listing, /javascript:|Ignorado|<b>/);
+    assert.doesNotMatch(await (await app.get('/feed', second)).text(), /Primeiro item/);
+    assert.equal((await app.post('/feed', { rss: '<!DOCTYPE rss SYSTEM "file:///example"><rss/>' }, first)).status, 400);
+    assert.equal((await app.post('/feed', { rss: '<rss><channel>' }, first)).status, 400);
   } finally {
     await app.close();
     await db.close();
