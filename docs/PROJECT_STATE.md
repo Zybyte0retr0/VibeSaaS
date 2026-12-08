@@ -40,3 +40,7 @@ Os PRs #1 a #4 permanecem em rascunho e passaram na CI. O próximo incremento co
 ## Continuidade v6.4
 
 O incremento Remote AI parte do PR #5. O PR #6 continua um ramo independente. A geração remota experimental vincula navegador, backend, Bridge e adaptador Ollama com aprovação local, envio de eventos, SSE, cancelamento confirmado no transporte e revogação durante streaming. O teste usa respostas controladas e mede a interrupção do transporte. Não houve inferência real nesta instância. O estado de geração é volátil por desenho. O próximo teste requer um Ollama autorizado com modelo instalado e medição da interrupção no servidor de inferência.
+
+## Continuidade v6.5
+
+A auditoria de geração é durável no PGlite. Estado e evento são gravados juntos. Prompts e respostas continuam voláteis. A recuperação marca operações ativas como interrompidas em vez de repetir inferência. Os testes HTTP exercitam reinício com banco real, replay, aprovações concorrentes e cancelamento em disputa com conclusão. O Ollama segue indisponível no loopback da máquina. Nenhum modelo foi baixado ou executado.

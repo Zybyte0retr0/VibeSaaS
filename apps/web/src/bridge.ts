@@ -43,12 +43,25 @@ export async function heartbeat(db: Database, token: string) {
 }
 
 export async function revokeDevice(db: Database, workspace: string, owner: string, device: string) {
-  const result = await db.query(`
-    UPDATE device SET revoked_at = now() FROM workspace
-    WHERE device.workspace_id = workspace.id AND workspace.id = $1 AND workspace.owner_id = $2
-      AND device.id = $3 AND revoked_at IS NULL
-  `, [workspace, owner, device]);
-  return Boolean(result.affectedRows);
+  return db.transaction(async tx => {
+    const result = await tx.query(`
+      UPDATE device SET revoked_at = now() FROM workspace
+      WHERE device.workspace_id = workspace.id AND workspace.id = $1 AND workspace.owner_id = $2
+        AND device.id = $3 AND revoked_at IS NULL
+    `, [workspace, owner, device]);
+    if (!result.affectedRows) return;
+    const { rows } = await tx.query<{ session_id: string }>(`
+      WITH changed AS (
+        UPDATE agent_job SET state = 'revoked', sequence = sequence + 1, finished_at = now(),
+          end_reason = 'device_revoked'
+        WHERE device_id = $1 AND state IN ('pending', 'running', 'cancelling')
+        RETURNING id, sequence, state, end_reason
+      )
+      INSERT INTO agent_job_event (session_id, sequence, state, kind, reason)
+      SELECT id, sequence, state, 'state', end_reason FROM changed RETURNING session_id
+    `, [device]);
+    return rows.map(row => row.session_id);
+  });
 }
 
 export async function getBridgeIdentity(db: Database, token: string) {

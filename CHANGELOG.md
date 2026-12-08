@@ -11,3 +11,4 @@
 - Adaptador Ollama experimental com detecção, aprovação local de uso único e streaming de texto limitado.
 - Geração remota experimental com aprovação local, resposta via SSE e aborto do transporte após cancelamento ou revogação.
 - Execução da suíte a partir dos fontes TypeScript da branch corrente, sem descobrir arquivos residuais em dist.
+- Auditoria durável de sessões remotas, transições atômicas e recuperação após reinício, com conteúdo privado em memória.

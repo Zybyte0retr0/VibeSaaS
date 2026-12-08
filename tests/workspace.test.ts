@@ -536,3 +536,81 @@ test('Feed RSS valida XML, deduplica publicações e preserva isolamento por con
     await db.close();
   }
 });
+
+test('auditoria sobrevive ao reinício sem retomar a geração ou persistir conteúdo', { timeout: 15000 }, async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'talkbyte-agent-restart-'));
+  const path = join(folder, 'db');
+  let db = await openDatabase(path);
+  let app = await start(db);
+  try {
+    const owner = session(await app.post('/register', account));
+    const home = await (await app.get('/', owner)).text();
+    const workspace = home.match(/\/devices\?workspace=([\w-]+)/)?.[1];
+    assert(workspace);
+    const scope = `?workspace=${workspace}`;
+    const page = await app.post('/devices/pair' + scope, {}, owner);
+    const code = (await page.text()).match(/name="pairing-code" readonly value="([\w-]+)"/)?.[1];
+    assert(code);
+    const pairing = await app.api('/api/bridge/v1/pair', { code, name: 'Estação de teste' });
+    assert.equal(pairing.status, 201);
+    const { id: device, token } = await pairing.json();
+    const call = (endpoint: string, fields: Record<string, string>) =>
+      app.api('/api/bridge/v1/agent/' + endpoint, fields, `Bearer ${token}`);
+    const model = 'fixture-local';
+    const selection = `${device}|${model}`;
+    assert.equal((await call('next', { model })).status, 204);
+    const starts = await Promise.all(Array.from({ length: 2 }, () =>
+      app.post('/agent/start' + scope, { selection, prompt: 'entrada-efêmera' }, owner)));
+    assert.deepEqual(starts.map(response => response.status).sort(), [303, 409]);
+    const id = new URL(starts.find(response => response.status === 303)!.headers.get('location')!, app.origin)
+      .searchParams.get('session')!;
+    const event = (action: string, payload: Record<string, string> = {}) => call('event', { id, action, ...payload });
+    const approvals = await Promise.all([event('approve'), event('approve')]);
+    assert.deepEqual(approvals.map(response => response.status).sort(), [204, 409]);
+    assert.equal((await event('text', { sequence: '4', text: 'fora-de-ordem' })).status, 409);
+    assert.equal((await event('text', { sequence: '3', text: 'resposta-efêmera' })).status, 204);
+    assert.equal((await event('text', { sequence: '3', text: 'replay' })).status, 409);
+    const persisted = await db.query('SELECT * FROM agent_job JOIN agent_job_event ON agent_job.id = session_id');
+    assert.doesNotMatch(JSON.stringify(persisted.rows), /entrada-efêmera|resposta-efêmera/);
+
+    await app.close();
+    await db.close();
+    db = await openDatabase(path);
+    app = await start(db);
+
+    const timeline = await (await app.get(`/agent/events${scope}&session=${id}`, owner)).text();
+    assert.match(timeline, /backend_restarted/);
+    assert.match(timeline, /"state":"interrupted"/);
+    assert.doesNotMatch(timeline, /resposta-efêmera|entrada-efêmera/);
+    assert.match(await (await app.get('/agent' + scope, owner)).text(), /Resultado desconhecido/);
+    assert.equal((await call('next', { model })).status, 204);
+    assert.equal((await event('completed')).status, 409);
+
+    const next = await app.post('/agent/start' + scope, { selection, prompt: 'outro pedido' }, owner);
+    const nextId = new URL(next.headers.get('location')!, app.origin).searchParams.get('session')!;
+    assert.equal((await call('event', { id: nextId, action: 'approve' })).status, 204);
+    const race = await Promise.all([
+      app.post('/agent/cancel' + scope, { id: nextId }, owner),
+      call('event', { id: nextId, action: 'completed' })
+    ]);
+    assert([303, 404].includes(race[0].status));
+    assert([204, 409].includes(race[1].status));
+    assert.notEqual(race[0].status === 303, race[1].status === 204);
+    if (race[0].status === 303) {
+      assert.equal((await call('event', { id: nextId, action: 'cancelled' })).status, 204);
+      const { rows: [final] } = await db.query('SELECT end_reason FROM agent_job WHERE id = $1', [nextId]);
+      assert.equal(final.end_reason, 'transport_aborted');
+    }
+    const expired = await app.post('/agent/start' + scope, { selection, prompt: 'expiração' }, owner);
+    assert.equal(expired.status, 303);
+    const expiredId = new URL(expired.headers.get('location')!, app.origin).searchParams.get('session')!;
+    await db.query("UPDATE agent_job SET expires_at = now() - interval '1 second' WHERE id = $1", [expiredId]);
+    assert.equal((await call('next', { model })).status, 204);
+    assert.equal((await call('event', { id: expiredId, action: 'approve' })).status, 409);
+    assert.match(await (await app.get(`/agent/events${scope}&session=${expiredId}`, owner)).text(), /deadline_elapsed/);
+  } finally {
+    await app.close();
+    await db.close();
+    await rm(folder, { recursive: true, force: true });
+  }
+});

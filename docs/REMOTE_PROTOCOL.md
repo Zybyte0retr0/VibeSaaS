@@ -53,3 +53,11 @@ Há uma sessão ativa por conta e por dispositivo, com até 128 sessões recente
 Validação atual usa transporte de teste, sem inferência de modelo. Abortamento do transporte não garante interrupção do processo de inferência do Ollama. Testar essa diferença com modelo autorizado permanece pendente.
 
 A solicitação enviada pelo formulário vincula o dispositivo ao modelo exibido. Se o Bridge trocar o anúncio entre a abertura do formulário e o envio, o servidor recusa a operação. A seleção também é revalidada no momento de enfileirar.
+
+## Auditoria durável v6.5
+
+O banco mantém a identidade da sessão, proprietário, workspace, dispositivo, adaptador, operação, modelo, estados, sequências, horários, volume de saída e motivo final por sete dias após o encerramento. O prompt e a resposta ficam em RAM, com o limite de 128 buffers e descarte até cinco minutos após o prazo de 90 segundos. A revogação de uma geração ativa limpa seu buffer e impede replay da resposta. Backups precisam respeitar a política de retenção em produção.
+
+As transições gravam estado e evento na mesma transação. O histórico distingue cancelamento solicitado, transporte abortado e aborto sem confirmação. A confirmação do Bridge cobre o transporte. O Ollama não envia aqui confirmação independente de que o cálculo parou. Revogar grava o estado terminal e invalida a credencial na mesma transação. O Bridge detecta a perda de autorização e aborta o transporte. A credencial invalidada não pode enviar confirmação posterior.
+
+Ao abrir o banco após reinício, sessões ativas viram interrompidas com motivo backend_restarted. O histórico pode ser consultado por cursor, sem repetir inferência. A topologia atual exige um backend por banco. Réplicas PostgreSQL precisam de identidade e lease por instância para recuperação seletiva.

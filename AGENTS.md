@@ -7,3 +7,5 @@ Para alterações do Bridge, consulte docs/REMOTE_PROTOCOL.md e execute os teste
 Ao verificar adaptadores, diferencie testes de contrato do uso de um modelo real autorizado. Preserve a configuração e as credenciais do agente hospedeiro.
 
 Os testes executam os arquivos TypeScript da branch atual. Artefatos antigos em dist ficam fora da descoberta da suíte.
+
+Mantenha prompts e respostas fora da auditoria persistida. Valide a recuperação com um banco temporário reaberto e preserve a distinção entre aborto do transporte e parada da inferência.

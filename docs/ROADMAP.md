@@ -9,3 +9,5 @@
 6. **Experimental** — Contrato Ollama para geração de texto local. Validar um modelo real, vincular a autorização por sessão remota e medir cancelamento efetivo antes de habilitar execução remota de IA.
 
 7. **Experimental** — Fluxo web até o Bridge para geração remota de texto. Validado com transporte controlado. **Pending** — Medir cancelamento real no servidor Ollama e validar um modelo local autorizado.
+
+8. **Implementado** — Metadados duráveis, histórico e recuperação sem reexecução. **Pendente** — Execução real autorizada e confirmação do cancelamento no provedor. Avaliar leases antes de operar múltiplas instâncias.

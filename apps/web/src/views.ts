@@ -225,7 +225,14 @@ export function feedPage(entries: { title: string; url: string }[], status = '')
   </main>`);
 }
 
-export function agentPage(location: string, devices: { id: string; name: string; model: string }[], session?: string) {
+const agentStateLabels: Record<string, string> = {
+  pending: 'Aguardando aprovação', running: 'Em andamento', cancelling: 'Cancelamento solicitado',
+  completed: 'Concluída', cancelled: 'Cancelada no Bridge', denied: 'Recusada',
+  failed: 'Falhou', revoked: 'Revogada', expired: 'Expirada', interrupted: 'Resultado desconhecido'
+};
+
+export function agentPage(location: string, devices: { id: string; name: string; model: string }[],
+  history: { id: string; model: string; state: string; created_at: Date }[], session?: string) {
   const scope = location.slice('/agent'.length);
   return page('Geração remota', `<main class="access-panel">
     ${brand}
@@ -238,6 +245,10 @@ export function agentPage(location: string, devices: { id: string; name: string;
       <label>Solicitação<textarea name="prompt" maxlength="4096" rows="4" required></textarea></label>
       <button>Solicitar aprovação</button>
     </form>` : '<p>Nenhum Bridge anunciou um modelo disponível.</p>'}
+    <h2>Sessões recentes</h2>
+    ${history.length ? `<ul>${history.map(job => `<li><a href="${location}&amp;session=${job.id}">${escapeHtml(job.model)}</a>
+      · ${escapeHtml(agentStateLabels[job.state] ?? 'Indisponível')} · ${dateFormatter.format(job.created_at)}</li>`).join('')}</ul>`
+      : '<p>Nenhuma sessão registrada.</p>'}
     ${session ? `<section data-agent-events="/agent/events${scope}&amp;session=${session}">
       <h2>Resposta</h2><p role="status"></p><pre class="agent-output"></pre>
       <form action="/agent/cancel${scope}" method="post">

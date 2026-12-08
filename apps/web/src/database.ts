@@ -1,3 +1,4 @@
+import { interruptAgentJobs } from './agent-sessions.ts';
 import { PGlite } from '@electric-sql/pglite';
 import { migrations } from './migrations.ts';
 
@@ -32,6 +33,7 @@ export async function openDatabase(path = 'memory://'): Promise<Database> {
   const db = new PGlite(path);
   try {
     await migrate(db);
+    await interruptAgentJobs(db);
     return db;
   } catch (error) {
     await db.close();

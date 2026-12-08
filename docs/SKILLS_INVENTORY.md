@@ -33,3 +33,5 @@ Reinstale a skill documental com `bash scripts/setup/install-postgres-skill.sh`.
 Na v6.2, a skill documental Supabase PostgreSQL permanece instalada localmente no commit fixado anterior, sem hooks ou scripts ativos. As demais coleções seguem em avaliação.
 
 A v6.3 preserva a instalação documental Supabase PostgreSQL. Nenhuma nova coleção foi habilitada.
+
+A v6.5 manteve a skill documental PostgreSQL já auditada. Nenhuma nova coleção foi instalada.
