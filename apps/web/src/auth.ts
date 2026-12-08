@@ -29,22 +29,38 @@ export async function createSession(db: Database, accountId: string) {
   return token;
 }
 
-export type Viewer = {
-  id: string;
-  name: string;
-  workspace_id: string;
-  workspace_name: string;
-};
+export const roles = ['administrator', 'member', 'guest'] as const;
+export type InviteRole = typeof roles[number];
+export type Role = 'owner' | InviteRole;
+export type Access = { workspace_id: string; workspace_name: string; role: Role };
+export type Viewer = { id: string; name: string; access: Access[] };
 
-export async function getViewer(db: Database, token: string) {
+const permissions = {
+  owner: ['read', 'write', 'channels', 'manage'],
+  administrator: ['read', 'write', 'channels'],
+  member: ['read', 'write'],
+  guest: ['read']
+} as const satisfies Record<Role, readonly string[]>;
+
+export function permits(role: Role, action: 'read' | 'write' | 'channels' | 'manage') {
+  return (permissions[role] as readonly string[]).includes(action);
+}
+
+export async function getViewer(db: Database, token: string): Promise<Viewer | undefined> {
   if (!token) return undefined;
-  const { rows } = await db.query<Viewer>(`
+  const { rows } = await db.query<{ id: string; name: string } & Access>(`
     SELECT account.id, account.name, workspace.id AS workspace_id,
-      workspace.name AS workspace_name
+      workspace.name AS workspace_name, access.role
     FROM session
     JOIN account ON account.id = session.account_id
-    JOIN workspace ON workspace.owner_id = account.id
+    JOIN workspace_access access ON access.account_id = account.id
+    JOIN workspace ON workspace.id = access.workspace_id
     WHERE session.token_hash = $1 AND session.expires_at > now()
+    ORDER BY (access.role = 'owner') DESC, workspace.name, workspace.id
   `, [hashToken(token)]);
-  return rows[0];
+  const first = rows[0];
+  return first && {
+    id: first.id, name: first.name,
+    access: rows.map(({ workspace_id, workspace_name, role }) => ({ workspace_id, workspace_name, role }))
+  };
 }

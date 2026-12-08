@@ -1,11 +1,20 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { createSession, getViewer, hashPassword, hashToken, verifyPassword } from './auth.ts';
+import { createSession, getViewer, hashPassword, hashToken, verifyPassword, permits, roles, type InviteRole } from './auth.ts';
 import type { Database } from './database.ts';
-import { authPage, workspacePage, type Channel, type Message } from './views.ts';
+import { heartbeat, listDevices, newPairing, pairDevice, revokeDevice } from './bridge.ts';
+import { openStream, validCursor } from './live.ts';
+import { acceptInvite, createInvite, listCollaboration } from "./collaboration.ts";
+import { accessPage, authPage, devicesPage, workspacePage, type Channel, type Message } from './views.ts';
 
-const stylesheet = new URL('../../../../apps/web/public/style.css', import.meta.url);
-const devStylesheet = new URL('../public/style.css', import.meta.url);
+const publicDirectory = new URL(
+  import.meta.url.endsWith('.ts') ? '../public/' : '../../../../apps/web/public/',
+  import.meta.url
+);
+const assets = new Map([
+  ['/style.css', ['style.css', 'text/css']],
+  ['/live.js', ['live.js', 'text/javascript']]
+]);
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 class HttpError extends Error {
@@ -43,6 +52,7 @@ function isUniqueViolation(error: unknown) {
 }
 
 export function createTalkByteServer(db: Database, publicOrigin?: string) {
+  const streams = new Map<string, number>();
   const attempts = new Map<string, { count: number; until: number }>();
   function limitAuth(ip: string) {
     const now = Date.now();
@@ -58,24 +68,47 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
-    res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+    res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
     try {
       const origin = publicOrigin ?? `http://${req.headers.host}`;
       const url = new URL(req.url ?? '/', origin);
       const path = url.pathname;
       const method = req.method;
       const secure = origin.startsWith('https://');
-      if (method === 'POST' && req.headers.origin !== origin) {
+      const bridgeApi = path === '/api/bridge/v1/pair' || path === '/api/bridge/v1/heartbeat';
+      if (method === 'POST' && !bridgeApi && req.headers.origin !== origin) {
         throw new HttpError(403, 'Origem do formulário inválida.');
       }
-      if (method === 'GET' && path === '/style.css') {
-        const css = await readFile(import.meta.url.endsWith('.ts') ? devStylesheet : stylesheet);
-        res.writeHead(200, { 'Content-Type': 'text/css; charset=utf-8' }).end(css);
+      const asset = assets.get(path);
+      if (method === 'GET' && asset) {
+        const [file, contentType] = asset;
+        const body = await readFile(new URL(file, publicDirectory));
+        res.writeHead(200, { 'Content-Type': contentType + '; charset=utf-8' }).end(body);
         return;
       }
       if (method === 'GET' && path === '/health') {
         await db.query('SELECT 1');
         res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"status":"ok"}');
+        return;
+      }
+
+      if (method === 'POST' && bridgeApi) {
+        if (path.endsWith('/pair')) {
+          limitAuth('bridge:' + (req.socket.remoteAddress ?? 'unknown'));
+          const fields = await form(req);
+          const code = fields.get('code') ?? '';
+          const name = (fields.get('name') ?? '').trim();
+          if (!name || name.length > 60 || name.includes('\0') || !/^[\w-]{43}$/.test(code)) {
+            throw new HttpError(400, 'Pareamento inválido.');
+          }
+          const device = await pairDevice(db, code, name);
+          if (!device) throw new HttpError(404, 'Pareamento indisponível.');
+          res.writeHead(201, { 'Content-Type': 'application/json' }).end(JSON.stringify(device));
+          return;
+        }
+        const credential = req.headers.authorization?.match(/^Bearer ([\w-]{43})$/)?.[1];
+        if (!credential || !await heartbeat(db, credential)) throw new HttpError(401, 'Dispositivo indisponível.');
+        res.writeHead(204).end();
         return;
       }
 
@@ -110,6 +143,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
                   'INSERT INTO workspace (owner_id, name) VALUES ($1, $2) RETURNING id',
                   [id, `Workspace de ${name}`]
                 );
+                await tx.query("INSERT INTO organization (workspace_id) VALUES ($1)", [workspace.rows[0].id]);
                 await tx.query("INSERT INTO channel (workspace_id, name) VALUES ($1, 'geral')", [workspace.rows[0].id]);
                 return id;
               });
@@ -140,38 +174,133 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
         return redirect(res, '/login');
       }
 
+      if (method === 'POST' && path === '/invites/accept') {
+        const code = ((await form(req)).get('code') ?? '').trim();
+        const workspace = /^[\w-]{43}$/.test(code) && await acceptInvite(db, viewer.id, code);
+        if (!workspace) throw new HttpError(404, 'Convite indisponível.');
+        return redirect(res, `/?workspace=${workspace}`);
+      }
+
+      const selectedWorkspace = url.searchParams.get('workspace');
+      const access = selectedWorkspace === null ? viewer.access[0] :
+        viewer.access.find(item => item.workspace_id === selectedWorkspace);
+      if (!access) throw new HttpError(404, 'Workspace indisponível.');
+      const workspaceId = access.workspace_id;
+      const workspaceQuery = selectedWorkspace ? `&workspace=${workspaceId}` : '';
+      const accessLocation = `/access?workspace=${workspaceId}`;
+      const accountId = viewer.id;
+
+      if (path === '/devices' || path.startsWith('/devices/')) {
+        if (!permits(access.role, 'manage')) throw new HttpError(404, 'Página indisponível.');
+        if (method === 'GET' && path === '/devices') {
+          return html(res, devicesPage(access, await listDevices(db, workspaceId, accountId)));
+        }
+        if (method === 'POST' && path === '/devices/pair') {
+          const code = await newPairing(db, workspaceId, accountId);
+          if (!code) throw new HttpError(404, 'Workspace indisponível.');
+          return html(res, devicesPage(access, await listDevices(db, workspaceId, accountId), code), 201);
+        }
+        if (method === 'POST' && path === '/devices/revoke') {
+          const id = (await form(req)).get('id') ?? '';
+          if (!uuid.test(id) || !await revokeDevice(db, workspaceId, accountId, id)) {
+            throw new HttpError(404, 'Dispositivo indisponível.');
+          }
+          return redirect(res, `/devices?workspace=${workspaceId}`);
+        }
+      }
+
+      if (path === '/access' || path.startsWith('/access/')) {
+        if (!permits(access.role, 'manage')) throw new HttpError(404, 'Página indisponível.');
+        if (method === 'GET' && path === '/access') {
+          return html(res, accessPage(access, await listCollaboration(db, workspaceId, accountId)));
+        }
+        if (method === 'POST' && path === '/access/invites') {
+          const role = (await form(req)).get('role') as InviteRole;
+          if (!roles.includes(role)) throw new HttpError(400, 'Papel inválido.');
+          const code = await createInvite(db, workspaceId, accountId, role);
+          if (!code) throw new HttpError(404, 'Workspace indisponível.');
+          return html(res, accessPage(access, await listCollaboration(db, workspaceId, accountId), code), 201);
+        }
+        if (method === 'POST' && (path === '/access/revoke-invite' || path === '/access/revoke-member')) {
+          const id = (await form(req)).get('id') ?? '';
+          if (!uuid.test(id)) throw new HttpError(404, 'Recurso indisponível.');
+          const result = path === '/access/revoke-invite' ? await db.query(`
+            UPDATE invitation SET revoked_at = now()
+            FROM workspace WHERE invitation.workspace_id = workspace.id AND workspace.id = $1
+              AND workspace.owner_id = $2 AND invitation.id = $3
+              AND revoked_at IS NULL AND used_at IS NULL AND expires_at > now()
+          `, [workspaceId, accountId, id]) : await db.query(`
+            DELETE FROM membership USING workspace
+            WHERE membership.workspace_id = workspace.id AND workspace.id = $1
+              AND workspace.owner_id = $2 AND membership.account_id = $3
+          `, [workspaceId, accountId, id]);
+          if (!result.affectedRows) throw new HttpError(404, 'Recurso indisponível.');
+          return redirect(res, accessLocation);
+        }
+      }
+
+      const signedInViewer = viewer;
       async function renderWorkspace(selected: string | null, error = '', status = 200) {
         const { rows: channels } = await db.query<Channel>(
-          "SELECT id, name FROM channel WHERE workspace_id = $1 ORDER BY (name = 'geral') DESC, name",
-          [viewer!.workspace_id]
+          `SELECT channel.id, channel.name FROM channel
+            JOIN workspace_access ON workspace_access.workspace_id = channel.workspace_id
+            WHERE channel.workspace_id = $1 AND account_id = $2 ORDER BY (channel.name = 'geral') DESC, channel.name`,
+          [workspaceId, accountId]
         );
         const active = selected ? channels.find(channel => channel.id === selected) : channels[0];
         if (!active) throw new HttpError(404, 'Canal indisponível.');
         const { rows: messages } = await db.query<Message>(`
-          SELECT account.name AS author, recent.body, recent.created_at
-          FROM (SELECT * FROM message WHERE channel_id = $1 ORDER BY id DESC LIMIT 100) AS recent
+          SELECT recent.id::text AS id, account.name AS author, recent.body, recent.created_at
+          FROM (SELECT message.* FROM message JOIN channel ON channel.id = message.channel_id
+            JOIN workspace_access ON workspace_access.workspace_id = channel.workspace_id
+            WHERE channel_id = $1 AND account_id = $2 ORDER BY message.id DESC LIMIT 100) AS recent
           JOIN account ON account.id = recent.author_id ORDER BY recent.id
-        `, [active.id]);
-        html(res, workspacePage(viewer!, channels, active, messages, error), status);
+        `, [active.id, accountId]);
+        html(res, workspacePage(signedInViewer, access!, channels, active, messages, error), status);
+      }
+
+      if (method === 'GET' && path === '/events') {
+        const channel = url.searchParams.get('channel') ?? '';
+        const cursor = req.headers['last-event-id'] ?? url.searchParams.get('after') ?? '0';
+        if (!uuid.test(channel)) throw new HttpError(404, 'Canal indisponível.');
+        if (typeof cursor !== 'string' || !validCursor(cursor)) throw new HttpError(400, 'Cursor inválido.');
+        const current = streams.get(accountId) ?? 0;
+        if (current >= 4) throw new HttpError(429, 'Limite de conexões atingido.');
+        streams.set(accountId, current + 1);
+        res.once('close', () => {
+          const remaining = (streams.get(accountId) ?? 1) - 1;
+          if (remaining) streams.set(accountId, remaining);
+          else streams.delete(accountId);
+        });
+        if (!await openStream(db, res, token, workspaceId, channel, cursor)) {
+          throw new HttpError(404, 'Canal indisponível.');
+        }
+        return;
       }
 
       if (method === 'GET' && path === '/') return await renderWorkspace(url.searchParams.get('channel'));
       if (method === 'POST' && path === '/channels') {
+        if (!permits(access.role, 'channels')) throw new HttpError(403, 'Sem permissão para criar canais.');
         const name = ((await form(req)).get('name') ?? '').trim().toLowerCase();
         if (!/^[\p{L}\p{N}][\p{L}\p{N}-]{0,39}$/u.test(name)) {
           return await renderWorkspace(null, 'Use até 40 letras, números ou hífens.', 400);
         }
         try {
           const { rows: [channel] } = await db.query<Channel>(
-            'INSERT INTO channel (workspace_id, name) VALUES ($1, $2) RETURNING id', [viewer.workspace_id, name]
+            `INSERT INTO channel (workspace_id, name)
+              SELECT workspace_id, $2 FROM workspace_access
+              WHERE workspace_id = $1 AND account_id = $3 AND role IN ('owner', 'administrator')
+              RETURNING id`, [workspaceId, name, accountId]
           );
-          return redirect(res, `/?channel=${channel.id}`);
+          if (!channel) throw new HttpError(404, 'Workspace indisponível.');
+          return redirect(res, `/?channel=${channel.id}${workspaceQuery}`);
         } catch (error) {
           if (!isUniqueViolation(error)) throw error;
           return await renderWorkspace(null, 'Já existe um canal com esse nome.', 409);
         }
       }
       if (method === 'POST' && path === '/messages') {
+        if (!permits(access.role, 'write')) throw new HttpError(403, 'Sem permissão para enviar mensagens.');
         const fields = await form(req);
         const channel = fields.get('channel') ?? '';
         const body = (fields.get('body') ?? '').trim();
@@ -181,10 +310,13 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
         }
         const result = await db.query(`
           INSERT INTO message (channel_id, author_id, body)
-          SELECT id, $3, $4 FROM channel WHERE id = $1 AND workspace_id = $2
-        `, [channel, viewer.workspace_id, viewer.id, body]);
+          SELECT channel.id, $3, $4 FROM channel
+          JOIN workspace_access ON workspace_access.workspace_id = channel.workspace_id
+          WHERE channel.id = $1 AND channel.workspace_id = $2 AND account_id = $3
+            AND role IN ('owner', 'administrator', 'member')
+        `, [channel, workspaceId, accountId, body]);
         if (!result.affectedRows) throw new HttpError(404, 'Canal indisponível.');
-        return redirect(res, `/?channel=${channel}#composer`);
+        return redirect(res, `/?channel=${channel}${workspaceQuery}#composer`);
       }
       throw new HttpError(404, 'Página não encontrada.');
     } catch (error) {

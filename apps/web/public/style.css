@@ -95,3 +95,16 @@ textarea { resize: vertical; }
   nav h2 { margin: 0 .3rem 0 0; }
   .conversation { min-height: 45vh; }
 }
+
+.access-panel { max-width: 48rem; padding: 2rem 1.5rem; margin-inline: auto; }
+.access-panel form, aside details form { display: flex; align-items: end; flex-wrap: wrap; gap: .65rem; }
+.access-panel li { display: flex; align-items: center; flex-wrap: wrap; gap: .8rem; margin-block: .6rem; }
+.access-panel ul { padding: 0; }
+select { font: inherit; background: var(--carbon); color: var(--white); border: 1px solid var(--border); border-radius: .45rem; padding: .65rem; }
+.read-only { padding-inline: 1.5rem; color: var(--muted); }
+.live-status:empty { display: none; }
+.live-status:not(:empty) { color: var(--muted); padding-inline: 1.5rem; }
+.conversation { grid-template-rows: auto auto 1fr auto; }
+.conversation:has(.error) { grid-template-rows: auto auto auto 1fr auto; }
+.conversation:not(:has(.live-status:not(:empty))) { grid-template-rows: auto 1fr auto; }
+.conversation:has(.error):not(:has(.live-status:not(:empty))) { grid-template-rows: auto auto 1fr auto; }

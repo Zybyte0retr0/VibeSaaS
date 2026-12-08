@@ -14,3 +14,20 @@ rules:
       - pattern-either:
           - pattern: $DB.query(`...${$VALUE}...`, ...)
           - pattern: $DB.exec(`...${$VALUE}...`, ...)
+  - id: talkbyte-no-insecure-tls
+    languages: [typescript, javascript]
+    message: Preserve a validação de certificados TLS.
+    severity: ERROR
+    pattern-either:
+      - pattern: '{ ..., rejectUnauthorized: false, ... }'
+      - pattern: process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0"
+  - id: talkbyte-no-html-sink
+    languages: [typescript, javascript]
+    message: Renderize conteúdo de mensagens com textContent.
+    severity: ERROR
+    paths:
+      include:
+        - apps/web/public/
+    pattern-either:
+      - pattern: $ELEMENT.innerHTML = $VALUE
+      - pattern: $ELEMENT.insertAdjacentHTML(...)

@@ -1,6 +1,6 @@
 # >_TalkByte
 
-Fundação do TalkByte para comunicação em canais. Cada cadastro cria um workspace privado com o canal geral. O proprietário pode criar canais, enviar mensagens e consultar o histórico.
+Fundação do TalkByte para comunicação em canais. Cada cadastro cria um workspace privado com o canal geral. O proprietário pode compartilhar o workspace com convites de uso único e revogar acessos. Os canais entregam novas mensagens em tempo real. A página Dispositivos conecta um Bridge local para pareamento e heartbeat.
 
 ## Desenvolvimento
 

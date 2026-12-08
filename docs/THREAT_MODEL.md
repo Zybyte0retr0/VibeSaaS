@@ -13,3 +13,5 @@ Os ativos desta fase são e-mails, hashes de senha, sessões, canais e mensagens
 | Execução remota | Nenhum endpoint de execução nesta fase | Qualquer adaptador futuro exige identidade do dispositivo, concessões explícitas, isolamento e revogação |
 
 A implantação pública ainda exige avaliação de privacidade, limites de carga, verificação de conta e revisão da autenticação e do isolamento.
+
+Na colaboração, o papel é avaliado no servidor e as consultas têm escopo de workspace. Apenas proprietários gerenciam convites, membros e dispositivos. Convites e códigos de pareamento são imprevisíveis, de uso único e persistidos somente por hash. A autorização de SSE é revalidada com a sessão e o canal em cada leitura. O Bridge guarda o token em arquivo privado e não executa solicitações remotas nesta fase. A remoção de um membro revoga o acesso subsequente ao canal. Mensagens já entregues ao cliente podem permanecer com o usuário que as recebeu.

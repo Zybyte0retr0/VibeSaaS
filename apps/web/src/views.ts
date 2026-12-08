@@ -1,7 +1,9 @@
-import type { Viewer } from './auth.ts';
+import type { Device } from './bridge.ts';
+import { permits, type Access, type Role, type Viewer } from './auth.ts';
+import type { Invite, Member } from './collaboration.ts';
 
 export type Channel = { id: string; name: string };
-export type Message = { author: string; body: string; created_at: Date };
+export type Message = { id: string; author: string; body: string; created_at: Date };
 
 const entities: Record<string, string> = {
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -51,25 +53,40 @@ const dateFormatter = new Intl.DateTimeFormat('pt-BR', {
   dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo'
 });
 
-export function workspacePage(viewer: Viewer, channels: Channel[], active: Channel, messages: Message[], error = '') {
+export function workspacePage(viewer: Viewer, access: Access, channels: Channel[], active: Channel, messages: Message[], error = '') {
+  const selection = access.workspace_id === viewer.access[0].workspace_id ? '' : `workspace=${access.workspace_id}`;
+  const actionQuery = selection ? `?${selection}` : '';
+  const channelQuery = selection ? `&${selection}` : '';
   return page(active.name, `<div class="workspace">
     <aside>
       ${brand}
-      <div class="workspace-label">${escapeHtml(viewer.workspace_name)}</div>
+      <div class="workspace-label">${escapeHtml(access.workspace_name)}</div>
+      <nav aria-label="Workspaces">
+        ${viewer.access.map(item => `<a href="/?workspace=${item.workspace_id}" ${item.workspace_id === access.workspace_id ? 'aria-current="page"' : ''}>${escapeHtml(item.workspace_name)}</a>`).join('')}
+      </nav>
+      ${permits(access.role, 'manage') ? `<a href="/access?workspace=${access.workspace_id}">Gerenciar acesso</a><a href="/devices?workspace=${access.workspace_id}">Dispositivos</a>` : ''}
+      <details><summary>Aceitar convite</summary>
+        <form method="post" action="/invites/accept">
+          <label>Código<input name="code" required maxlength="43" autocomplete="off"></label>
+          <button>Participar</button>
+        </form>
+      </details>
       <nav aria-label="Canais">
         <h2>Canais</h2>
-        ${channels.map(channel => `<a href="/?channel=${channel.id}" ${channel.id === active.id ? 'aria-current="page"' : ''}><span>#</span> ${escapeHtml(channel.name)}</a>`).join('')}
+        ${channels.map(channel => `<a href="/?channel=${channel.id}${channelQuery}" ${channel.id === active.id ? 'aria-current="page"' : ''}><span>#</span> ${escapeHtml(channel.name)}</a>`).join('')}
       </nav>
-      <form class="channel-form" method="post" action="/channels">
+      ${permits(access.role, 'channels') ? `<form class="channel-form" method="post" action="/channels${actionQuery}">
         <label>Novo canal<input name="name" required maxlength="40" placeholder="ex. produto"></label>
         <button aria-label="Criar canal">+</button>
-      </form>
+      </form>` : ''}
       <footer><span>${escapeHtml(viewer.name)}</span><form method="post" action="/logout"><button>Sair</button></form></footer>
     </aside>
     <main class="conversation">
       <header><h1><span>#</span> ${escapeHtml(active.name)}</h1></header>
       ${error ? `<p class="error" role="alert">${escapeHtml(error)}</p>` : ''}
-      <section class="history" aria-label="Últimas mensagens">
+      <div class="live-status" role="status"></div>
+      <section class="history" aria-label="Últimas mensagens" aria-live="polite"
+        data-events="/events?channel=${active.id}${channelQuery}&amp;after=${messages.at(-1)?.id ?? '0'}">
         ${messages.length ? messages.map(message => `<article>
           <div class="avatar" aria-hidden="true">${escapeHtml(Array.from(message.author)[0].toUpperCase())}</div>
           <div class="message"><strong>${escapeHtml(message.author)}</strong>
@@ -78,11 +95,68 @@ export function workspacePage(viewer: Viewer, channels: Channel[], active: Chann
           </div>
         </article>`).join('') : '<div class="empty"><span aria-hidden="true">#</span><h2>Comece a conversa</h2><p>Envie a primeira mensagem neste canal.</p></div>'}
       </section>
-      <form class="composer" id="composer" method="post" action="/messages">
+      ${permits(access.role, 'write') ? `<form class="composer" id="composer" method="post" action="/messages${actionQuery}">
         <input type="hidden" name="channel" value="${active.id}">
         <label>Mensagem<textarea name="body" required maxlength="2000" rows="2" placeholder="Escreva uma mensagem"></textarea></label>
         <button>Enviar</button>
-      </form>
+      </form>` : '<p class="read-only">Seu papel permite ler mensagens.</p>'}
     </main>
+    <script src="/live.js" defer></script>
   </div>`);
+}
+
+const roleLabels: Record<Role, string> = {
+  owner: 'Proprietário', administrator: 'Administrador', member: 'Membro', guest: 'Convidado'
+};
+const stateLabels: Record<Invite['state'], string> = {
+  active: 'Ativo', expired: 'Expirado', revoked: 'Revogado', used: 'Usado'
+};
+
+export function accessPage(access: Access, data: { invites: Invite[]; members: Member[] }, code?: string) {
+  const query = `?workspace=${access.workspace_id}`;
+  return page('Gerenciar acesso', `<main class="access-panel">
+    ${brand}
+    <p><a href="/${query}">Voltar ao workspace</a></p>
+    <h1>Gerenciar acesso</h1>
+    <p>${escapeHtml(access.workspace_name)}</p>
+    <form action="/access/invites${query}" method="post">
+      <label>Papel<select name="role">
+        <option value="member">Membro</option><option value="guest">Convidado</option>
+        <option value="administrator">Administrador</option>
+      </select></label>
+      <button>Criar convite</button>
+    </form>
+    ${code ? `<p>Compartilhe este código de uso único. Ele expira em 24 horas.</p>
+      <label>Código do convite<input name="invite-code" readonly value="${code}"></label>` : ''}
+    <h2>Convites</h2>
+    <ul>${data.invites.map(invite => `<li>${roleLabels[invite.role]} · ${stateLabels[invite.state]} · ${dateFormatter.format(invite.expires_at)}
+      ${invite.state === 'active' ? revoke('invite', invite.id, query) : ''}</li>`).join('')}</ul>
+    <h2>Membros</h2>
+    <ul>${data.members.map(member => `<li>${escapeHtml(member.name)} · ${roleLabels[member.role]}
+      ${revoke('member', member.id, query)}</li>`).join('')}</ul>
+  </main>`);
+}
+
+function revoke(kind: 'invite' | 'member', id: string, query: string) {
+  return `<form action="/access/revoke-${kind}${query}" method="post">
+    <input type="hidden" name="id" value="${id}">
+    <button>${kind === 'invite' ? 'Revogar convite' : 'Revogar acesso'}</button>
+  </form>`;
+}
+
+export function devicesPage(access: Access, devices: Device[], code?: string) {
+  const query = `?workspace=${access.workspace_id}`;
+  return page('Dispositivos', `<main class="access-panel">
+    ${brand}
+    <p><a href="/${query}">Voltar ao workspace</a></p>
+    <h1>Dispositivos</h1>
+    <form action="/devices/pair${query}" method="post"><button>Gerar código de pareamento</button></form>
+    ${code ? `<p>Digite este código no TalkByte Bridge. Uso único, válido por 10 minutos.</p>
+      <label>Código de pareamento<input name="pairing-code" readonly value="${code}"></label>` : ''}
+    <ul>${devices.map(device => `<li>${escapeHtml(device.name)} ·
+      ${device.revoked_at ? 'Revogado' : `Último contato ${dateFormatter.format(device.last_seen_at)}`}
+      ${device.revoked_at ? '' : `<form action="/devices/revoke${query}" method="post">
+        <input type="hidden" name="id" value="${device.id}"><button>Revogar dispositivo</button>
+      </form>`}</li>`).join('')}</ul>
+  </main>`);
 }

@@ -1,0 +1,74 @@
+import type { ServerResponse } from 'node:http';
+import { hashToken } from './auth.ts';
+import type { Database } from './database.ts';
+import type { Message } from './views.ts';
+
+export function validCursor(value: string) {
+  return /^\d{1,19}$/.test(value) && BigInt(value) <= 9223372036854775807n;
+}
+
+export async function openStream(
+  db: Database, response: ServerResponse, token: string, workspace: string, channel: string, cursor: string
+) {
+  const params = [hashToken(token), workspace, channel];
+  const read = () => db.query<Message & { allowed: boolean }>(`
+    WITH allowed AS (
+      SELECT channel.id FROM session
+      JOIN workspace_access access ON access.account_id = session.account_id
+      JOIN channel ON channel.workspace_id = access.workspace_id
+      WHERE session.token_hash = $1 AND session.expires_at > now()
+        AND channel.workspace_id = $2 AND channel.id = $3
+    )
+    SELECT true AS allowed, next.id, next.body, next.created_at, next.author
+    FROM allowed LEFT JOIN LATERAL (
+      SELECT message.id::text AS id, body, created_at, account.name AS author
+      FROM message JOIN account ON account.id = message.author_id
+      WHERE message.channel_id = allowed.id AND message.id > $4::bigint
+      ORDER BY message.id LIMIT 100
+    ) next ON true
+  `, [...params, cursor]);
+
+  const initial = await read();
+  if (!initial.rows.length) return false;
+  if (response.destroyed) return true;
+  response.writeHead(200, {
+    'Content-Type': 'text/event-stream; charset=utf-8',
+    'X-Accel-Buffering': 'no',
+    'Cache-Control': 'no-store, no-transform'
+  });
+  response.write('retry: 2000\n\n');
+
+  let timer: NodeJS.Timeout;
+  function write(data: string) {
+    if (response.destroyed || response.writableEnded) return false;
+    if (response.write(data)) return true;
+    response.end();
+    return false;
+  }
+  async function pump(rows: Message[]) {
+    if (response.destroyed || response.writableEnded) return;
+    if (!rows.length) {
+      write('event: revoked\ndata: {}\n\n');
+      response.end();
+      return;
+    }
+    for (const message of rows) {
+      if (!message.id) {
+        if (!write(': heartbeat\n\n')) return;
+        continue;
+      }
+      if (!write(`id: ${message.id}\nevent: message\ndata: ${JSON.stringify(message)}\n\n`)) return;
+      cursor = message.id;
+    }
+    timer = setTimeout(async () => {
+      try {
+        await pump((await read()).rows);
+      } catch {
+        response.end();
+      }
+    }, 1000);
+  }
+  response.once('close', () => clearTimeout(timer));
+  await pump(initial.rows);
+  return true;
+}

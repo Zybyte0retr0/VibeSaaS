@@ -1,0 +1,52 @@
+import { randomBytes } from 'node:crypto';
+import { hashToken } from './auth.ts';
+import type { Database } from './database.ts';
+
+export type Device = { id: string; name: string; last_seen_at: Date; revoked_at: Date | null };
+
+export async function listDevices(db: Database, workspace: string, owner: string) {
+  const { rows } = await db.query<Device>(`
+    SELECT device.id, device.name, last_seen_at, revoked_at FROM device
+    JOIN workspace ON workspace.id = device.workspace_id
+    WHERE workspace.id = $1 AND workspace.owner_id = $2 ORDER BY device.name, device.id
+  `, [workspace, owner]);
+  return rows;
+}
+
+export async function newPairing(db: Database, workspace: string, owner: string) {
+  const code = randomBytes(32).toString('base64url');
+  const result = await db.query(`
+    INSERT INTO device_pairing (token_hash, workspace_id)
+    SELECT $3, id FROM workspace WHERE id = $1 AND owner_id = $2
+  `, [workspace, owner, hashToken(code)]);
+  return result.affectedRows ? code : undefined;
+}
+
+export async function pairDevice(db: Database, code: string, name: string) {
+  const token = randomBytes(32).toString('base64url');
+  const { rows: [device] } = await db.query<{ id: string }>(`
+    WITH pairing AS (
+      DELETE FROM device_pairing WHERE token_hash = $1 AND expires_at > now()
+      RETURNING workspace_id
+    )
+    INSERT INTO device (workspace_id, name, token_hash)
+    SELECT workspace_id, $2, $3 FROM pairing RETURNING id
+  `, [hashToken(code), name, hashToken(token)]);
+  return device && { id: device.id, token };
+}
+
+export async function heartbeat(db: Database, token: string) {
+  const result = await db.query(`
+    UPDATE device SET last_seen_at = now() WHERE token_hash = $1 AND revoked_at IS NULL
+  `, [hashToken(token)]);
+  return Boolean(result.affectedRows);
+}
+
+export async function revokeDevice(db: Database, workspace: string, owner: string, device: string) {
+  const result = await db.query(`
+    UPDATE device SET revoked_at = now() FROM workspace
+    WHERE device.workspace_id = workspace.id AND workspace.id = $1 AND workspace.owner_id = $2
+      AND device.id = $3 AND revoked_at IS NULL
+  `, [workspace, owner, device]);
+  return Boolean(result.affectedRows);
+}

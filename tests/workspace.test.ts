@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { once } from 'node:events';
@@ -15,6 +16,10 @@ async function start(db: Awaited<ReturnType<typeof openDatabase>>) {
   assert(address && typeof address === 'object');
   const origin = `http://127.0.0.1:${address.port}`;
   return {
+    origin,
+    api: (path: string, fields: Record<string, string>, authorization = '') => fetch(origin + path, {
+      method: 'POST', body: new URLSearchParams(fields), headers: { Authorization: authorization }
+    }),
     get: (path: string, cookie = '') => fetch(origin + path, {
       headers: { Cookie: cookie }, redirect: 'manual'
     }),
@@ -105,6 +110,199 @@ test('conta, sessão e mensagens sobrevivem à reinicialização do banco', asyn
     } finally {
       await nextApp.close();
       await nextDb.close();
+    }
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('convites de uso único, papéis e revogação entre três contas', async () => {
+  const db = await openDatabase();
+  const app = await start(db);
+  try {
+    const owner = session(await app.post('/register', account));
+    const member = session(await app.post('/register', { ...account, name: 'Bia', email: 'bia@example.test' }));
+    const outsider = session(await app.post('/register', { ...account, name: 'Caio', email: 'caio@example.test' }));
+    const home = await (await app.get('/', owner)).text();
+    const workspace = home.match(/\/access\?workspace=([\w-]+)/)?.[1];
+    const channel = home.match(/name="channel" value="([\w-]+)"/)?.[1];
+    assert(workspace && channel);
+    const scope = `?workspace=${workspace}`;
+    const room = `/${scope}&channel=${channel}`;
+    async function invite(role: string) {
+      const res = await app.post('/access/invites' + scope, { role }, owner);
+      assert.equal(res.status, 201);
+      const code = (await res.text()).match(/name="invite-code" readonly value="([\w-]+)"/)?.[1];
+      assert(code);
+      return code;
+    }
+
+    assert.equal((await app.post('/access/invites' + scope, { role: 'owner' }, owner)).status, 400);
+    const code = await invite('member');
+    assert.equal((await app.get(room, outsider)).status, 404);
+    assert.equal((await app.get('/access' + scope, outsider)).status, 404);
+    assert.equal((await app.post('/messages' + scope, { channel, body: 'Privada' }, outsider)).status, 404);
+    assert.equal((await app.get('/events' + scope + '&channel=' + channel, outsider)).status, 404);
+    const accepted = await app.post('/invites/accept', { code }, member);
+    assert.equal(accepted.status, 303);
+    assert.equal(accepted.headers.get('location'), '/' + scope);
+    assert.equal((await app.post('/invites/accept', { code }, outsider)).status, 404);
+    assert.equal((await app.post('/access/invites' + scope, { role: 'administrator' }, member)).status, 404);
+    assert.equal((await app.post('/channels' + scope, { name: 'restrito' }, member)).status, 403);
+
+    assert.equal((await app.post('/messages' + scope, { channel, body: 'Olá, Bia' }, owner)).status, 303);
+    assert.equal((await app.post('/messages' + scope, { channel, body: 'Olá, Ana' }, member)).status, 303);
+    for (const cookie of [owner, member]) {
+      const history = await (await app.get(room, cookie)).text();
+      assert.match(history, /Olá, Bia/);
+      assert.match(history, /Olá, Ana/);
+    }
+
+    const expired = await invite('guest');
+    await db.query("UPDATE invitation SET expires_at = now() - interval '1 second' WHERE used_at IS NULL");
+    assert.equal((await app.post('/invites/accept', { code: expired }, outsider)).status, 404);
+    const revoked = await invite('guest');
+    const { rows: [pending] } = await db.query<{ id: string }>(
+      'SELECT id FROM invitation WHERE used_at IS NULL AND expires_at > now()');
+    assert.equal((await app.post('/access/revoke-invite' + scope, { id: pending.id }, owner)).status, 303);
+    assert.equal((await app.post('/invites/accept', { code: revoked }, outsider)).status, 404);
+
+    const guest = await invite('guest');
+    assert.equal((await app.post('/invites/accept', { code: guest }, outsider)).status, 303);
+    assert.equal((await app.get(room, outsider)).status, 200);
+    assert.equal((await app.post('/messages' + scope, { channel, body: 'Sem permissão' }, outsider)).status, 403);
+
+    const { rows: [bia] } = await db.query<{ id: string }>('SELECT id FROM account WHERE email = $1', ['bia@example.test']);
+    assert.equal((await app.post('/access/revoke-member' + scope, { id: bia.id }, owner)).status, 303);
+    assert.equal((await app.get(room, member)).status, 404);
+    assert.equal((await app.post('/messages' + scope, { channel, body: 'Acesso revogado' }, member)).status, 404);
+    assert.equal((await app.get('/', member)).status, 200);
+  } finally {
+    await app.close();
+    await db.close();
+  }
+});
+
+test('stream mantém a ordem, recupera a partir do cursor e encerra após logout', async () => {
+  const db = await openDatabase();
+  const app = await start(db);
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  try {
+    const owner = session(await app.post('/register', account));
+    const home = await (await app.get('/', owner)).text();
+    const channel = home.match(/name="channel" value="([\w-]+)"/)?.[1];
+    assert(channel);
+    const events = `/events?channel=${channel}`;
+    assert.equal((await app.get('/live.js')).status, 200);
+    assert.equal((await app.get(events + '&after=9223372036854775808', owner)).status, 400);
+    for (const body of ['Mensagem anterior', 'Mensagem recuperada']) {
+      assert.equal((await app.post('/messages', { channel, body }, owner)).status, 303);
+    }
+    const { rows: [first] } = await db.query<{ id: string }>('SELECT id::text FROM message ORDER BY id LIMIT 1');
+    const response = await app.get(events + '&after=' + first.id, owner);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('content-type') ?? '', /^text\/event-stream/);
+    reader = response.body!.getReader();
+
+    async function receive(pattern: RegExp) {
+      let data = '';
+      const timeout = setTimeout(() => void reader?.cancel(), 5000);
+      try {
+        while (!pattern.test(data)) {
+          const event = await reader!.read();
+          assert(!event.done, 'Stream terminou antes do evento esperado.');
+          data += Buffer.from(event.value).toString('utf8');
+        }
+        return data;
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+
+    assert.doesNotMatch(await receive(/Mensagem recuperada/), /Mensagem anterior/);
+    assert.equal((await app.post('/messages', { channel, body: 'Mensagem em tempo real' }, owner)).status, 303);
+    await receive(/Mensagem em tempo real/);
+    assert.equal((await app.post('/logout', {}, owner)).status, 303);
+    await receive(/event: revoked/);
+    assert((await reader.read()).done);
+  } finally {
+    await reader?.cancel();
+    await app.close();
+    await db.close();
+  }
+});
+
+test('Bridge local pareia, confirma heartbeat e perde acesso após revogação', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'talkbyte-bridge-'));
+  const db = await openDatabase();
+  const app = await start(db);
+  try {
+    const owner = session(await app.post('/register', account));
+    const outsider = session(await app.post('/register', { ...account, email: 'external@example.test' }));
+    const home = await (await app.get('/', owner)).text();
+    const workspace = home.match(/\/devices\?workspace=([\w-]+)/)?.[1];
+    assert(workspace);
+    const scope = `?workspace=${workspace}`;
+    assert.equal((await app.get('/devices' + scope, outsider)).status, 404);
+    assert.equal((await app.post('/devices/pair' + scope, {}, outsider)).status, 404);
+
+    const page = await app.post('/devices/pair' + scope, {}, owner);
+    assert.equal(page.status, 201);
+    const pairCode = (await page.text()).match(/name="pairing-code" readonly value="([\w-]+)"/)?.[1];
+    assert(pairCode);
+    async function cli(args: string[], input = '') {
+      const processHandle = spawn(process.execPath, ['apps/bridge/bridge.mjs', ...args], {
+        env: { ...process.env, TALKBYTE_BRIDGE_DIR: directory }, stdio: ['pipe', 'pipe', 'pipe']
+      });
+      processHandle.stdout.resume();
+      processHandle.stderr.resume();
+      processHandle.stdin.end(input);
+      const [exit] = await once(processHandle, 'close');
+      return exit;
+    }
+    assert.equal(await cli(['pair', app.origin, 'Notebook de teste'], pairCode + '\n'), 0);
+    assert.equal(await cli(['connect', '--once']), 0);
+    assert.equal((await app.api('/api/bridge/v1/pair', { code: pairCode, name: 'Duplicado' })).status, 404);
+    assert.equal((await app.api('/api/bridge/v1/heartbeat', {}, 'Bearer invalid')).status, 401);
+    const { rows: [device] } = await db.query<{ id: string }>('SELECT id FROM device');
+    assert.equal((await app.post('/devices/revoke' + scope, { id: device.id }, outsider)).status, 404);
+    assert.equal((await app.post('/devices/revoke' + scope, { id: device.id }, owner)).status, 303);
+    assert.equal(await cli(['connect', '--once']), 1);
+  } finally {
+    await app.close();
+    await db.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('migração registra o esquema legado sem perder o workspace existente', async () => {
+  const { PGlite } = await import('@electric-sql/pglite');
+  const { migrations } = await import('../apps/web/src/migrations.ts');
+  const directory = await mkdtemp(join(tmpdir(), 'talkbyte-legacy-'));
+  const path = join(directory, 'postgres');
+  try {
+    const legacy = new PGlite(path);
+    try {
+      await legacy.exec(migrations[0]);
+      await legacy.exec(`
+        INSERT INTO account (email, name, password) VALUES ('legacy@example.test', 'Legado', 'fixture');
+        INSERT INTO workspace (owner_id, name) SELECT id, 'Histórico' FROM account;
+        INSERT INTO channel (workspace_id, name) SELECT id, 'geral' FROM workspace;
+        INSERT INTO message (channel_id, author_id, body)
+          SELECT channel.id, workspace.owner_id, 'Mensagem antiga' FROM channel JOIN workspace
+          ON workspace.id = channel.workspace_id;
+      `);
+    } finally {
+      await legacy.close();
+    }
+    const updated = await openDatabase(path);
+    try {
+      assert.deepEqual((await updated.query('SELECT body FROM message')).rows, [{ body: 'Mensagem antiga' }]);
+      assert.deepEqual((await updated.query('SELECT role FROM workspace_access')).rows, [{ role: 'owner' }]);
+      assert.equal((await updated.query('SELECT workspace_id FROM organization')).rows.length, 1);
+      assert.equal((await updated.query('SELECT version FROM talkbyte_migration')).rows.length, migrations.length);
+    } finally {
+      await updated.close();
     }
   } finally {
     await rm(directory, { recursive: true, force: true });

@@ -1,19 +1,28 @@
 # Estado do projeto
 
-O checkout do Codex Cloud estava vazio. A primeira entrega implementa cadastro, autenticação, logout revogável, workspace pessoal, canais e histórico de mensagens. A interface web responsiva usa a paleta oficial e português brasileiro.
+## Implementado e verificado
 
-## Arquitetura
+A fundação Node.js 24, TypeScript, HTML no servidor e PGlite continua funcional. O cadastro cria um workspace pessoal associado a uma organização. Contas podem participar de outros workspaces por convite. O proprietário gera e revoga convites e membros. Administradores criam canais, membros trocam mensagens e convidados podem ler.
 
-Um serviço Node.js 24 em TypeScript serve HTML e CSS e valida formulários no servidor. PGlite executa PostgreSQL no processo e dispensa serviço remoto na fase inicial. O esquema usa chaves estrangeiras e transação para criar conta, workspace e canal inicial. Sessões usam cookies HttpOnly e SameSite. A autorização limita consultas aos canais do workspace da conta.
+O SSE entrega mensagens do canal por ordem de ID, recupera eventos a partir do cursor e revalida o acesso a cada consulta. Presença, digitação, notificações e contagem de não lidas estão pendentes. O Bridge local usa conexões de saída para pareamento, heartbeat e revogação.
 
-A escolha de HTML no servidor reduz dependências e permite testar o fluxo sem JavaScript no navegador. PostgreSQL gerenciado, filas e processos separados entram quando o produto exigir concorrência, alta disponibilidade ou execução externa.
+As migrações numeradas preservam dados existentes. O contrato de persistência permite implementar outro adaptador sem alterar as rotas. PGlite continua sendo o único adaptador validado. Em PostgreSQL convencional, a próxima etapa é testar pool, concorrência de migrações, isolamento no banco, backups e restauração. O SSE usa polling em intervalos de um segundo e precisa de fanout e avaliação de carga para a produção.
 
-## Verificação
+## Qualidade
 
-Lint, análise de tipos, build e dois testes HTTP executados. Os testes exercitam cadastro, login, logout, recusa de origem externa, saída HTML escapada, isolamento contra outra conta e persistência após reabrir o banco. Gitleaks e duas regras locais de Semgrep foram executados. A auditoria npm retornou zero vulnerabilidades na consulta. A CI está definida para o primeiro push ou pull request.
+Lint, análise de tipos, build e testes HTTP incluem colaboração com três contas, convites expirados, revogados e usados, revogação de sessão SSE e pareamento pelo cliente Bridge real. Gitleaks é aplicado no checkout, build e histórico. O Semgrep usa quatro regras locais. A auditoria npm retornou zero vulnerabilidades. O OSV Scanner identificou os pacotes, mas a consulta ao serviço de advisories retornou 403.
 
-## Limites
+## Continuidade
 
-Workspace pessoal com um proprietário e histórico das últimas 100 mensagens por canal. Convites, tempo real, PWA, Bridge, agentes, GitHub e X estão pendentes. A autenticação inicial ainda precisa de revisão e de recuperação de conta antes de uma implantação pública. Nenhuma integração externa foi simulada. Nenhum serviço pago foi contratado.
+- **Verified** — Fundação, código preservado em Git local, autorização de canais, colaboração, entrega por SSE, Bridge inicial, segurança local e continuação de dados.
+- **Blocked** — O GitHub é privado, indica `main` como branch padrão e ainda não anunciou referências. O primeiro push precisa de autorização explícita, e a preparação do PR depende de uma base existente no remoto.
+- **Pending** — Sessões remotas e adaptadores, presença, digitação, PWA, feed, integrações externas, scanners complementares e validação de publicação e restauração da configuração Cloud.
+- **Implemented** — Configuração do Private Setup e instruções para reproduzir a instalação de uma skill documental auditada.
 
-Próximo incremento e critérios de aceite em [Roadmap](ROADMAP.md). Para iniciar localmente, consulte [README](../README.md).
+Consulte [Roadmap](ROADMAP.md), [Segurança](../SECURITY.md) e [Protocolo Bridge](REMOTE_PROTOCOL.md).
+
+## Codex Cloud
+
+O rascunho existente instala com `npm ci --cache /workspace/.talkbyte-npm` e `npm run build` na raiz do checkout. Use Node.js 24, `npm run start` e a rota `/health`. O banco embarcado dispensa variáveis obrigatórias. O processo atual tem apenas portal SSH. A instalação da skill documental pode ser repetida pelo script em scripts/setup.
+
+Para publicar um snapshot, abra **Settings → Codex Cloud → Environments → VibeSaaS**, revise e salve o rascunho e selecione **Publish**. A publicação e a restauração em uma nova tarefa Cloud continuam pendentes.

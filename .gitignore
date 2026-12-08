@@ -12,3 +12,13 @@ dist/
 *.log
 coverage/
 private/
+.talkbyte-bridge/
+talkbyte.env
+*.pgdump
+*.backup
+TalkByte-Private-Setup.zip
+
+.agents/skills/
+
+device.json
+secret.txt
