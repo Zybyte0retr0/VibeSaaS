@@ -5,3 +5,5 @@ A página Feed importa manualmente títulos e links de RSS de uma conta autentic
 Atom e RSS por assinatura automática continuam pendentes. Uma assinatura remota precisa limitar destinos, redirecionamentos, tempo e bytes, com testes contra SSRF e sem resolver entidades XML externas.
 
 X permanece pendente. A documentação oficial da timeline retornou 403 no proxy. Antes de oferecer conexão, confirme OAuth, escopos, limites e custos por fonte oficial. Nenhuma conta ou plano foi conectado.
+
+Na v6.5, nenhum download automático ou conector X foi habilitado. O PR #8 continua preservando Atom, RSS e exportação privada nas bases de revisão.

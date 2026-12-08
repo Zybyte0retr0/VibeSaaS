@@ -27,3 +27,22 @@ As origens oficiais de Claude Agent SDK, Codex, Gemini CLI, OpenCode, GitHub Cop
 O teste usa respostas determinísticas e verifica o contrato, não a inferência. Nenhum agente executou modelo real nesta máquina. A operação interativa `agent-local` usa o Ollama do próprio operador quando disponível e mantém conteúdo no terminal. Não está ligada a sessões remotas em produção.
 
 Na v6.4, o Bridge integrado à web executa a operação experimental de texto via Ollama local. O fluxo foi testado com um endpoint controlado no transporte de testes. O Ollama não respondeu em loopback nesta máquina e nenhum modelo foi baixado. Não foram executadas inferências via Codex local, Claude Code ou Codex Cloud.
+
+## Contratos verificáveis v6.5
+
+O comando de verificação lê artefatos locais e informa quais pontos do contrato estão presentes. Ele não inicia provedores ou sessões e não usa credenciais.
+
+- Codex CLI 0.172.0-alpha.2. O JSON Schema gerado por app-server expôs initialize, thread/start, thread/resume, turn/start, turn/interrupt, item/agentMessage/delta, turn/completed e item/commandExecution/requestApproval.
+- Claude Agent SDK 0.3.337. A declaração publicada expôs query, Query.interrupt, supportedModels, canUseTool, abortController, resume e eventos parciais. O pacote foi obtido sem scripts de instalação. Seu código executável não foi carregado.
+- Codex Cloud. A tentativa de consultar a documentação pública retornou HTTP 403 no proxy. A integração permanece pendente, sem endpoints privados ou chamadas autenticadas.
+- Ollama. Sem serviço em loopback nesta instância. Preservamos o adaptador existente e seus testes de transporte.
+
+Reproduza a verificação com o ambiente de desenvolvimento instalado e artefatos obtidos dos fornecedores:
+
+```sh
+codex app-server generate-json-schema --out /caminho/temporario/schema
+node scripts/provider-contracts.mjs codex /caminho/temporario/schema
+node scripts/provider-contracts.mjs claude /caminho/temporario/sdk.d.ts
+```
+
+O estado contract-only confirma presença estrutural. Autenticação, comportamento em tempo de execução, cancelamento efetivo, custos e permissões comerciais ainda exigem validação com uma instalação autorizada.
