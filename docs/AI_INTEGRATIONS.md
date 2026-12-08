@@ -13,3 +13,15 @@ O proxy também retornou 403 nas páginas oficiais de App Server, Claude Code Re
 ## Triagem v6.2
 
 As origens oficiais de Claude Agent SDK, Codex, Gemini CLI, OpenCode, GitHub Copilot CLI e Ollama responderam a consultas Git. As interfaces candidatas são, respectivamente, o Agent SDK, o App Server, o modo programático da CLI, o SDK ou servidor do OpenCode, a interface programática do Copilot e a API local do Ollama. Cada uma ainda precisa de verificação de versão, termos, permissões e contrato. Nenhum adaptador de IA foi habilitado neste incremento. A operação `bridge.probe` confirma apenas a conectividade do Bridge.
+
+## Triagem v6.3
+
+| Candidato | Evidência e limite |
+| --- | --- |
+| Codex local | CLI 0.172.0-alpha.2 presente. `codex app-server --help` confirma a interface experimental e os geradores de schema. A origem oficial foi consultada. Não foi disponibilizada uma conta autorizada para inferência do TalkByte |
+| Claude Code | Agent SDK identificado na origem oficial. CLI ausente no ambiente. Remote Control não foi tratado como API pública de terceiros |
+| Ollama | API local de versão e chat NDJSON implementada em adaptador experimental. Sem serviço ou modelo neste ambiente. O registro de modelos e o site de documentação retornaram 403 |
+| OpenCode | Origem oficial acessível. Servidor e SDK são candidatos. CLI ausente |
+| Gemini CLI | Origem oficial acessível. Modo programático é candidato. CLI ausente |
+
+O teste usa respostas determinísticas e verifica o contrato, não a inferência. Nenhum agente executou modelo real nesta máquina. A operação interativa `agent-local` usa o Ollama do próprio operador quando disponível e mantém conteúdo no terminal. Não está ligada a sessões remotas em produção.

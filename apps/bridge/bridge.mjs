@@ -1,3 +1,5 @@
+import { createOllamaAdapter } from './adapters/ollama.mjs';
+import { createLocalAgentSession } from './adapters/local-session.mjs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -125,13 +127,41 @@ async function connect(once) {
   } while (true);
 }
 
+async function localAgent(model) {
+  if (!process.stdin.isTTY) throw new Error('Use um terminal local para aprovar a operação.');
+  if (!model) throw new Error('Informe um modelo local já instalado.');
+  const adapter = createOllamaAdapter();
+  const status = await adapter.detect();
+  if (!status.available) throw new Error('Ollama local indisponível.');
+  const terminal = createInterface({ input: stdin, output: stderr });
+  const input = async () => {
+    const prompt = await terminal.question('Solicitação de texto local: ');
+    const decision = await terminal.question(`Autorizar agent.text.generate no modelo ${JSON.stringify(model)}? [s/N] `);
+    return { prompt, approved: decision.trim().toLowerCase() === 's' };
+  };
+  const { prompt, approved } = await input().finally(() => terminal.close());
+  if (!approved) return;
+  const session = createLocalAgentSession(adapter, { model, prompt, approved, expiresAt: Date.now() + 60_000 });
+  process.once('SIGINT', session.cancel);
+  try {
+    for await (const event of session.run()) {
+      if (event.type === 'text') process.stdout.write(event.text.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, ''));
+    }
+    process.stdout.write('\n');
+  } finally {
+    process.removeListener('SIGINT', session.cancel);
+  }
+}
+
 try {
   const [, , command, origin, name] = process.argv;
   if (command === 'pair') await pair(origin, name);
   else if (command === 'connect') await connect(origin === '--once');
   else if (command === 'review-status') await reviewStatus();
   else if (command === 'review-session') await reviewSession();
-  else throw new Error('Use pair ORIGEM NOME, connect [--once], review-status ou review-session.');
+  else if (command === 'agent-detect') console.log(JSON.stringify(await createOllamaAdapter().detect()));
+  else if (command === 'agent-local') await localAgent(origin);
+  else throw new Error('Use pair, connect, review-status, review-session, agent-detect ou agent-local.');
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;

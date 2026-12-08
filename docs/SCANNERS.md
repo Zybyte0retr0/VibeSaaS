@@ -11,3 +11,5 @@
 | OWASP Dependency-Check | Análise adicional de composição | Reavaliar ao adicionar ecossistemas com cobertura relevante |
 
 Na v6.2, a tentativa de usar o arquivo oficial de advisories npm do OSV em armazenamento público também recebeu HTTP 403 do proxy. O npm audit continua disponível e é verificado na CI.
+
+A consulta OSV e a alternativa oficial de download do banco npm foram bloqueadas pelo proxy. Gitleaks, Semgrep e npm audit permanecem as verificações aplicadas no ambiente atual.

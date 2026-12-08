@@ -8,3 +8,4 @@
 - Migrações numeradas, pacote privado multiplataforma e cobertura HTTP para colaboração e dispositivos.
 - Sessões de diagnóstico do Bridge com aprovação, histórico SSE, cancelamento e revogação ativa.
 - Feed privado com importação manual de RSS, validação de XML e deduplicação por conta.
+- Adaptador Ollama experimental com detecção, aprovação local de uso único e streaming de texto limitado.
