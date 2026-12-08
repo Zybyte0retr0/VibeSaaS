@@ -5,3 +5,7 @@ A página Feed importa manualmente títulos e links de RSS de uma conta autentic
 Atom e RSS por assinatura automática continuam pendentes. Uma assinatura remota precisa limitar destinos, redirecionamentos, tempo e bytes, com testes contra SSRF e sem resolver entidades XML externas.
 
 X permanece pendente. A documentação oficial da timeline retornou 403 no proxy. Antes de oferecer conexão, confirme OAuth, escopos, limites e custos por fonte oficial. Nenhuma conta ou plano foi conectado.
+
+## Gestão v6.3
+
+Cadastre fontes com nome e categoria. Selecione a fonte ao colar uma atualização RSS. O Feed mantém um histórico privado das últimas importações, oferece busca literal por título ou link, favoritos e páginas de 20 itens. A remoção da fonte preserva publicações já importadas, favoritos e o nome registrado no histórico. Publicações legadas continuam disponíveis sem associação a uma fonte. O servidor continua sem baixar URLs.

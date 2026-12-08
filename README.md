@@ -2,6 +2,8 @@
 
 Fundação do TalkByte para comunicação em canais. Cada cadastro cria um workspace privado com o canal geral. O proprietário pode compartilhar o workspace com convites de uso único e revogar acessos. Os canais entregam novas mensagens em tempo real. A página Dispositivos conecta um Bridge local para pareamento e heartbeat.
 
+Na página Feed, cadastre e categorize fontes, selecione uma fonte ao importar uma atualização e use busca e favoritos. O histórico registra a quantidade de novas publicações por importação.
+
 ## Desenvolvimento
 
 Requer Node.js 24 e npm. Execute a partir da raiz do checkout.

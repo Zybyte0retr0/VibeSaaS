@@ -119,4 +119,24 @@ export const migrations = [
     );
     CREATE INDEX feed_entry_recent ON feed_entry(account_id, imported_at DESC, url);
   `,
+  `
+    CREATE TABLE feed_source (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      account_id uuid NOT NULL REFERENCES account(id) ON DELETE CASCADE,
+      name text NOT NULL,
+      category text NOT NULL DEFAULT '',
+      UNIQUE (account_id, name)
+    );
+    ALTER TABLE feed_entry ADD COLUMN source_id uuid REFERENCES feed_source(id) ON DELETE SET NULL;
+    ALTER TABLE feed_entry ADD COLUMN favorite boolean NOT NULL DEFAULT false;
+    CREATE TABLE feed_import (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      account_id uuid NOT NULL REFERENCES account(id) ON DELETE CASCADE,
+      source_id uuid REFERENCES feed_source(id) ON DELETE SET NULL,
+      source_name text,
+      added integer NOT NULL CHECK (added >= 0),
+      imported_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE INDEX feed_import_recent ON feed_import(account_id, imported_at DESC);
+  `,
 ] as const;

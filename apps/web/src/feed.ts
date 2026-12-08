@@ -53,20 +53,67 @@ export function parseRss(xml: string) {
   return [...entries.values()];
 }
 
-export async function importFeed(db: Database, account: string, entries: FeedEntry[]) {
+export type FeedSource = { id: string; name: string; category: string };
+export type FeedImport = { source_name: string | null; added: number; imported_at: Date };
+export type FeedFilter = { query: string; favorite: boolean; page: number };
+
+export async function createFeedSource(db: Database, account: string, name: string, category: string) {
   const result = await db.query(`
-    INSERT INTO feed_entry (account_id, url, title)
-    SELECT $1, imported.url, imported.title
-    FROM jsonb_to_recordset($2::jsonb) AS imported(url text, title text)
-    ON CONFLICT (account_id, url) DO NOTHING
-  `, [account, JSON.stringify(entries)]);
-  return result.affectedRows ?? 0;
+    INSERT INTO feed_source (account_id, name, category) VALUES ($1, $2, $3)
+    ON CONFLICT (account_id, name) DO NOTHING
+  `, [account, name, category]);
+  return Boolean(result.affectedRows);
 }
 
-export async function listFeed(db: Database, account: string) {
-  const { rows } = await db.query<FeedEntry>(
-    'SELECT url, title FROM feed_entry WHERE account_id = $1 ORDER BY imported_at DESC, url LIMIT 100',
-    [account]
+export async function removeFeedSource(db: Database, account: string, source: string) {
+  const result = await db.query('DELETE FROM feed_source WHERE account_id = $1 AND id = $2', [account, source]);
+  return Boolean(result.affectedRows);
+}
+
+export async function importFeed(db: Database, account: string, entries: FeedEntry[], source: string | null = null) {
+  return db.transaction(async tx => {
+    let name: string | null = null;
+    if (source) {
+      const { rows: [selected] } = await tx.query<{ name: string }>(
+        'SELECT name FROM feed_source WHERE account_id = $1 AND id = $2 FOR SHARE', [account, source]
+      );
+      if (!selected) return null;
+      name = selected.name;
+    }
+    const result = await tx.query(`
+      INSERT INTO feed_entry (account_id, url, title, source_id)
+      SELECT $1, imported.url, imported.title, $3
+      FROM jsonb_to_recordset($2::jsonb) AS imported(url text, title text)
+      ON CONFLICT (account_id, url) DO NOTHING
+    `, [account, JSON.stringify(entries), source]);
+    const added = result.affectedRows ?? 0;
+    await tx.query('INSERT INTO feed_import (account_id, source_id, source_name, added) VALUES ($1, $2, $3, $4)',
+      [account, source, name, added]);
+    return added;
+  });
+}
+
+export async function setFeedFavorite(db: Database, account: string, url: string, favorite: boolean) {
+  const result = await db.query('UPDATE feed_entry SET favorite = $3 WHERE account_id = $1 AND url = $2',
+    [account, url, favorite]);
+  return Boolean(result.affectedRows);
+}
+
+export async function listFeed(db: Database, account: string, filter: FeedFilter) {
+  const { rows } = await db.query<FeedEntry & { favorite: boolean; source_name: string | null }>(`
+    SELECT feed_entry.url, feed_entry.title, feed_entry.favorite, feed_source.name AS source_name
+    FROM feed_entry LEFT JOIN feed_source ON feed_source.id = feed_entry.source_id
+      AND feed_source.account_id = feed_entry.account_id
+    WHERE feed_entry.account_id = $1 AND (NOT $2::boolean OR favorite)
+      AND (strpos(lower(title), lower($3)) > 0 OR strpos(lower(url), lower($3)) > 0 OR $3 = '')
+    ORDER BY imported_at DESC, url LIMIT 21 OFFSET $4
+  `, [account, filter.favorite, filter.query, (filter.page - 1) * 20]);
+  const { rows: sources } = await db.query<FeedSource>(
+    'SELECT id, name, category FROM feed_source WHERE account_id = $1 ORDER BY category, name', [account]
   );
-  return rows;
+  const { rows: history } = await db.query<FeedImport>(`
+    SELECT source_name, added, imported_at FROM feed_import WHERE account_id = $1
+    ORDER BY imported_at DESC, id LIMIT 20
+  `, [account]);
+  return { entries: rows.slice(0, 20), more: rows.length > 20, sources, history };
 }

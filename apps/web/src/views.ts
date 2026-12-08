@@ -1,3 +1,4 @@
+import type { FeedFilter, listFeed } from './feed.ts';
 import type { RemoteSession, RemoteState } from './remote-sessions.ts';
 import type { BridgeRequest } from './bridge-requests.ts';
 import type { Device } from './bridge.ts';
@@ -207,19 +208,52 @@ export function remotePage(access: Access, devices: Device[], sessions: RemoteSe
   </main>`);
 }
 
-export function feedPage(entries: { title: string; url: string }[], status = '') {
+export function feedPage(data: Awaited<ReturnType<typeof listFeed>>, filter: FeedFilter, status = '') {
+  const { entries, sources, history, more } = data;
+  const pageUrl = (page: number) => '/feed?' + new URLSearchParams({
+    q: filter.query, favorites: filter.favorite ? '1' : '0', page: String(page)
+  });
   return page('Feed', `<main class="access-panel">
     ${brand}
     <p><a href="/">Voltar ao workspace</a></p>
     <h1>Feed</h1>
+    <h2>Fontes</h2>
+    <form action="/feed/sources" method="post">
+      <label>Nome<input name="name" maxlength="80" required></label>
+      <label>Categoria<input name="category" maxlength="60"></label>
+      <button>Cadastrar fonte</button>
+    </form>
+    ${sources.length ? `<ul>${sources.map(source => `<li>${escapeHtml(source.name)}
+      ${source.category ? `· ${escapeHtml(source.category)}` : ''}
+      <form action="/feed/remove-source" method="post">
+        <input name="id" type="hidden" value="${source.id}"><button>Remover fonte</button>
+      </form></li>`).join('')}</ul>` : '<p>Nenhuma fonte cadastrada.</p>'}
+    <h2>Importar ou atualizar</h2>
     <form action="/feed" method="post">
+      <label>Fonte<select name="source"><option value="">Sem fonte</option>${sources.map(source =>
+        `<option value="${source.id}">${escapeHtml(source.name)}</option>`).join('')}</select></label>
       <label>XML RSS<textarea name="rss" rows="6" maxlength="20000" required></textarea></label>
       <button>Importar publicações</button>
     </form>
     ${status ? `<p role="status">${escapeHtml(status)}</p>` : ''}
-    <h2>Publicações importadas</h2>
+    <h2>Publicações</h2>
+    <form action="/feed" method="get">
+      <label>Buscar<input name="q" maxlength="120" value="${escapeHtml(filter.query)}"></label>
+      <label><input name="favorites" type="checkbox" value="1" ${filter.favorite ? 'checked' : ''}>Só favoritos</label>
+      <button>Filtrar</button>
+    </form>
     ${entries.length ? `<ul>${entries.map(entry =>
-      `<li><a rel="noreferrer noopener" href="${escapeHtml(entry.url)}">${escapeHtml(entry.title)}</a></li>`
-    ).join('')}</ul>` : '<p>Importe um RSS para começar.</p>'}
+      `<li><a rel="noreferrer noopener" href="${escapeHtml(entry.url)}">${escapeHtml(entry.title)}</a>
+        ${entry.source_name ? `<small>${escapeHtml(entry.source_name)}</small>` : ''}
+        <form action="/feed/favorite" method="post">
+          <input name="url" type="hidden" value="${escapeHtml(entry.url)}">
+          <button name="favorite" value="${entry.favorite ? '0' : '1'}">${entry.favorite ? 'Remover favorito' : 'Favoritar'}</button>
+        </form></li>`
+    ).join('')}</ul>` : '<p>Nenhuma publicação encontrada.</p>'}
+    ${filter.page > 1 ? `<a href="${escapeHtml(pageUrl(filter.page - 1))}">Página anterior</a>` : ''}
+    ${more ? `<a href="${escapeHtml(pageUrl(filter.page + 1))}">Próxima página</a>` : ''}
+    <h2>Histórico de importações</h2>
+    <ul>${history.map(item => `<li>${escapeHtml(item.source_name ?? 'Sem fonte')} ·
+      ${item.added} novas · ${dateFormatter.format(item.imported_at)}</li>`).join('')}</ul>
   </main>`);
 }

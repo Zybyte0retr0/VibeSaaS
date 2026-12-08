@@ -430,3 +430,45 @@ test('Feed RSS valida XML, deduplica publicações e preserva isolamento por con
     await db.close();
   }
 });
+
+test('Feed cadastra, atualiza e remove fontes sem expor dados a outra conta', async () => {
+  const db = await openDatabase();
+  const app = await start(db);
+  try {
+    const first = session(await app.post('/register', account));
+    const second = session(await app.post('/register', { ...account, email: 'isolated@example.test' }));
+    const sourceFields = { name: 'Fonte de teste', category: 'Pesquisa' };
+    assert.equal((await app.post('/feed/sources', sourceFields, first)).status, 303);
+    assert.equal((await app.post('/feed/sources', sourceFields, first)).status, 409);
+    const feed = await (await app.get('/feed', first)).text();
+    const id = feed.match(/<input name="id" type="hidden" value="([\w-]+)"/)?.[1];
+    assert(id);
+    assert.match(feed, /Pesquisa/);
+    assert.doesNotMatch(await (await app.get('/feed', second)).text(), /Fonte de teste/);
+    const items = Array.from({ length: 21 }, (_, index) => `<item><title>Artigo ${index}</title><link>https://example.test/article/${index}</link></item>`);
+    const rss = `<rss><channel>${items.join('')}</channel></rss>`;
+    assert.equal((await app.post('/feed', { rss, source: id }, second)).status, 404);
+    assert.equal((await app.post('/feed/remove-source', { id }, second)).status, 404);
+    assert.match(await (await app.post('/feed', { rss, source: id }, first)).text(), /21 novas publicações/);
+    assert.match(await (await app.post('/feed', { rss, source: id }, first)).text(), /0 novas publicações/);
+    assert.match(await (await app.get('/feed', first)).text(), /Próxima página/);
+    assert.match(await (await app.get('/feed?page=2', first)).text(), /Página anterior/);
+    assert.match(await (await app.get('/feed?q=Artigo%2020', first)).text(), /Artigo 20/);
+    assert.doesNotMatch(await (await app.get('/feed?q=Artigo%2020', first)).text(), /Artigo 12/);
+
+    const fields = { url: 'https://example.test/article/20', favorite: '1' };
+    assert.equal((await app.post('/feed/favorite', fields, second)).status, 404);
+    assert.equal((await app.post('/feed/favorite', fields, first)).status, 303);
+    assert.match(await (await app.get('/feed?favorites=1', first)).text(), /Artigo 20/);
+    assert.doesNotMatch(await (await app.get('/feed?favorites=1', second)).text(), /Artigo 20/);
+    assert.equal((await app.post('/feed/remove-source', { id }, first)).status, 303);
+    assert.equal((await app.post('/feed', { rss, source: id }, first)).status, 404);
+    const retained = await (await app.get('/feed?favorites=1', first)).text();
+    assert.match(retained, /Artigo 20/);
+    assert.match(retained, /Fonte de teste ·/);
+    assert.doesNotMatch(retained, /<option[^>]*>Fonte de teste/);
+  } finally {
+    await app.close();
+    await db.close();
+  }
+});
