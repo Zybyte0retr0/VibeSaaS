@@ -55,7 +55,7 @@ export function parseRss(xml: string) {
 
 export type FeedSource = { id: string; name: string; category: string };
 export type FeedImport = { source_name: string | null; added: number; imported_at: Date };
-export type FeedFilter = { query: string; favorite: boolean; page: number };
+export type FeedFilter = { query: string; category: string; favorite: boolean; page: number };
 
 export async function createFeedSource(db: Database, account: string, name: string, category: string) {
   const result = await db.query(`
@@ -106,8 +106,9 @@ export async function listFeed(db: Database, account: string, filter: FeedFilter
       AND feed_source.account_id = feed_entry.account_id
     WHERE feed_entry.account_id = $1 AND (NOT $2::boolean OR favorite)
       AND (strpos(lower(title), lower($3)) > 0 OR strpos(lower(url), lower($3)) > 0 OR $3 = '')
+      AND ($5 = '' OR feed_source.category = $5)
     ORDER BY imported_at DESC, url LIMIT 21 OFFSET $4
-  `, [account, filter.favorite, filter.query, (filter.page - 1) * 20]);
+  `, [account, filter.favorite, filter.query, (filter.page - 1) * 20, filter.category]);
   const { rows: sources } = await db.query<FeedSource>(
     'SELECT id, name, category FROM feed_source WHERE account_id = $1 ORDER BY category, name', [account]
   );
@@ -116,4 +117,55 @@ export async function listFeed(db: Database, account: string, filter: FeedFilter
     ORDER BY imported_at DESC, id LIMIT 20
   `, [account]);
   return { entries: rows.slice(0, 20), more: rows.length > 20, sources, history };
+}
+
+export function parseAtom(xml: string) {
+  const namespace = 'http://www.w3.org/2005/Atom';
+  const parser = new SaxesParser({ xmlns: true });
+  const entries = new Map<string, FeedEntry>();
+  let depth = 0;
+  let titleDepth = 0;
+  let item: { title: string; url?: string } | undefined;
+
+  parser.on('doctype', () => { throw new InvalidFeed('O feed contém declaração DOCTYPE.'); });
+  parser.on('error', () => { throw new InvalidFeed('XML inválido.'); });
+  parser.on('opentag', tag => {
+    depth++;
+    if (depth > 32) throw new InvalidFeed('O feed excede o limite de níveis XML.');
+    if (depth === 1 && (tag.uri !== namespace || tag.local !== 'feed')) {
+      throw new InvalidFeed('Envie um documento Atom.');
+    }
+    if (tag.uri !== namespace) return;
+    if (depth === 2 && tag.local === 'entry') item = { title: '' };
+    if (!item || depth !== 3) return;
+    if (tag.local === 'title') titleDepth = depth;
+    if (tag.local === 'link' && !item.url && (tag.attributes.rel?.value ?? 'alternate') === 'alternate') {
+      item.url = safeLink(tag.attributes.href?.value ?? '');
+    }
+  });
+  const text = (value: string) => {
+    if (item && titleDepth) item.title += value;
+  };
+  parser.on('text', text);
+  parser.on('cdata', text);
+  parser.on('closetag', () => {
+    if (depth === titleDepth) titleDepth = 0;
+    if (depth === 2 && item) {
+      const title = item.title.trim().slice(0, 240);
+      if (item.url && title && entries.size < 100) entries.set(item.url, { title, url: item.url });
+      item = undefined;
+    }
+    depth--;
+  });
+  parser.write(xml).close();
+  if (!entries.size) throw new InvalidFeed('O Atom não contém publicações com título e link válidos.');
+  return [...entries.values()];
+}
+
+export async function exportFeedFavorites(db: Database, account: string, after: string) {
+  const { rows } = await db.query<FeedEntry>(
+    'SELECT url, title FROM feed_entry WHERE account_id = $1 AND favorite AND url > $2 ORDER BY url LIMIT 100',
+    [account, after]
+  );
+  return { entries: rows, next: rows.length === 100 ? rows[99].url : null };
 }

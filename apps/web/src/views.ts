@@ -211,7 +211,7 @@ export function remotePage(access: Access, devices: Device[], sessions: RemoteSe
 export function feedPage(data: Awaited<ReturnType<typeof listFeed>>, filter: FeedFilter, status = '') {
   const { entries, sources, history, more } = data;
   const pageUrl = (page: number) => '/feed?' + new URLSearchParams({
-    q: filter.query, favorites: filter.favorite ? '1' : '0', page: String(page)
+    q: filter.query, category: filter.category, favorites: filter.favorite ? '1' : '0', page: String(page)
   });
   return page('Feed', `<main class="access-panel">
     ${brand}
@@ -232,12 +232,16 @@ export function feedPage(data: Awaited<ReturnType<typeof listFeed>>, filter: Fee
     <form action="/feed" method="post">
       <label>Fonte<select name="source"><option value="">Sem fonte</option>${sources.map(source =>
         `<option value="${source.id}">${escapeHtml(source.name)}</option>`).join('')}</select></label>
-      <label>XML RSS<textarea name="rss" rows="6" maxlength="20000" required></textarea></label>
+      <label>Formato<select name="format"><option value="rss">RSS</option><option value="atom">Atom</option></select></label>
+      <label>XML do feed<textarea name="rss" rows="6" maxlength="20000" required></textarea></label>
       <button>Importar publicações</button>
     </form>
     ${status ? `<p role="status">${escapeHtml(status)}</p>` : ''}
     <h2>Publicações</h2>
+    <p><a href="/feed/favorites.json">Exportar favoritos em JSON</a></p>
     <form action="/feed" method="get">
+      <label>Categoria<select name="category"><option value="">Todas</option>${[...new Set(sources.map(item => item.category).filter(Boolean))].map(category =>
+        `<option value="${escapeHtml(category)}" ${filter.category === category ? 'selected' : ''}>${escapeHtml(category)}</option>`).join('')}</select></label>
       <label>Buscar<input name="q" maxlength="120" value="${escapeHtml(filter.query)}"></label>
       <label><input name="favorites" type="checkbox" value="1" ${filter.favorite ? 'checked' : ''}>Só favoritos</label>
       <button>Filtrar</button>

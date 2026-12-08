@@ -472,3 +472,29 @@ test('Feed cadastra, atualiza e remove fontes sem expor dados a outra conta', as
     await db.close();
   }
 });
+
+test('Feed Atom importa links alternativos, filtra por categoria e exporta favoritos privados', async () => {
+  const db = await openDatabase();
+  const app = await start(db);
+  try {
+    const owner = session(await app.post('/register', account));
+    const other = session(await app.post('/register', { ...account, email: 'second@example.test' }));
+    assert.equal((await app.post('/feed/sources', { name: 'Fonte Atom', category: 'Engenharia' }, owner)).status, 303);
+    const page = await (await app.get('/feed', owner)).text();
+    const source = page.match(/<input name="id" type="hidden" value="([\w-]+)"/)?.[1];
+    assert(source);
+    const atom = '<a:feed xmlns:a="http://www.w3.org/2005/Atom"><a:entry><a:title>Nota Atom</a:title>' +
+      '<a:link rel="self" href="https://example.test/self"/><a:link href="https://example.test/note"/></a:entry></a:feed>';
+    assert.match(await (await app.post('/feed', { rss: atom, format: 'atom', source }, owner)).text(), /1 novas publicações/);
+    assert.doesNotMatch(await (await app.get('/feed?category=Outra', owner)).text(), /Nota Atom/);
+    assert.match(await (await app.get('/feed?category=Engenharia', owner)).text(), /Nota Atom/);
+    assert.equal((await app.post('/feed/favorite', { url: 'https://example.test/note', favorite: '1' }, owner)).status, 303);
+    const exported = await (await app.get('/feed/favorites.json', owner)).json();
+    assert.deepEqual(exported.entries, [{ title: 'Nota Atom', url: 'https://example.test/note' }]);
+    assert.deepEqual((await (await app.get('/feed/favorites.json', other)).json()).entries, []);
+    assert.equal((await app.post('/feed', { format: 'atom', rss: '<!DOCTYPE feed><feed/>' }, owner)).status, 400);
+  } finally {
+    await app.close();
+    await db.close();
+  }
+});

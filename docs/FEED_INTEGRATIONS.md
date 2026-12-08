@@ -9,3 +9,7 @@ X permanece pendente. A documentação oficial da timeline retornou 403 no proxy
 ## Gestão v6.3
 
 Cadastre fontes com nome e categoria. Selecione a fonte ao colar uma atualização RSS. O Feed mantém um histórico privado das últimas importações, oferece busca literal por título ou link, favoritos e páginas de 20 itens. A remoção da fonte preserva publicações já importadas, favoritos e o nome registrado no histórico. Publicações legadas continuam disponíveis sem associação a uma fonte. O servidor continua sem baixar URLs.
+
+## Gestão v6.4
+
+Selecione RSS ou Atom antes de colar o XML. Atom exige o namespace oficial e importa apenas links alternativos HTTP(S) sem credenciais. A análise preserva os limites de profundidade e entradas e rejeita DOCTYPE. O filtro por categoria usa a fonte associada à publicação. O download de favoritos é JSON privado com até 100 itens por página e fornece um cursor em `next`. A atualização segue manual. X e downloads automáticos não foram habilitados.

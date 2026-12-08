@@ -1,4 +1,4 @@
-import { createFeedSource, importFeed, InvalidFeed, listFeed, parseRss, removeFeedSource, setFeedFavorite } from './feed.ts';
+import { createFeedSource, exportFeedFavorites, importFeed, InvalidFeed, listFeed, parseAtom, parseRss, removeFeedSource, setFeedFavorite } from './feed.ts';
 import { cancelRemoteSession, createRemoteSession, isRemoteAction, listRemoteSessions, remoteDeviceSession, transitionRemoteSession } from './remote-sessions.ts';
 import { streamRemoteSession } from './remote-stream.ts';
 import { cancelBridgeRequest, decideBridgeRequest, listBridgeRequests, nextBridgeRequest, requestBridgeStatus } from './bridge-requests.ts';
@@ -225,19 +225,28 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
       if (path === '/feed' || path.startsWith('/feed/')) {
         const filter = {
           query: (url.searchParams.get('q') ?? '').replaceAll('\0', '').slice(0, 120),
+          category: (url.searchParams.get('category') ?? '').replaceAll('\0', '').slice(0, 60),
           favorite: url.searchParams.get('favorites') === '1',
           page: /^[1-9]\d{0,3}$/.test(url.searchParams.get('page') ?? '') ? Number(url.searchParams.get('page')) : 1
         };
         const showFeed = async (status = '', responseStatus = 200) =>
           html(res, feedPage(await listFeed(db, viewer.id, filter), filter, status), responseStatus);
 
+        if (method === 'GET' && path === '/feed/favorites.json') {
+          const after = (url.searchParams.get('after') ?? '').replaceAll('\0', '').slice(0, 2048);
+          const data = await exportFeedFavorites(db, viewer.id, after);
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8',
+            'Content-Disposition': 'attachment; filename="talkbyte-favoritos.json"' }).end(JSON.stringify(data));
+          return;
+        }
         if (method === 'GET' && path === '/feed') return await showFeed();
         if (method === 'POST' && path === '/feed') {
           const fields = await form(req);
           const source = fields.get('source') || null;
           if (source && !uuid.test(source)) throw new HttpError(404, 'Fonte indisponível.');
           try {
-            const count = await importFeed(db, viewer.id, parseRss(fields.get('rss') ?? ''), source);
+            const parse = fields.get('format') === 'atom' ? parseAtom : parseRss;
+            const count = await importFeed(db, viewer.id, parse(fields.get('rss') ?? ''), source);
             if (count === null) throw new HttpError(404, 'Fonte indisponível.');
             return await showFeed(`${count} novas publicações importadas.`);
           } catch (error) {
