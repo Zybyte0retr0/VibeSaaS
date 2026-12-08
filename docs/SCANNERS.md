@@ -9,3 +9,5 @@
 | OSV Scanner | Dependências resolvidas no lockfile | Aplicável ao lockfile npm. Executado com v2.7.1. Identificou 99 pacotes e recebeu 403 da API OSV. A auditoria npm funcionou |
 | Checkov | Infraestrutura como código | Previsto quando houver recursos gerenciados como código |
 | OWASP Dependency-Check | Análise adicional de composição | Reavaliar ao adicionar ecossistemas com cobertura relevante |
+
+Na v6.2, a tentativa de usar o arquivo oficial de advisories npm do OSV em armazenamento público também recebeu HTTP 403 do proxy. O npm audit continua disponível e é verificado na CI.

@@ -6,3 +6,4 @@
 - Entrega de mensagens por SSE e encerramento de conexões após perda de autorização.
 - Bridge local com código de pareamento, heartbeat e revogação pelo proprietário. Solicitações de atividade com decisão local, prazo e cancelamento.
 - Migrações numeradas, pacote privado multiplataforma e cobertura HTTP para colaboração e dispositivos.
+- Sessões de diagnóstico do Bridge com aprovação, histórico SSE, cancelamento e revogação ativa.

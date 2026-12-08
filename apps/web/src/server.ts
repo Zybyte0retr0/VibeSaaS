@@ -1,3 +1,5 @@
+import { cancelRemoteSession, createRemoteSession, isRemoteAction, listRemoteSessions, remoteDeviceSession, transitionRemoteSession } from './remote-sessions.ts';
+import { streamRemoteSession } from './remote-stream.ts';
 import { cancelBridgeRequest, decideBridgeRequest, listBridgeRequests, nextBridgeRequest, requestBridgeStatus } from './bridge-requests.ts';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -6,7 +8,7 @@ import type { Database } from './database.ts';
 import { heartbeat, listDevices, newPairing, pairDevice, revokeDevice } from './bridge.ts';
 import { openStream, validCursor } from './live.ts';
 import { acceptInvite, createInvite, listCollaboration } from "./collaboration.ts";
-import { accessPage, authPage, devicesPage, workspacePage, type Channel, type Message } from './views.ts';
+import { accessPage, authPage, devicesPage, remotePage, workspacePage, type Channel, type Message } from './views.ts';
 
 const publicDirectory = new URL(
   import.meta.url.endsWith('.ts') ? '../public/' : '../../../../apps/web/public/',
@@ -14,7 +16,8 @@ const publicDirectory = new URL(
 );
 const assets = new Map([
   ['/style.css', ['style.css', 'text/css']],
-  ['/live.js', ['live.js', 'text/javascript']]
+  ['/live.js', ['live.js', 'text/javascript']],
+  ['/remote.js', ['remote.js', 'text/javascript']]
 ]);
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -78,7 +81,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
       const secure = origin.startsWith('https://');
       const bridgeApi = [
         '/api/bridge/v1/pair', '/api/bridge/v1/heartbeat',
-        '/api/bridge/v1/requests/next', '/api/bridge/v1/requests/decide'
+        '/api/bridge/v1/requests/next', '/api/bridge/v1/requests/decide',
+        '/api/bridge/v1/sessions/next', '/api/bridge/v1/sessions/transition'
       ].includes(path);
       if (method === 'POST' && !bridgeApi && req.headers.origin !== origin) {
         throw new HttpError(403, 'Origem do formulário inválida.');
@@ -112,6 +116,26 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
         }
         const credential = req.headers.authorization?.match(/^Bearer ([\w-]{43})$/)?.[1];
         if (!credential || !await heartbeat(db, credential)) throw new HttpError(401, 'Dispositivo indisponível.');
+        if (path === '/api/bridge/v1/sessions/next') {
+          const active = await remoteDeviceSession(db, credential);
+          if (active) res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(active));
+          else res.writeHead(204).end();
+          return;
+        }
+        if (path === '/api/bridge/v1/sessions/transition') {
+          const fields = await form(req);
+          const id = fields.get('id') ?? '';
+          const sequence = fields.get('sequence') ?? '';
+          const action = fields.get('action') ?? '';
+          if (!uuid.test(id) || !/^[12]$/.test(sequence) || !isRemoteAction(action)) {
+            throw new HttpError(400, 'Transição inválida.');
+          }
+          if (!await transitionRemoteSession(db, credential, id, Number(sequence), action)) {
+            throw new HttpError(409, 'Transição indisponível.');
+          }
+          res.writeHead(204).end();
+          return;
+        }
         if (path.endsWith('/next')) {
           const entry = await nextBridgeRequest(db, credential);
           if (!entry) throw new HttpError(401, 'Dispositivo indisponível.');
@@ -212,6 +236,47 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
       const workspaceQuery = selectedWorkspace ? `&workspace=${workspaceId}` : '';
       const accessLocation = `/access?workspace=${workspaceId}`;
       const accountId = viewer.id;
+
+      if (path === '/remote' || path.startsWith('/remote/')) {
+        if (!permits(access.role, 'manage')) throw new HttpError(404, 'Página indisponível.');
+        const location = `/remote?workspace=${workspaceId}`;
+        if (method === 'GET' && path === '/remote') {
+          return html(res, remotePage(access, await listDevices(db, workspaceId, accountId),
+            await listRemoteSessions(db, workspaceId, accountId), url.searchParams.get('session')));
+        }
+        if (method === 'POST' && path === '/remote/start') {
+          const id = (await form(req)).get('id') ?? '';
+          const sessionId = uuid.test(id) && await createRemoteSession(db, workspaceId, accountId, id);
+          if (!sessionId) throw new HttpError(409, 'Dispositivo indisponível ou com sessão ativa.');
+          return redirect(res, `${location}&session=${sessionId}`);
+        }
+        if (method === 'POST' && path === '/remote/cancel') {
+          const id = (await form(req)).get('id') ?? '';
+          if (!uuid.test(id) || !await cancelRemoteSession(db, workspaceId, accountId, id)) {
+            throw new HttpError(404, 'Sessão indisponível.');
+          }
+          return redirect(res, `${location}&session=${id}`);
+        }
+        if (method === 'GET' && path === '/remote/events') {
+          const id = url.searchParams.get('session') ?? '';
+          const cursor = req.headers['last-event-id'] ?? '0';
+          if (!uuid.test(id) || typeof cursor !== 'string' || !/^[0-3]$/.test(cursor)) {
+            throw new HttpError(404, 'Sessão indisponível.');
+          }
+          const current = streams.get(accountId) ?? 0;
+          if (current >= 4) throw new HttpError(429, 'Limite de conexões atingido.');
+          streams.set(accountId, current + 1);
+          res.once('close', () => {
+            const remaining = (streams.get(accountId) ?? 1) - 1;
+            if (remaining) streams.set(accountId, remaining);
+            else streams.delete(accountId);
+          });
+          if (!await streamRemoteSession(db, res, token, workspaceId, id, Number(cursor))) {
+            throw new HttpError(404, 'Sessão indisponível.');
+          }
+          return;
+        }
+      }
 
       if (path === '/devices' || path.startsWith('/devices/')) {
         if (!permits(access.role, 'manage')) throw new HttpError(404, 'Página indisponível.');

@@ -26,3 +26,7 @@ Consulte [Roadmap](ROADMAP.md), [Segurança](../SECURITY.md) e [Protocolo Bridge
 O rascunho existente instala com `npm ci --cache /workspace/.talkbyte-npm` e `npm run build` na raiz do checkout. Use Node.js 24, `npm run start` e a rota `/health`. O banco embarcado dispensa variáveis obrigatórias. O processo atual tem apenas portal SSH. A instalação da skill documental pode ser repetida pelo script em scripts/setup.
 
 Para publicar um snapshot, abra **Settings → Codex Cloud → Environments → VibeSaaS**, revise e salve o rascunho e selecione **Publish**. A publicação e a restauração em uma nova tarefa Cloud continuam pendentes.
+
+## Continuidade v6.2
+
+A tela Remote Control e o Bridge suportam sessões de diagnóstico com aprovação local, recuperação de sessão, eventos ordenados, cancelamento, prazo e revogação durante a operação. O teste HTTP valida concorrência na criação, isolamento, rejeição de transições fora de ordem, replay e fechamento do stream quando o dispositivo é revogado. Os PRs #1 e #2 mantêm a ordem de revisão com CI aprovada. A integração com fornecedores de IA continua pendente de adaptação e validação.

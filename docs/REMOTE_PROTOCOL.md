@@ -31,3 +31,9 @@ A confirmação atesta a resposta do cliente pareado. O diálogo do cliente ofic
 ## Próximo incremento
 
 Separar concessões por operação e desenhar o fluxo de sessão com eventos ordenados, cancelamento e um adaptador autorizado. Expandir o contrato somente depois de verificar a revogação durante uma sessão em andamento.
+
+## Sessão de diagnóstico
+
+A tela Remote Control cria sessões para a operação fixa `bridge.probe`. Somente o proprietário pode iniciar, consultar e cancelar. Cada dispositivo tem no máximo uma sessão ativa, com duração de até cinco minutos. No Bridge pareado, use `node apps/bridge/bridge.mjs review-session` para revisar a operação. Caso haja interrupção entre aprovação e conclusão, execute o mesmo comando para recuperar a sessão em andamento e confirme novamente.
+
+O dispositivo consulta `POST /api/bridge/v1/sessions/next` e informa o ID, a revisão e a ação em `POST /api/bridge/v1/sessions/transition`. As transições são condicionais e registradas com sequência monotônica na mesma operação. O navegador acompanha `GET /remote/events` por SSE, com retomada via `Last-Event-ID`. A página preserva o histórico após recarregar. Revogação e expiração fecham o stream após emitirem o estado final. O diagnóstico confirma a conexão autenticada do Bridge. Ele não inicia processos nem expõe arquivos ou respostas de agentes.

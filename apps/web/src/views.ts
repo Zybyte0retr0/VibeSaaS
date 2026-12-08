@@ -1,3 +1,4 @@
+import type { RemoteSession, RemoteState } from './remote-sessions.ts';
 import type { BridgeRequest } from './bridge-requests.ts';
 import type { Device } from './bridge.ts';
 import { permits, type Access, type Role, type Viewer } from './auth.ts';
@@ -65,7 +66,7 @@ export function workspacePage(viewer: Viewer, access: Access, channels: Channel[
       <nav aria-label="Workspaces">
         ${viewer.access.map(item => `<a href="/?workspace=${item.workspace_id}" ${item.workspace_id === access.workspace_id ? 'aria-current="page"' : ''}>${escapeHtml(item.workspace_name)}</a>`).join('')}
       </nav>
-      ${permits(access.role, 'manage') ? `<a href="/access?workspace=${access.workspace_id}">Gerenciar acesso</a><a href="/devices?workspace=${access.workspace_id}">Dispositivos</a>` : ''}
+      ${permits(access.role, 'manage') ? `<a href="/access?workspace=${access.workspace_id}">Gerenciar acesso</a><a href="/devices?workspace=${access.workspace_id}">Dispositivos</a><a href="/remote?workspace=${access.workspace_id}">Remote Control</a>` : ''}
       <details><summary>Aceitar convite</summary>
         <form method="post" action="/invites/accept">
           <label>Código<input name="code" required maxlength="43" autocomplete="off"></label>
@@ -174,3 +175,33 @@ const requestLabels: Record<BridgeRequest['state'], string> = {
   denied: 'Recusado localmente', cancelled: 'Cancelado',
   expired: 'Expirado', revoked: 'Dispositivo revogado'
 };
+
+const remoteLabels: Record<RemoteState, string> = {
+  pending: 'Aguardando aprovação', running: 'Em andamento', completed: 'Diagnóstico concluído',
+  denied: 'Recusado', cancelled: 'Cancelado', expired: 'Expirado', revoked: 'Dispositivo revogado'
+};
+
+export function remotePage(access: Access, devices: Device[], sessions: RemoteSession[], selected: string | null) {
+  const scope = `?workspace=${access.workspace_id}`;
+  const active = sessions.find(session => session.id === selected);
+  return page('Remote Control', `<main class="access-panel">
+    ${brand}
+    <p><a href="/${scope}">Voltar ao workspace</a></p>
+    <h1>Remote Control</h1>
+    <p>Solicite um diagnóstico de um dispositivo pareado. A operação depende da aprovação no Bridge.</p>
+    <h2>Dispositivos</h2>
+    <ul>${devices.filter(device => !device.revoked_at).map(device => `<li>${escapeHtml(device.name)}
+      <form action="/remote/start${scope}" method="post">
+        <input type="hidden" name="id" value="${device.id}"><button>Solicitar diagnóstico</button>
+      </form></li>`).join('')}</ul>
+    <h2>Histórico</h2>
+    <ul>${sessions.map(session => `<li><a href="/remote${scope}&amp;session=${session.id}">${escapeHtml(session.name)}</a>
+      <span ${active?.id === session.id ? 'id="remote-state"' : ''}>${remoteLabels[session.state]}</span>
+      ${['pending', 'running'].includes(session.state) ? `<form action="/remote/cancel${scope}" method="post">
+        <input type="hidden" name="id" value="${session.id}"><button>Cancelar sessão</button>
+      </form>` : ''}</li>`).join('')}</ul>
+    ${active ? `<section data-remote-events="/remote/events${scope}&amp;session=${active.id}">
+      <h2>Eventos da sessão</h2><p id="remote-connection" role="status"></p><ol aria-live="polite"></ol>
+    </section><script src="/remote.js" defer></script>` : ''}
+  </main>`);
+}

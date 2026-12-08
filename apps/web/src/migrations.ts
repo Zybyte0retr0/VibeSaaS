@@ -86,4 +86,27 @@ export const migrations = [
     );
     CREATE INDEX bridge_request_device ON bridge_request(device_id, created_at DESC);
   `,
+  `
+    CREATE TABLE remote_session (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      device_id uuid NOT NULL REFERENCES device(id) ON DELETE CASCADE,
+      operation text NOT NULL CHECK (operation = 'bridge.probe'),
+      state text NOT NULL DEFAULT 'pending' CHECK (
+        state IN ('pending', 'running', 'completed', 'denied', 'cancelled', 'expired', 'revoked')
+      ),
+      sequence integer NOT NULL DEFAULT 1,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      expires_at timestamptz NOT NULL DEFAULT now() + interval '5 minutes'
+    );
+    CREATE INDEX remote_session_device ON remote_session(device_id, created_at DESC);
+    CREATE UNIQUE INDEX remote_session_one_active ON remote_session(device_id)
+      WHERE state IN ('pending', 'running');
+    CREATE TABLE remote_session_event (
+      session_id uuid NOT NULL REFERENCES remote_session(id) ON DELETE CASCADE,
+      sequence integer NOT NULL,
+      state text NOT NULL,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      PRIMARY KEY (session_id, sequence)
+    );
+  `,
 ] as const;

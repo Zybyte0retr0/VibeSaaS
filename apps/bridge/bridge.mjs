@@ -69,6 +69,41 @@ async function reviewStatus() {
   console.log(decision === 'approved' ? 'Atividade confirmada.' : 'Solicitação recusada.');
 }
 
+async function reviewSession() {
+  const { origin, token } = await readDevice();
+  const headers = { Authorization: `Bearer ${token}` };
+  const next = await request(origin, 'sessions/next', { method: 'POST', headers });
+  if (next.status === 204) {
+    console.log('Nenhuma sessão pendente ou em andamento.');
+    return;
+  }
+  if (next.status !== 200) throw new Error(`Consulta recusada (${next.status}).`);
+  const { id, operation, state, sequence } = await next.json();
+  if (!/^[a-f0-9-]{36}$/.test(id) || operation !== 'bridge.probe' ||
+      !((state === 'pending' && sequence === 1) || (state === 'running' && sequence === 2))) {
+    throw new Error('Sessão não suportada.');
+  }
+  const prompt = createInterface({ input: stdin, output: stderr });
+  const choice = (await prompt.question('Executar diagnóstico de conexão do Bridge? [s/n] ')
+    .finally(() => prompt.close())).trim().toLowerCase();
+  if (choice !== 's' && choice !== 'n') throw new Error('Informe s ou n para tomar uma decisão.');
+
+  async function transition(action, revision) {
+    const response = await request(origin, 'sessions/transition', {
+      method: 'POST', headers, body: new URLSearchParams({ id, action, sequence: String(revision) })
+    });
+    if (response.status !== 204) throw new Error(`Sessão indisponível (${response.status}).`);
+  }
+
+  if (choice === 'n') {
+    if (state === 'pending') await transition('deny', sequence);
+    return;
+  }
+  if (state === 'pending') await transition('approve', sequence);
+  await transition('complete', 2);
+  console.log('Diagnóstico de conexão confirmado.');
+}
+
 async function connect(once) {
   const { origin, token } = await readDevice();
   do {
@@ -95,7 +130,8 @@ try {
   if (command === 'pair') await pair(origin, name);
   else if (command === 'connect') await connect(origin === '--once');
   else if (command === 'review-status') await reviewStatus();
-  else throw new Error('Use pair ORIGEM NOME, connect [--once] ou review-status.');
+  else if (command === 'review-session') await reviewSession();
+  else throw new Error('Use pair ORIGEM NOME, connect [--once], review-status ou review-session.');
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;

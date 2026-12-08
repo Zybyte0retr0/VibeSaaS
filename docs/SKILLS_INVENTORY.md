@@ -29,3 +29,5 @@ Os oito repositórios foram inspecionados no commit registrado. A triagem de REA
 | Agent Security | Apache 2.0. Plugin inclui hooks e scripts. Instalação pendente de revisão das permissões |
 
 Reinstale a skill documental com `bash scripts/setup/install-postgres-skill.sh`. O script baixa o commit fixado, valida a estrutura e instala apenas o diretório revisado. A descoberta pelo agente em uma nova sessão ainda precisa ser confirmada.
+
+Na v6.2, a skill documental Supabase PostgreSQL permanece instalada localmente no commit fixado anterior, sem hooks ou scripts ativos. As demais coleções seguem em avaliação.

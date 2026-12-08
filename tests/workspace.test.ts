@@ -265,6 +265,16 @@ test('Bridge local pareia e confirma ou recusa uma solicitação antes da revoga
     assert.equal((await app.api('/api/bridge/v1/pair', { code: pairCode, name: 'Duplicado' })).status, 404);
     assert.equal((await app.api('/api/bridge/v1/heartbeat', {}, 'Bearer invalid')).status, 401);
     const { rows: [device] } = await db.query<{ id: string }>('SELECT id FROM device');
+    const probe = await app.post('/remote/start' + scope, { id: device.id }, owner);
+    assert.equal(probe.status, 303);
+    assert.equal(await cli(['review-session'], 's\n'), 0);
+    const probePage = await (await app.get(probe.headers.get('location')!, owner)).text();
+    assert.match(probePage, /Diagnóstico concluído/);
+    const cancelledProbe = await app.post('/remote/start' + scope, { id: device.id }, owner);
+    const cancelledId = new URL(cancelledProbe.headers.get('location')!, app.origin).searchParams.get('session');
+    assert(cancelledId);
+    assert.equal((await app.post('/remote/cancel' + scope, { id: cancelledId }, owner)).status, 303);
+    assert.match(await (await app.get(cancelledProbe.headers.get('location')!, owner)).text(), /Cancelado/);
     const statusPath = '/devices/status' + scope;
     const cancelPath = '/devices/cancel-request' + scope;
     const { token } = JSON.parse(await readFile(join(directory, 'device.json'), 'utf8'));
@@ -342,5 +352,55 @@ test('migração registra o esquema legado sem perder o workspace existente', as
     }
   } finally {
     await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('sessão remota ordena eventos e bloqueia replay, concorrência e dispositivo revogado', async () => {
+  const db = await openDatabase();
+  const app = await start(db);
+  try {
+    const owner = session(await app.post('/register', account));
+    const outsider = session(await app.post('/register', { ...account, email: 'external@example.test' }));
+    const home = await (await app.get('/', owner)).text();
+    const workspace = home.match(/\/devices\?workspace=([\w-]+)/)?.[1];
+    assert(workspace);
+    const scope = `?workspace=${workspace}`;
+    const page = await app.post('/devices/pair' + scope, {}, owner);
+    const code = (await page.text()).match(/name="pairing-code" readonly value="([\w-]+)"/)?.[1];
+    assert(code);
+    const pair = await app.api('/api/bridge/v1/pair', { code, name: 'Estação de teste' });
+    assert.equal(pair.status, 201);
+    const { id: device, token } = await pair.json();
+    const authorization = `Bearer ${token}`;
+    const next = () => app.api('/api/bridge/v1/sessions/next', {}, authorization);
+    const transition = (id: string, action: string, sequence: string) =>
+      app.api('/api/bridge/v1/sessions/transition', { id, action, sequence }, authorization);
+    const startRemote = () => app.post('/remote/start' + scope, { id: device }, owner);
+
+    assert.equal((await app.post('/remote/start' + scope, { id: device }, outsider)).status, 404);
+    const starts = await Promise.all([startRemote(), startRemote()]);
+    assert.deepEqual(starts.map(item => item.status).sort(), [303, 409]);
+    const pending = await (await next()).json();
+    const endpoint = `/remote/events${scope}&session=${pending.id}`;
+    assert.equal((await app.get(endpoint, outsider)).status, 404);
+    assert.equal((await transition(pending.id, 'complete', '1')).status, 409);
+    assert.equal((await transition(pending.id, 'shell', '1')).status, 400);
+    assert.equal((await transition(pending.id, 'approve', '1')).status, 204);
+    assert.equal((await transition(pending.id, 'approve', '1')).status, 409);
+    assert.equal((await (await next()).json()).state, 'running');
+
+    const stream = await app.get(endpoint, owner);
+    assert.equal(stream.status, 200);
+    assert.equal((await app.post('/devices/revoke' + scope, { id: device }, owner)).status, 303);
+    assert.equal((await transition(pending.id, 'complete', '2')).status, 401);
+    assert.equal((await next()).status, 401);
+    const events = await stream.text();
+    assert.deepEqual([...events.matchAll(/^id: (\d+)$/gm)].map(match => match[1]), ['1', '2', '3']);
+    assert.match(events, /"state":"revoked"/);
+    assert.doesNotMatch(events, /"state":"completed"/);
+    assert.match(events, /event: closed/);
+  } finally {
+    await app.close();
+    await db.close();
   }
 });
