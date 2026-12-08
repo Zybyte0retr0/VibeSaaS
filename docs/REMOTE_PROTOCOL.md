@@ -16,6 +16,18 @@ node apps/bridge/bridge.mjs connect
 
 O token fica em `~/.talkbyte-bridge/device.json`, com permissões restritivas em sistemas POSIX. Em Windows, use uma pasta protegida pelas ACLs da conta. Para reconectar após revogação, gere um novo código e use outro diretório de configuração ou mantenha o arquivo anterior em local seguro.
 
+## Confirmação local de atividade
+
+Na página Dispositivos, o proprietário pode pedir confirmação de atividade de um Bridge pareado. O pedido tem duração de cinco minutos e pode ser cancelado enquanto estiver pendente. No computador pareado, execute:
+
+```sh
+node apps/bridge/bridge.mjs review-status
+```
+
+O cliente consulta `POST /api/bridge/v1/requests/next` com o token do dispositivo. A resposta inclui o identificador e a operação fixa `bridge.status`. O cliente exige uma resposta explícita antes de enviar, em `POST /api/bridge/v1/requests/decide`, o ID e a decisão `approved` ou `denied`. A página Dispositivos mostra o estado ao recarregar. O servidor rejeita decisões repetidas, expiradas, canceladas ou enviadas com uma credencial de dispositivo revogado.
+
+A confirmação atesta a resposta do cliente pareado. O diálogo do cliente oficial exige interação no terminal, mas o protocolo de token portador não atesta presença física. A operação apenas registra a confirmação ou a recusa. Sessões de agentes e operações externas ainda aguardam implementação.
+
 ## Próximo incremento
 
-Definir escopos de dispositivo e sessão, aprovação local explícita, eventos ordenados de sessão, cancelamento e testes de contrato. O protocolo atual cobre pareamento, identidade, heartbeat e revogação. Ainda não oferece comandos de shell, sessões de agentes ou execução remota.
+Separar concessões por operação e desenhar o fluxo de sessão com eventos ordenados, cancelamento e um adaptador autorizado. Expandir o contrato somente depois de verificar a revogação durante uma sessão em andamento.

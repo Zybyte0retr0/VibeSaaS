@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { once } from 'node:events';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -232,7 +232,7 @@ test('stream mantém a ordem, recupera a partir do cursor e encerra após logout
   }
 });
 
-test('Bridge local pareia, confirma heartbeat e perde acesso após revogação', async () => {
+test('Bridge local pareia e confirma ou recusa uma solicitação antes da revogação', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'talkbyte-bridge-'));
   const db = await openDatabase();
   const app = await start(db);
@@ -265,9 +265,45 @@ test('Bridge local pareia, confirma heartbeat e perde acesso após revogação',
     assert.equal((await app.api('/api/bridge/v1/pair', { code: pairCode, name: 'Duplicado' })).status, 404);
     assert.equal((await app.api('/api/bridge/v1/heartbeat', {}, 'Bearer invalid')).status, 401);
     const { rows: [device] } = await db.query<{ id: string }>('SELECT id FROM device');
+    const statusPath = '/devices/status' + scope;
+    const cancelPath = '/devices/cancel-request' + scope;
+    const { token } = JSON.parse(await readFile(join(directory, 'device.json'), 'utf8'));
+    const authorization = `Bearer ${token}`;
+    const decide = (id: string) => app.api('/api/bridge/v1/requests/decide', { id, decision: 'approved' }, authorization);
+
+    assert.equal((await app.post(statusPath, { id: device.id }, outsider)).status, 404);
+    assert.equal((await app.post(statusPath, { id: device.id }, owner)).status, 303);
+    const next = await app.api('/api/bridge/v1/requests/next', {}, authorization);
+    const approved = await next.json() as { id: string; operation: string };
+    assert.equal(approved.operation, 'bridge.status');
+    assert.match(await (await app.get('/devices' + scope, owner)).text(), /Aguardando aprovação local/);
+    assert.equal(await cli(['review-status'], 's\n'), 0);
+    assert.match(await (await app.get('/devices' + scope, owner)).text(), /Confirmado localmente/);
+    assert.equal((await decide(approved.id)).status, 404);
+
+    assert.equal((await app.post(statusPath, { id: device.id }, owner)).status, 303);
+    assert.equal(await cli(['review-status'], 'n\n'), 0);
+    assert.match(await (await app.get('/devices' + scope, owner)).text(), /Recusado localmente/);
+
+    assert.equal((await app.post(statusPath, { id: device.id }, owner)).status, 303);
+    const pending = await (await app.api('/api/bridge/v1/requests/next', {}, authorization)).json();
+    assert.equal((await app.post(cancelPath, { id: pending.id }, outsider)).status, 404);
+    assert.equal((await app.post(cancelPath, { id: pending.id }, owner)).status, 303);
+    assert.equal((await decide(pending.id)).status, 404);
+
+    assert.equal((await app.post(statusPath, { id: device.id }, owner)).status, 303);
+    const expiring = await (await app.api('/api/bridge/v1/requests/next', {}, authorization)).json();
+    await db.query("UPDATE bridge_request SET expires_at = now() - interval '1 second' WHERE id = $1", [expiring.id]);
+    assert.equal((await decide(expiring.id)).status, 404);
+    assert.equal((await app.api('/api/bridge/v1/requests/next', {}, authorization)).status, 204);
+
+    assert.equal((await app.post(statusPath, { id: device.id }, owner)).status, 303);
+    const revoked = await (await app.api('/api/bridge/v1/requests/next', {}, authorization)).json();
     assert.equal((await app.post('/devices/revoke' + scope, { id: device.id }, outsider)).status, 404);
     assert.equal((await app.post('/devices/revoke' + scope, { id: device.id }, owner)).status, 303);
     assert.equal(await cli(['connect', '--once']), 1);
+    assert.equal((await decide(revoked.id)).status, 401);
+    assert.equal((await app.api('/api/bridge/v1/requests/next', {}, authorization)).status, 401);
   } finally {
     await app.close();
     await db.close();

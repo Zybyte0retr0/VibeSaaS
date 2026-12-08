@@ -4,7 +4,7 @@
 
 A fundação Node.js 24, TypeScript, HTML no servidor e PGlite continua funcional. O cadastro cria um workspace pessoal associado a uma organização. Contas podem participar de outros workspaces por convite. O proprietário gera e revoga convites e membros. Administradores criam canais, membros trocam mensagens e convidados podem ler.
 
-O SSE entrega mensagens do canal por ordem de ID, recupera eventos a partir do cursor e revalida o acesso a cada consulta. Presença, digitação, notificações e contagem de não lidas estão pendentes. O Bridge local usa conexões de saída para pareamento, heartbeat e revogação.
+O SSE entrega mensagens do canal por ordem de ID, recupera eventos a partir do cursor e revalida o acesso a cada consulta. Presença, digitação, notificações e contagem de não lidas estão pendentes. O Bridge local usa conexões de saída para pareamento, heartbeat e revogação. O primeiro fluxo com decisão local registra confirmação ou recusa de atividade e bloqueia solicitações canceladas, expiradas ou de dispositivos revogados.
 
 As migrações numeradas preservam dados existentes. O contrato de persistência permite implementar outro adaptador sem alterar as rotas. PGlite continua sendo o único adaptador validado. Em PostgreSQL convencional, a próxima etapa é testar pool, concorrência de migrações, isolamento no banco, backups e restauração. O SSE usa polling em intervalos de um segundo e precisa de fanout e avaliação de carga para a produção.
 
@@ -15,7 +15,7 @@ Lint, análise de tipos, build e testes HTTP incluem colaboração com três con
 ## Continuidade
 
 - **Verified** — Fundação, código preservado em Git local, autorização de canais, colaboração, entrega por SSE, Bridge inicial, segurança local e continuação de dados.
-- **Blocked** — O GitHub é privado, indica `main` como branch padrão e ainda não anunciou referências. O primeiro push precisa de autorização explícita, e a preparação do PR depende de uma base existente no remoto.
+- **Verified** — Repositório GitHub privado com a fundação em `main`. O incremento de colaboração foi publicado em `collaboration-bridge` e está no [PR #1](https://github.com/Zybyte0retr0/VibeSaaS/pull/1).
 - **Pending** — Sessões remotas e adaptadores, presença, digitação, PWA, feed, integrações externas, scanners complementares e validação de publicação e restauração da configuração Cloud.
 - **Implemented** — Configuração do Private Setup e instruções para reproduzir a instalação de uma skill documental auditada.
 

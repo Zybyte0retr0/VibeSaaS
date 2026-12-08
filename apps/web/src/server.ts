@@ -1,3 +1,4 @@
+import { cancelBridgeRequest, decideBridgeRequest, listBridgeRequests, nextBridgeRequest, requestBridgeStatus } from './bridge-requests.ts';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { createSession, getViewer, hashPassword, hashToken, verifyPassword, permits, roles, type InviteRole } from './auth.ts';
@@ -75,7 +76,10 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
       const path = url.pathname;
       const method = req.method;
       const secure = origin.startsWith('https://');
-      const bridgeApi = path === '/api/bridge/v1/pair' || path === '/api/bridge/v1/heartbeat';
+      const bridgeApi = [
+        '/api/bridge/v1/pair', '/api/bridge/v1/heartbeat',
+        '/api/bridge/v1/requests/next', '/api/bridge/v1/requests/decide'
+      ].includes(path);
       if (method === 'POST' && !bridgeApi && req.headers.origin !== origin) {
         throw new HttpError(403, 'Origem do formulário inválida.');
       }
@@ -108,6 +112,25 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
         }
         const credential = req.headers.authorization?.match(/^Bearer ([\w-]{43})$/)?.[1];
         if (!credential || !await heartbeat(db, credential)) throw new HttpError(401, 'Dispositivo indisponível.');
+        if (path.endsWith('/next')) {
+          const entry = await nextBridgeRequest(db, credential);
+          if (!entry) throw new HttpError(401, 'Dispositivo indisponível.');
+          if (entry.id) {
+            res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(entry));
+            return;
+          }
+        }
+        if (path.endsWith('/decide')) {
+          const fields = await form(req);
+          const id = fields.get('id') ?? '';
+          const decision = fields.get('decision');
+          if (!uuid.test(id) || (decision !== 'approved' && decision !== 'denied')) {
+            throw new HttpError(400, 'Decisão inválida.');
+          }
+          if (!await decideBridgeRequest(db, credential, id, decision)) {
+            throw new HttpError(404, 'Solicitação indisponível.');
+          }
+        }
         res.writeHead(204).end();
         return;
       }
@@ -192,13 +215,21 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
 
       if (path === '/devices' || path.startsWith('/devices/')) {
         if (!permits(access.role, 'manage')) throw new HttpError(404, 'Página indisponível.');
-        if (method === 'GET' && path === '/devices') {
-          return html(res, devicesPage(access, await listDevices(db, workspaceId, accountId)));
-        }
+        const renderDevices = async (code?: string) => html(res, devicesPage(
+          access, await listDevices(db, workspaceId, accountId), await listBridgeRequests(db, workspaceId, accountId), code
+        ), code ? 201 : 200);
+        if (method === 'GET' && path === '/devices') return await renderDevices();
         if (method === 'POST' && path === '/devices/pair') {
           const code = await newPairing(db, workspaceId, accountId);
           if (!code) throw new HttpError(404, 'Workspace indisponível.');
-          return html(res, devicesPage(access, await listDevices(db, workspaceId, accountId), code), 201);
+          return await renderDevices(code);
+        }
+        if (method === 'POST' && (path === '/devices/status' || path === '/devices/cancel-request')) {
+          const id = (await form(req)).get('id') ?? '';
+          if (!uuid.test(id)) throw new HttpError(404, 'Recurso indisponível.');
+          const operation = path.endsWith('/status') ? requestBridgeStatus : cancelBridgeRequest;
+          if (!await operation(db, workspaceId, accountId, id)) throw new HttpError(404, 'Recurso indisponível.');
+          return redirect(res, `/devices?workspace=${workspaceId}`);
         }
         if (method === 'POST' && path === '/devices/revoke') {
           const id = (await form(req)).get('id') ?? '';

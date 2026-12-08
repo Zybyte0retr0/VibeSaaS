@@ -1,3 +1,4 @@
+import type { BridgeRequest } from './bridge-requests.ts';
 import type { Device } from './bridge.ts';
 import { permits, type Access, type Role, type Viewer } from './auth.ts';
 import type { Invite, Member } from './collaboration.ts';
@@ -144,7 +145,7 @@ function revoke(kind: 'invite' | 'member', id: string, query: string) {
   </form>`;
 }
 
-export function devicesPage(access: Access, devices: Device[], code?: string) {
+export function devicesPage(access: Access, devices: Device[], requests: BridgeRequest[], code?: string) {
   const query = `?workspace=${access.workspace_id}`;
   return page('Dispositivos', `<main class="access-panel">
     ${brand}
@@ -155,8 +156,21 @@ export function devicesPage(access: Access, devices: Device[], code?: string) {
       <label>Código de pareamento<input name="pairing-code" readonly value="${code}"></label>` : ''}
     <ul>${devices.map(device => `<li>${escapeHtml(device.name)} ·
       ${device.revoked_at ? 'Revogado' : `Último contato ${dateFormatter.format(device.last_seen_at)}`}
-      ${device.revoked_at ? '' : `<form action="/devices/revoke${query}" method="post">
+      ${device.revoked_at ? '' : `<form action="/devices/status${query}" method="post">
+        <input type="hidden" name="id" value="${device.id}"><button>Solicitar confirmação</button>
+      </form><form action="/devices/revoke${query}" method="post">
         <input type="hidden" name="id" value="${device.id}"><button>Revogar dispositivo</button>
       </form>`}</li>`).join('')}</ul>
+    <h2>Solicitações de confirmação</h2>
+    <ul>${requests.map(request => `<li>${escapeHtml(request.name)} · ${requestLabels[request.state]}
+      ${request.state === 'pending' ? `<form action="/devices/cancel-request${query}" method="post">
+        <input type="hidden" name="id" value="${request.id}"><button>Cancelar solicitação</button>
+      </form>` : ''}</li>`).join('')}</ul>
   </main>`);
 }
+
+const requestLabels: Record<BridgeRequest['state'], string> = {
+  pending: 'Aguardando aprovação local', approved: 'Confirmado localmente',
+  denied: 'Recusado localmente', cancelled: 'Cancelado',
+  expired: 'Expirado', revoked: 'Dispositivo revogado'
+};

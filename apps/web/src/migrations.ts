@@ -73,4 +73,17 @@ export const migrations = [
       );
       CREATE INDEX IF NOT EXISTS device_workspace ON device(workspace_id);
     `,
+  `
+    CREATE TABLE bridge_request (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      device_id uuid NOT NULL REFERENCES device(id) ON DELETE CASCADE,
+      operation text NOT NULL CHECK (operation = 'bridge.status'),
+      state text NOT NULL DEFAULT 'pending'
+        CHECK (state IN ('pending', 'approved', 'denied', 'cancelled')),
+      created_at timestamptz NOT NULL DEFAULT now(),
+      expires_at timestamptz NOT NULL DEFAULT now() + interval '5 minutes',
+      resolved_at timestamptz
+    );
+    CREATE INDEX bridge_request_device ON bridge_request(device_id, created_at DESC);
+  `,
 ] as const;
