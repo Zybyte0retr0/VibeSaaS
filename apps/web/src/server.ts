@@ -301,10 +301,10 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
         }
         if (method === 'POST' && path === '/agent/start') {
           const fields = await form(req);
-          const id = fields.get('device') ?? '';
-          const model = agents.model(id);
+          const [id, model, extra] = (fields.get('selection') ?? '').split('|');
           const prompt = (fields.get('prompt') ?? '').trim();
-          if (!model || !prompt || Buffer.byteLength(prompt) > 4096 ||
+          if (extra !== undefined || !uuid.test(id) || !model || !validLocalModel(model) ||
+              !prompt || Buffer.byteLength(prompt) > 4096 ||
               !(await listDevices(db, workspaceId, accountId)).some(device => device.id === id && !device.revoked_at)) {
             throw new HttpError(400, 'Dispositivo, modelo ou solicitação indisponível.');
           }

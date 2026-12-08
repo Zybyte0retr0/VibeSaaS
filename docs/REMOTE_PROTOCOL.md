@@ -51,3 +51,5 @@ Execute `node apps/bridge/bridge.mjs agent-remote MODELO` em terminal local com 
 Há uma sessão ativa por conta e por dispositivo, com até 128 sessões recentes por processo. Prompts têm até 4 KiB, o adaptador limita a geração a 256 tokens, contexto 2048 e 60 segundos, e o servidor limita texto a 64 KiB e até 512 eventos antes da transição final. A sessão expira após 90 segundos. O prompt é descartado no início ou encerramento. Eventos de resposta ficam em memória por até cinco minutos após o prazo da sessão. Reiniciar o backend perde a fila e o histórico recente. Dados não são gravados no banco ou em logs pela aplicação.
 
 Validação atual usa transporte de teste, sem inferência de modelo. Abortamento do transporte não garante interrupção do processo de inferência do Ollama. Testar essa diferença com modelo autorizado permanece pendente.
+
+A solicitação enviada pelo formulário vincula o dispositivo ao modelo exibido. Se o Bridge trocar o anúncio entre a abertura do formulário e o envio, o servidor recusa a operação. A seleção também é revalidada no momento de enfileirar.

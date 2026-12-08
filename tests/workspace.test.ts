@@ -431,7 +431,15 @@ test('geração remota transmite, cancela e revoga com o adaptador em transporte
 
     for (const mode of ['complete', 'cancel', 'revoke']) {
       assert.equal((await request('next', { model })).status, 204);
-      const start = await app.post('/agent/start' + scope, { device, prompt: 'Texto de teste' }, owner);
+      const selection = `${device}|${model}`;
+      if (mode === 'complete') {
+        assert.match(await (await app.get('/agent' + scope, owner)).text(), /fixture-local/);
+        assert.equal((await request('next', { model: 'fixture-replacement' })).status, 204);
+        const stale = await app.post('/agent/start' + scope, { selection, prompt: 'Texto de teste' }, owner);
+        assert.equal(stale.status, 409);
+        assert.equal((await request('next', { model })).status, 204);
+      }
+      const start = await app.post('/agent/start' + scope, { selection, prompt: 'Texto de teste' }, owner);
       assert.equal(start.status, 303);
       const id = new URL(start.headers.get('location')!, app.origin).searchParams.get('session')!;
       const url = `/agent/events${scope}&session=${id}`;

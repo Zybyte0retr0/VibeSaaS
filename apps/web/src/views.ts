@@ -233,8 +233,8 @@ export function agentPage(location: string, devices: { id: string; name: string;
     <h1>Geração remota</h1>
     <p>Ollama local · geração de texto com aprovação no Bridge</p>
     ${devices.length ? `<form action="/agent/start${scope}" method="post">
-      <label>Dispositivo e modelo<select name="device" required>${devices.map(device =>
-        `<option value="${device.id}">${escapeHtml(device.name)} · ${escapeHtml(device.model)}</option>`).join('')}</select></label>
+      <label>Dispositivo e modelo<select name="selection" required>${devices.map(device =>
+        `<option value="${device.id}|${escapeHtml(device.model)}">${escapeHtml(device.name)} · ${escapeHtml(device.model)}</option>`).join('')}</select></label>
       <label>Solicitação<textarea name="prompt" maxlength="4096" rows="4" required></textarea></label>
       <button>Solicitar aprovação</button>
     </form>` : '<p>Nenhum Bridge anunciou um modelo disponível.</p>'}
