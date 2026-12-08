@@ -1,3 +1,4 @@
+import { agentAuditMigration } from './agent-migration.ts';
 import { interruptAgentJobs } from './agent-sessions.ts';
 import { PGlite } from '@electric-sql/pglite';
 import { migrations } from './migrations.ts';
@@ -18,10 +19,17 @@ export async function migrate(db: Database) {
       version integer PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now()
     )`);
     await tx.exec('LOCK TABLE talkbyte_migration IN EXCLUSIVE MODE');
+    // Earlier previews used slot 6 for agent audit, which the Feed also uses.
+    await tx.query(`
+      UPDATE talkbyte_migration SET version = $1
+      WHERE version = 6 AND to_regclass('public.agent_job') IS NOT NULL
+        AND to_regclass('public.feed_source') IS NULL
+        AND NOT EXISTS (SELECT 1 FROM talkbyte_migration WHERE version = $1)
+    `, [agentAuditMigration.version]);
     const { rows } = await tx.query<{ version: number }>('SELECT version FROM talkbyte_migration');
     const applied = new Set(rows.map(row => row.version));
-    for (const [index, sql] of migrations.entries()) {
-      const version = index + 1;
+    const ordered = [...migrations.map((sql, index) => ({ version: index + 1, sql })), agentAuditMigration];
+    for (const { version, sql } of ordered) {
       if (applied.has(version)) continue;
       await tx.exec(sql);
       await tx.query('INSERT INTO talkbyte_migration (version) VALUES ($1)', [version]);

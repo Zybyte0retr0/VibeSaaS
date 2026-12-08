@@ -5,7 +5,7 @@ const status = panel.querySelector('[role="status"]');
 const labels = new Map([
   ['pending', 'Aguardando aprovação local'], ['running', 'Gerando resposta'],
   ['cancelling', 'Aguardando confirmação de cancelamento'], ['completed', 'Concluída'],
-  ['cancelled', 'Cancelada'], ['denied', 'Recusada'], ['failed', 'Falha na geração'],
+  ['cancelled', 'Cancelada no Bridge. Parada no provedor sem confirmação'], ['denied', 'Recusada'], ['failed', 'Falha na geração'],
   ['interrupted', 'Interrompida. Resultado desconhecido'], ['expired', 'Sessão expirada'], ['revoked', 'Dispositivo revogado']
 ]);
 let cursor = 0;

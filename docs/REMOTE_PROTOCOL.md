@@ -61,3 +61,5 @@ O banco mantém a identidade da sessão, proprietário, workspace, dispositivo, 
 As transições gravam estado e evento na mesma transação. O histórico distingue cancelamento solicitado, transporte abortado e aborto sem confirmação. A confirmação do Bridge cobre o transporte. O Ollama não envia aqui confirmação independente de que o cálculo parou. Revogar grava o estado terminal e invalida a credencial na mesma transação. O Bridge detecta a perda de autorização e aborta o transporte. A credencial invalidada não pode enviar confirmação posterior.
 
 Ao abrir o banco após reinício, sessões ativas viram interrompidas com motivo backend_restarted. O histórico pode ser consultado por cursor, sem repetir inferência. A topologia atual exige um backend por banco. Réplicas PostgreSQL precisam de identidade e lease por instância para recuperação seletiva.
+
+A migração de auditoria usa o identificador 1001 para preservar a migração 6 do Feed. Bancos da primeira revisão do PR, que aplicaram a auditoria no identificador 6 sem o Feed, têm o marcador corrigido durante a abertura. As tabelas e os dados existentes são reaproveitados.

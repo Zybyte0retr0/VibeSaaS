@@ -346,7 +346,7 @@ test('migração registra o esquema legado sem perder o workspace existente', as
       assert.deepEqual((await updated.query('SELECT body FROM message')).rows, [{ body: 'Mensagem antiga' }]);
       assert.deepEqual((await updated.query('SELECT role FROM workspace_access')).rows, [{ role: 'owner' }]);
       assert.equal((await updated.query('SELECT workspace_id FROM organization')).rows.length, 1);
-      assert.equal((await updated.query('SELECT version FROM talkbyte_migration')).rows.length, migrations.length);
+      assert.equal((await updated.query('SELECT version FROM talkbyte_migration')).rows.length, migrations.length + 1);
     } finally {
       await updated.close();
     }
@@ -511,32 +511,6 @@ test('geração remota transmite, cancela e revoga com o adaptador em transporte
   }
 });
 
-test('Feed RSS valida XML, deduplica publicações e preserva isolamento por conta', async () => {
-  const db = await openDatabase();
-  const app = await start(db);
-  try {
-    const first = session(await app.post('/register', account));
-    const second = session(await app.post('/register', { ...account, email: 'external@example.test' }));
-    const rss = `<rss version="2.0"><channel>
-      <item><title><![CDATA[<b>Primeiro item</b>]]></title><link>https://news.example.test/update</link></item>
-      <item><title>Ignorado</title><link>javascript:alert(1)</link></item>
-    </channel></rss>`;
-    assert.equal((await app.get('/feed')).status, 401);
-    assert.equal((await app.post('/feed', { rss }, first, 'https://other.example')).status, 403);
-    assert.match(await (await app.post('/feed', { rss }, first)).text(), /1 novas publicações/);
-    assert.match(await (await app.post('/feed', { rss }, first)).text(), /0 novas publicações/);
-    const listing = await (await app.get('/feed', first)).text();
-    assert.match(listing, /&lt;b&gt;Primeiro item&lt;\/b&gt;/);
-    assert.doesNotMatch(listing, /javascript:|Ignorado|<b>/);
-    assert.doesNotMatch(await (await app.get('/feed', second)).text(), /Primeiro item/);
-    assert.equal((await app.post('/feed', { rss: '<!DOCTYPE rss SYSTEM "file:///example"><rss/>' }, first)).status, 400);
-    assert.equal((await app.post('/feed', { rss: '<rss><channel>' }, first)).status, 400);
-  } finally {
-    await app.close();
-    await db.close();
-  }
-});
-
 test('auditoria sobrevive ao reinício sem retomar a geração ou persistir conteúdo', { timeout: 15000 }, async () => {
   const folder = await mkdtemp(join(tmpdir(), 'talkbyte-agent-restart-'));
   const path = join(folder, 'db');
@@ -573,9 +547,15 @@ test('auditoria sobrevive ao reinício sem retomar a geração ou persistir cont
     const persisted = await db.query('SELECT * FROM agent_job JOIN agent_job_event ON agent_job.id = session_id');
     assert.doesNotMatch(JSON.stringify(persisted.rows), /entrada-efêmera|resposta-efêmera/);
 
+    const { rows: [schema] } = await db.query<{ has_feed: boolean }>(
+      "SELECT to_regclass('public.feed_source') IS NOT NULL AS has_feed"
+    );
+    if (!schema.has_feed) await db.query('UPDATE talkbyte_migration SET version = 6 WHERE version = 1001');
     await app.close();
     await db.close();
     db = await openDatabase(path);
+    assert.deepEqual((await db.query('SELECT version FROM talkbyte_migration WHERE version = 1001')).rows, [{ version: 1001 }]);
+    if (!schema.has_feed) assert.deepEqual((await db.query('SELECT version FROM talkbyte_migration WHERE version = 6')).rows, []);
     app = await start(db);
 
     const timeline = await (await app.get(`/agent/events${scope}&session=${id}`, owner)).text();
@@ -612,5 +592,31 @@ test('auditoria sobrevive ao reinício sem retomar a geração ou persistir cont
     await app.close();
     await db.close();
     await rm(folder, { recursive: true, force: true });
+  }
+});
+
+test('Feed RSS valida XML, deduplica publicações e preserva isolamento por conta', async () => {
+  const db = await openDatabase();
+  const app = await start(db);
+  try {
+    const first = session(await app.post('/register', account));
+    const second = session(await app.post('/register', { ...account, email: 'external@example.test' }));
+    const rss = `<rss version="2.0"><channel>
+      <item><title><![CDATA[<b>Primeiro item</b>]]></title><link>https://news.example.test/update</link></item>
+      <item><title>Ignorado</title><link>javascript:alert(1)</link></item>
+    </channel></rss>`;
+    assert.equal((await app.get('/feed')).status, 401);
+    assert.equal((await app.post('/feed', { rss }, first, 'https://other.example')).status, 403);
+    assert.match(await (await app.post('/feed', { rss }, first)).text(), /1 novas publicações/);
+    assert.match(await (await app.post('/feed', { rss }, first)).text(), /0 novas publicações/);
+    const listing = await (await app.get('/feed', first)).text();
+    assert.match(listing, /&lt;b&gt;Primeiro item&lt;\/b&gt;/);
+    assert.doesNotMatch(listing, /javascript:|Ignorado|<b>/);
+    assert.doesNotMatch(await (await app.get('/feed', second)).text(), /Primeiro item/);
+    assert.equal((await app.post('/feed', { rss: '<!DOCTYPE rss SYSTEM "file:///example"><rss/>' }, first)).status, 400);
+    assert.equal((await app.post('/feed', { rss: '<rss><channel>' }, first)).status, 400);
+  } finally {
+    await app.close();
+    await db.close();
   }
 });
