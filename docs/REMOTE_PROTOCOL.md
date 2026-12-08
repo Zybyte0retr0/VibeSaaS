@@ -41,3 +41,13 @@ O dispositivo consulta `POST /api/bridge/v1/sessions/next` e informa o ID, a rev
 ## Adaptador experimental local
 
 `node apps/bridge/bridge.mjs agent-detect` consulta a versão do Ollama em loopback. `node apps/bridge/bridge.mjs agent-local MODELO` requer terminal interativo e confirmação para uma execução de `agent.text.generate`. A concessão é local, de uso único e expira. O adaptador envia apenas texto ao endpoint fixo, limita saída e tempo, rejeita respostas que invoquem ferramentas e pode abortar o transporte. O Bridge não inicia processos nem transmite respostas dessa operação para a web. A parada efetiva da inferência no servidor Ollama e a revogação remota de uma geração real ainda precisam ser medidas.
+
+## Geração remota experimental v6.4
+
+Execute `node apps/bridge/bridge.mjs agent-remote MODELO` em terminal local com um modelo que já apareça no Ollama em loopback. O Bridge anuncia um modelo por vez. No navegador, o proprietário abre Geração remota, seleciona o dispositivo e escreve uma solicitação. A operação fixa `agent.text.generate` usa aprovação interativa e concessão local de uso único. O cliente apresenta dispositivo, sessão, modelo, texto, prazo e limites antes de confirmar. A aprovação não atesta presença física.
+
+`POST /api/bridge/v1/agent/next` anuncia disponibilidade por dez segundos e consulta a fila. `state` acompanha cancelamento, expiração ou perda de autorização a cada 250 ms, com timeout de rede de um segundo. `event` recebe aprovações, resultados e texto ordenado. O SSE retoma a partir de `Last-Event-ID`. Cancelamento em andamento exige confirmação do Bridge após abortar o transporte. Um dispositivo revogado perde acesso imediatamente no backend. O Bridge interrompe o transporte após detectar o bloqueio.
+
+Há uma sessão ativa por conta e por dispositivo, com até 128 sessões recentes por processo. Prompts têm até 4 KiB, o adaptador limita a geração a 256 tokens, contexto 2048 e 60 segundos, e o servidor limita texto a 64 KiB e até 512 eventos antes da transição final. A sessão expira após 90 segundos. O prompt é descartado no início ou encerramento. Eventos de resposta ficam em memória por até cinco minutos após o prazo da sessão. Reiniciar o backend perde a fila e o histórico recente. Dados não são gravados no banco ou em logs pela aplicação.
+
+Validação atual usa transporte de teste, sem inferência de modelo. Abortamento do transporte não garante interrupção do processo de inferência do Ollama. Testar essa diferença com modelo autorizado permanece pendente.

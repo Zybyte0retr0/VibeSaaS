@@ -61,6 +61,16 @@ export function createOllamaAdapter({ transport = fetch } = {}) {
       }
     },
 
+    async models() {
+      const response = await call('/api/tags', { signal: AbortSignal.timeout(2000) });
+      let json = '';
+      for await (const line of readLines(response)) json += line;
+      const { models } = JSON.parse(json);
+      if (!Array.isArray(models)) return [];
+      return models.filter(item => typeof item?.name === 'string' && !item.remote_model && !item.remote_host &&
+        /^[\w./:-]{1,100}$/.test(item.name) && !item.name.toLowerCase().endsWith('-cloud')).map(item => item.name);
+    },
+
     async *streamText({ model, prompt, signal }) {
       if (!/^[\w./:-]{1,100}$/.test(model) || model.endsWith('-cloud') ||
           !prompt.trim() || Buffer.byteLength(prompt) > 4096) throw new Error('Modelo ou solicitação inválida.');

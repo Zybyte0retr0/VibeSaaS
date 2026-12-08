@@ -9,3 +9,5 @@
 - Sessões de diagnóstico do Bridge com aprovação, histórico SSE, cancelamento e revogação ativa.
 - Feed privado com importação manual de RSS, validação de XML e deduplicação por conta.
 - Adaptador Ollama experimental com detecção, aprovação local de uso único e streaming de texto limitado.
+- Geração remota experimental com aprovação local, resposta via SSE e aborto do transporte após cancelamento ou revogação.
+- Execução da suíte a partir dos fontes TypeScript da branch corrente, sem descobrir arquivos residuais em dist.

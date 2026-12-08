@@ -189,6 +189,7 @@ export function remotePage(access: Access, devices: Device[], sessions: RemoteSe
     ${brand}
     <p><a href="/${scope}">Voltar ao workspace</a></p>
     <h1>Remote Control</h1>
+    <p><a href="/agent${scope}">Geração remota com Ollama</a></p>
     <p>Solicite um diagnóstico de um dispositivo pareado. A operação depende da aprovação no Bridge.</p>
     <h2>Dispositivos</h2>
     <ul>${devices.filter(device => !device.revoked_at).map(device => `<li>${escapeHtml(device.name)}
@@ -221,5 +222,27 @@ export function feedPage(entries: { title: string; url: string }[], status = '')
     ${entries.length ? `<ul>${entries.map(entry =>
       `<li><a rel="noreferrer noopener" href="${escapeHtml(entry.url)}">${escapeHtml(entry.title)}</a></li>`
     ).join('')}</ul>` : '<p>Importe um RSS para começar.</p>'}
+  </main>`);
+}
+
+export function agentPage(location: string, devices: { id: string; name: string; model: string }[], session?: string) {
+  const scope = location.slice('/agent'.length);
+  return page('Geração remota', `<main class="access-panel">
+    ${brand}
+    <p><a href="/remote${scope}">Voltar ao Remote Control</a></p>
+    <h1>Geração remota</h1>
+    <p>Ollama local · geração de texto com aprovação no Bridge</p>
+    ${devices.length ? `<form action="/agent/start${scope}" method="post">
+      <label>Dispositivo e modelo<select name="device" required>${devices.map(device =>
+        `<option value="${device.id}">${escapeHtml(device.name)} · ${escapeHtml(device.model)}</option>`).join('')}</select></label>
+      <label>Solicitação<textarea name="prompt" maxlength="4096" rows="4" required></textarea></label>
+      <button>Solicitar aprovação</button>
+    </form>` : '<p>Nenhum Bridge anunciou um modelo disponível.</p>'}
+    ${session ? `<section data-agent-events="/agent/events${scope}&amp;session=${session}">
+      <h2>Resposta</h2><p role="status"></p><pre class="agent-output"></pre>
+      <form action="/agent/cancel${scope}" method="post">
+        <input type="hidden" name="id" value="${session}"><button>Cancelar</button>
+      </form>
+    </section><script src="/agent.js" defer></script>` : ''}
   </main>`);
 }

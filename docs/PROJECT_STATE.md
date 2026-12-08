@@ -36,3 +36,7 @@ O Feed v6.2 importa RSS colado no navegador como fonte privada por conta, dedupl
 ## Continuidade v6.3
 
 Os PRs #1 a #4 permanecem em rascunho e passaram na CI. O próximo incremento contém um adaptador experimental Ollama com detecção, concessão local de texto, NDJSON e abortamento do transporte. Os testes usam respostas controladas. Codex local está instalado, porém sem inferência autorizada para o TalkByte. Ollama está indisponível nesta máquina. Execução de um modelo, integração remota de IA e cancelamento do processo de inferência seguem pendentes.
+
+## Continuidade v6.4
+
+O incremento Remote AI parte do PR #5. O PR #6 continua um ramo independente. A geração remota experimental vincula navegador, backend, Bridge e adaptador Ollama com aprovação local, envio de eventos, SSE, cancelamento confirmado no transporte e revogação durante streaming. O teste usa respostas controladas e mede a interrupção do transporte. Não houve inferência real nesta instância. O estado de geração é volátil por desenho. O próximo teste requer um Ollama autorizado com modelo instalado e medição da interrupção no servidor de inferência.

@@ -12,7 +12,7 @@
     "build": "tsc",
     "typecheck": "tsc --noEmit",
     "lint": "eslint apps tests",
-    "test": "npm run build && node --test dist/tests/*.test.js"
+    "test": "npm run build && node --experimental-transform-types --test tests/*.test.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "0.6.2",

@@ -1,3 +1,4 @@
+import { executeRemoteAgent } from './adapters/remote-agent.mjs';
 import { createOllamaAdapter } from './adapters/ollama.mjs';
 import { createLocalAgentSession } from './adapters/local-session.mjs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -153,6 +154,43 @@ async function localAgent(model) {
   }
 }
 
+async function remoteAgent(model) {
+  if (!stdin.isTTY) throw new Error('Use um terminal interativo para habilitar o Bridge remoto.');
+  const adapter = createOllamaAdapter();
+  if (!(await adapter.models()).includes(model)) throw new Error('O modelo deve estar instalado localmente.');
+  const { origin, token } = await readDevice();
+  const terminal = createInterface({ input: stdin, output: stderr });
+  const submit = (endpoint, fields) => fetch(new URL('/api/bridge/v1/agent/' + endpoint, trustedOrigin(origin)), {
+    method: 'POST', headers: { Authorization: `Bearer ${token}` },
+    body: new URLSearchParams(fields), redirect: 'error', signal: AbortSignal.timeout(1000)
+  });
+  try {
+    const deadline = Date.now() + 60_000;
+    while (Date.now() < deadline) {
+      const result = await executeRemoteAgent({
+        request: submit, adapter, model,
+        approve: async job => {
+          const remaining = job.expiresAt - Date.now();
+          if (remaining <= 0) return false;
+          const label = JSON.stringify({ sessão: job.id, dispositivo: job.device, modelo: model, expira: new Date(job.expiresAt).toISOString() });
+          const reply = await terminal.question(`TalkByte · Ollama · agent.text.generate · ${label}\n` +
+            `Texto enviado ao modelo: ${JSON.stringify(job.prompt)}\n` +
+            'Até 256 tokens, contexto 2048 e 60 segundos, somente texto. Compartilhar resposta com o solicitante? [s/N] ',
+            { signal: AbortSignal.timeout(remaining) }).catch(() => '');
+          return reply.trim().toLowerCase() === 's';
+        }
+      });
+      if (result !== 'idle') {
+        console.log(`Sessão encerrada: ${result}.`);
+        return;
+      }
+      await setTimeout(500);
+    }
+  } finally {
+    terminal.close();
+  }
+}
+
 try {
   const [, , command, origin, name] = process.argv;
   if (command === 'pair') await pair(origin, name);
@@ -161,7 +199,8 @@ try {
   else if (command === 'review-session') await reviewSession();
   else if (command === 'agent-detect') console.log(JSON.stringify(await createOllamaAdapter().detect()));
   else if (command === 'agent-local') await localAgent(origin);
-  else throw new Error('Use pair, connect, review-status, review-session, agent-detect ou agent-local.');
+  else if (command === 'agent-remote') await remoteAgent(origin);
+  else throw new Error('Use pair, connect, review-status, review-session, agent-detect, agent-local ou agent-remote.');
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;

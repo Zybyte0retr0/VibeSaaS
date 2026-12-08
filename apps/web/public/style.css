@@ -108,3 +108,5 @@ select { font: inherit; background: var(--carbon); color: var(--white); border: 
 .conversation:has(.error) { grid-template-rows: auto auto auto 1fr auto; }
 .conversation:not(:has(.live-status:not(:empty))) { grid-template-rows: auto 1fr auto; }
 .conversation:has(.error):not(:has(.live-status:not(:empty))) { grid-template-rows: auto auto 1fr auto; }
+
+.agent-output { white-space: pre-wrap; overflow-wrap: anywhere; }

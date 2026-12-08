@@ -31,3 +31,5 @@ Na tela Remote Control, o proprietário pode solicitar um diagnóstico de conex�
 O Feed importa títulos e links de um RSS colado no formulário. As entradas são privadas por conta.
 
 O Bridge permite consultar a disponibilidade de Ollama com `node apps/bridge/bridge.mjs agent-detect`. A execução experimental `agent-local MODELO` exige um modelo previamente disponível e aprovação interativa no dispositivo.
+
+A geração remota experimental exige um dispositivo pareado com Ollama em loopback e um modelo já instalado. Execute `node apps/bridge/bridge.mjs agent-remote MODELO` no dispositivo e abra **Remote Control → Geração remota com Ollama**. A aprovação ocorre no terminal local.

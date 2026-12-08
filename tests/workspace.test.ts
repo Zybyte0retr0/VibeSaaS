@@ -430,3 +430,101 @@ test('Feed RSS valida XML, deduplica publicações e preserva isolamento por con
     await db.close();
   }
 });
+
+test('geração remota transmite, cancela e revoga com o adaptador em transporte de teste', { timeout: 15000 }, async t => {
+  const { pathToFileURL } = await import('node:url');
+  const module = (name: string) => pathToFileURL(join(process.cwd(), 'apps/bridge/adapters', name)).href;
+  const { executeRemoteAgent } = await import(module('remote-agent.mjs'));
+  const { createOllamaAdapter } = await import(module('ollama.mjs'));
+  const db = await openDatabase();
+  const app = await start(db);
+  try {
+    const owner = session(await app.post('/register', account));
+    const other = session(await app.post('/register', { ...account, email: 'independent@example.test' }));
+    const home = await (await app.get('/', owner)).text();
+    const workspace = home.match(/\/devices\?workspace=([\w-]+)/)?.[1];
+    assert(workspace);
+    const scope = `?workspace=${workspace}`;
+    const page = await app.post('/devices/pair' + scope, {}, owner);
+    const code = (await page.text()).match(/name="pairing-code" readonly value="([\w-]+)"/)?.[1];
+    assert(code);
+    const pairing = await app.api('/api/bridge/v1/pair', { code, name: 'Estação de teste' });
+    assert.equal(pairing.status, 201);
+    const { id: device, token } = await pairing.json();
+    const model = 'fixture-local';
+    const request = (endpoint: string, fields: Record<string, string>) =>
+      app.api('/api/bridge/v1/agent/' + endpoint, fields, `Bearer ${token}`);
+
+    for (const mode of ['complete', 'cancel', 'revoke']) {
+      assert.equal((await request('next', { model })).status, 204);
+      const start = await app.post('/agent/start' + scope, { device, prompt: 'Texto de teste' }, owner);
+      assert.equal(start.status, 303);
+      const id = new URL(start.headers.get('location')!, app.origin).searchParams.get('session')!;
+      const url = `/agent/events${scope}&session=${id}`;
+      assert.equal((await app.get(url, other)).status, 404);
+      const sse = await app.get(url, owner);
+      assert.equal(sse.status, 200);
+      let abortedAt: number | undefined;
+      let opened = false;
+      const adapter = createOllamaAdapter({
+        transport: async (url: URL, options: RequestInit) => {
+          assert.equal(url.pathname, '/api/chat');
+          opened = true;
+          return new Response(new ReadableStream({
+            start(controller) {
+              options.signal?.addEventListener('abort', () => {
+                abortedAt = performance.now();
+                if (mode !== 'complete') controller.error(options.signal?.reason);
+              }, { once: true });
+              controller.enqueue(Buffer.from('{"message":{"content":"resposta parcial"}}\n'));
+              if (mode === 'complete') {
+                controller.enqueue(Buffer.from('{"done":true}\n'));
+                controller.close();
+              }
+            }
+          }));
+        }
+      });
+      const worker = executeRemoteAgent({ request, adapter, model, approve: (job: { prompt: string }) => {
+        assert.equal(job.prompt, 'Texto de teste');
+        return true;
+      } });
+      const reader = sse.body!.getReader();
+      let events = '';
+      const read = async () => {
+        const next = await reader.read();
+        if (!next.done) events += Buffer.from(next.value).toString();
+        return next.done;
+      };
+      while (!events.includes('resposta parcial')) assert.equal(await read(), false);
+      assert(opened);
+      if (mode !== 'complete') {
+        const before = performance.now();
+        const action = mode === 'cancel'
+          ? await app.post('/agent/cancel' + scope, { id }, owner)
+          : await app.post('/devices/revoke' + scope, { id: device }, owner);
+        assert.equal(action.status, 303);
+        assert.equal(await worker, mode === 'cancel' ? 'cancelled' : 'unavailable');
+        assert(abortedAt !== undefined);
+        t.diagnostic(`${mode}: abortamento observado em ${Math.round(abortedAt - before)} ms`);
+      } else {
+        assert.equal(await worker, 'completed');
+      }
+      while (!await read()) { /* drain until the terminal SSE event */ }
+      assert.match(events, new RegExp(mode === 'complete' ? 'completed' : mode === 'cancel' ? 'cancelled' : 'revoked'));
+      assert.match(events, /event: closed/);
+      assert.equal((await request('event', { id, action: 'text', sequence: '999', text: 'posterior' })).status,
+        mode === 'revoke' ? 401 : 409);
+      if (mode === 'revoke') assert.equal((await request('next', { model })).status, 401);
+      else {
+        const replay = await fetch(app.origin + url, { headers: { Cookie: owner, 'Last-Event-ID': '3' } });
+        const replayed = await replay.text();
+        assert.doesNotMatch(replayed, /resposta parcial/);
+        assert.match(replayed, /event: closed/);
+      }
+    }
+  } finally {
+    await app.close();
+    await db.close();
+  }
+});

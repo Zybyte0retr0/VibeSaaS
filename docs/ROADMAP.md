@@ -7,3 +7,5 @@
 5. **Pending** — Feed RSS inicial, OAuth do X quando viável, PWA, comunicação complementar, produtividade e preparação comercial.
 
 6. **Experimental** — Contrato Ollama para geração de texto local. Validar um modelo real, vincular a autorização por sessão remota e medir cancelamento efetivo antes de habilitar execução remota de IA.
+
+7. **Experimental** — Fluxo web até o Bridge para geração remota de texto. Validado com transporte controlado. **Pending** — Medir cancelamento real no servidor Ollama e validar um modelo local autorizado.

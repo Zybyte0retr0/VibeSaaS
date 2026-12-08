@@ -1,0 +1,73 @@
+import { setTimeout as wait } from 'node:timers/promises';
+import { createLocalAgentSession } from './local-session.mjs';
+
+export async function executeRemoteAgent({ request, adapter, approve, model }) {
+  const next = await request('next', { model });
+  if (next.status === 204) return 'idle';
+  if (next.status !== 200) throw new Error('Consulta ao Bridge recusada.');
+  const job = await next.json();
+  if (job.version !== 1 || job.operation !== 'agent.text.generate' || job.model !== model ||
+      typeof job.device !== 'string' || !/^[\da-f-]{36}$/i.test(job.id) || !Number.isFinite(job.expiresAt) ||
+      typeof job.prompt !== 'string' || !job.prompt.trim() || Buffer.byteLength(job.prompt) > 4096) {
+    throw new Error('Operação do Bridge inválida.');
+  }
+  const event = (action, extra = {}) => request('event', { id: job.id, action, ...extra });
+  if (!await approve(job)) {
+    await event('deny');
+    return 'denied';
+  }
+  const local = createLocalAgentSession(adapter, { ...job, approved: true });
+  if ((await event('approve')).status !== 204) throw new Error('Concessão recusada.');
+  const stop = new AbortController();
+  let reason;
+  const check = async () => {
+    const response = await request('state', { id: job.id });
+    if (response.status !== 200) return 'unavailable';
+    const { state } = await response.json();
+    return state;
+  };
+  const monitor = (async () => {
+    try {
+      while (!stop.signal.aborted) {
+        const state = await check();
+        if (state !== 'running') {
+          reason = state;
+          local.revoke();
+          return;
+        }
+        await wait(250, undefined, { signal: stop.signal });
+      }
+    } catch {
+      if (!stop.signal.aborted) {
+        reason = 'unavailable';
+        local.revoke();
+      }
+    }
+  })();
+
+  let sequence = 2;
+  try {
+    for await (const item of local.run()) {
+      if (item.type !== 'text') continue;
+      for (const chunk of item.text.match(/[\s\S]{1,900}/gu) ?? []) {
+        if (reason || (await event('text', { sequence: String(++sequence), text: chunk })).status !== 204) {
+          throw new Error('O servidor recusou o evento.');
+        }
+      }
+    }
+    if (!reason && (await event('completed')).status === 204) return 'completed';
+    throw new Error('Conclusão recusada.');
+  } catch {
+    const state = await check().catch(() => reason);
+    if (state === 'cancelling') {
+      const ack = await event('cancelled').catch(() => undefined);
+      return ack?.status === 204 ? 'cancelled' : 'unavailable';
+    }
+    if (state === 'running') await event('failed').catch(() => {});
+    return state === 'running' ? 'failed' : (state ?? 'unavailable');
+  } finally {
+    local.cancel();
+    stop.abort();
+    await monitor;
+  }
+}

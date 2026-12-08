@@ -5,3 +5,5 @@ Leia docs/PROJECT_STATE.md e docs/ROADMAP.md antes de alterar funcionalidades. U
 Para alterações do Bridge, consulte docs/REMOTE_PROTOCOL.md e execute os testes HTTP de sessão e revogação.
 
 Ao verificar adaptadores, diferencie testes de contrato do uso de um modelo real autorizado. Preserve a configuração e as credenciais do agente hospedeiro.
+
+Os testes executam os arquivos TypeScript da branch atual. Artefatos antigos em dist ficam fora da descoberta da suíte.

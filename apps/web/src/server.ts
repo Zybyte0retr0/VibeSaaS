@@ -1,3 +1,4 @@
+import { AgentSessions, streamAgentSession, validLocalModel } from './agent-sessions.ts';
 import { importFeed, InvalidFeed, listFeed, parseRss } from './feed.ts';
 import { cancelRemoteSession, createRemoteSession, isRemoteAction, listRemoteSessions, remoteDeviceSession, transitionRemoteSession } from './remote-sessions.ts';
 import { streamRemoteSession } from './remote-stream.ts';
@@ -6,10 +7,10 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { readFile } from 'node:fs/promises';
 import { createSession, getViewer, hashPassword, hashToken, verifyPassword, permits, roles, type InviteRole } from './auth.ts';
 import type { Database } from './database.ts';
-import { heartbeat, listDevices, newPairing, pairDevice, revokeDevice } from './bridge.ts';
+import { getBridgeIdentity, heartbeat, listDevices, newPairing, pairDevice, revokeDevice } from './bridge.ts';
 import { openStream, validCursor } from './live.ts';
 import { acceptInvite, createInvite, listCollaboration } from "./collaboration.ts";
-import { accessPage, authPage, devicesPage, feedPage, remotePage, workspacePage, type Channel, type Message } from './views.ts';
+import { agentPage, accessPage, authPage, devicesPage, feedPage, remotePage, workspacePage, type Channel, type Message } from './views.ts';
 
 const publicDirectory = new URL(
   import.meta.url.endsWith('.ts') ? '../public/' : '../../../../apps/web/public/',
@@ -18,6 +19,7 @@ const publicDirectory = new URL(
 const assets = new Map([
   ['/style.css', ['style.css', 'text/css']],
   ['/live.js', ['live.js', 'text/javascript']],
+  ['/agent.js', ['agent.js', 'text/javascript']],
   ['/remote.js', ['remote.js', 'text/javascript']]
 ]);
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -57,6 +59,7 @@ function isUniqueViolation(error: unknown) {
 }
 
 export function createTalkByteServer(db: Database, publicOrigin?: string) {
+  const agents = new AgentSessions();
   const streams = new Map<string, number>();
   const attempts = new Map<string, { count: number; until: number }>();
   function limitAuth(ip: string) {
@@ -69,7 +72,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
   }
 
   const dummyPassword = hashPassword('dummy-password-for-timing');
-  return createServer(async (req, res) => {
+  const server = createServer(async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
@@ -85,7 +88,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
         '/api/bridge/v1/requests/next', '/api/bridge/v1/requests/decide',
         '/api/bridge/v1/sessions/next', '/api/bridge/v1/sessions/transition'
       ].includes(path);
-      if (method === 'POST' && !bridgeApi && req.headers.origin !== origin) {
+      const agentApi = ['/api/bridge/v1/agent/next', '/api/bridge/v1/agent/state', '/api/bridge/v1/agent/event'].includes(path);
+      if (method === 'POST' && !bridgeApi && !agentApi && req.headers.origin !== origin) {
         throw new HttpError(403, 'Origem do formulário inválida.');
       }
       const asset = assets.get(path);
@@ -98,6 +102,36 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
       if (method === 'GET' && path === '/health') {
         await db.query('SELECT 1');
         res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"status":"ok"}');
+        return;
+      }
+
+      if (method === 'POST' && agentApi) {
+        const fields = await form(req);
+        const credential = req.headers.authorization?.match(/^Bearer ([\w-]{43})$/)?.[1];
+        const device = credential && await getBridgeIdentity(db, credential);
+        if (!device) throw new HttpError(401, 'Dispositivo indisponível.');
+        if (path.endsWith('/next')) {
+          const model = fields.get('model') ?? '';
+          if (!validLocalModel(model)) throw new HttpError(400, 'Modelo inválido.');
+          if (!agents.advertise(device.id, model)) throw new HttpError(429, 'Limite de dispositivos atingido.');
+          const job = agents.next(device.id, model);
+          if (!job) res.writeHead(204).end();
+          else res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(job));
+          return;
+        }
+        const id = fields.get('id') ?? '';
+        const state = uuid.test(id) && agents.state(id, device.id);
+        if (!state) throw new HttpError(404, 'Sessão indisponível.');
+        if (path.endsWith('/state')) {
+          res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ state }));
+        } else {
+          const action = fields.get('action') ?? '';
+          const sequence = Number(fields.get('sequence'));
+          if (!agents.apply(id, device.id, action, sequence, fields.get('text') ?? '')) {
+            throw new HttpError(409, 'Evento recusado.');
+          }
+          res.writeHead(204).end();
+        }
         return;
       }
 
@@ -252,6 +286,61 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
       const accessLocation = `/access?workspace=${workspaceId}`;
       const accountId = viewer.id;
 
+      if (path === '/agent' || path.startsWith('/agent/')) {
+        if (!permits(access.role, 'manage')) throw new HttpError(404, 'Página indisponível.');
+        const location = `/agent?workspace=${workspaceId}`;
+        if (method === 'GET' && path === '/agent') {
+          const devices = (await listDevices(db, workspaceId, accountId))
+            .filter(device => !device.revoked_at)
+            .flatMap(device => {
+              const model = agents.model(device.id);
+              return model ? [{ id: device.id, name: device.name, model }] : [];
+            });
+          const job = agents.forOwner(url.searchParams.get('session') ?? '', accountId, workspaceId);
+          return html(res, agentPage(location, devices, job?.id));
+        }
+        if (method === 'POST' && path === '/agent/start') {
+          const fields = await form(req);
+          const id = fields.get('device') ?? '';
+          const model = agents.model(id);
+          const prompt = (fields.get('prompt') ?? '').trim();
+          if (!model || !prompt || Buffer.byteLength(prompt) > 4096 ||
+              !(await listDevices(db, workspaceId, accountId)).some(device => device.id === id && !device.revoked_at)) {
+            throw new HttpError(400, 'Dispositivo, modelo ou solicitação indisponível.');
+          }
+          const job = agents.create(accountId, workspaceId, id, model, prompt);
+          if (!job) throw new HttpError(409, 'Limite de sessões atingido ou dispositivo indisponível.');
+          return redirect(res, `${location}&session=${job}`);
+        }
+        if (method === 'POST' && path === '/agent/cancel') {
+          const id = (await form(req)).get('id') ?? '';
+          if (!agents.cancel(id, accountId, workspaceId)) throw new HttpError(404, 'Sessão indisponível.');
+          return redirect(res, `${location}&session=${id}`);
+        }
+        if (method === 'GET' && path === '/agent/events') {
+          const id = url.searchParams.get('session') ?? '';
+          const cursor = req.headers['last-event-id'] ?? '0';
+          const job = agents.forOwner(id, accountId, workspaceId);
+          if (!job || typeof cursor !== 'string' || !/^\d{1,4}$/.test(cursor)) {
+            throw new HttpError(404, 'Sessão indisponível.');
+          }
+          const current = streams.get(accountId) ?? 0;
+          if (current >= 4) throw new HttpError(429, 'Limite de conexões atingido.');
+          streams.set(accountId, current + 1);
+          res.once('close', () => {
+            const remaining = (streams.get(accountId) ?? 1) - 1;
+            if (remaining) streams.set(accountId, remaining);
+            else streams.delete(accountId);
+          });
+          streamAgentSession(res, job, Number(cursor), async () => {
+            const viewer = await getViewer(db, token);
+            if (viewer?.id !== accountId || !viewer.access.some(item => item.workspace_id === workspaceId && permits(item.role, 'manage'))) return;
+            return agents.forOwner(id, accountId, workspaceId);
+          });
+          return;
+        }
+      }
+
       if (path === '/remote' || path.startsWith('/remote/')) {
         if (!permits(access.role, 'manage')) throw new HttpError(404, 'Página indisponível.');
         const location = `/remote?workspace=${workspaceId}`;
@@ -316,6 +405,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
           if (!uuid.test(id) || !await revokeDevice(db, workspaceId, accountId, id)) {
             throw new HttpError(404, 'Dispositivo indisponível.');
           }
+          agents.revoke(id);
           return redirect(res, `/devices?workspace=${workspaceId}`);
         }
       }
@@ -437,4 +527,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
         .end(error instanceof HttpError ? error.message : 'Erro interno.');
     }
   });
+  const cleanup = setInterval(() => agents.sweep(), 1000).unref();
+  server.once('close', () => clearInterval(cleanup));
+  return server;
 }

@@ -25,3 +25,5 @@ As origens oficiais de Claude Agent SDK, Codex, Gemini CLI, OpenCode, GitHub Cop
 | Gemini CLI | Origem oficial acessível. Modo programático é candidato. CLI ausente |
 
 O teste usa respostas determinísticas e verifica o contrato, não a inferência. Nenhum agente executou modelo real nesta máquina. A operação interativa `agent-local` usa o Ollama do próprio operador quando disponível e mantém conteúdo no terminal. Não está ligada a sessões remotas em produção.
+
+Na v6.4, o Bridge integrado à web executa a operação experimental de texto via Ollama local. O fluxo foi testado com um endpoint controlado no transporte de testes. O Ollama não respondeu em loopback nesta máquina e nenhum modelo foi baixado. Não foram executadas inferências via Codex local, Claude Code ou Codex Cloud.
