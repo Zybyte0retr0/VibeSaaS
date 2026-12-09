@@ -21,6 +21,10 @@ Lint, análise de tipos, build e testes HTTP incluem colaboração com três con
 
 Consulte [Roadmap](ROADMAP.md), [Segurança](../SECURITY.md) e [Protocolo Bridge](REMOTE_PROTOCOL.md).
 
+A revisão v6.6 usa o [inventário das 150 etapas](MASTER_PROTOCOL_INVENTORY.md), o [plano de integração](PR_INTEGRATION_PLAN.md) e os [critérios de produção](PRODUCTION_READINESS.md) como referências compartilhadas entre branches.
+
+A composição limpa dos PRs #1 a #10 passou em lint, análise de tipos, build e 18 testes. A política de rede do Feed (#11) e o catálogo de provedores (#12) têm CI própria. Os downloads de fontes externas seguem desabilitados nas rotas e o catálogo não inicia sessões de inferência por Codex ou Claude.
+
 ## Codex Cloud
 
 O rascunho existente instala com `npm ci --cache /workspace/.talkbyte-npm` e `npm run build` na raiz do checkout. Use Node.js 24, `npm run start` e a rota `/health`. O banco embarcado dispensa variáveis obrigatórias. O processo atual tem apenas portal SSH. A instalação da skill documental pode ser repetida pelo script em scripts/setup.
