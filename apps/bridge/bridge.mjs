@@ -1,24 +1,10 @@
 import { executeRemoteAgent } from './adapters/remote-agent.mjs';
 import { createOllamaAdapter } from './adapters/ollama.mjs';
 import { createLocalAgentSession } from './adapters/local-session.mjs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { assertUnpaired, readDevice, trustedOrigin, writeDevice } from './private-device.mjs';
 import { stdin, stderr } from 'node:process';
 import { createInterface } from 'node:readline/promises';
 import { setTimeout } from 'node:timers/promises';
-
-const directory = process.env.TALKBYTE_BRIDGE_DIR ?? join(homedir(), '.talkbyte-bridge');
-const config = join(directory, 'device.json');
-
-function trustedOrigin(value) {
-  const url = new URL(value);
-  const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
-  if (url.username || url.password || (url.protocol !== 'https:' && !(loopback && url.protocol === 'http:'))) {
-    throw new Error('Use HTTPS ou HTTP no loopback.');
-  }
-  return url.origin;
-}
 
 function request(origin, path, options) {
   return fetch(new URL('/api/bridge/v1/' + path, trustedOrigin(origin)), {
@@ -29,7 +15,7 @@ function request(origin, path, options) {
 async function pair(origin, name) {
   origin = trustedOrigin(origin);
   if (!name || name.length > 60) throw new Error('Informe um nome de até 60 caracteres.');
-  await mkdir(directory, { recursive: true, mode: 0o700 });
+  await assertUnpaired();
   const prompt = createInterface({ input: stdin, output: stderr });
   const code = await prompt.question('Código de pareamento: ').finally(() => prompt.close());
   const response = await request(origin, 'pair', {
@@ -38,14 +24,8 @@ async function pair(origin, name) {
   if (response.status !== 201) throw new Error(`Pareamento recusado (${response.status}).`);
   const { token } = await response.json();
   if (typeof token !== 'string' || !/^[\w-]{43}$/.test(token)) throw new Error('Credencial inválida.');
-  await writeFile(config, JSON.stringify({ origin, token }), { mode: 0o600, flag: 'wx' });
+  await writeDevice(origin, token);
   console.log('Dispositivo pareado.');
-}
-
-async function readDevice() {
-  const { origin, token } = JSON.parse(await readFile(config, 'utf8'));
-  if (typeof token !== 'string' || !/^[\w-]{43}$/.test(token)) throw new Error('Credencial inválida.');
-  return { origin, token };
 }
 
 async function reviewStatus() {
