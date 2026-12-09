@@ -11,7 +11,7 @@ export async function openStream(
   db: Database, response: ServerResponse, token: string, workspace: string, channel: string, cursor: string
 ) {
   const params = [hashToken(token), workspace, channel];
-  const read = () => db.query<Message & { allowed: boolean }>(`
+  return streamMessages(response, cursor, after => db.query<Message | { id: null }>(`
     WITH allowed AS (
       SELECT channel.id FROM session
       JOIN workspace_access access ON access.account_id = session.account_id
@@ -26,9 +26,13 @@ export async function openStream(
       WHERE message.channel_id = allowed.id AND message.id > $4::bigint
       ORDER BY message.id LIMIT 100
     ) next ON true
-  `, [...params, cursor]);
+  `, [...params, after]));
+}
 
-  const initial = await read();
+export async function streamMessages(
+  response: ServerResponse, cursor: string, read: (after: string) => Promise<{ rows: (Message | { id: null })[] }>
+) {
+  const initial = await read(cursor);
   if (!initial.rows.length) return false;
   if (response.destroyed) return true;
   response.writeHead(200, {
@@ -45,7 +49,7 @@ export async function openStream(
     response.end();
     return false;
   }
-  async function pump(rows: Message[]) {
+  function pump(rows: (Message | { id: null })[]) {
     if (response.destroyed || response.writableEnded) return;
     if (!rows.length) {
       write('event: revoked\ndata: {}\n\n');
@@ -62,13 +66,13 @@ export async function openStream(
     }
     timer = setTimeout(async () => {
       try {
-        await pump((await read()).rows);
+        pump((await read(cursor)).rows);
       } catch {
         response.end();
       }
     }, 1000);
   }
   response.once('close', () => clearTimeout(timer));
-  await pump(initial.rows);
+  pump(initial.rows);
   return true;
 }

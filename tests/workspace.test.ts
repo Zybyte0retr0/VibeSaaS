@@ -232,6 +232,131 @@ test('stream mantém a ordem, recupera a partir do cursor e encerra após logout
   }
 });
 
+test('mensagens diretas são privadas, paginadas e encerram o SSE após revogação', { timeout: 12000 }, async () => {
+  const db = await openDatabase();
+  const app = await start(db);
+  try {
+    const owner = session(await app.post('/register', account));
+    const member = session(await app.post('/register', { ...account, name: 'Bia', email: 'direct-member@example.test' }));
+    const admin = session(await app.post('/register', { ...account, name: 'Caio', email: 'direct-admin@example.test' }));
+    const guest = session(await app.post('/register', { ...account, name: 'Débora', email: 'direct-guest@example.test' }));
+    const home = await (await app.get('/', owner)).text();
+    const workspace = home.match(/\/access\?workspace=([\w-]+)/)?.[1];
+    assert(workspace);
+    const scope = `?workspace=${workspace}`;
+    assert.match(home, /Mensagens diretas/);
+    for (const [cookie, role] of [[member, 'member'], [admin, 'administrator'], [guest, 'guest']]) {
+      const invite = await app.post('/access/invites' + scope, { role }, owner);
+      assert.equal(invite.status, 201);
+      const code = (await invite.text()).match(/name="invite-code" readonly value="([\w-]+)"/)?.[1];
+      assert(code);
+      assert.equal((await app.post('/invites/accept', { code }, cookie)).status, 303);
+    }
+    const { rows: ids } = await db.query<{ id: string; name: string }>(
+      'SELECT id, name FROM account ORDER BY name');
+    const find = (name: string) => ids.find(row => row.name === name)!.id;
+    const ownerId = find('Ana');
+    const memberId = find('Bia');
+
+    assert.equal((await app.get('/direct' + scope)).status, 401);
+    assert.equal((await app.get('/direct' + scope, guest)).status, 404);
+    assert.equal((await app.post('/direct/start' + scope, { peer: find('Débora') }, owner)).status, 404);
+    assert.equal((await app.post('/direct/start' + scope, { peer: ownerId }, owner)).status, 404);
+    const search = await (await app.get('/direct' + scope + '&q=Bia', owner)).text();
+    assert.match(search, /<option[^>]*>Bia/);
+    assert.doesNotMatch(search, /Caio|Débora/);
+
+    const starts = await Promise.all([
+      app.post('/direct/start' + scope, { peer: memberId }, owner),
+      app.post('/direct/start' + scope, { peer: ownerId }, member)
+    ]);
+    assert.deepEqual(starts.map(result => result.status), [303, 303]);
+    const location = starts[0].headers.get('location');
+    assert(location);
+    assert.equal(starts[1].headers.get('location'), location);
+    const conversation = new URL(location, app.origin).searchParams.get('conversation');
+    assert(conversation);
+    const events = `/direct/events${scope}&conversation=${conversation}`;
+    assert.equal((await app.get(location, admin)).status, 404);
+    assert.equal((await app.get(events, admin)).status, 404);
+    assert.equal((await app.get('/direct?conversation=' + conversation, member)).status, 404);
+    assert.equal((await app.post('/direct/send' + scope, { conversation, body: 'Inválida' }, admin)).status, 404);
+    assert.equal((await app.post('/direct/send' + scope, { conversation, body: 'Inválida' }, owner, 'https://other.example')).status, 403);
+
+    const live = await fetch(app.origin + events, { headers: { Cookie: member }, signal: AbortSignal.timeout(6500) });
+    assert.equal(live.status, 200);
+    assert.match(live.headers.get('content-type') ?? '', /^text\/event-stream/);
+    const stream = live.body!.getReader();
+    let frames = '';
+    async function waitFor(text: string) {
+      while (!frames.includes(text)) {
+        const frame = await stream.read();
+        assert(!frame.done, `Evento ausente: ${text}`);
+        frames += Buffer.from(frame.value).toString();
+      }
+    }
+
+    assert.equal((await app.post('/direct/send' + scope, { conversation, body: '<b>Mensagem privada</b>' }, owner)).status, 303);
+    await waitFor('Mensagem privada');
+    const cursor = frames.match(/^id: (\d+)$/m)?.[1];
+    assert(cursor);
+    assert.match(await (await app.get(location, member)).text(), /&lt;b&gt;Mensagem privada&lt;\/b&gt;/);
+    assert.equal((await app.post('/direct/send' + scope, { conversation, body: 'Resposta de Bia' }, member)).status, 303);
+    assert.match(await (await app.get(location, owner)).text(), /Resposta de Bia/);
+    const replay = await fetch(app.origin + events, {
+      headers: { Cookie: owner, 'Last-Event-ID': cursor }, signal: AbortSignal.timeout(6500)
+    });
+    assert.equal(replay.status, 200);
+    const replayReader = replay.body!.getReader();
+    let resumed = '';
+    while (!resumed.includes('Resposta de Bia')) {
+      const frame = await replayReader.read();
+      assert(!frame.done);
+      resumed += Buffer.from(frame.value).toString();
+    }
+    assert.doesNotMatch(resumed, /Mensagem privada/);
+    await replayReader.cancel();
+
+    await db.query(`
+      INSERT INTO direct_message (conversation_id, author_id, body)
+      SELECT $1, $2, 'Histórico ' || i FROM generate_series(1, 50) i
+    `, [conversation, ownerId]);
+    const latest = await (await app.get(location, owner)).text();
+    assert.doesNotMatch(latest, /Mensagem privada/);
+    const before = latest.match(/before=(\d+)">Mensagens anteriores/)?.[1];
+    assert(before);
+    const older = await (await app.get(`${location}&before=${before}`, owner)).text();
+    assert.match(older, /Mensagem privada/);
+    assert.doesNotMatch(older, /Histórico 50|data-events/);
+    assert.equal((await app.get(`${location}&before=9223372036854775808`, owner)).status, 400);
+
+    const [revoked, send, reopening] = await Promise.all([
+      app.post('/access/revoke-member' + scope, { id: memberId }, owner),
+      app.post('/direct/send' + scope, { conversation, body: 'Envio concorrente' }, member),
+      app.post('/direct/start' + scope, { peer: ownerId }, member)
+    ]);
+    assert.equal(revoked.status, 303);
+    assert([303, 404].includes(send.status));
+    assert([303, 404].includes(reopening.status));
+    const { rows: [race] } = await db.query<{ total: number }>(
+      'SELECT count(*)::integer AS total FROM direct_message WHERE conversation_id = $1 AND body = $2',
+      [conversation, 'Envio concorrente']
+    );
+    assert.equal(race.total, send.status === 303 ? 1 : 0);
+    await waitFor('event: revoked');
+    assert.equal((await stream.read()).done, true);
+    assert.equal((await app.get(location, member)).status, 404);
+    assert.equal((await app.get(location, owner)).status, 404);
+    assert.equal((await app.get(events, member)).status, 404);
+    assert.equal((await app.post('/direct/send' + scope, { conversation, body: 'Após revogação' }, owner)).status, 404);
+    assert.equal((await app.post('/direct/start' + scope, { peer: memberId }, owner)).status, 404);
+    assert.deepEqual((await db.query('SELECT version FROM talkbyte_migration WHERE version = 1002')).rows, [{ version: 1002 }]);
+  } finally {
+    await app.close();
+    await db.close();
+  }
+});
+
 test('Bridge local pareia e confirma ou recusa uma solicitação antes da revogação', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'talkbyte-bridge-'));
   const db = await openDatabase();
@@ -346,7 +471,9 @@ test('migração registra o esquema legado sem perder o workspace existente', as
       assert.deepEqual((await updated.query('SELECT body FROM message')).rows, [{ body: 'Mensagem antiga' }]);
       assert.deepEqual((await updated.query('SELECT role FROM workspace_access')).rows, [{ role: 'owner' }]);
       assert.equal((await updated.query('SELECT workspace_id FROM organization')).rows.length, 1);
-      assert.equal((await updated.query('SELECT version FROM talkbyte_migration')).rows.length, migrations.length + 1);
+      const { rows: versions } = await updated.query<{ version: number }>('SELECT version FROM talkbyte_migration');
+      assert.deepEqual(versions.map(item => item.version).sort((a, b) => a - b),
+        [...migrations.map((_, index) => index + 1), 1001, 1002]);
     } finally {
       await updated.close();
     }
