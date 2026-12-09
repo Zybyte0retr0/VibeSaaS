@@ -4,6 +4,8 @@ import { streamRemoteSession } from './remote-stream.ts';
 import { cancelBridgeRequest, decideBridgeRequest, listBridgeRequests, nextBridgeRequest, requestBridgeStatus } from './bridge-requests.ts';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { readFile } from 'node:fs/promises';
+import { listDirect, readDirect, sendDirect, startDirect, streamDirect } from './direct.ts';
+import { directPage } from './views.ts';
 import { createSession, getViewer, hashPassword, hashToken, verifyPassword, permits, roles, type InviteRole } from './auth.ts';
 import type { Database } from './database.ts';
 import { heartbeat, listDevices, newPairing, pairDevice, revokeDevice } from './bridge.ts';
@@ -59,6 +61,16 @@ function isUniqueViolation(error: unknown) {
 export function createTalkByteServer(db: Database, publicOrigin?: string) {
   const streams = new Map<string, number>();
   const attempts = new Map<string, { count: number; until: number }>();
+  function reserveMessageStream(account: string, res: ServerResponse) {
+    const current = streams.get(account) ?? 0;
+    if (current >= 4) throw new HttpError(429, 'Limite de conexões atingido.');
+    streams.set(account, current + 1);
+    res.once('close', () => {
+      const remaining = (streams.get(account) ?? 1) - 1;
+      if (remaining) streams.set(account, remaining);
+      else streams.delete(account);
+    });
+  }
   function limitAuth(ip: string) {
     const now = Date.now();
     for (const [key, entry] of attempts) if (entry.until <= now) attempts.delete(key);
@@ -370,19 +382,56 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
         html(res, workspacePage(signedInViewer, access!, channels, active, messages, error), status);
       }
 
+      if (path === '/direct' || path.startsWith('/direct/')) {
+        if (!permits(access.role, 'write')) throw new HttpError(404, 'Conversa indisponível.');
+        const conversation = url.searchParams.get('conversation');
+        const directUrl = `/direct?workspace=${workspaceId}`;
+        if (method === 'GET' && path === '/direct') {
+          const before = url.searchParams.get('before');
+          const filter = (url.searchParams.get('q') ?? '').trim().slice(0, 80);
+          if (before !== null && (!conversation || !validCursor(before))) throw new HttpError(400, 'Cursor inválido.');
+          if (filter.includes('\0')) throw new HttpError(400, 'Busca inválida.');
+          const thread = conversation && uuid.test(conversation)
+            ? await readDirect(db, workspaceId, accountId, conversation, before) : undefined;
+          if (conversation !== null && !thread) throw new HttpError(404, 'Conversa indisponível.');
+          const { contacts, conversations } = await listDirect(db, workspaceId, accountId, filter);
+          return html(res, directPage(access, contacts, conversations, filter,
+            thread && conversation ? { ...thread, id: conversation, archive: before !== null } : undefined));
+        }
+        if (method === 'POST' && path === '/direct/start') {
+          const peer = (await form(req)).get('peer') ?? '';
+          const id = uuid.test(peer) && await startDirect(db, workspaceId, accountId, peer);
+          if (!id) throw new HttpError(404, 'Conversa indisponível.');
+          return redirect(res, `${directUrl}&conversation=${id}`);
+        }
+        if (method === 'POST' && path === '/direct/send') {
+          const fields = await form(req);
+          const id = fields.get('conversation') ?? '';
+          const body = (fields.get('body') ?? '').trim();
+          if (!body || body.length > 2000 || body.includes('\0')) throw new HttpError(400, 'Mensagem inválida.');
+          if (!uuid.test(id) || !await sendDirect(db, workspaceId, accountId, id, body)) {
+            throw new HttpError(404, 'Conversa indisponível.');
+          }
+          return redirect(res, `${directUrl}&conversation=${id}#composer`);
+        }
+        if (method === 'GET' && path === '/direct/events') {
+          if (!conversation || !uuid.test(conversation)) throw new HttpError(404, 'Conversa indisponível.');
+          const cursor = req.headers['last-event-id'] ?? url.searchParams.get('after') ?? '0';
+          if (typeof cursor !== 'string' || !validCursor(cursor)) throw new HttpError(400, 'Cursor inválido.');
+          reserveMessageStream(accountId, res);
+          if (!await streamDirect(db, res, token, workspaceId, conversation, cursor)) {
+            throw new HttpError(404, 'Conversa indisponível.');
+          }
+          return;
+        }
+      }
+
       if (method === 'GET' && path === '/events') {
         const channel = url.searchParams.get('channel') ?? '';
         const cursor = req.headers['last-event-id'] ?? url.searchParams.get('after') ?? '0';
         if (!uuid.test(channel)) throw new HttpError(404, 'Canal indisponível.');
         if (typeof cursor !== 'string' || !validCursor(cursor)) throw new HttpError(400, 'Cursor inválido.');
-        const current = streams.get(accountId) ?? 0;
-        if (current >= 4) throw new HttpError(429, 'Limite de conexões atingido.');
-        streams.set(accountId, current + 1);
-        res.once('close', () => {
-          const remaining = (streams.get(accountId) ?? 1) - 1;
-          if (remaining) streams.set(accountId, remaining);
-          else streams.delete(accountId);
-        });
+        reserveMessageStream(accountId, res);
         if (!await openStream(db, res, token, workspaceId, channel, cursor)) {
           throw new HttpError(404, 'Canal indisponível.');
         }

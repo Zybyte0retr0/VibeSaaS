@@ -1,5 +1,6 @@
 import { PGlite } from '@electric-sql/pglite';
 import { migrations } from './migrations.ts';
+import { dmMigration } from './dm-migration.ts';
 
 type Result<T> = { rows: T[]; affectedRows?: number };
 export interface Queryable {
@@ -24,6 +25,10 @@ export async function migrate(db: Database) {
       if (applied.has(version)) continue;
       await tx.exec(sql);
       await tx.query('INSERT INTO talkbyte_migration (version) VALUES ($1)', [version]);
+    }
+    if (!applied.has(dmMigration.version)) {
+      await tx.exec(dmMigration.sql);
+      await tx.query('INSERT INTO talkbyte_migration (version) VALUES ($1)', [dmMigration.version]);
     }
   });
 }

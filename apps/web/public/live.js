@@ -14,12 +14,12 @@ function element(tag, content, className = '') {
 }
 
 stream.addEventListener('open', () => { status.textContent = ''; });
-stream.addEventListener('error', () => { status.textContent = 'Reconectando ao canal…'; });
+stream.addEventListener('error', () => { status.textContent = 'Reconectando…'; });
 stream.addEventListener('revoked', () => {
   stream.close();
   history.replaceChildren();
   document.querySelector('#composer')?.remove();
-  status.textContent = 'O acesso a este canal terminou.';
+  status.textContent = 'O acesso a esta conversa terminou.';
 });
 stream.addEventListener('message', event => {
   const id = BigInt(event.lastEventId);

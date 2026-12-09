@@ -1,6 +1,7 @@
 import type { RemoteSession, RemoteState } from './remote-sessions.ts';
 import type { BridgeRequest } from './bridge-requests.ts';
 import type { Device } from './bridge.ts';
+import type { DirectContact } from './direct.ts';
 import { permits, type Access, type Role, type Viewer } from './auth.ts';
 import type { Invite, Member } from './collaboration.ts';
 
@@ -74,6 +75,7 @@ export function workspacePage(viewer: Viewer, access: Access, channels: Channel[
           <button>Participar</button>
         </form>
       </details>
+      ${permits(access.role, 'write') ? `<a href="/direct?workspace=${access.workspace_id}">Mensagens diretas</a>` : ''}
       <nav aria-label="Canais">
         <h2>Canais</h2>
         ${channels.map(channel => `<a href="/?channel=${channel.id}${channelQuery}" ${channel.id === active.id ? 'aria-current="page"' : ''}><span>#</span> ${escapeHtml(channel.name)}</a>`).join('')}
@@ -90,13 +92,7 @@ export function workspacePage(viewer: Viewer, access: Access, channels: Channel[
       <div class="live-status" role="status"></div>
       <section class="history" aria-label="Últimas mensagens" aria-live="polite"
         data-events="/events?channel=${active.id}${channelQuery}&amp;after=${messages.at(-1)?.id ?? '0'}">
-        ${messages.length ? messages.map(message => `<article>
-          <div class="avatar" aria-hidden="true">${escapeHtml(Array.from(message.author)[0].toUpperCase())}</div>
-          <div class="message"><strong>${escapeHtml(message.author)}</strong>
-            <time datetime="${message.created_at.toISOString()}">${dateFormatter.format(message.created_at)}</time>
-            <p>${escapeHtml(message.body)}</p>
-          </div>
-        </article>`).join('') : '<div class="empty"><span aria-hidden="true">#</span><h2>Comece a conversa</h2><p>Envie a primeira mensagem neste canal.</p></div>'}
+        ${messages.length ? messages.map(messageArticle).join('') : '<div class="empty"><span aria-hidden="true">#</span><h2>Comece a conversa</h2><p>Envie a primeira mensagem neste canal.</p></div>'}
       </section>
       ${permits(access.role, 'write') ? `<form class="composer" id="composer" method="post" action="/messages${actionQuery}">
         <input type="hidden" name="channel" value="${active.id}">
@@ -105,6 +101,64 @@ export function workspacePage(viewer: Viewer, access: Access, channels: Channel[
       </form>` : '<p class="read-only">Seu papel permite ler mensagens.</p>'}
     </main>
     <script src="/live.js" defer></script>
+  </div>`);
+}
+
+function messageArticle(message: Message) {
+  const initial = Array.from(message.author)[0]?.toUpperCase() ?? '';
+  return `<article>
+    <div class="avatar" aria-hidden="true">${escapeHtml(initial)}</div>
+    <div class="message"><strong>${escapeHtml(message.author)}</strong>
+      <time datetime="${message.created_at.toISOString()}">${dateFormatter.format(message.created_at)}</time>
+      <p>${escapeHtml(message.body)}</p>
+    </div>
+  </article>`;
+}
+
+type DirectThread = { id: string; peer: string; messages: Message[]; older?: string; archive: boolean };
+
+export function directPage(
+  access: Access, contacts: DirectContact[], conversations: DirectContact[], filter: string, thread?: DirectThread
+) {
+  const query = `?workspace=${access.workspace_id}`;
+  const inbox = `/direct${query}`;
+  const selected = thread ? `${inbox}&amp;conversation=${thread.id}` : inbox;
+  return page('Mensagens diretas', `<div class="workspace">
+    <aside>
+      ${brand}
+      <a href="/${query}">Voltar ao workspace</a>
+      <nav aria-label="Conversas diretas">
+        <h2>Conversas</h2>
+        ${conversations.map(item => `<a href="${inbox}&amp;conversation=${item.id}" ${thread?.id === item.id ? 'aria-current="page"' : ''}>${escapeHtml(item.name)}</a>`).join('')}
+      </nav>
+      <form action="/direct" method="get">
+        <input name="workspace" type="hidden" value="${access.workspace_id}">
+        <label>Buscar membro<input name="q" maxlength="80" value="${escapeHtml(filter)}"></label>
+        <button>Buscar</button>
+      </form>
+      ${contacts.length ? `<form action="/direct/start${query}" method="post">
+        <label>Membro<select name="peer" required>${contacts.map(contact =>
+          `<option value="${contact.id}">${escapeHtml(contact.name)}</option>`).join('')}</select></label>
+        <button>Abrir conversa</button>
+      </form>` : '<p>Nenhum membro disponível.</p>'}
+    </aside>
+    <main class="conversation">
+      <header><h1>${thread ? escapeHtml(thread.peer) : 'Mensagens diretas'}</h1></header>
+      ${thread ? `
+        ${thread.archive ? `<p><a href="${selected}">Voltar às mensagens recentes</a></p>` : '<div class="live-status" role="status"></div>'}
+        <section class="history" aria-label="Histórico de mensagens" ${thread.archive ? '' :
+          `aria-live="polite" data-events="/direct/events${query}&amp;conversation=${thread.id}&amp;after=${thread.messages.at(-1)?.id ?? '0'}"`}>
+          ${thread.older ? `<a href="${selected}&amp;before=${thread.older}">Mensagens anteriores</a>` : ''}
+          ${thread.messages.length ? thread.messages.map(messageArticle).join('') :
+            '<p class="empty">Nenhuma mensagem nesta página.</p>'}
+        </section>
+        ${thread.archive ? '' : `<form class="composer" id="composer" method="post" action="/direct/send${query}">
+          <input name="conversation" type="hidden" value="${thread.id}">
+          <label>Mensagem<textarea name="body" required maxlength="2000" rows="2"></textarea></label>
+          <button>Enviar</button>
+        </form><script src="/live.js" defer></script>`}
+      ` : '<section class="history"><p>Escolha uma conversa ou abra uma com outro membro do workspace.</p></section>'}
+    </main>
   </div>`);
 }
 
