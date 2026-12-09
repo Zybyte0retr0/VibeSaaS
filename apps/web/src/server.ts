@@ -1,4 +1,4 @@
-import { importFeed, InvalidFeed, listFeed, parseRss } from './feed.ts';
+import { createFeedSource, exportFeedFavorites, importFeed, InvalidFeed, listFeed, parseAtom, parseRss, removeFeedSource, setFeedFavorite } from './feed.ts';
 import { cancelRemoteSession, createRemoteSession, isRemoteAction, listRemoteSessions, remoteDeviceSession, transitionRemoteSession } from './remote-sessions.ts';
 import { streamRemoteSession } from './remote-stream.ts';
 import { cancelBridgeRequest, decideBridgeRequest, listBridgeRequests, nextBridgeRequest, requestBridgeStatus } from './bridge-requests.ts';
@@ -256,17 +256,66 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
         return redirect(res, '/login');
       }
 
-      if (method === 'GET' && path === '/feed') {
-        return html(res, feedPage(await listFeed(db, viewer.id)));
-      }
-      if (method === 'POST' && path === '/feed') {
-        const xml = (await form(req)).get('rss') ?? '';
-        try {
-          const count = await importFeed(db, viewer.id, parseRss(xml));
-          return html(res, feedPage(await listFeed(db, viewer.id), `${count} novas publicações importadas.`));
-        } catch (error) {
-          if (!(error instanceof InvalidFeed)) throw error;
-          return html(res, feedPage(await listFeed(db, viewer.id), error.message), 400);
+      if (path === '/feed' || path.startsWith('/feed/')) {
+        const filter = {
+          query: (url.searchParams.get('q') ?? '').replaceAll('\0', '').slice(0, 120),
+          category: (url.searchParams.get('category') ?? '').replaceAll('\0', '').slice(0, 60),
+          favorite: url.searchParams.get('favorites') === '1',
+          page: /^[1-9]\d{0,3}$/.test(url.searchParams.get('page') ?? '') ? Number(url.searchParams.get('page')) : 1
+        };
+        const showFeed = async (status = '', responseStatus = 200) =>
+          html(res, feedPage(await listFeed(db, viewer.id, filter), filter, status), responseStatus);
+
+        if (method === 'GET' && path === '/feed/favorites.json') {
+          const after = (url.searchParams.get('after') ?? '').replaceAll('\0', '').slice(0, 2048);
+          const data = await exportFeedFavorites(db, viewer.id, after);
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8',
+            'Content-Disposition': 'attachment; filename="talkbyte-favoritos.json"' }).end(JSON.stringify(data));
+          return;
+        }
+        if (method === 'GET' && path === '/feed') return await showFeed();
+        if (method === 'POST' && path === '/feed') {
+          const fields = await form(req);
+          const source = fields.get('source') || null;
+          if (source && !uuid.test(source)) throw new HttpError(404, 'Fonte indisponível.');
+          try {
+            const parse = fields.get('format') === 'atom' ? parseAtom : parseRss;
+            const count = await importFeed(db, viewer.id, parse(fields.get('rss') ?? ''), source);
+            if (count === null) throw new HttpError(404, 'Fonte indisponível.');
+            return await showFeed(`${count} novas publicações importadas.`);
+          } catch (error) {
+            if (!(error instanceof InvalidFeed)) throw error;
+            return await showFeed(error.message, 400);
+          }
+        }
+        if (method === 'POST' && path === '/feed/sources') {
+          const fields = await form(req);
+          const name = (fields.get('name') ?? '').trim();
+          const category = (fields.get('category') ?? '').trim();
+          if (!name || name.length > 80 || category.length > 60 || /\0/.test(name + category)) {
+            return await showFeed('Informe um nome válido e uma categoria de até 60 caracteres.', 400);
+          }
+          if (!await createFeedSource(db, viewer.id, name, category)) {
+            return await showFeed('Já existe uma fonte com esse nome.', 409);
+          }
+          return redirect(res, '/feed');
+        }
+        if (method === 'POST' && path === '/feed/remove-source') {
+          const id = (await form(req)).get('id') ?? '';
+          if (!uuid.test(id) || !await removeFeedSource(db, viewer.id, id)) {
+            throw new HttpError(404, 'Fonte indisponível.');
+          }
+          return redirect(res, '/feed');
+        }
+        if (method === 'POST' && path === '/feed/favorite') {
+          const fields = await form(req);
+          const entry = fields.get('url') ?? '';
+          const favorite = fields.get('favorite');
+          if (!entry || entry.length > 2048 || entry.includes('\0') || !['0', '1'].includes(favorite ?? '') ||
+              !await setFeedFavorite(db, viewer.id, entry, favorite === '1')) {
+            throw new HttpError(404, 'Publicação indisponível.');
+          }
+          return redirect(res, '/feed');
         }
       }
 

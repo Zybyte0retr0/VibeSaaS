@@ -1,5 +1,13 @@
 # Estado do projeto
 
+## Incremento Feed v6.4
+
+O Feed importa Atom e RSS por colagem, filtra publicações por categoria e exporta favoritos privados em JSON paginado. O servidor continua sem baixar URLs.
+
+## Incremento Feed v6.3
+
+O Feed oferece fontes manuais categorizadas, histórico de importações, favoritos, busca, paginação e remoção de fontes com preservação de publicações existentes. As operações são privadas por conta e preservam o parser RSS seguro. Este incremento parte diretamente do PR #4, sem depender do adaptador experimental.
+
 ## Implementado e verificado
 
 A fundação Node.js 24, TypeScript, HTML no servidor e PGlite continua funcional. O cadastro cria um workspace pessoal associado a uma organização. Contas podem participar de outros workspaces por convite. O proprietário gera e revoga convites e membros. Administradores criam canais, membros trocam mensagens e convidados podem ler.
