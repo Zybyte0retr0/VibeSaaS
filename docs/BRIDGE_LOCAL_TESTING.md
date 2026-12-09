@@ -1,0 +1,13 @@
+# Teste do Bridge entre dispositivos
+
+1. Inicie o TalkByte com `npm ci` e `npm run dev`. Para testar em um segundo computador, use um transporte privado autenticado e HTTPS com certificado confiável. Para um teste na mesma máquina, use loopback.
+2. Instale o pacote do Bridge no segundo computador. Verifique o checksum antes de extrair. Execute `doctor` para verificar os recursos e a disponibilidade de provedores.
+3. Entre como proprietário do workspace, gere um código na área Dispositivos e execute `talkbyte-bridge pair ORIGEM "Computador de teste"`.
+4. Execute `talkbyte-bridge start --once` e confirme o heartbeat. Solicite um diagnóstico no Remote Control e execute `talkbyte-bridge review-session` para conferir o fluxo de aprovação sem um modelo de IA.
+5. Para geração, execute `talkbyte-bridge start MODELO` com um modelo Ollama autorizado e já instalado. Abra **Remote Control → Geração remota com Ollama**, escolha o dispositivo e o modelo anunciado, e envie um prompt curto sem dados pessoais.
+6. Confirme no terminal apenas após revisar dispositivo, modelo, prompt e prazo. No navegador, confira os eventos e o encerramento.
+7. Em outra sessão, cancele durante a resposta. Separe o momento em que o Bridge fecha a conexão HTTP da confirmação de que o processo de inferência realmente parou. Se o provedor não confirmar, registre a parada como desconhecida.
+8. Em uma última sessão, revogue o dispositivo durante a resposta, confira que o backend recusa novos eventos e tente um heartbeat com a credencial revogada. Use um código novo caso precise parear novamente.
+9. Registre somente versões, sistema, modelo, tipo de teste e tempos observados. Credenciais, prompts e respostas privadas ficam fora dos logs do teste.
+
+A infraestrutura de revogação também é coberta pela suíte HTTP com transporte de teste. A validação de modelo real requer um provedor local autorizado. O procedimento não baixa modelos.
