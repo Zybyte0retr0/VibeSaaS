@@ -4,6 +4,10 @@ Fundação do TalkByte para comunicação em canais. Cada cadastro cria um works
 
 Na página Feed, cadastre e categorize fontes, selecione uma fonte ao importar uma atualização e use busca e favoritos. O histórico registra a quantidade de novas publicações por importação.
 
+## Executar localmente
+
+As prévias para Linux e Windows estão disponíveis nas [Releases](https://github.com/Zybyte0retr0/VibeSaaS/releases) do repositório privado. [Instruções de instalação e atualização](docs/RELEASE_INSTALLATION.md)
+
 ## Desenvolvimento
 
 Requer Node.js 24 e npm. Execute a partir da raiz do checkout.
