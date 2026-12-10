@@ -7,7 +7,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "node --watch --experimental-strip-types apps/web/src/main.ts",
+    "dev": "node --watch --experimental-transform-types apps/web/src/main.ts",
     "start": "node dist/apps/web/src/main.js",
     "build": "tsc",
     "typecheck": "tsc --noEmit",

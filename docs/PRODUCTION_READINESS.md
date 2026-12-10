@@ -4,7 +4,7 @@ O TalkByte está em revisão de incrementos. Os testes automatizados demonstram 
 
 | Área | Evidência atual | Condição para produção |
 | --- | --- | --- |
-| Banco | PGlite reabre banco, preserva dados legados e reconstitui auditoria de sessões. | Validar PostgreSQL convencional, pool, migrações concorrentes, plano de rollback, backup e restauração. |
+| Banco | PGlite reabre banco e preserva dados e auditoria. O SQL de esquema, restrições e restore foi verificado em PostgreSQL 17.6 descartável. | Validar adaptador e pool da aplicação com PostgreSQL, migrações concorrentes e operação de backup e restauração com carga representativa. |
 | Processos | A recuperação de geração opera com um backend por banco e finaliza execuções interrompidas. | Definir topologia, dono da execução, lease se houver múltiplos processos e ensaios de interrupção. |
 | Identidade | Isolamento por conta, workspace, dispositivo e sessão exercitado em integração. | Revisar autenticação, recuperação de conta, retenção de sessões e controles multi-tenant em todas as rotas aplicáveis. |
 | Sessões de IA | Aprovação local, eventos ordenados e revogação exercitados com transporte controlado. | Validar inferência autorizada e distinguir o aborto de transporte da parada de processamento pelo provedor. |

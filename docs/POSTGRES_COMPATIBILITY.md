@@ -12,3 +12,5 @@ node --experimental-transform-types scripts/verify-postgres-schema.mjs |
 A checagem é de esquema e restrições. O pool da aplicação, o adaptador convencional, a concorrência em múltiplas instâncias, a restauração com dados reais e o desempenho sob carga ainda precisam de testes próprios.
 
 A execução de referência usou PostgreSQL 17.6 Debian em contêiner sem rede e sem porta publicada. As seis migrações da branch de auditoria foram aplicadas, reaplicadas e verificadas após restaurar um dump em um segundo banco descartável. Nenhum dado de usuário foi usado.
+
+A composição v6.6 confirmou os identificadores 1 a 6, 1001 e 1002 em PostgreSQL 17.6. O dump de esquema foi restaurado em um banco distinto, e a verificação detectou as migrações aplicadas e passou novamente.

@@ -17,15 +17,21 @@ A revisão v6.6 conferiu as bases, os commits e a CI da pilha abaixo no GitHub p
 | [#11](https://github.com/Zybyte0retr0/VibeSaaS/pull/11) | `secure-feed-networking-v66` | `feed-atom-import` | `372acb4` | Política HTTPS para o Feed, validada em testes controlados e ainda desconectada das rotas |
 | [#12](https://github.com/Zybyte0retr0/VibeSaaS/pull/12) | `gateway-v66` | `provider-capability-contracts` | `4d50a38` | Catálogo local de provedores e contratos experimentais Codex e Claude |
 
+| [#13](https://github.com/Zybyte0retr0/VibeSaaS/pull/13) | `inventory-v66` | `durable-agent-sessions` | `2615052` | Inventário, privacidade e prontidão |
+| [#14](https://github.com/Zybyte0retr0/VibeSaaS/pull/14) | `bridge-desktop-v66` | `remote-ai-end-to-end` | `d36e278` | CLI e instaladores do Bridge |
+| [#15](https://github.com/Zybyte0retr0/VibeSaaS/pull/15) | `messaging-v66` | `feed-rss-import` | `2a7f916` | Mensagens diretas privadas |
+| [#16](https://github.com/Zybyte0retr0/VibeSaaS/pull/16) | `postgres-schema-validation-v66` | `durable-agent-sessions` | `1e9c989` | Teste de esquema em PostgreSQL 17 |
+
 ## Ordem e composição
 
 1. Revise a cadeia #1 → #2 → #3 → #4.
 2. Depois do #4, revise #5 → #7 e #6 → #8 de forma independente.
 3. Sobre #7, revise #9 e #10 em paralelo. Nenhum dos dois exige o outro.
 4. Revise #11 sobre #8 e #12 sobre #10 de forma independente. A política HTTPS ainda precisa de validação de TLS e saída em staging. O catálogo não habilita inferência por Codex ou Claude.
-5. Antes de propor qualquer mudança de base, confirme a árvore resultante e verifique se a revisão não inclui commits inesperados. Reexecute a validação quando um commit de origem mudar.
+5. Revise #13 e #16 sobre #9, #14 sobre #7 e #15 sobre #4. A branch integration-v66 reúne os incrementos para testes e continuidade. A integração definitiva na main exige revisão e autorização.
+6. Antes de propor qualquer mudança de base, confirme a árvore resultante e verifique se a revisão não inclui commits inesperados. Reexecute a validação quando um commit de origem mudar.
 
-A migração 6 pertence à gestão de fontes do Feed. A auditoria usa o identificador 1001. O PR #9 corrige o marcador 6 que a auditoria usava na primeira revisão em bancos que ainda não aplicaram a gestão de fontes. A recuperação assume um backend por banco e marca sessões ativas como interrompidas. Um teste com banco temporário reaberto cobre essa transição.
+A migração 1002 pertence às mensagens diretas. A migração 6 pertence à gestão de fontes do Feed. A auditoria usa o identificador 1001. O PR #9 corrige o marcador 6 que a auditoria usava na primeira revisão em bancos que ainda não aplicaram a gestão de fontes. A recuperação assume um backend por banco e marca sessões ativas como interrompidas. Um teste com banco temporário reaberto cobre essa transição.
 
 ## Reprodução da composição verificada
 
@@ -52,3 +58,5 @@ npm test
 Execute também Gitleaks no Git e nos arquivos gerados aplicáveis, Semgrep e `npm audit` antes de publicar novos commits.
 
 Consulte [inventário do protocolo](MASTER_PROTOCOL_INVENTORY.md) e [critérios de produção](PRODUCTION_READINESS.md) para acompanhar os requisitos que exigem validação independente de CI.
+
+A composição ampliada na branch integration-v66 reúne os PRs #1 a #16. Foram resolvidos localmente os conflitos de documentação do Feed e a contagem de migrações legadas no teste de integração. Em instalação limpa, lint, typecheck, build e 29 testes passaram. A checagem de esquema executou as oito migrações no PostgreSQL 17.6 e reaplicou a validação após restore. A aplicação segue usando PGlite. A main permanece a base de revisão.

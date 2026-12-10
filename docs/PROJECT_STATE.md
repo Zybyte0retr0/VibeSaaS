@@ -56,3 +56,7 @@ O incremento Remote AI parte do PR #5. O PR #6 continua um ramo independente. A 
 ## Continuidade v6.5
 
 A auditoria de geração é durável no PGlite. Estado e evento são gravados juntos. Prompts e respostas continuam voláteis. A recuperação marca operações ativas como interrompidas em vez de repetir inferência. Os testes HTTP exercitam reinício com banco real, replay, aprovações concorrentes e cancelamento em disputa com conclusão. O Ollama segue indisponível no loopback da máquina. Nenhum modelo foi baixado ou executado.
+
+## Entrega integrada v6.6
+
+A branch integration-v66 reúne os PRs #1 a #16 para continuidade. O Bridge é instalável por usuário no Linux e tem instalador PowerShell e DPAPI aguardando validação no Windows. A comunicação inclui mensagens diretas 1:1 com SSE e autorização reavaliada. O catálogo detecta provedores locais e separa contratos experimentais de execução autorizada. O Feed mantém RSS e Atom manuais. O transporte HTTPS ainda aguarda validação operacional. A validação de esquema e restore no PostgreSQL 17.6 é separada do runtime PGlite. Consulte o plano de integração e CLAUDE.md.
