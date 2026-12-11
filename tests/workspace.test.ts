@@ -711,6 +711,13 @@ test('auditoria sobrevive ao reinício sem retomar a geração ou persistir cont
       const { rows: [final] } = await db.query('SELECT end_reason FROM agent_job WHERE id = $1', [nextId]);
       assert.equal(final.end_reason, 'transport_aborted');
     }
+    const waiting = await app.post('/agent/start' + scope, { selection, prompt: 'aguardando despacho' }, owner);
+    const waitingId = new URL(waiting.headers.get('location')!, app.origin).searchParams.get('session')!;
+    assert.equal((await call('event', { id: waitingId, action: 'approve' })).status, 204);
+    assert.equal((await app.post('/agent/cancel' + scope, { id: waitingId }, owner)).status, 303);
+    assert.equal((await call('event', { id: waitingId, action: 'cancelled_before_dispatch' })).status, 204);
+    assert.equal((await call('event', { id: waitingId, action: 'completed' })).status, 409);
+    assert.match(await (await app.get(`/agent/events${scope}&session=${waitingId}`, owner)).text(), /bridge_reported_not_started/);
     const expired = await app.post('/agent/start' + scope, { selection, prompt: 'expiração' }, owner);
     assert.equal(expired.status, 303);
     const expiredId = new URL(expired.headers.get('location')!, app.origin).searchParams.get('session')!;

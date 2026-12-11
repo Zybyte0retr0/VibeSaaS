@@ -91,7 +91,7 @@ test('remote provider dispatch requires explicit consent and a fresh running sta
     assert.equal(result, expected);
     assert.equal(calls, expected === 'completed' ? 1 : 0);
     if (expected === 'denied') assert.deepEqual(sequence, ['next', 'deny']);
-    if (state === 'cancelling') assert.deepEqual(sequence, ['next', 'approve', 'state', 'cancelled']);
+    if (state === 'cancelling') assert.deepEqual(sequence, ['next', 'approve', 'state', 'cancelled_before_dispatch']);
     if (expected === 'completed') assert.deepEqual(sequence, ['next', 'approve', 'state', 'provider', 'text', 'completed']);
   }
 });

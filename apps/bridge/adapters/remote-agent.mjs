@@ -25,15 +25,15 @@ export async function executeRemoteAgent({ request, adapter, approve, model }) {
     const { state } = await response.json();
     return state;
   };
-  const acknowledgeCancellation = async () => {
-    const ack = await event('cancelled').catch(() => undefined);
+  const acknowledgeCancellation = async action => {
+    const ack = await event(action).catch(() => undefined);
     return ack?.status === 204 ? 'cancelled' : 'unavailable';
   };
   // Approval and dispatch are separate requests. Check for intervening revocation first.
   const initialState = await check().catch(() => 'unavailable');
   if (initialState !== 'running') {
     local.revoke();
-    if (initialState === 'cancelling') return acknowledgeCancellation();
+    if (initialState === 'cancelling') return acknowledgeCancellation('cancelled_before_dispatch');
     return ['revoked', 'cancelled', 'expired', 'interrupted'].includes(initialState) ? initialState : 'unavailable';
   }
   const monitor = (async () => {
@@ -69,7 +69,7 @@ export async function executeRemoteAgent({ request, adapter, approve, model }) {
     throw new Error('Conclusão recusada.');
   } catch {
     const state = await check().catch(() => reason);
-    if (state === 'cancelling') return acknowledgeCancellation();
+    if (state === 'cancelling') return acknowledgeCancellation('cancelled');
     if (state === 'running') await event('failed').catch(() => {});
     return state === 'running' ? 'failed' : (state ?? 'unavailable');
   } finally {

@@ -16,6 +16,7 @@ const transitions = {
   approve: ['pending', 'running', null],
   deny: ['pending', 'denied', 'local_denial'],
   cancelled: ['cancelling', 'cancelled', 'transport_aborted'],
+  cancelled_before_dispatch: ['cancelling', 'cancelled', 'bridge_reported_not_started'],
   failed: ['running', 'failed', 'bridge_reported_failure'],
   completed: ['running', 'completed', 'provider_response_completed'],
   text: ['running', 'running', null]
@@ -169,6 +170,7 @@ export class AgentSessions {
             UPDATE agent_job j SET state = $4, sequence = j.sequence + 1, output_bytes = j.output_bytes + $5,
               end_reason = $8, finished_at = CASE WHEN $8::text IS NULL THEN NULL ELSE now() END
             FROM permitted d WHERE j.id = $1 AND j.device_id = d.id AND j.state = $3 AND j.expires_at > now()
+              AND ($8::text IS DISTINCT FROM 'bridge_reported_not_started' OR j.output_bytes = 0)
               AND (NOT $6::boolean OR (j.sequence + 1 = $7 AND j.sequence < 512 AND j.output_bytes + $5 <= 65536))
             RETURNING j.id, j.sequence, j.state
           )
