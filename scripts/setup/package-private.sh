@@ -8,6 +8,6 @@ case "$output" in
 esac
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-zip -q "$work/Private-Setup.zip" .env.example docs/PRIVATE_SETUP.md scripts/setup/{private-setup.mjs,private-setup.sh,private-setup.ps1,generate-secret.mjs}
+zip -q "$work/Private-Setup.zip" docs/PRIVATE_SETUP.md scripts/setup/{private-setup.mjs,private-setup.sh,private-setup.ps1,generate-secret.mjs}
 unzip -tq "$work/Private-Setup.zip"
 install -m 600 "$work/Private-Setup.zip" "$output"
