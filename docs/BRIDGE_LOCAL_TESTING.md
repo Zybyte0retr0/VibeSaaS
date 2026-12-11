@@ -11,3 +11,19 @@
 9. Registre somente versões, sistema, modelo, tipo de teste e tempos observados. Credenciais, prompts e respostas privadas ficam fora dos logs do teste.
 
 A infraestrutura de revogação também é coberta pela suíte HTTP com transporte de teste. A validação de modelo real requer um provedor local autorizado. O procedimento não baixa modelos.
+
+## Relatório local Ollama
+
+Use `talkbyte-bridge validate-ollama` para listar a versão, a memória disponível e os modelos locais. Escolha um modelo pequeno já instalado e compatível com os recursos mostrados. Em um terminal local, execute:
+
+```sh
+talkbyte-bridge validate-ollama MODELO complete
+talkbyte-bridge validate-ollama MODELO cancel
+talkbyte-bridge validate-ollama MODELO revoke
+```
+
+Cada execução exige confirmação explícita após mostrar modelo, modo, memória e limites. O comando usa um prompt sintético fixo, solicita até 64 tokens, limita a sessão a 30 segundos e reconsulta os modelos após a aprovação. O JSON registra tempo até o primeiro trecho de texto recebido, número de trechos, bytes, tempo total e tokens quando informados pelo provedor. O protocolo pode agrupar tokens em um trecho, então `firstTextMs` não mede a criação do primeiro token.
+
+Os modos `cancel` e `revoke` encerram a concessão local depois do primeiro trecho e verificam o sinal repassado ao transporte. Eles preservam a conclusão no provedor como desconhecida. Para verificar revogação do dispositivo real, repita os passos 5 a 8 acima com o servidor pareado e o modelo instalado. Se a execução terminar antes do cancelamento, o teste não demonstrou interrupção.
+
+O relatório não inclui prompt, resposta, credencial ou caminho local. Revise o nome do modelo antes de compartilhar o relatório, pois ele pode conter um identificador escolhido pelo proprietário. O procedimento não instala Ollama nem aciona downloads.

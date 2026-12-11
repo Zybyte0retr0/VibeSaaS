@@ -1,6 +1,8 @@
 import { spawn } from 'node:child_process';
 import { arch, freemem, platform } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { createInterface } from 'node:readline/promises';
+import { ollamaInventory, validateOllama } from './adapters/ollama-validation.mjs';
 import { createOllamaAdapter } from './adapters/ollama.mjs';
 import { pairingStatus, readDevice, setupDeviceDirectory } from './private-device.mjs';
 
@@ -41,6 +43,7 @@ const help = `TalkByte Bridge
   status                Mostra o estado local de pareamento sem credenciais.
   doctor [--network]    Diagnóstico local. --network consulta /health sem token.
   agents                Consulta provedores anunciáveis no computador.
+  validate-ollama [MODELO [complete|cancel|revoke]]  Testa um modelo local autorizado.
   pair ORIGEM NOME      Pareia usando o código solicitado no terminal.
   start [MODELO]        Sem modelo, envia heartbeat. Com modelo, espera sessão no Ollama.
   start --once          Envia um heartbeat e retorna.
@@ -58,6 +61,23 @@ async function main([command, ...args]) {
   }
   if (command === 'status' && !args.length) return console.log(JSON.stringify({ pairing: await pairingStatus() }));
   if (command === 'agents' && !args.length) return console.log(JSON.stringify(await agents(), null, 2));
+  if (command === 'validate-ollama' && args.length <= 2) {
+    const [model, mode] = args;
+    if (!model) return console.log(JSON.stringify(await ollamaInventory(), null, 2));
+    if (!process.stdin.isTTY || !process.stderr.isTTY) throw new Error('A validação exige autorização em um terminal local.');
+    const terminal = createInterface({ input: process.stdin, output: process.stderr });
+    try {
+      const result = await validateOllama({ model, mode, approve: async selection => {
+        console.error(JSON.stringify(selection, null, 2));
+        return (await terminal.question('Autorizar a geração local de teste? Digite SIM: ')).trim() === 'SIM';
+      } });
+      console.log(JSON.stringify(result, null, 2));
+      if (!['completed', 'local-cancelled', 'local-revoked'].includes(result.status)) process.exitCode = 1;
+      return;
+    } finally {
+      terminal.close();
+    }
+  }
   if (command === 'doctor' && (!args.length || (args.length === 1 && args[0] === '--network'))) {
     const pairing = await pairingStatus();
     const report = {

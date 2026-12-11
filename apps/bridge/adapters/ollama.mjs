@@ -71,9 +71,12 @@ export function createOllamaAdapter({ transport = fetch } = {}) {
         /^[\w./:-]{1,100}$/.test(item.name) && !item.name.toLowerCase().endsWith('-cloud')).map(item => item.name);
     },
 
-    async *streamText({ model, prompt, signal }) {
-      if (!/^[\w./:-]{1,100}$/.test(model) || model.endsWith('-cloud') ||
-          !prompt.trim() || Buffer.byteLength(prompt) > 4096) throw new Error('Modelo ou solicitação inválida.');
+    async *streamText({ model, prompt, signal, maxTokens = 256 }) {
+      if (!/^[\w./:-]{1,100}$/.test(model) || model.toLowerCase().endsWith('-cloud') ||
+          !prompt.trim() || Buffer.byteLength(prompt) > 4096 ||
+          !Number.isInteger(maxTokens) || maxTokens < 1 || maxTokens > 256) {
+        throw new Error('Modelo, solicitação ou limite inválido.');
+      }
       const lifetime = AbortSignal.any([signal, AbortSignal.timeout(60_000)]);
       const body = await call('/api/chat', {
         method: 'POST',
@@ -81,7 +84,7 @@ export function createOllamaAdapter({ transport = fetch } = {}) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           model, messages: [{ role: 'user', content: prompt }], stream: true,
-          options: { num_predict: 256, num_ctx: 2048 }, keep_alive: 0
+          options: { num_predict: maxTokens, num_ctx: 2048 }, keep_alive: 0
         })
       });
       let sequence = 0;
@@ -93,7 +96,8 @@ export function createOllamaAdapter({ transport = fetch } = {}) {
           yield { sequence: ++sequence, type: 'text', text: event.message.content };
         }
         if (event.done === true) {
-          yield { sequence: ++sequence, type: 'completed' };
+          const tokenCount = Number.isSafeInteger(event.eval_count) && event.eval_count >= 0 ? event.eval_count : null;
+          yield { sequence: ++sequence, type: 'completed', tokenCount };
           return;
         }
       }
