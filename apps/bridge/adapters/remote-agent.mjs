@@ -12,9 +12,8 @@ export async function executeRemoteAgent({ request, adapter, approve, model }) {
     throw new Error('Operação do Bridge inválida.');
   }
   const event = (action, extra = {}) => request('event', { id: job.id, action, ...extra });
-  if (!await approve(job)) {
-    await event('deny');
-    return 'denied';
+  if ((await approve(job)) !== true) {
+    return (await event('deny')).status === 204 ? 'denied' : 'unavailable';
   }
   const local = createLocalAgentSession(adapter, { ...job, approved: true });
   if ((await event('approve')).status !== 204) throw new Error('Concessão recusada.');
@@ -26,16 +25,27 @@ export async function executeRemoteAgent({ request, adapter, approve, model }) {
     const { state } = await response.json();
     return state;
   };
+  const acknowledgeCancellation = async () => {
+    const ack = await event('cancelled').catch(() => undefined);
+    return ack?.status === 204 ? 'cancelled' : 'unavailable';
+  };
+  // Approval and dispatch are separate requests. Check for intervening revocation first.
+  const initialState = await check().catch(() => 'unavailable');
+  if (initialState !== 'running') {
+    local.revoke();
+    if (initialState === 'cancelling') return acknowledgeCancellation();
+    return ['revoked', 'cancelled', 'expired', 'interrupted'].includes(initialState) ? initialState : 'unavailable';
+  }
   const monitor = (async () => {
     try {
       while (!stop.signal.aborted) {
+        await wait(250, undefined, { signal: stop.signal });
         const state = await check();
         if (state !== 'running') {
           reason = state;
           local.revoke();
           return;
         }
-        await wait(250, undefined, { signal: stop.signal });
       }
     } catch {
       if (!stop.signal.aborted) {
@@ -59,10 +69,7 @@ export async function executeRemoteAgent({ request, adapter, approve, model }) {
     throw new Error('Conclusão recusada.');
   } catch {
     const state = await check().catch(() => reason);
-    if (state === 'cancelling') {
-      const ack = await event('cancelled').catch(() => undefined);
-      return ack?.status === 204 ? 'cancelled' : 'unavailable';
-    }
+    if (state === 'cancelling') return acknowledgeCancellation();
     if (state === 'running') await event('failed').catch(() => {});
     return state === 'running' ? 'failed' : (state ?? 'unavailable');
   } finally {

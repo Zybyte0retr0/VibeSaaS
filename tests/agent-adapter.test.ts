@@ -55,3 +55,43 @@ test('adapter cancels transport after permission revocation and rejects truncate
   const unavailable = createOllamaAdapter({ transport: async () => new Response(null, { status: 503 }) });
   assert.equal((await unavailable.detect()).available, false);
 });
+
+test('remote provider dispatch requires explicit consent and a fresh running state', async () => {
+  const { executeRemoteAgent } = await import(new URL('remote-agent.mjs', modules).href);
+  const job = {
+    ...scope(), id: '11111111-1111-4111-8111-111111111111', device: 'local-test',
+    operation: 'agent.text.generate', version: 1
+  };
+  for (const [decision, state, expected] of [
+    ['yes', 'running', 'denied'], [false, 'running', 'denied'], [true, 'revoked', 'revoked'],
+    [true, 'interrupted', 'interrupted'], [true, 'expired', 'expired'], [true, 'cancelling', 'cancelled'],
+    [true, 'invalid', 'unavailable'], [true, 'offline', 'unavailable'], [true, 'running', 'completed']
+  ] as const) {
+    let calls = 0;
+    const sequence: string[] = [];
+    const result = await executeRemoteAgent({
+      model: job.model, approve: () => decision,
+      request: async (endpoint: string, fields: { action?: string }) => {
+        sequence.push(fields.action ?? endpoint);
+        if (endpoint === 'next') return Response.json(job);
+        if (endpoint === 'state') {
+          await new Promise(resolve => setImmediate(resolve));
+          assert.equal(calls, 0);
+          if (state === 'offline') throw new Error('offline');
+          return Response.json({ state });
+        }
+        return new Response(null, { status: 204 });
+      },
+      adapter: { async *streamText() {
+        calls++;
+        sequence.push('provider');
+        yield { type: 'text', text: 'ok' };
+      } }
+    });
+    assert.equal(result, expected);
+    assert.equal(calls, expected === 'completed' ? 1 : 0);
+    if (expected === 'denied') assert.deepEqual(sequence, ['next', 'deny']);
+    if (state === 'cancelling') assert.deepEqual(sequence, ['next', 'approve', 'state', 'cancelled']);
+    if (expected === 'completed') assert.deepEqual(sequence, ['next', 'approve', 'state', 'provider', 'text', 'completed']);
+  }
+});
