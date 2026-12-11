@@ -46,3 +46,9 @@ node scripts/provider-contracts.mjs claude /caminho/temporario/sdk.d.ts
 ```
 
 O estado contract-only confirma presença estrutural. Autenticação, comportamento em tempo de execução, cancelamento efetivo, custos e permissões comerciais ainda exigem validação com uma instalação autorizada.
+
+## Prova de inicialização local v7
+
+Com Node.js 24 e Codex no PATH, execute `node scripts/verify-codex-stdio.mjs`. A sonda cria um diretório temporário vazio, usa esse diretório para o perfil e o processo, limita o frame a 16 KiB e encerra após oito segundos. Pelo stdio oficial envia somente `initialize` e `initialized`. Valida o identificador e os campos da resposta. Suprime caminhos, stderr e metadados privados.
+
+A CLI 0.172.0-alpha.2 completou a negociação real em Linux x64 num contêiner descartável sem rede, com sistema de arquivos raiz somente leitura e diretório temporário gravável. A imagem recebeu apenas Node, Codex, o contrato de inicialização e a sonda. Autenticação, inferência, acesso a projetos, execução de ferramentas e retomada continuam pendentes.
