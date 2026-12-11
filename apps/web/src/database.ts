@@ -3,6 +3,7 @@ import { interruptAgentJobs } from './agent-sessions.ts';
 import { PGlite } from '@electric-sql/pglite';
 import { migrations } from './migrations.ts';
 import { dmMigration } from './dm-migration.ts';
+import { threadMigration } from './thread-migration.ts';
 
 type Result<T> = { rows: T[]; affectedRows?: number };
 export interface Queryable {
@@ -29,7 +30,7 @@ export async function migrate(db: Database) {
     `, [agentAuditMigration.version]);
     const { rows } = await tx.query<{ version: number }>('SELECT version FROM talkbyte_migration');
     const applied = new Set(rows.map(row => row.version));
-    const ordered = [...migrations.map((sql, index) => ({ version: index + 1, sql })), agentAuditMigration, dmMigration];
+    const ordered = [...migrations.map((sql, index) => ({ version: index + 1, sql })), agentAuditMigration, dmMigration, threadMigration];
     for (const { version, sql } of ordered) {
       if (applied.has(version)) continue;
       await tx.exec(sql);

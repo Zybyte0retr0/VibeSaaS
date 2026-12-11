@@ -3,6 +3,7 @@ import type { RemoteSession, RemoteState } from './remote-sessions.ts';
 import type { BridgeRequest } from './bridge-requests.ts';
 import type { Device } from './bridge.ts';
 import type { DirectContact } from './direct.ts';
+import type { ChannelThread } from './threads.ts';
 import { permits, type Access, type Role, type Viewer } from './auth.ts';
 import type { Invite, Member } from './collaboration.ts';
 
@@ -56,11 +57,13 @@ export function authPage(mode: 'login' | 'register', error = '') {
 const dateFormatter = new Intl.DateTimeFormat('pt-BR', {
   dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo'
 });
+const numberFormatter = new Intl.NumberFormat('pt-BR');
 
 export function workspacePage(viewer: Viewer, access: Access, channels: Channel[], active: Channel, messages: Message[], error = '') {
   const selection = access.workspace_id === viewer.access[0].workspace_id ? '' : `workspace=${access.workspace_id}`;
   const actionQuery = selection ? `?${selection}` : '';
   const channelQuery = selection ? `&${selection}` : '';
+  const threadBase = `/threads?workspace=${access.workspace_id}&amp;channel=${active.id}`;
   return page(active.name, `<div class="workspace">
     <aside>
       ${brand}
@@ -92,8 +95,9 @@ export function workspacePage(viewer: Viewer, access: Access, channels: Channel[
       ${error ? `<p class="error" role="alert">${escapeHtml(error)}</p>` : ''}
       <div class="live-status" role="status"></div>
       <section class="history" aria-label="Últimas mensagens" aria-live="polite"
-        data-events="/events?channel=${active.id}${channelQuery}&amp;after=${messages.at(-1)?.id ?? '0'}">
-        ${messages.length ? messages.map(messageArticle).join('') : '<div class="empty"><span aria-hidden="true">#</span><h2>Comece a conversa</h2><p>Envie a primeira mensagem neste canal.</p></div>'}
+        data-events="/events?channel=${active.id}${channelQuery}&amp;after=${messages.at(-1)?.id ?? '0'}"
+        data-thread-base="${threadBase}">
+        ${messages.length ? messages.map(message => messageArticle(message, `${threadBase}&amp;message=${message.id}`)).join('') : '<div class="empty"><span aria-hidden="true">#</span><h2>Comece a conversa</h2><p>Envie a primeira mensagem neste canal.</p></div>'}
       </section>
       ${permits(access.role, 'write') ? `<form class="composer" id="composer" method="post" action="/messages${actionQuery}">
         <input type="hidden" name="channel" value="${active.id}">
@@ -105,15 +109,44 @@ export function workspacePage(viewer: Viewer, access: Access, channels: Channel[
   </div>`);
 }
 
-function messageArticle(message: Message) {
+function messageArticle(message: Message, threadLink?: string) {
   const initial = Array.from(message.author)[0]?.toUpperCase() ?? '';
   return `<article>
     <div class="avatar" aria-hidden="true">${escapeHtml(initial)}</div>
     <div class="message"><strong>${escapeHtml(message.author)}</strong>
       <time datetime="${message.created_at.toISOString()}">${dateFormatter.format(message.created_at)}</time>
       <p>${escapeHtml(message.body)}</p>
+      ${threadLink ? `<a href="${threadLink}">Abrir thread</a>` : ''}
     </div>
   </article>`;
+}
+
+export function threadPage(access: Access, thread: ChannelThread, archive: boolean) {
+  const scope = `?workspace=${access.workspace_id}&amp;channel=${thread.channel.id}&amp;message=${thread.parent.id}`;
+  const live = archive ? '' : `aria-live="polite" data-events="/threads/events${scope}&amp;after=${thread.replies.at(-1)?.id ?? '0'}"`;
+  return page(`Thread em #${thread.channel.name}`, `<div class="workspace">
+    <aside>
+      ${brand}
+      <a href="/?workspace=${access.workspace_id}&amp;channel=${thread.channel.id}">Voltar ao canal</a>
+    </aside>
+    <main class="conversation">
+      <header><h1>Thread em #${escapeHtml(thread.channel.name)}</h1></header>
+      ${archive ? `<p><a href="/threads${scope}">Voltar às respostas recentes</a></p>` : '<div class="live-status" role="status"></div>'}
+      <section class="history" aria-label="Mensagem original e respostas" ${live}>
+        <h2>Mensagem original</h2>
+        ${messageArticle(thread.parent)}
+        <h2>Respostas <span data-reply-count="${thread.total}">(${numberFormatter.format(BigInt(thread.total))})</span></h2>
+        ${thread.older ? `<p><a href="/threads${scope}&amp;before=${thread.older}">Respostas anteriores</a></p>` : ''}
+        ${thread.replies.length ? thread.replies.map(message => messageArticle(message)).join('') :
+          '<p class="empty">Nenhuma resposta nesta página.</p>'}
+      </section>
+      ${archive ? '' : `${permits(access.role, 'write') ? `<form class="composer" id="composer" method="post" action="/threads/reply${scope}">
+        <label>Resposta<textarea name="body" required maxlength="2000" rows="2"></textarea></label>
+        <button>Responder</button>
+      </form>` : '<p class="read-only">Seu papel permite ler respostas.</p>'}
+      <script src="/live.js" defer></script>`}
+    </main>
+  </div>`);
 }
 
 type DirectThread = { id: string; peer: string; messages: Message[]; older?: string; archive: boolean };
@@ -150,7 +183,7 @@ export function directPage(
         <section class="history" aria-label="Histórico de mensagens" ${thread.archive ? '' :
           `aria-live="polite" data-events="/direct/events${query}&amp;conversation=${thread.id}&amp;after=${thread.messages.at(-1)?.id ?? '0'}"`}>
           ${thread.older ? `<a href="${selected}&amp;before=${thread.older}">Mensagens anteriores</a>` : ''}
-          ${thread.messages.length ? thread.messages.map(messageArticle).join('') :
+          ${thread.messages.length ? thread.messages.map(message => messageArticle(message)).join('') :
             '<p class="empty">Nenhuma mensagem nesta página.</p>'}
         </section>
         ${thread.archive ? '' : `<form class="composer" id="composer" method="post" action="/direct/send${query}">

@@ -5,7 +5,8 @@ import { cancelBridgeRequest, decideBridgeRequest, listBridgeRequests, nextBridg
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { listDirect, readDirect, sendDirect, startDirect, streamDirect } from './direct.ts';
-import { directPage } from './views.ts';
+import { directPage, threadPage } from './views.ts';
+import { readChannelThread, sendChannelReply, streamChannelThread } from './threads.ts';
 import { createSession, getViewer, hashPassword, hashToken, verifyPassword, permits, roles, type InviteRole } from './auth.ts';
 import type { Database } from './database.ts';
 import { AgentSessions, streamAgentSession, validLocalModel } from './agent-sessions.ts';
@@ -520,6 +521,38 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
           JOIN account ON account.id = recent.author_id ORDER BY recent.id
         `, [active.id, accountId]);
         html(res, workspacePage(signedInViewer, access!, channels, active, messages, error), status);
+      }
+
+      if (path === '/threads' || path.startsWith('/threads/')) {
+        const channel = url.searchParams.get('channel') ?? '';
+        const parent = url.searchParams.get('message') ?? '';
+        const threadUrl = `/threads?workspace=${workspaceId}&channel=${channel}&message=${parent}`;
+        if (!uuid.test(channel) || !validCursor(parent)) throw new HttpError(404, 'Thread indisponível.');
+        if (method === 'GET' && path === '/threads') {
+          const before = url.searchParams.get('before');
+          if (before !== null && !validCursor(before)) throw new HttpError(400, 'Cursor inválido.');
+          const thread = await readChannelThread(db, workspaceId, accountId, channel, parent, before);
+          if (!thread) throw new HttpError(404, 'Thread indisponível.');
+          return html(res, threadPage(access, thread, before !== null));
+        }
+        if (method === 'POST' && path === '/threads/reply') {
+          if (!permits(access.role, 'write')) throw new HttpError(403, 'Sem permissão para responder.');
+          const body = ((await form(req)).get('body') ?? '').trim();
+          if (!body || body.length > 2000 || body.includes('\0')) throw new HttpError(400, 'Resposta inválida.');
+          if (!await sendChannelReply(db, workspaceId, accountId, token, channel, parent, body)) {
+            throw new HttpError(404, 'Thread indisponível.');
+          }
+          return redirect(res, threadUrl + '#composer');
+        }
+        if (method === 'GET' && path === '/threads/events') {
+          const cursor = req.headers['last-event-id'] ?? url.searchParams.get('after') ?? '0';
+          if (typeof cursor !== 'string' || !validCursor(cursor)) throw new HttpError(400, 'Cursor inválido.');
+          reserveMessageStream(accountId, res);
+          if (!await streamChannelThread(db, res, token, workspaceId, channel, parent, cursor)) {
+            throw new HttpError(404, 'Thread indisponível.');
+          }
+          return;
+        }
       }
 
       if (path === '/direct' || path.startsWith('/direct/')) {
