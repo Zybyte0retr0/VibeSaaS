@@ -6,13 +6,16 @@ import json
 import shutil
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 
 ROOT = Path(__file__).resolve().parents[2]
 LAUNCHERS = {"Linux": "start-talkbyte.sh", "Windows": "Start-TalkByte.cmd"}
+PRIVATE_DIRECTORIES = {"private", ".talkbyte", ".talkbyte-bridge", "node_modules"}
+PRIVATE_NAMES = {"device.json", "secret.txt", "talkbyte-private-setup.zip"}
+PRIVATE_SUFFIXES = {".env", ".key", ".pem", ".p12", ".pfx", ".log", ".db", ".pgdump", ".backup"}
 
 
 def git(*args):
@@ -31,6 +34,22 @@ def write_checksum(archive):
     archive.with_name(archive.name + ".sha256").write_text(f"{digest}  {archive.name}\n", encoding="ascii")
 
 
+def tracked_public_files(commit):
+    entries = git("ls-tree", "-r", "-z", commit, "apps/web/public").decode().split("\0")
+    for entry in filter(None, entries):
+        metadata, name = entry.split("\t", 1)
+        mode, kind, _ = metadata.split()
+        parts = tuple(part.lower() for part in PurePosixPath(name).parts)
+        filename = parts[-1]
+        if (kind != "blob" or mode not in {"100644", "100755"}
+                or PRIVATE_DIRECTORIES.intersection(parts)
+                or filename in PRIVATE_NAMES or filename == ".env" or filename.startswith(".env.")
+                or PurePosixPath(filename).suffix in PRIVATE_SUFFIXES
+                or ".sqlite" in filename):
+            raise ValueError("O diretório público contém um caminho privado ou um arquivo não regular.")
+        yield name
+
+
 def build(destination):
     if destination.is_relative_to(ROOT) or not destination.is_dir() or any(destination.iterdir()):
         raise ValueError("Informe um diretório vazio fora do repositório.")
@@ -39,7 +58,7 @@ def build(destination):
 
     commit = git("rev-parse", "HEAD").decode().strip()
     tracked = git("ls-tree", "-r", "--name-only", "-z", commit, "apps/web").decode().split("\0")
-    static = [name for name in tracked if name.startswith("apps/web/public/")]
+    static = list(tracked_public_files(commit))
     sources = [Path(name) for name in tracked if name.startswith("apps/web/src/") and name.endswith(".ts")]
     if not static or Path("apps/web/src/main.ts") not in sources:
         raise ValueError("O checkout precisa conter o servidor e os arquivos web.")
@@ -54,7 +73,7 @@ def build(destination):
         subprocess.run([sys.executable, ROOT / "scripts/bridge/package.py", bridge], check=True)
         with ZipFile(bridge) as archive:
             payload = {entry.filename: archive.read(entry) for entry in archive.infolist()}
-        for name in ["package-lock.json", "SECURITY.md", "docs/RELEASE_INSTALLATION.md", *static]:
+        for name in ["package-lock.json", "SECURITY.md", "docs/RELEASE_INSTALLATION.md", "scripts/release/launch.mjs", *static]:
             payload[name] = git("show", f"{commit}:{name}")
         for source in sources:
             compiled = source.with_suffix(".js")
