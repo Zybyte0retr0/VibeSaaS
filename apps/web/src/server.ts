@@ -87,7 +87,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
   const server = createServer(async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Referrer-Policy', 'no-referrer');
+    // Native form POSTs must retain their same-origin Origin for CSRF validation.
+    res.setHeader('Referrer-Policy', 'same-origin');
     res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
     try {
       const origin = publicOrigin ?? `http://${req.headers.host}`;

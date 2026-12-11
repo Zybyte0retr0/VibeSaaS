@@ -53,6 +53,9 @@ test('cadastro, canais, mensagens, isolamento, autenticação e revogação', as
     assert.equal((await app.get('/')).headers.get('location'), '/login');
     assert.equal((await app.get('/style.css')).status, 200);
     assert.deepEqual(await (await app.get('/health')).json(), { status: 'ok' });
+    assert.equal((await app.get('/register')).headers.get('referrer-policy'), 'same-origin');
+    assert.equal((await app.api('/register', account)).status, 403);
+    assert.equal((await app.post('/register', account, '', 'null')).status, 403);
     assert.equal((await app.post('/register', account, '', 'https://other.example')).status, 403);
     const ana = session(await app.post('/register', account));
     assert.equal((await app.post('/register', account)).status, 409);
