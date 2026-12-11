@@ -60,3 +60,9 @@ Execute também Gitleaks no Git e nos arquivos gerados aplicáveis, Semgrep e `n
 Consulte [inventário do protocolo](MASTER_PROTOCOL_INVENTORY.md) e [critérios de produção](PRODUCTION_READINESS.md) para acompanhar os requisitos que exigem validação independente de CI.
 
 A composição ampliada na branch integration-v66 reúne os PRs #1 a #16. Foram resolvidos localmente os conflitos de documentação do Feed e a contagem de migrações legadas no teste de integração. Em instalação limpa, lint, typecheck, build e 29 testes passaram. A checagem de esquema executou as oito migrações no PostgreSQL 17.6 e reaplicou a validação após restore. A aplicação segue usando PGlite. A main permanece a base de revisão.
+
+## Composição em revisão v7.2
+
+A base de distribuição publicada no PR #18 era `a60fe77` com dois checks bem-sucedidos. A `main` estava em `08e21cf`. Os PRs #1 e #17 apresentavam conflito em `docs/PRIVATE_SETUP.md`. Os PRs #2 a #16 e #18 apareciam integráveis. Os heads dos PRs #1 a #17 não apresentavam checks no rollup consultado após a remoção descentralizada de arquivos de ambiente.
+
+A composição `v70-core` parte do código do #18 e inclui a correção de configuração da main. O commit local de integração `fcd1d4a` preservou as instruções de segurança da distribuição, que englobam as da main. `git merge-tree --write-tree 08e21cf HEAD` verifica a compatibilidade dessa composição. Os PRs históricos mantêm suas bases. Para integração futura, revisar a diferença consolidada e as migrações em um banco descartável, selecionar um único caminho para entrada na main e obter autorização para o merge.

@@ -1,6 +1,6 @@
 # TalkByte
 
-Retome pelo [handoff](handoff.md) e siga AGENTS.md. Antes de editar, leia docs/PROJECT_STATE.md, docs/PR_INTEGRATION_PLAN.md, docs/THREAT_MODEL.md e docs/ROADMAP.md. Consulte docs/MASTER_PROTOCOL_INVENTORY.md para o histórico das 150 etapas.
+Retome pelo [handoff](HANDOFF.md) e siga AGENTS.md. Antes de editar, leia docs/PROJECT_STATE.md, docs/PR_INTEGRATION_PLAN.md, docs/THREAT_MODEL.md e docs/ROADMAP.md. Consulte docs/MASTER_PROTOCOL_INVENTORY.md para o histórico das 150 etapas.
 
 O repositório oficial é o GitHub privado Zybyte0retr0/VibeSaaS. A branch v70-core continua o trabalho integrado a partir da distribuição v6.6. Confira o estado do Git e das PRs. Preserve alterações locais, bases dos PRs e a main. Peça autorização específica antes de merge na main, publicação pública ou serviços pagos.
 

@@ -1,5 +1,11 @@
 # Alterações
 
+## Em revisão · protocolo v7.2
+
+- Bridge exige decisão local afirmativa e estado remoto vigente antes de entregar texto ao provedor. Auditoria distingue cancelamento antes do despacho.
+- Cadastro, logout e login por formulário nativo funcionam com a verificação estrita da origem.
+- Diagnósticos de Ollama, negociação stdio do Codex e medição de inicialização do banco disponíveis para validação local.
+
 ## Em desenvolvimento
 
 - Importação manual de Atom, filtro por categoria e exportação privada de favoritos.

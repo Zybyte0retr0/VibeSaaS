@@ -60,3 +60,11 @@ A auditoria de geração é durável no PGlite. Estado e evento são gravados ju
 ## Entrega integrada v6.6
 
 A branch integration-v66 reúne os PRs #1 a #16 para continuidade. O Bridge é instalável por usuário no Linux e tem instalador PowerShell e DPAPI aguardando validação no Windows. A comunicação inclui mensagens diretas 1:1 com SSE e autorização reavaliada. O catálogo detecta provedores locais e separa contratos experimentais de execução autorizada. O Feed mantém RSS e Atom manuais. O transporte HTTPS ainda aguarda validação operacional. A validação de esquema e restore no PostgreSQL 17.6 é separada do runtime PGlite. Consulte o plano de integração e CLAUDE.md.
+
+## Incremento crítico v7.2
+
+A distribuição `a60fe77` foi o ponto de partida confirmado. A composição `v70-core` inclui o estado da main e a correção de formulários e despacho no Bridge. A negociação de inicialização do Codex foi exercitada com o binário Linux real e perfil descartável. O diagnóstico Ollama foi implementado e o serviço estava indisponível nesta máquina. A versão publicada do produto continua 0.1.0 Preview 1. Os dois protocolos armazenados usam `%USERPROFILE%` para proteger o nome do perfil Windows.
+
+O catálogo de modelos da plataforma permite escolher Astra ou Sol e o esforço na criação de um subagente. A revisão crítica independente foi solicitada com Astra Ultra. A sessão principal não tem um comando de troca de modelo ou de esforço em andamento. O [HANDOFF](../HANDOFF.md) contém o ponto exato de troca manual.
+
+A medição local da composição v7 anterior a esta correção, com 30 consultas a /health por cenário no Linux x64/Node 24, registrou 2.669 ms até saúde em banco novo e 182 ms na reabertura no mesmo processo. Os RSS medidos foram 488 e 458 MiB. O ensaio usa PGlite e loopback; hardware de referência, navegador e distribuição Windows ainda precisam de medições próprias. Reproduza com `npm run build && node scripts/measure-local.mjs`.

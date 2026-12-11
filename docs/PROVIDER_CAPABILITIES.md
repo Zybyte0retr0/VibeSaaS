@@ -22,3 +22,15 @@ Os testes exercitam frames sintéticos de contrato. Para verificar os artefatos 
 - [OpenAI Codex App Server](https://developers.openai.com/codex/app-server)
 - [Claude Agent SDK](https://platform.claude.com/docs/en/agent-sdk/overview)
 - [API Ollama](https://docs.ollama.com/api/introduction)
+
+## Contrato do gateway para revisão v7.2
+
+| Fronteira | Contrato de evolução | Evidência / condição para habilitar |
+| --- | --- | --- |
+| Descoberta | Vincular ID, categoria local ou cloud, interface CLI/SDK/API, versão do contrato e estado de autenticação ao dispositivo. | O catálogo atual distingue instalação, ausência de modelo e autenticação desconhecida. Cada adaptador deve declarar operações suportadas. |
+| Despacho | Conferir sessão, dispositivo, operação, modelo, prazo, decisão local e estado remoto. A próxima revisão deverá vincular uma identidade de tentativa durável. | O cliente de texto só inicia após decisão booleana afirmativa e resposta de estado `running`. O armazenamento local consome a concessão uma vez. |
+| Eventos | Correlacionar evento com sessão, versão e sequência. Impor limite de bytes e rejeitar replay e alterações após encerramento. | Contratos locais e integração controlada. Para Codex, a sonda stdio confirmou inicialização real com perfil temporário e rede desativada. |
+| Arquivos, projetos e ferramentas | Exigir capacidades independentes para leitura, escrita e ferramenta, escopo local selecionado, aprovação nativa e isolamento do processo. | Continuam desabilitados. Uma listagem de modelo ou uma CLI detectada só habilita descoberta. |
+| Cancelamento e recuperação | Registrar a solicitação, a confirmação do Bridge, o resultado observado no transporte e a capacidade de atestar o estado do provedor. | Cancelamento anterior ao despacho recebe motivo próprio. Reiniciar o backend interrompe a sessão. Retomada exige suporte oficial e nova validação do escopo. |
+
+A interface futura deve listar apenas operações anunciadas pelo dispositivo e aceitas pelo adaptador. Com capacidade, autenticação ou versão desconhecida, o gateway limita a integração ao diagnóstico. CLI, SDK e Remote Control nativo têm contratos e permissões distintos.
