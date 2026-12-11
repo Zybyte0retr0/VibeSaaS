@@ -1,3 +1,5 @@
+import { randomBytes } from 'node:crypto';
+import { hashToken } from './auth.ts';
 import type { ServerResponse } from 'node:http';
 import type { Database } from './database.ts';
 
@@ -13,7 +15,6 @@ type Session = { id: string; state: State; events: AgentEvent[] };
 type Payload = { prompt: string; until: number; text: Map<number, string> };
 
 const transitions = {
-  approve: ['pending', 'running', null],
   deny: ['pending', 'denied', 'local_denial'],
   cancelled: ['cancelling', 'cancelled', 'transport_aborted'],
   cancelled_before_dispatch: ['cancelling', 'cancelled', 'bridge_reported_not_started'],
@@ -52,8 +53,10 @@ export class AgentSessions {
     const { rows } = await this.db.query<{ session_id: string }>(`
       WITH changed AS (
         UPDATE agent_job SET state = 'expired', sequence = sequence + 1, finished_at = now(),
-          end_reason = CASE WHEN state = 'cancelling' THEN 'transport_abort_unconfirmed' ELSE 'deadline_elapsed' END
-        WHERE state IN ('pending', 'running', 'cancelling') AND expires_at <= now()
+          end_reason = CASE WHEN state = 'cancelling' THEN 'transport_abort_unconfirmed'
+            WHEN dispatch_hash IS NOT NULL AND dispatch_expires_at <= now() THEN 'dispatch_grant_expired' ELSE 'deadline_elapsed' END
+        WHERE state IN ('pending', 'running', 'cancelling') AND (expires_at <= now() OR
+          (state = 'running' AND dispatch_hash IS NOT NULL AND dispatch_expires_at <= now()))
         RETURNING id, sequence, state, end_reason
       )
       INSERT INTO agent_job_event (session_id, sequence, state, kind, reason)
@@ -119,7 +122,7 @@ export class AgentSessions {
     const prompt = job && this.payloads.get(job.id)?.prompt;
     if (job && prompt) return {
       id: job.id, device, model, prompt, expiresAt: job.expires_at.getTime(),
-      operation: 'agent.text.generate', version: 1
+      operation: 'agent.text.generate', version: 2
     };
   }
 
@@ -154,6 +157,41 @@ export class AgentSessions {
     return job?.state;
   }
 
+  async issueDispatchGrant(id: string, device: string, operation: string, model: string) {
+    const token = randomBytes(32).toString('base64url');
+    const { rows: [grant] } = await this.db.query<{ dispatch_expires_at: Date }>(`
+      WITH permitted AS MATERIALIZED (
+        SELECT id FROM device WHERE id = $2 AND revoked_at IS NULL FOR UPDATE
+      ), issued AS (
+        UPDATE agent_job j SET state = 'running', sequence = sequence + 1,
+          dispatch_hash = $5, dispatch_expires_at = LEAST(expires_at, clock_timestamp() + interval '5 seconds')
+        FROM permitted d WHERE j.id = $1 AND j.device_id = d.id AND j.operation = $3 AND j.model = $4
+          AND j.state = 'pending' AND j.expires_at > clock_timestamp()
+        RETURNING j.id, j.sequence, j.dispatch_expires_at
+      ), audit AS (
+        INSERT INTO agent_job_event(session_id, sequence, state, kind)
+        SELECT id, sequence, 'running', 'state' FROM issued RETURNING session_id
+      )
+      SELECT dispatch_expires_at FROM issued JOIN audit ON issued.id = audit.session_id
+    `, [id, device, operation, model, hashToken(token)]);
+    if (!grant) return;
+    this.clearPrompt(id);
+    return { token, expiresAt: grant.dispatch_expires_at.getTime() };
+  }
+
+  async consumeDispatchGrant(id: string, device: string, operation: string, model: string, token: string) {
+    const result = await this.db.query(`
+      WITH permitted AS MATERIALIZED (
+        SELECT id FROM device WHERE id = $2 AND revoked_at IS NULL FOR UPDATE
+      )
+      UPDATE agent_job j SET dispatch_hash = NULL, dispatched_at = clock_timestamp()
+      FROM permitted d WHERE j.id = $1 AND j.device_id = d.id AND j.operation = $3 AND j.model = $4
+        AND j.state = 'running' AND j.dispatch_hash = $5 AND j.dispatched_at IS NULL
+        AND j.dispatch_expires_at > clock_timestamp() AND j.expires_at > clock_timestamp()
+    `, [id, device, operation, model, hashToken(token)]);
+    return result.affectedRows === 1;
+  }
+
   async apply(id: string, device: string, action: string, sequence: number, text: string) {
     if (!Object.hasOwn(transitions, action)) return false;
     const [from, to, reason] = transitions[action as keyof typeof transitions];
@@ -170,14 +208,15 @@ export class AgentSessions {
             UPDATE agent_job j SET state = $4, sequence = j.sequence + 1, output_bytes = j.output_bytes + $5,
               end_reason = $8, finished_at = CASE WHEN $8::text IS NULL THEN NULL ELSE now() END
             FROM permitted d WHERE j.id = $1 AND j.device_id = d.id AND j.state = $3 AND j.expires_at > now()
-              AND ($8::text IS DISTINCT FROM 'bridge_reported_not_started' OR j.output_bytes = 0)
+              AND ($8::text IS DISTINCT FROM 'bridge_reported_not_started' OR j.dispatched_at IS NULL)
+              AND ($9::boolean = false OR j.dispatched_at IS NOT NULL)
               AND (NOT $6::boolean OR (j.sequence + 1 = $7 AND j.sequence < 512 AND j.output_bytes + $5 <= 65536))
             RETURNING j.id, j.sequence, j.state
           )
           INSERT INTO agent_job_event (session_id, sequence, state, kind, reason)
           SELECT id, sequence, state, CASE WHEN $6 THEN 'text' ELSE 'state' END, $8 FROM changed
           RETURNING sequence
-        `, [id, device, from, to, bytes, isText, isText ? sequence : 0, reason]);
+        `, [id, device, from, to, bytes, isText, isText ? sequence : 0, reason, isText || action === 'completed' || action === 'cancelled']);
         if (!job) return false;
         if (isText) {
           cachedSequence = job.sequence;

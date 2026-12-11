@@ -63,3 +63,11 @@ As transições gravam estado e evento na mesma transação. O histórico distin
 Ao abrir o banco após reinício, sessões ativas viram interrompidas com motivo backend_restarted. O histórico pode ser consultado por cursor, sem repetir inferência. A topologia atual exige um backend por banco. Réplicas PostgreSQL precisam de identidade e lease por instância para recuperação seletiva.
 
 A migração de auditoria usa o identificador 1001 para preservar a migração 6 do Feed. Bancos da primeira revisão do PR, que aplicaram a auditoria no identificador 6 sem o Feed, têm o marcador corrigido durante a abertura. As tabelas e os dados existentes são reaproveitados.
+
+## Concessão de despacho da geração de texto
+
+O envelope de trabalho passou à versão 2. Atualize backend e Bridge juntos para usar geração remota. O namespace HTTP continua em `/api/bridge/v1/agent/`. Depois da aprovação local, o Bridge envia `POST grant` com sessão, operação e modelo. O backend autentica o dispositivo, confere o escopo persistido e muda a sessão de pendente para em execução na mesma operação que registra a aprovação. Uma única resposta contém o segredo aleatório de 256 bits. O banco guarda o hash. A concessão vale por até cinco segundos, limitada também pelo vencimento da sessão.
+
+Antes de chamar o adaptador, o Bridge confirma o estado e usa `POST dispatch` com o mesmo escopo e segredo. Um UPDATE condicional consome o hash, registra o instante de despacho e exige dispositivo vigente, sessão em execução e prazo válido. Apenas um consumidor recebe 204. O Bridge precisa receber essa confirmação dentro da validade. Reiniciar o backend interrompe sessões ativas. Se a confirmação se perder após o consumo, a execução pode ficar sem iniciar e o segredo não pode ser reaproveitado. Uma nova execução exige nova sessão e nova aprovação.
+
+O consumo autoriza o início. Revogar depois do consumo pode disputar com o primeiro acesso ao provedor. Durante a execução, o Bridge consulta o estado a cada 250 ms após a consulta anterior e a requisição de estado tem timeout de um segundo. O agendamento, a rede e o provedor influenciam o atraso observado. Abortar o transporte não comprova que o provedor parou de processar.

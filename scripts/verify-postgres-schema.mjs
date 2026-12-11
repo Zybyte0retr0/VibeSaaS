@@ -1,11 +1,12 @@
 import { existsSync } from 'node:fs';
 import { migrations } from '../apps/web/src/migrations.ts';
-import { agentAuditMigration } from '../apps/web/src/agent-migration.ts';
+import { agentAuditMigration, dispatchGrantMigration } from '../apps/web/src/agent-migration.ts';
 
 const ordered = migrations.map((sql, index) => ({ version: index + 1, sql }));
 ordered.push(agentAuditMigration);
 const dmPath = new URL('../apps/web/src/dm-migration.ts', import.meta.url);
 if (existsSync(dmPath)) ordered.push((await import(dmPath.href)).dmMigration);
+ordered.push(dispatchGrantMigration);
 if (new Set(ordered.map(item => item.version)).size !== ordered.length) {
   throw new Error('Identificadores de migração duplicados.');
 }

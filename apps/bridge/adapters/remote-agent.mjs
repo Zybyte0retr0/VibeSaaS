@@ -6,7 +6,7 @@ export async function executeRemoteAgent({ request, adapter, approve, model }) {
   if (next.status === 204) return 'idle';
   if (next.status !== 200) throw new Error('Consulta ao Bridge recusada.');
   const job = await next.json();
-  if (job.version !== 1 || job.operation !== 'agent.text.generate' || job.model !== model ||
+  if (job.version !== 2 || job.operation !== 'agent.text.generate' || job.model !== model ||
       typeof job.device !== 'string' || !/^[\da-f-]{36}$/i.test(job.id) || !Number.isFinite(job.expiresAt) ||
       typeof job.prompt !== 'string' || !job.prompt.trim() || Buffer.byteLength(job.prompt) > 4096) {
     throw new Error('Operação do Bridge inválida.');
@@ -16,7 +16,14 @@ export async function executeRemoteAgent({ request, adapter, approve, model }) {
     return (await event('deny')).status === 204 ? 'denied' : 'unavailable';
   }
   const local = createLocalAgentSession(adapter, { ...job, approved: true });
-  if ((await event('approve')).status !== 204) throw new Error('Concessão recusada.');
+  const scope = { id: job.id, operation: job.operation, model };
+  const issued = await request('grant', scope);
+  if (issued.status !== 200) return 'unavailable';
+  const grant = await issued.json();
+  if (!grant || typeof grant.token !== 'string' || !/^[\w-]{43}$/.test(grant.token) ||
+      !Number.isFinite(grant.expiresAt) || grant.expiresAt > job.expiresAt || grant.expiresAt <= Date.now()) {
+    return 'unavailable';
+  }
   const stop = new AbortController();
   let reason;
   const check = async () => {
@@ -36,6 +43,14 @@ export async function executeRemoteAgent({ request, adapter, approve, model }) {
     if (initialState === 'cancelling') return acknowledgeCancellation('cancelled_before_dispatch');
     return ['revoked', 'cancelled', 'expired', 'interrupted'].includes(initialState) ? initialState : 'unavailable';
   }
+  const dispatch = await request('dispatch', { ...scope, token: grant.token });
+  if (dispatch.status !== 204) {
+    if (dispatch.status === 409 && await check().catch(() => 'unavailable') === 'cancelling') {
+      return acknowledgeCancellation('cancelled_before_dispatch');
+    }
+    return 'unavailable';
+  }
+  if (Date.now() >= grant.expiresAt) return 'unavailable';
   const monitor = (async () => {
     try {
       while (!stop.signal.aborted) {

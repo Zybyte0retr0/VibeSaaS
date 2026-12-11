@@ -101,7 +101,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
         '/api/bridge/v1/requests/next', '/api/bridge/v1/requests/decide',
         '/api/bridge/v1/sessions/next', '/api/bridge/v1/sessions/transition'
       ].includes(path);
-      const agentApi = ['/api/bridge/v1/agent/next', '/api/bridge/v1/agent/state', '/api/bridge/v1/agent/event'].includes(path);
+      const agentApi = ['/api/bridge/v1/agent/next', '/api/bridge/v1/agent/state', '/api/bridge/v1/agent/event',
+        '/api/bridge/v1/agent/grant', '/api/bridge/v1/agent/dispatch'].includes(path);
       if (method === 'POST' && !bridgeApi && !agentApi && req.headers.origin !== origin) {
         throw new HttpError(403, 'Origem do formulário inválida.');
       }
@@ -135,6 +136,23 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
         const id = fields.get('id') ?? '';
         const state = uuid.test(id) && await agents.state(id, device.id);
         if (!state) throw new HttpError(404, 'Sessão indisponível.');
+        if (path.endsWith('/grant') || path.endsWith('/dispatch')) {
+          const operation = fields.get('operation') ?? '';
+          const model = fields.get('model') ?? '';
+          if (operation !== 'agent.text.generate' || !validLocalModel(model)) throw new HttpError(400, 'Escopo inválido.');
+          if (path.endsWith('/grant')) {
+            const grant = await agents.issueDispatchGrant(id, device.id, operation, model);
+            if (!grant) throw new HttpError(409, 'Concessão recusada.');
+            res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(grant));
+          } else {
+            const token = fields.get('token') ?? '';
+            if (!/^[\w-]{43}$/.test(token) || !await agents.consumeDispatchGrant(id, device.id, operation, model, token)) {
+              throw new HttpError(409, 'Despacho recusado.');
+            }
+            res.writeHead(204).end();
+          }
+          return;
+        }
         if (path.endsWith('/state')) {
           res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ state }));
         } else {

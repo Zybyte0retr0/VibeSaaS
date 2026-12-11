@@ -60,7 +60,7 @@ test('remote provider dispatch requires explicit consent and a fresh running sta
   const { executeRemoteAgent } = await import(new URL('remote-agent.mjs', modules).href);
   const job = {
     ...scope(), id: '11111111-1111-4111-8111-111111111111', device: 'local-test',
-    operation: 'agent.text.generate', version: 1
+    operation: 'agent.text.generate', version: 2
   };
   for (const [decision, state, expected] of [
     ['yes', 'running', 'denied'], [false, 'running', 'denied'], [true, 'revoked', 'revoked'],
@@ -74,6 +74,7 @@ test('remote provider dispatch requires explicit consent and a fresh running sta
       request: async (endpoint: string, fields: { action?: string }) => {
         sequence.push(fields.action ?? endpoint);
         if (endpoint === 'next') return Response.json(job);
+        if (endpoint === 'grant') return Response.json({ token: 'x'.repeat(43), expiresAt: job.expiresAt });
         if (endpoint === 'state') {
           await new Promise(resolve => setImmediate(resolve));
           assert.equal(calls, 0);
@@ -91,7 +92,7 @@ test('remote provider dispatch requires explicit consent and a fresh running sta
     assert.equal(result, expected);
     assert.equal(calls, expected === 'completed' ? 1 : 0);
     if (expected === 'denied') assert.deepEqual(sequence, ['next', 'deny']);
-    if (state === 'cancelling') assert.deepEqual(sequence, ['next', 'approve', 'state', 'cancelled_before_dispatch']);
-    if (expected === 'completed') assert.deepEqual(sequence, ['next', 'approve', 'state', 'provider', 'text', 'completed']);
+    if (state === 'cancelling') assert.deepEqual(sequence, ['next', 'grant', 'state', 'cancelled_before_dispatch']);
+    if (expected === 'completed') assert.deepEqual(sequence, ['next', 'grant', 'state', 'dispatch', 'provider', 'text', 'completed']);
   }
 });

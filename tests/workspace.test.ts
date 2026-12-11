@@ -476,7 +476,7 @@ test('migração registra o esquema legado sem perder o workspace existente', as
       assert.equal((await updated.query('SELECT workspace_id FROM organization')).rows.length, 1);
       const { rows: versions } = await updated.query<{ version: number }>('SELECT version FROM talkbyte_migration');
       assert.deepEqual(versions.map(item => item.version).sort((a, b) => a - b),
-        [...migrations.map((_, index) => index + 1), 1001, 1002]);
+        [...migrations.map((_, index) => index + 1), 1001, 1002, 1005]);
     } finally {
       await updated.close();
     }
@@ -669,8 +669,14 @@ test('auditoria sobrevive ao reinício sem retomar a geração ou persistir cont
     const id = new URL(starts.find(response => response.status === 303)!.headers.get('location')!, app.origin)
       .searchParams.get('session')!;
     const event = (action: string, payload: Record<string, string> = {}) => call('event', { id, action, ...payload });
-    const approvals = await Promise.all([event('approve'), event('approve')]);
-    assert.deepEqual(approvals.map(response => response.status).sort(), [204, 409]);
+    const grantScope = (id: string) => ({ id, operation: 'agent.text.generate', model });
+    const issue = (id: string) => call('grant', grantScope(id));
+    const dispatch = (id: string, token: string) => call('dispatch', { ...grantScope(id), token });
+    const approvals = await Promise.all([issue(id), issue(id)]);
+    assert.deepEqual(approvals.map(response => response.status).sort(), [200, 409]);
+    const grant = await approvals.find(response => response.ok)!.json();
+    assert.equal((await event('text', { sequence: '3', text: 'cedo' })).status, 409);
+    assert.equal((await dispatch(id, grant.token)).status, 204);
     assert.equal((await event('text', { sequence: '4', text: 'fora-de-ordem' })).status, 409);
     assert.equal((await event('text', { sequence: '3', text: 'resposta-efêmera' })).status, 204);
     assert.equal((await event('text', { sequence: '3', text: 'replay' })).status, 409);
@@ -698,7 +704,9 @@ test('auditoria sobrevive ao reinício sem retomar a geração ou persistir cont
 
     const next = await app.post('/agent/start' + scope, { selection, prompt: 'outro pedido' }, owner);
     const nextId = new URL(next.headers.get('location')!, app.origin).searchParams.get('session')!;
-    assert.equal((await call('event', { id: nextId, action: 'approve' })).status, 204);
+    const secondGrant = await issue(nextId);
+    assert.equal(secondGrant.status, 200);
+    assert.equal((await dispatch(nextId, (await secondGrant.json()).token)).status, 204);
     const race = await Promise.all([
       app.post('/agent/cancel' + scope, { id: nextId }, owner),
       call('event', { id: nextId, action: 'completed' })
@@ -713,7 +721,7 @@ test('auditoria sobrevive ao reinício sem retomar a geração ou persistir cont
     }
     const waiting = await app.post('/agent/start' + scope, { selection, prompt: 'aguardando despacho' }, owner);
     const waitingId = new URL(waiting.headers.get('location')!, app.origin).searchParams.get('session')!;
-    assert.equal((await call('event', { id: waitingId, action: 'approve' })).status, 204);
+    assert.equal((await issue(waitingId)).status, 200);
     assert.equal((await app.post('/agent/cancel' + scope, { id: waitingId }, owner)).status, 303);
     assert.equal((await call('event', { id: waitingId, action: 'cancelled_before_dispatch' })).status, 204);
     assert.equal((await call('event', { id: waitingId, action: 'completed' })).status, 409);
@@ -723,7 +731,7 @@ test('auditoria sobrevive ao reinício sem retomar a geração ou persistir cont
     const expiredId = new URL(expired.headers.get('location')!, app.origin).searchParams.get('session')!;
     await db.query("UPDATE agent_job SET expires_at = now() - interval '1 second' WHERE id = $1", [expiredId]);
     assert.equal((await call('next', { model })).status, 204);
-    assert.equal((await call('event', { id: expiredId, action: 'approve' })).status, 409);
+    assert.equal((await issue(expiredId)).status, 409);
     assert.match(await (await app.get(`/agent/events${scope}&session=${expiredId}`, owner)).text(), /deadline_elapsed/);
   } finally {
     await app.close();
@@ -823,5 +831,108 @@ test('Feed Atom importa links alternativos, filtra por categoria e exporta favor
   } finally {
     await app.close();
     await db.close();
+  }
+});
+
+test('concessão de despacho é vinculada, curta e consumida uma única vez pelo Bridge', { timeout: 30_000 }, async () => {
+  const { pathToFileURL } = await import('node:url');
+  const adapterPath = join(process.cwd(), 'apps/bridge/adapters/remote-agent.mjs');
+  const { executeRemoteAgent } = await import(pathToFileURL(adapterPath).href);
+  const folder = await mkdtemp(join(tmpdir(), 'talkbyte-grant-'));
+  const path = join(folder, 'postgres');
+  let db = await openDatabase(path);
+  let app = await start(db);
+  try {
+    const owner = session(await app.post('/register', account));
+    const workspace = (await (await app.get('/', owner)).text()).match(/\/devices\?workspace=([\w-]+)/)?.[1];
+    assert(workspace);
+    const scope = '?workspace=' + workspace;
+    async function pair(name: string) {
+      const page = await app.post('/devices/pair' + scope, {}, owner);
+      const code = (await page.text()).match(/name="pairing-code" readonly value="([\w-]+)"/)?.[1];
+      assert(code);
+      return (await app.api('/api/bridge/v1/pair', { code, name })).json();
+    }
+    const device = await pair('A');
+    const other = await pair('B');
+    const model = 'fixture-local';
+    const call = (endpoint: string, fields: Record<string, string>, bearer = device.token) =>
+      app.api('/api/bridge/v1/agent/' + endpoint, fields, 'Bearer ' + bearer);
+    let previousId = '';
+    for (const mode of ['race', 'expire', 'restart', 'cancel-at-dispatch', 'revoke']) {
+      await call('next', { model });
+      const queued = await app.post('/agent/start' + scope, { selection: device.id + '|' + model, prompt: 'fixture' }, owner);
+      assert.equal(queued.status, 303);
+      const job = await (await call('next', { model })).json();
+      const fields = { id: job.id, operation: job.operation, model };
+      let calls = 0;
+      let approvals = 0;
+      let issued: Promise<{ token: string; expiresAt: number }> | undefined;
+      const consumeStatuses: number[] = [];
+      const bothReady = Promise.withResolvers<void>();
+      let waiting = 0;
+      const request = async (endpoint: string, payload: Record<string, string>) => {
+        // Deliver identical issuance to both clients to race a replay at the database boundary.
+        if (endpoint === 'next') return Response.json(job);
+        if (endpoint === 'grant') {
+          assert(approvals > 0);
+          issued ??= (async () => {
+            const response = await call('grant', fields);
+            assert.equal(response.status, 200);
+            const grant = await response.json();
+            assert(grant.expiresAt > Date.now() && grant.expiresAt <= Date.now() + 5000);
+            const valid = { ...fields, token: grant.token };
+            assert.equal((await call('dispatch', { ...valid, model: 'other' })).status, 409);
+            assert.equal((await call('dispatch', { ...valid, operation: 'unsupported' })).status, 400);
+            assert.equal((await call('dispatch', { ...valid, token: 'z'.repeat(43) })).status, 409);
+            assert.equal((await call('dispatch', valid, other.token)).status, 404);
+            if (previousId) assert.equal((await call('dispatch', { ...valid, id: previousId })).status, 409);
+            return grant;
+          })();
+          return Response.json(await issued);
+        }
+        if (endpoint === 'dispatch') {
+          if (mode === 'race') {
+            if (++waiting === 2) bothReady.resolve();
+            await bothReady.promise;
+          } else if (mode === 'expire') {
+            await db.query("UPDATE agent_job SET dispatch_expires_at = now() - interval '1 second' WHERE id = $1", [job.id]);
+          } else if (mode === 'cancel-at-dispatch') {
+            assert.equal((await app.post('/agent/cancel' + scope, { id: job.id }, owner)).status, 303);
+          } else if (mode === 'restart') {
+            await app.close();
+            await db.close();
+            db = await openDatabase(path);
+            app = await start(db);
+          } else if (mode === 'revoke') {
+            assert.equal((await app.post('/devices/revoke' + scope, { id: device.id }, owner)).status, 303);
+          }
+          const response = await call(endpoint, payload);
+          consumeStatuses.push(response.status);
+          return response;
+        }
+        return call(endpoint, payload);
+      };
+      const worker = () => executeRemoteAgent({ request, model, approve: () => { approvals++; return true; },
+        adapter: { async *streamText() { calls++; yield { type: 'text', text: 'synthetic' }; } } });
+      if (mode === 'race') {
+        assert.deepEqual((await Promise.all([worker(), worker()])).sort(), ['completed', 'unavailable']);
+        assert.deepEqual(consumeStatuses.sort(), [204, 409]);
+        assert.equal(calls, 1);
+      } else {
+        assert.equal(await worker(), mode === 'cancel-at-dispatch' ? 'cancelled' : 'unavailable');
+        assert.deepEqual(consumeStatuses, [mode === 'revoke' ? 401 : 409]);
+        assert.equal(calls, 0);
+      }
+      if (mode === 'expire') {
+        await app.post('/agent/cancel' + scope, { id: job.id }, owner);
+        await call('event', { id: job.id, action: 'cancelled_before_dispatch' });
+      }
+      previousId = job.id;
+    }
+  } finally {
+    await app.close();
+    await db.close();
+    await rm(folder, { recursive: true, force: true });
   }
 });
