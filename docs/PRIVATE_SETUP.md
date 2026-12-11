@@ -1,6 +1,6 @@
 # TalkByte Private Setup
 
-A versão atual funciona sem chaves de serviço. O assistente de configuração copia o template para um diretório privado, com proteção contra sobrescrita.
+A versão atual funciona sem chaves de serviço. O assistente gera `talkbyte.env` no seu computador, em um diretório privado e com proteção contra sobrescrita.
 
 Execute na raiz do projeto com Node.js 24.
 
@@ -10,7 +10,9 @@ npm run build
 node --env-file=private/talkbyte.env dist/apps/web/src/main.js
 ```
 
-O script aceita como argumento um caminho fora do projeto. Para manter o banco nesse diretório, use o caminho absoluto sugerido pelo script em `TALKBYTE_DATA`. Proteja o diretório e o arquivo com as permissões da sua conta. A configuração `private/` e os dados locais estão excluídos do Git.
+O arquivo configura o endereço local (`HOST`), a porta (`PORT`) e o caminho dos dados (`TALKBYTE_DATA`). O script aceita como argumento um caminho fora do projeto. Para manter o banco nesse diretório, use o caminho absoluto sugerido pelo script em `TALKBYTE_DATA`. Proteja o diretório e o arquivo com as permissões da sua conta. A configuração `private/` e os dados locais estão excluídos do Git.
+
+Se usar um proxy reverso HTTPS, configure `TALKBYTE_PUBLIC_ORIGIN` com a origem pública da aplicação.
 
 ## Segurança e rotação
 
