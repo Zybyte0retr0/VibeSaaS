@@ -19,7 +19,7 @@ npm run dev
 
 Abra http://127.0.0.1:3000 no mesmo ambiente. O servidor roda em loopback por padrão. Se o cache npm padrão estiver fora de uma área gravável do Codex Cloud, use `npm ci --cache /workspace/.talkbyte-npm`.
 
-O banco PostgreSQL embarcado via PGlite grava dados em `.talkbyte/postgres`. Use apenas um processo por diretório. Para alterar opções, exporte as variáveis de `.env.example` ou execute `node --env-file=.env dist/apps/web/src/main.js` após o build. A aplicação funciona sem chaves externas. Mantenha o diretório de dados privado.
+O banco PostgreSQL embarcado via PGlite grava dados em `.talkbyte/postgres`. Use apenas um processo por diretório. A aplicação funciona sem chaves externas. Para alterar as opções do servidor, gere a configuração no seu computador. [Configuração local privada](docs/PRIVATE_SETUP.md)
 
 ```sh
 npm run lint
