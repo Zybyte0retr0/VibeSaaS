@@ -1,5 +1,11 @@
 # Estado do projeto
 
+## Cadastro · Nome de exibição
+
+Rótulo do apelido no cadastro restaurado como Nome de exibição (apelido), mantendo o nome acessível aos leitores de tela e a identificação do campo original.
+
+Base #36. O formulário Chromium falhava ao localizar Nome. Após a correção, Chromium Linux passou em cadastro, logout, login, foco, manifesto, SSE e fallback offline sem cache privado. A pilha anterior passou nos onze casos de concorrência e no ensaio de carga PostgreSQL.
+
 ## Desktop · Primeira execução privada
 
 O servidor desktop usa o diretório TalkByte no perfil de dados do usuário, banco PGlite e porta dinâmica em loopback. Cada execução exige uma credencial efêmera injetada pelo processo da janela. B a G pausadas.

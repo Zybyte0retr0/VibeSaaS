@@ -1,5 +1,9 @@
 # >_TalkByte · Manual do Claude Code Desktop
 
+## Cadastro · Nome de exibição
+
+Rótulo do apelido no cadastro restaurado como Nome de exibição (apelido), mantendo o nome acessível aos leitores de tela e a identificação do campo original.
+
 ## Desktop · Primeira execução privada
 
 O servidor desktop usa o diretório TalkByte no perfil de dados do usuário, banco PGlite e porta dinâmica em loopback. Cada execução exige uma credencial efêmera injetada pelo processo da janela. B a G pausadas.

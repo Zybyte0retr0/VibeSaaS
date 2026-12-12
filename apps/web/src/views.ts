@@ -52,7 +52,7 @@ export function authPage(mode: 'login' | 'register', error = '') {
       <form method="post" action="/${mode}">
         <h2>${title}</h2>
         ${error ? `<p class="error" role="alert">${escapeHtml(error)}</p>` : ''}
-        ${register ? '<label>Apelido<input name="name" autocomplete="nickname" required maxlength="60"></label><label>Usuário (opcional)<input name="username" maxlength="30" placeholder="Gerado se vazio"></label><label><input type="checkbox" name="visible"> Permitir busca pelo meu usuário ou código</label><small>Código público de 11 caracteres disponível no perfil.</small>' : ''}
+        ${register ? '<label>Nome de exibição (apelido)<input name="name" autocomplete="nickname" required maxlength="60"></label><label>Usuário (opcional)<input name="username" maxlength="30" placeholder="Gerado se vazio"></label><label><input type="checkbox" name="visible"> Permitir busca pelo meu usuário ou código</label><small>Código público de 11 caracteres disponível no perfil.</small>' : ''}
         <label>E-mail<input name="email" type="email" autocomplete="email" required maxlength="254"></label>
         <label>Senha<input name="password" type="password" autocomplete="${register ? 'new-password' : 'current-password'}" required ${register ? 'minlength="12"' : ''} maxlength="128"></label>
         ${register ? '<small>Use pelo menos 12 caracteres.</small>' : ''}
