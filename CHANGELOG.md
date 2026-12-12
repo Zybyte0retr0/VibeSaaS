@@ -1,11 +1,32 @@
 # Alterações
 
+## Em desenvolvimento · Preview 5
+
+Estas alterações estão em teste local e **não fazem parte dos instaladores da Preview 4**.
+
+- **Inicialização e dados.** A janela passa a mostrar o progresso da abertura. O banco roda em uma thread separada, com limite de espera na inicialização. Uma reserva por diretório protege o perfil contra uma segunda abertura por processos compatíveis.
+- **Conversas.** Busca de canais pelo teclado, agrupamento por prefixo e blocos de código com botão de cópia. Menções dentro de código deixam de receber destaque.
+- **Feed e dispositivos.** No desktop isolado, a interface permite copiar o endereço de uma publicação e orienta a usar o servidor web para parear o Bridge. A confirmação de remoção também cobre seções atualizadas após uma importação.
+- **Windows.** O desinstalador em preparação usa a lista de arquivos do pacote para preservar o perfil. A remoção e a reinstalação ainda precisam de teste nativo.
+
+**Pendência conhecida.** No ensaio ampliado da Preview 5, a página deslizou ao favoritar um item no Feed. O mesmo controle de rolagem passou na suíte da Preview 4.
+
 ## 0.1.0-preview.4 · 2026-12-12
 
-- A conversa ocupa a altura da janela. A lateral e o histórico rolam separadamente, com navegação por teclado, menu móvel, indicadores de novas mensagens, agrupamento por autor e destaque de menções.
-- O Feed separa a leitura da gestão de fontes RSS e Atom. Favoritar não recarrega a página. Importações inválidas permitem corrigir o XML e tentar de novo.
-- Dispositivos mostra o código agrupado, cópia, prazo do servidor, acompanhamento do pareamento e confirmação de revogação. A prévia local mantém a restrição a conexões externas.
-- Regressões verificadas no Chromium com listas longas e zoom de 125%. Testes nativos dos instaladores pendentes.
+[Baixar a Preview 4](https://github.com/Zybyte0retr0/VibeSaaS/releases/tag/v0.1.0-preview.4) · [PR #43](https://github.com/Zybyte0retr0/VibeSaaS/pull/43) · `77206a3`
+
+- **Janela e navegação.** Em uma janela de 1024 × 640 com 21 canais e 24 mensagens de teste, a página ocupava 3.076 pixels de altura. Agora ocupa 640. A lateral e o histórico rolam separadamente, mantendo o campo de envio à vista. Em janelas estreitas, Escape fecha o menu.
+- **Leitura de mensagens.** Ao trocar de canal na mesma aba, a conversa recupera a posição de leitura e o rascunho. Ao chegar uma mensagem enquanto você lê o histórico, um indicador avisa sem deslocar a leitura. Mensagens do mesmo autor aparecem agrupadas e as menções ganham destaque.
+- **Feed.** A leitura fica separada da gestão de fontes RSS e Atom. É possível favoritar sem recarregar a página, corrigir XML inválido e tentar importar novamente.
+- **Dispositivos.** No servidor web, o código de pareamento aparece em grupos, com opção de copiar e prazo informado pelo servidor. A tela acompanha a conexão e pede confirmação antes de revogar o acesso. O aplicativo desktop continua isolado de clientes externos.
+- **Validação.** O Chromium no Linux cobriu três tamanhos de janela e zoom de 125%. O Electron extraído do DEB passou por cadastro, envio, conexão em tempo real e abertura do Feed sem interface gráfica. Falta testar a instalação nativa, começando pelo Windows.
+
+## 0.1.0-preview.3 · 2026-12-12
+
+[Baixar a Preview 3](https://github.com/Zybyte0retr0/VibeSaaS/releases/tag/v0.1.0-preview.3) · [PR #41](https://github.com/Zybyte0retr0/VibeSaaS/pull/41) e [PR #42](https://github.com/Zybyte0retr0/VibeSaaS/pull/42) · `5a1555a`
+
+- O roteiro de aceitação passou a cobrir instalação sem Node.js, reabertura sem internet, porta 3000 ocupada e persistência de conversas. O plano de integração registrou as dependências até o PR #40.
+- O fluxo de publicação passou a baixar os anexos do rascunho e conferir os hashes antes da publicação. A prévia manteve as funcionalidades da Preview 2.
 
 ## 0.1.0-preview.2 · 2026-12-12
 
@@ -59,40 +80,42 @@ Registro local de adaptadores e conversas privadas por dispositivo e modelo. A s
 
 - Pool opcional por socket privado, com fila limitada, HTTP 503 em indisponibilidade e ensaio de carga e recuperação. PGlite permanece padrão.
 
-As prévias seguem a v0.1.0-preview.1. As datas correspondem à abertura dos PRs em UTC.
+## Histórico de engenharia dos PRs #19 a #24
 
-## v0.1.0-preview.7 — 12/12/2026 — Recusa de acesso em REPEATABLE READ · [PR #24](https://github.com/Zybyte0retr0/VibeSaaS/pull/24)
+As versões abaixo identificam etapas internas anteriores aos instaladores. Para baixar um pacote, use as [prévias publicadas](https://github.com/Zybyte0retr0/VibeSaaS/releases). As datas desta seção correspondem à abertura dos PRs em UTC.
+
+### v0.1.0-preview.7 — 12/12/2026 — Recusa de acesso em REPEATABLE READ · [PR #24](https://github.com/Zybyte0retr0/VibeSaaS/pull/24)
 
 - **Atualização** — As travas de sessão e associação identificam o erro de serialização `40001`.
 - **Correção** — Após o rollback, a disputa com uma revogação retorna a recusa habitual de acesso e evita o erro HTTP 500. A ordem das travas foi mantida.
 - **Testes** — Oito testes passaram no PostgreSQL 17.6, incluindo as disputas em `READ COMMITTED` e `REPEATABLE READ`.
 - **CI (CRITICAL-14)** — A verificação confirmou que o workflow já usava apenas `contents: read`, actions fixadas por SHA completo e `npm ci` com o lockfile.
 
-## v0.1.0-preview.6 — 12/12/2026 — Rollback e canais simultâneos · [PR #23](https://github.com/Zybyte0retr0/VibeSaaS/pull/23)
+### v0.1.0-preview.6 — 12/12/2026 — Rollback e canais simultâneos · [PR #23](https://github.com/Zybyte0retr0/VibeSaaS/pull/23)
 
 - **Atualização** — Dois testes cobrem a retomada após rollback e a gravação simultânea em canais distintos do mesmo membro.
 - **Correção** — A cobertura agora verifica que o rollback libera o próximo escritor sem emitir o evento revertido e que outro canal pode confirmar sua escrita enquanto a primeira transação permanece aberta. O código de produção permaneceu intacto.
 - **Testes** — Os sete testes passaram duas vezes no PostgreSQL 17.6 isolado. A suíte local teve 47 aprovações.
 
-## v0.1.0-preview.5 — 12/12/2026 — Ordem das mensagens no SSE · [PR #22](https://github.com/Zybyte0retr0/VibeSaaS/pull/22)
+### v0.1.0-preview.5 — 12/12/2026 — Ordem das mensagens no SSE · [PR #22](https://github.com/Zybyte0retr0/VibeSaaS/pull/22)
 
 - **Atualização** — O envio trava a associação e depois o canal autorizado antes de gerar o ID da mensagem.
 - **Correção** — Escritas no mesmo canal aguardam a confirmação anterior. Isso impede que o cursor SSE avance além de uma mensagem ainda pendente.
 - **Testes** — O controle sem trava reproduziu a perda. Cinco testes passaram em cada uma de duas instâncias PostgreSQL 17.6, incluindo a retomada pelo leitor de produção.
 
-## v0.1.0-preview.4 — 12/12/2026 — CRITICAL-10 · Revogação de acesso · [PR #21](https://github.com/Zybyte0retr0/VibeSaaS/pull/21)
+### v0.1.0-preview.4 — 12/12/2026 — CRITICAL-10 · Revogação de acesso · [PR #21](https://github.com/Zybyte0retr0/VibeSaaS/pull/21)
 
 - **Atualização** — O envio de mensagens de canal trava a associação com `FOR SHARE` na transação de escrita.
 - **Correção** — Se a remoção do membro for confirmada primeiro, o canal rejeita a mensagem. Se a escrita obtiver a trava primeiro, a revogação aguarda sua confirmação.
 - **Testes** — 50 testes passaram com PostgreSQL 16.15 habilitado. Conexões independentes verificaram as duas ordens em canais, threads e Projects, além do isolamento entre workspaces.
 
-## v0.1.0-preview.3 — 12/12/2026 — CRITICAL-01 · Integração dos checkpoints · [PR #20](https://github.com/Zybyte0retr0/VibeSaaS/pull/20)
+### v0.1.0-preview.3 — 12/12/2026 — CRITICAL-01 · Integração dos checkpoints · [PR #20](https://github.com/Zybyte0retr0/VibeSaaS/pull/20)
 
 - **Atualização** — A composição reuniu instalação, threads, PWA, Projects, privacidade e CI, além do inventário parcial.
 - **Correção** — O plano comum de migrações aplica 1003 e 1004 onde faltavam e preserva 1005. Uma trava evita colisões na inicialização simultânea. A validação de origem dos formulários foi unificada.
 - **Testes** — Passaram 47 testes Node e seis Python. A validação cobriu três esquemas PGlite e inicialização concorrente, atualização, reaplicação e restauração no PostgreSQL 17.6.
 
-## v0.1.0-preview.2 — 11/12/2026 — CRITICAL-09 e CRITICAL-13 · Execução remota de texto · [PR #19](https://github.com/Zybyte0retr0/VibeSaaS/pull/19)
+### v0.1.0-preview.2 — 11/12/2026 — CRITICAL-09 e CRITICAL-13 · Execução remota de texto · [PR #19](https://github.com/Zybyte0retr0/VibeSaaS/pull/19)
 
 - **Atualização** — Além da aprovação local, o Bridge exige uma concessão de uso único vinculada à sessão, dispositivo, operação e modelo. Backend e Bridge devem ser atualizados juntos.
 - **Correção** — O Bridge reconfirma a autorização após consumir a concessão e exige origem local no Ollama. Aliases remotos, metadados ambíguos e falhas de consulta bloqueiam o envio.

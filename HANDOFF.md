@@ -88,7 +88,11 @@ Feed usa fonte, domínio e horário de importação reais. Não carrega imagens 
 
 ## 5. Próximo Passo Exato
 
-**Próximo passo:** validar o instalador da Preview 4 em Windows x64 nativo isolado após confirmar a publicação da tag `v0.1.0-preview.4` no mesmo SHA do PR. Exercite a lateral com teclado e touchpad, o histórico com SSE, a gaveta em janela estreita, o Feed e o aviso de isolamento em Dispositivos. Não usar o manifesto de outra versão.
+A [Preview 4](https://github.com/Zybyte0retr0/VibeSaaS/releases/tag/v0.1.0-preview.4) e o [PR #43](https://github.com/Zybyte0retr0/VibeSaaS/pull/43) apontam para `77206a3`. A [verificação da base publicada](docs/PROJECT_STATE.md) foi feita separadamente das alterações em andamento na branch `desktop/preview-5`.
+
+**Próximo passo no Windows.** Validar o instalador da Preview 4 em Windows x64 nativo isolado. Exercite a lateral com teclado e touchpad, o histórico com SSE, a gaveta em janela estreita, o Feed e o aviso de isolamento em Dispositivos. Não usar o manifesto de outra versão.
+
+**Retomada local da Preview 5.** Este checkpoint registra somente documentação. As alterações de código ainda estão na árvore de trabalho original. Preserve-as antes de trocar de branch. Com Node 24 e Playwright, rode `npm run build` e `python3 -B tests/browser/workspace_layout.py`. No ensaio ampliado, a posição vertical mudou pelo menos dois pixels ao favoritar no Feed. Verifique se a mensagem de retorno acima da lista altera a altura da página. Corrija a causa e repita o ensaio completo antes de empacotar. A instalação e a remoção no Windows ainda não foram verificadas.
 
 **Referência histórica da Preview 2.** A branch `docs/preview-2-validation` parte do [#40](https://github.com/Zybyte0retr0/VibeSaaS/pull/40) (`39263e0`). Em 12/12/2026, a [pilha #19 a #40](docs/PR_INTEGRATION_PLAN.md) tinha CI verde. Apenas documentos mudaram entre o #38 e o #40. O Cloud disponível é Linux x86_64. A instalação e todos os cenários interativos abaixo continuam pendentes.
 

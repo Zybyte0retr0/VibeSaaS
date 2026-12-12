@@ -1,5 +1,18 @@
 # Estado do projeto
 
+## 2026-12-12 · Estado dos instaladores
+
+A última prévia publicada é a [Preview 4](https://github.com/Zybyte0retr0/VibeSaaS/releases/tag/v0.1.0-preview.4). Os quatro anexos são o EXE, o DEB, o AppImage e o manifesto SHA-256. O [histórico de mudanças](../CHANGELOG.md) distingue as versões disponíveis das alterações em teste local.
+
+| Entrega | Origem | Evidência |
+| --- | --- | --- |
+| Preview 3 | [#41](https://github.com/Zybyte0retr0/VibeSaaS/pull/41) e [#42](https://github.com/Zybyte0retr0/VibeSaaS/pull/42) · `5a1555a` | [CI](https://github.com/Zybyte0retr0/VibeSaaS/actions/runs/48989495482) e [conferência dos anexos do rascunho](https://github.com/Zybyte0retr0/VibeSaaS/actions/runs/48989495442) |
+| Preview 4 | [#43](https://github.com/Zybyte0retr0/VibeSaaS/pull/43) · `77206a3` | [CI](https://github.com/Zybyte0retr0/VibeSaaS/actions/runs/48995902454) e [empacotamento Windows e Linux](https://github.com/Zybyte0retr0/VibeSaaS/actions/runs/48995902450) aprovados |
+
+Na revisão da documentação, repetimos lint, tipos, build e testes sobre o código de `77206a3` em uma árvore isolada. A suíte padrão teve 51 aprovações, 12 casos condicionais pulados e nenhuma falha. No Chromium 156 em Linux, `tests/browser/workspace_layout.py` confirmou navegação, posição de leitura, rascunho, envio, SSE, Feed, pareamento web e revogação.
+
+**Limites do ensaio.** A execução anterior do Electron extraído do DEB usou perfil isolado e modo sem interface gráfica. A instalação pelo sistema operacional continua pendente. Primeiro execute o [roteiro no Windows](../HANDOFF.md#roteiro-de-aceitação-no-windows) e depois valide o DEB e o AppImage no Linux.
+
 ## 2026-12-12 · Preview 2 publicada para testes
 
 O [pré-lançamento privado](https://github.com/Zybyte0retr0/VibeSaaS/releases/tag/v0.1.0-preview.2) saiu do PR #38, commit `00e7962`, após a [execução 48943922284](https://github.com/Zybyte0retr0/VibeSaaS/actions/runs/48943922284). O Actions gerou EXE, DEB, AppImage e `SHA256SUMS.txt`. É uma versão de teste sem assinatura. O SmartScreen vai alertar. A instalação nativa ainda precisa de teste.
