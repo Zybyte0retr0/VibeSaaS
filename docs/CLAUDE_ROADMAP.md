@@ -12,46 +12,20 @@ Selecione uma linha por execução supervisionada. Use o [inventário das 150 et
 | P0 | CRITICAL-02 e 11 | Por fronteira alterada, testar IDOR, sessões e privilégios, CSRF, injeções, XSS, replay, concorrência e vazamentos. Verificar isolamento entre usuários e organizações em mensagens, dispositivos, SSE, Feed, notificações e projetos. |
 | P0 | CRITICAL-14 | A política de privacidade verifica índice e ZIPs na composição. Falta validar a distribuição em Windows e revisar permissões antes de distribuir. OSV depende de acesso oficial autorizado. |
 | P1 | CRITICAL-07 e 06 | Validar armazenamento de credenciais e ciclo de pareamento em Windows, perda de rede, heartbeat, revogação e reinício do Bridge. Depois ensaiar entre dois dispositivos em rede privada sem repetir tarefas. |
-| P1 | CRITICAL-10 | Revogação, ordem de commit, cursor SSE, rollback e recusa por conflito de serialização cobertos nos PRs #21 a #24. Próxima tarefa detalhada abaixo. Preservar PGlite e deixar índices e restauração de backup para etapas próprias. |
+| P1 | CRITICAL-10 | Revogação, ordem de commit, cursor SSE, rollback e recusa por conflito de serialização cobertos nos PRs #21 a #24. Pool local e ensaio de falha detalhados abaixo. Preservar PGlite e deixar índices e restauração de backup para etapas próprias. |
 | P1 | CRITICAL-03 | Consolidar capacidades variáveis, operação, sessão, aprovação, eventos, cancelamento e recuperação por provedor. Revisar ferramentas somente após 08. |
 | P1 | CRITICAL-08 | Antes de qualquer acesso a arquivos locais, isolar processos, limitar leitura/escrita e testar traversal, symlinks, junctions, hard links e troca concorrente de caminhos. |
 | P1 | CRITICAL-04 e 05 | Com contratos oficiais e autorização, validar separadamente Claude CLI/SDK e Codex App Server, incluindo sandbox, streaming, permissões, interrupção e retomada. Cloud e Remote Control dos fornecedores dependem de interfaces oficiais acessíveis. |
 | P1 | CRITICAL-12 | Antes da atualização externa, testar DNS, IP conectado, redes reservadas, IPv6, redirects, XML, limites e tempos de resposta. Avaliar X com OAuth oficial, custos e escopos sem contratar serviços. |
 | Por entrega | CRITICAL-15 | Validar o conjunto alterado, registrar falhas, riscos e instruções de retomada. Exigir autorização específica para merge. |
 
-### Próxima tarefa crítica · CRITICAL-10 — recuperação de conexões e carga no PostgreSQL
+### Ordem recomendada dos bloqueios de engenharia
 
-**Pendente para Codex ou Claude Code.** Verificar se o pool descarta uma conexão perdida, libera quem aguarda e volta a aceitar operações sob carga sem duplicar escritas, perder transações confirmadas ou ignorar revogações.
-
-**Arquivos envolvidos.** Conferir o contrato em `apps/web/src/database.ts` e a escrita em `apps/web/src/messages.ts`. Usar `tests/postgres-psql.ts` e `tests/postgres-concurrency.test.ts` como referência para isolamento e regressão. Identificar o adaptador e o pool reais antes do ensaio. Se ainda não existirem, registrar a dependência no [relatório](CRITICAL_ENGINEERING_REPORT.md). Processos independentes de `psql` não comprovam recuperação de um pool.
-
-**Reprodução proposta.** Na raiz, com dependências instaladas, Docker local e dados exclusivamente sintéticos, executar a [suíte de referência](POSTGRES_COMPATIBILITY.md) em Bash. O contêiner usa apenas socket Unix e armazenamento temporário.
-
-```bash
-(
-  set -eu
-  pg=$(docker run -d --rm --network none --tmpfs /var/lib/postgresql/data \
-    -e POSTGRES_HOST_AUTH_METHOD=trust postgres:17.6-bookworm -c listen_addresses='')
-  trap 'docker stop "$pg" >/dev/null' EXIT
-  for i in {1..60}; do
-    if docker exec "$pg" grep -qx postgres /proc/1/comm &&
-       docker exec "$pg" pg_isready -U postgres -q; then break; fi
-    sleep 1
-  done
-  docker exec "$pg" createdb -U postgres talkbyte_test
-  export TALKBYTE_PG_PSQL="docker exec -i $pg psql -U postgres -d talkbyte_test"
-  node --experimental-transform-types --test tests/postgres-concurrency.test.ts
-  # Inserir aqui o futuro ensaio de carga antes da remoção automática.
-)
-```
-
-**Ensaio a preparar.** Usar o socket privado do contêiner, por exemplo com um diretório temporário compartilhado apenas para esse socket. Não publicar portas. A variável acima configura somente a suíte de referência.
-
-1. Limitar o pool a quatro conexões. Comparar 60 segundos com quatro clientes e 60 segundos com oito, alternando leituras e escritas identificadas em dois canais. Fixar prazos de aquisição e consulta antes de iniciar.
-2. Sob carga, reservar uma conexão do teste, obter seu `pg_backend_pid()` e interromper somente esse backend por uma conexão de controle após uma escrita e antes do commit. Confirmar rollback por leitura independente. Repetir com uma conexão ociosa. Se a confirmação ficar incerta, reconciliar pelo identificador antes de qualquer nova tentativa.
-3. Medir vazão, latência p95, erros, espera na fila, conexões ativas e tempo até a primeira escrita confirmada após a falha. Conferir o estado final em `pg_stat_activity` e encerrar o pool.
-
-**Conclusão.** Repetir em duas bases novas. Exigir os oito testes de referência sem saltos, substituição da conexão dentro dos prazos definidos, fila drenada, limite do pool respeitado e nenhuma sessão residual do pool após encerramento. Conferir zero duplicatas, perdas de escritas confirmadas, gravações revertidas visíveis ou acessos após revogação. Registrar comando reproduzível, versões, limites, métricas e falhas induzidas no relatório e resumir no `HANDOFF.md`. Sem ensaio no pool real, manter a tarefa pendente.
+1. **CRITICAL-10, infraestrutura.** Pool PostgreSQL por socket local e carga sintética em `critical-10/pool-recovery`. Reproduzir com `bash scripts/test-postgres-pool.sh` em duas instâncias descartáveis. [Procedimento e limites](POSTGRES_COMPATIBILITY.md). A validação operacional com carga representativa, restauração e índices permanece separada.
+2. **CRITICAL-10 e 02, autorização.** Próximo passo — revalidar a sessão na escrita de canal após espera por travas. Depois cobrir criação e envio de conversas diretas com revogação de um participante. Verificar criação de canais e alterações de privilégios. Preservar isolamento e ordem das travas.
+3. **CRITICAL-09 e 13, dispositivo autorizado.** Claude Code Desktop deve medir inferência real, cancelamento e revogação com Ollama local. Preservar aprovação e bloqueio de modelos remotos.
+4. **CRITICAL-07, 06 e 14.** No Desktop, validar instalação e proteção das credenciais em Windows nativo e retomada do Bridge após falhas. Antes de distribuição, resolver lacunas de scanners, validar TLS, backups, restauração e limites operacionais.
+5. **Integração e produto.** Rever a pilha na ordem do plano. Manter acesso de agentes a arquivos e rede externa do Feed desativados até concluir a avaliação específica. Itens funcionais abaixo continuam na fila.
 
 ## Desenvolvimento de produto para Claude Code
 

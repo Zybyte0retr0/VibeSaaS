@@ -2,6 +2,10 @@ import { orderedMigrations, prepareMigration } from './migration-plan.ts';
 import { interruptAgentJobs } from './agent-sessions.ts';
 import { PGlite } from '@electric-sql/pglite';
 
+export class DatabaseUnavailable extends Error {
+  constructor() { super("Banco temporariamente indisponível. Confira o resultado antes de repetir a operação."); }
+}
+
 type Result<T> = { rows: T[]; affectedRows?: number };
 export interface Queryable {
   query<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<Result<T>>;

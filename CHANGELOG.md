@@ -1,5 +1,9 @@
 # Alterações
 
+## Em revisão — PostgreSQL local
+
+- Pool opcional por socket privado, com fila limitada, HTTP 503 em indisponibilidade e ensaio de carga e recuperação. PGlite permanece padrão.
+
 As prévias seguem a v0.1.0-preview.1. As datas correspondem à abertura dos PRs em UTC.
 
 ## v0.1.0-preview.7 — 12/12/2026 — Recusa de acesso em REPEATABLE READ · [PR #24](https://github.com/Zybyte0retr0/VibeSaaS/pull/24)

@@ -1,3 +1,4 @@
+import { DatabaseUnavailable } from './database.ts';
 import { createFeedSource, exportFeedFavorites, importFeed, InvalidFeed, listFeed, parseAtom, parseRss, removeFeedSource, setFeedFavorite } from './feed.ts';
 import { cancelRemoteSession, createRemoteSession, isRemoteAction, listRemoteSessions, remoteDeviceSession, transitionRemoteSession } from './remote-sessions.ts';
 import { streamRemoteSession } from './remote-stream.ts';
@@ -676,6 +677,11 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
       }
       throw new HttpError(404, 'Página não encontrada.');
     } catch (error) {
+      if (res.headersSent) { res.end(); return; }
+      if (error instanceof DatabaseUnavailable) {
+        res.writeHead(503, { "Content-Type": "text/plain; charset=utf-8" }).end(error.message);
+        return;
+      }
       const status = error instanceof HttpError ? error.status : 500;
       if (status === 500) console.error('Falha interna ao processar requisição.');
       res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8' })

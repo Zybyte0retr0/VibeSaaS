@@ -9,8 +9,10 @@ const host = process.env.HOST ?? '127.0.0.1';
 const origin = process.env.TALKBYTE_PUBLIC_ORIGIN
   ? new URL(process.env.TALKBYTE_PUBLIC_ORIGIN).origin : undefined;
 
-await mkdir(dirname(path), { recursive: true, mode: 0o700 });
-const db = await openDatabase(path);
+const socket = process.env.TALKBYTE_PG_SOCKET;
+if (socket === undefined) await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+const db = socket === undefined ? await openDatabase(path)
+  : await (await import('./postgres.ts')).openPostgres(socket, process.env.PGDATABASE ?? '', process.env.PGUSER ?? '');
 const server = createTalkByteServer(db, origin);
 let closing = false;
 async function closeDatabase() {

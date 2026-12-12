@@ -12,6 +12,8 @@ Comunicação empresarial, Feed privado e controle autorizado de IA. Preserve a 
 - `apps/bridge` mantém a conexão de saída e a identidade local. Remote Control separa diagnóstico e geração. Preserve o [protocolo v2 de texto](docs/REMOTE_PROTOCOL.md), aprovação local explícita, concessão de uso único e consulta após o despacho. Falha de autorização impede o envio. Interromper HTTP não comprova parada do modelo. Atualize cliente e servidor juntos.
 - O Universal AI Gateway anuncia somente [capacidades verificadas](docs/PROVIDER_CAPABILITIES.md). Acesso de agentes a projetos, ferramentas e execução arbitrária ficam desabilitados. O módulo de dados Projects ainda não tem rotas. Preserve sandbox e permissões nativas. RSS/Atom usam saxes e importação manual. Mantenha a busca externa desativada até revisão de rede.
 
+O pool PostgreSQL opcional é local e de processo único. Veja [configuração e ensaio](docs/POSTGRES_COMPATIBILITY.md). Preserve os limites de espera e nunca repita escritas de resultado incerto.
+
 ## Instalar e verificar
 
 Com Git e Node.js 24 instalados, execute na raiz do clone ou da pasta extraída, um comando por vez.

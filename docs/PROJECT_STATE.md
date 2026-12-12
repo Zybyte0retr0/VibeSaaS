@@ -14,7 +14,7 @@ A fundação Node.js 24, TypeScript, HTML no servidor e PGlite continua funciona
 
 O SSE entrega mensagens do canal por ordem de ID, recupera eventos a partir do cursor e revalida o acesso a cada consulta. Presença, digitação, notificações e contagem de não lidas estão pendentes. O Bridge local usa conexões de saída para pareamento, heartbeat e revogação. O primeiro fluxo com decisão local registra confirmação ou recusa de atividade e bloqueia solicitações canceladas, expiradas ou de dispositivos revogados.
 
-As migrações numeradas preservam dados existentes. O contrato de persistência permite implementar outro adaptador sem alterar as rotas. PGlite continua sendo o único adaptador validado. Em PostgreSQL convencional, a próxima etapa é testar pool, concorrência de migrações, isolamento no banco, backups e restauração. O SSE usa polling em intervalos de um segundo e precisa de fanout e avaliação de carga para a produção.
+As migrações numeradas preservam dados existentes. O contrato de persistência permite implementar outro adaptador sem alterar as rotas. PGlite permanece padrão. O adaptador PostgreSQL opcional tem validação sintética local. Ainda faltam qualificação operacional e recuperação de backups representativos. O SSE usa polling em intervalos de um segundo e precisa de fanout e avaliação de carga para a produção.
 
 ## Qualidade
 
@@ -126,3 +126,18 @@ Linux x64, Node.js 24.22.3. Lint, typecheck e build passaram. `npm test` passou 
 ### CRITICAL-10 — rollback e canais distintos
 
 PostgreSQL 17.6 passou duas vezes nos sete [testes de concorrência](POSTGRES_COMPATIBILITY.md). A trava atual liberou o próximo escritor após rollback e permitiu commit simultâneo em outro canal do mesmo workspace. Nenhuma mudança em produção ou em migrações.
+
+### CRITICAL-10 · Pool local e recuperação
+
+Base `4afb05a`. O [adaptador opcional](POSTGRES_COMPATIBILITY.md) usa uma conexão por transação e descarta conexões com falha. Sem repetição de escritas. Saturação devolveu HTTP 503 em /health e a rota voltou a 200. Um ensaio HTTP adicional com PostgreSQL passou em cadastro, canais, mensagens, isolamento, autenticação e revogação. A suíte padrão manteve PGlite. Lint, tipos, build e 47 testes passaram, com nove condicionais exercitados separadamente.
+
+Duas instâncias descartáveis PostgreSQL 17.6 sem rede, executadas em paralelo no Linux, passaram nos oito testes de concorrência e no ensaio de carga. Cada fase durou 60 s. Métricas de chamadas da aplicação, sem representar tráfego HTTP ou metas comerciais.
+
+| Base | Clientes | Operações/s | p95 (ms) | Espera máxima acumulada (ms) | Escrita após falha (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A | 4 | 517.8 | 5.80 | 552.7 | 146.9 |
+| A | 8 | 1316.2 | 2.18 | 552.7 | 184.4 |
+| B | 4 | 511.6 | 6.20 | 557.3 | 113.4 |
+| B | 8 | 1313.3 | 2.22 | 557.3 | 109.9 |
+
+A confirmou 55025 mensagens e registrou zero sessões em 2.6 ms. B confirmou 54748 mensagens e registrou zero sessões em 37.2 ms. Nenhuma perda, duplicação ou escrita revertida visível. Pico de quatro conexões e zero esperas no fim de cada fase. Houve somente os erros induzidos. Uma primeira leitura imediata após fechar o pool encontrou uma sessão ainda visível. O teste agora mede a saída assíncrona dos processos no servidor e falha se ultrapassar 1,5 s.

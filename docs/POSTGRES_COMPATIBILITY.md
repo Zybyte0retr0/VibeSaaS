@@ -1,6 +1,6 @@
 # Verificação de esquema PostgreSQL
 
-A aplicação continua usando PGlite. Este teste executa o SQL das migrações em PostgreSQL convencional e verifica a visão de acesso ao workspace, a unicidade de sessão ativa e a rejeição de sequência repetida. A base precisa ser descartável. O cenário usa registros sintéticos em uma transação revertida, mas mantém o esquema para testar reaplicação.
+PGlite continua padrão. Este teste executa o SQL das migrações em PostgreSQL convencional e verifica a visão de acesso ao workspace, a unicidade de sessão ativa e a rejeição de sequência repetida. A base precisa ser descartável. O cenário usa registros sintéticos em uma transação revertida, mas mantém o esquema para testar reaplicação.
 
 Em um contêiner local isolado, sem porta publicada, verifique a instalação duas vezes e use um segundo banco descartável para testar o restore.
 
@@ -9,7 +9,7 @@ node --experimental-transform-types scripts/verify-postgres-schema.mjs |
   docker exec -i NOME_DO_CONTAINER psql -X -v ON_ERROR_STOP=1 -U postgres -d talkbyte_test
 ```
 
-A checagem é de esquema e restrições. O pool da aplicação, o adaptador convencional, a concorrência em múltiplas instâncias, a restauração com dados reais e o desempenho sob carga ainda precisam de testes próprios.
+A checagem é de esquema e restrições. O ensaio do pool abaixo é separado. Múltiplas instâncias e restauração operacional ainda não foram qualificadas.
 
 A execução de referência usou PostgreSQL 17.6 Debian em contêiner sem rede e sem porta publicada. As seis migrações da branch de auditoria foram aplicadas, reaplicadas e verificadas após restaurar um dump em um segundo banco descartável. Nenhum dado de usuário foi usado.
 
@@ -56,3 +56,13 @@ node --experimental-transform-types --test --test-name-pattern='rollback|canais 
 ```
 
 Confirme que ambos executaram sem skips. O primeiro exige espera real até o rollback. O segundo limita a espera de trava a três segundos e exige commit em B antes do commit em A. Cada canal retoma pelo próprio cursor.
+
+## Pool local opcional e carga sintética
+
+Com Node 24, Bash, Docker em Linux sem root e imagem local `postgres:17.6-bookworm`, rode `npm ci` e depois `bash scripts/test-postgres-pool.sh` duas vezes. Cada execução usa um contêiner sem rede, dados temporários e um socket Unix em diretório privado. A autenticação local sem senha vale exclusivamente nesse contêiner descartável. O script primeiro roda a bateria de concorrência via psql e depois testa o adaptador em outra base vazia.
+
+A prova ocupa quatro conexões, verifica HTTP 503 e recuperação de /health, limita uma consulta longa e encerra sessões sintéticas ociosas e em transação pelo PID. Exige quatro conexões utilizáveis após a falha, rollback sem repetição, correspondência exata das escritas confirmadas, fila drenada e zero sessões do pool ao fechar. Compara quatro e oito clientes por 60 s cada, alternando consulta e envio em dois canais com pausa de 5 ms por cliente. p95 mede a operação sem a pausa. A espera máxima considera aquisições bem-sucedidas desde a abertura. O tempo de recuperação vai da solicitação de interrupção à confirmação de uma nova escrita de prova.
+
+Para desenvolvimento local, defina no processo `TALKBYTE_PG_SOCKET` com o diretório absoluto de um socket Unix PostgreSQL privado na porta 5432, `PGDATABASE` com o banco dedicado e `PGUSER` com o papel local de privilégio mínimo. Use autenticação local segura e um único backend TalkByte por base. A inicialização aplica migrações e interrompe jobs ativos. Não aponte para dados de usuários. Sem o seletor de socket, o servidor continua abrindo PGlite.
+
+Pool de quatro conexões, até 16 esperas, aquisição em 1,5 s, trava em 2 s, limite de SQL de 5 s, leitura do cliente em 6,5 s e transação ociosa em 10 s. Uma operação com falha descarta a conexão. Em caso de perda de resposta ao commit, confira o estado persistido antes de nova tentativa. Não há repetição automática. A prova não simula indisponibilidade regional, failover ou capacidade comercial.
