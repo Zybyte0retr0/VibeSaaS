@@ -27,7 +27,7 @@ if (!app.requestSingleInstanceLock()) {
     const { origin, key } = runtime;
     window = new BrowserWindow({
       title: 'TalkByte', width: 1180, height: 800, minWidth: 400, minHeight: 500,
-      backgroundColor: '#090b0a', autoHideMenuBar: true,
+      backgroundColor: '#09090B', autoHideMenuBar: true,
       webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true,
         webSecurity: true, webviewTag: false, devTools: false, partition: 'talkbyte-preview' }
     });

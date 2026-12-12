@@ -22,7 +22,7 @@ test('desktop com banco novo, acesso privado e reinício', { timeout: 30000 }, a
     });
   assert.equal((await fetch(instance.origin + '/health')).status, 403);
   assert.equal((await request('/health')).status, 200);
-  assert.match(await (await request('/style.css')).text(), /--green/);
+  assert.match(await (await request('/style.css')).text(), /--red: #FF454F;/);
   const signup = async (name: string) => {
     const credentials = { name, email: name + '@desktop.test', password: 'synthetic-only' };
     const response = await request('/register', '', credentials);

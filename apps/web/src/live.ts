@@ -1,7 +1,14 @@
 import type { ServerResponse } from 'node:http';
 import { hashToken } from './auth.ts';
 import type { Database } from './database.ts';
+import { createHmac, randomBytes } from 'node:crypto';
 import type { Message } from './views.ts';
+
+// Short-lived grouping key. Identical display names must not merge different authors.
+const groupingKey = randomBytes(32);
+export function authorGroup(id?: string) {
+  return id ? createHmac('sha256', groupingKey).update(id).digest('hex').slice(0, 20) : '';
+}
 
 export function validCursor(value: string) {
   return /^\d{1,19}$/.test(value) && BigInt(value) <= 9223372036854775807n;
@@ -19,9 +26,9 @@ export async function openStream(
       WHERE session.token_hash = $1 AND session.expires_at > now()
         AND channel.workspace_id = $2 AND channel.id = $3
     )
-    SELECT true AS allowed, next.id, next.body, next.created_at, next.author
+    SELECT true AS allowed, next.id, next.body, next.created_at, next.author, next.author_id
     FROM allowed LEFT JOIN LATERAL (
-      SELECT message.id::text AS id, body, created_at, account.name AS author
+      SELECT message.id::text AS id, body, created_at, message.author_id, account.name AS author
       FROM message JOIN account ON account.id = message.author_id
       WHERE message.channel_id = allowed.id AND message.id > $4::bigint
       ORDER BY message.id LIMIT 100
@@ -61,7 +68,7 @@ export async function streamMessages(
         if (!write(': heartbeat\n\n')) return;
         continue;
       }
-      if (!write(`id: ${message.id}\nevent: message\ndata: ${JSON.stringify(message)}\n\n`)) return;
+      if (!write(`id: ${message.id}\nevent: message\ndata: ${JSON.stringify({ ...message, group: authorGroup(message.author_id), author_id: undefined })}\n\n`)) return;
       cursor = message.id;
     }
     timer = setTimeout(async () => {

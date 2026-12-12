@@ -1,5 +1,12 @@
 # Alterações
 
+## 0.1.0-preview.4 · 2026-12-12
+
+- A conversa ocupa a altura da janela. A lateral e o histórico rolam separadamente, com navegação por teclado, menu móvel, indicadores de novas mensagens, agrupamento por autor e destaque de menções.
+- O Feed separa a leitura da gestão de fontes RSS e Atom. Favoritar não recarrega a página. Importações inválidas permitem corrigir o XML e tentar de novo.
+- Dispositivos mostra o código agrupado, cópia, prazo do servidor, acompanhamento do pareamento e confirmação de revogação. A prévia local mantém a restrição a conexões externas.
+- Regressões verificadas no Chromium com listas longas e zoom de 125%. Testes nativos dos instaladores pendentes.
+
 ## 0.1.0-preview.2 · 2026-12-12
 
 Os PRs #28 a #40 cobrem a preparação e a documentação desta prévia. Os PRs #28 a #37 incluem melhorias no PostgreSQL, nas permissões e na execução local. O PR #38 gerou os instaladores. Os PRs #39 e #40 documentam a instalação e os testes após a publicação.

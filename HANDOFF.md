@@ -78,9 +78,17 @@ Após G, auditar segurança, testes e qualidade. Plugins do TalkByte para Claude
 
 Cada entrega concluída, inclusive documental, exige uma prévia testável conforme [AGENTS.md](AGENTS.md). Agrupe as edições. Registre a publicação no PR e na release sem iniciar outro ciclo. A Preview 3 inclui o roteiro e o plano do #41. Confira o estado no GitHub antes de baixar. Exija CI e empacotamento verdes no mesmo SHA, tag correspondente, EXE com runtime, DEB, AppImage e manifesto verificado. Artefatos temporários não bastam.
 
+## Preview 4 · Interface e navegação
+
+`desktop/preview-4` parte de `desktop/preview-3` (#42, `5a1555a`). Em 1024×640 com 21 canais e 24 mensagens sintéticas, a página anterior media 3.076 px de altura. A nova mede 640 px. A lateral, o histórico e o trilho têm rolagem própria. O menu móvel fecha com Escape. Rascunhos, âncoras de leitura e indicadores de novas mensagens valem durante a navegação interna de uma aba. Não persistir texto privado em armazenamento do navegador.
+
+Reproduza com Node 24, Chromium e Playwright Python. Rode `npm ci`, `npm run lint`, `npm run typecheck`, `npm test` (inclui build), `python3 -B tests/browser/auth_forms.py` e `python3 -B tests/browser/workspace_layout.py`. O último teste abre um servidor descartável e cobre rolagem, zoom, SSE, envio, Feed e pareamento. O argumento opcional é um diretório privado fora do Git para capturas sintéticas. Nunca capture um código. Testes no Chromium Linux passaram em 1366×768, 1024×640, 390×844 e zoom 125%. A suíte padrão teve 51 aprovações e 12 casos condicionais pulados.
+
+Feed usa fonte, domínio e horário de importação reais. Não carrega imagens externas nem inventa autoria. O servidor web autenticado permite parear um Bridge. O isolamento do desktop continua bloqueando clientes externos. O teste com a API web não comprova a conexão de um Bridge externo ao aplicativo instalado.
+
 ## 5. Próximo Passo Exato
 
-**Próximo passo:** testar a prévia publicada em Windows x64 nativo isolado. Para a Preview 3, use a tag `v0.1.0-preview.3`, o EXE `TalkByte-0.1.0-preview.3-win-x64.exe`, o manifesto e os hashes dessa mesma versão em todo o roteiro abaixo. Use o atalho TalkByte Preview 3. Mantenha os resultados separados por versão.
+**Próximo passo:** validar o instalador da Preview 4 em Windows x64 nativo isolado após confirmar a publicação da tag `v0.1.0-preview.4` no mesmo SHA do PR. Exercite a lateral com teclado e touchpad, o histórico com SSE, a gaveta em janela estreita, o Feed e o aviso de isolamento em Dispositivos. Não usar o manifesto de outra versão.
 
 **Referência histórica da Preview 2.** A branch `docs/preview-2-validation` parte do [#40](https://github.com/Zybyte0retr0/VibeSaaS/pull/40) (`39263e0`). Em 12/12/2026, a [pilha #19 a #40](docs/PR_INTEGRATION_PLAN.md) tinha CI verde. Apenas documentos mudaram entre o #38 e o #40. O Cloud disponível é Linux x86_64. A instalação e todos os cenários interativos abaixo continuam pendentes.
 
@@ -89,12 +97,12 @@ O [pré-lançamento privado](https://github.com/Zybyte0retr0/VibeSaaS/releases/t
 ### Roteiro de aceitação no Windows
 
 1. Prepare um perfil descartável de usuário comum sem Node instalado (`Get-Command node -ErrorAction SilentlyContinue` não deve localizar o comando). Confirme que `Test-Path "$env:APPDATA\TalkByte\postgres"` retorna `False`. Se já existir um banco, use outro perfil sem apagar dados.
-2. Pelo navegador, baixe da versão privada apenas `TalkByte-0.1.0-preview.2-win-x64.exe` e `SHA256SUMS.txt` em pasta vazia. No PowerShell dessa pasta, rode `Get-FileHash .\TalkByte-0.1.0-preview.2-win-x64.exe -Algorithm SHA256`. Compare os 64 dígitos com a única linha desse nome no manifesto e com as notas da versão, ignorando maiúsculas. **Pare antes de executar se faltar uma referência ou houver divergência.** No Cloud, os hashes das notas coincidiram com os metadados dos três anexos e o manifesto reconstruído conferiu com o digest publicado. Repita a verificação sobre o arquivo local.
-3. Instale sem elevar privilégios. Se houver bloqueio de política, registre o impedimento e pare. Mantenha as proteções ativas. Abra TalkByte Preview 2 pelo menu Iniciar. Espere a tela de cadastro sem instalar dependências. Confirme que o mesmo teste de pasta agora retorna `True`.
+2. Pelo navegador, baixe da versão privada apenas `TalkByte-0.1.0-preview.4-win-x64.exe` e `SHA256SUMS.txt` em pasta vazia. No PowerShell dessa pasta, rode `Get-FileHash .\TalkByte-0.1.0-preview.4-win-x64.exe -Algorithm SHA256`. Compare os 64 dígitos com a única linha desse nome no manifesto e com as notas da versão, ignorando maiúsculas. **Pare antes de executar se faltar uma referência ou houver divergência.** Verifique sempre o arquivo local.
+3. Instale sem elevar privilégios. Se houver bloqueio de política, registre o impedimento e pare. Mantenha as proteções ativas. Abra TalkByte Preview 4 pelo menu Iniciar. Espere a tela de cadastro sem instalar dependências. Confirme que o mesmo teste de pasta agora retorna `True`.
 4. Com dados fictícios, cadastre A, crie um canal, envie uma mensagem e crie um convite de **Membro**. Guarde o código apenas durante o teste. Saia e confirme que voltar não permite acessar conteúdo privado. Cadastre B, aceite o convite e confira a mensagem no workspace de A. Envie uma mensagem direta para A. Saia, entre como A e confirme que a mensagem aparece apenas na conversa direta. Responda e feche todas as janelas do app.
 5. Use o isolamento de rede do ambiente de teste, mantendo o loopback. Em outro PowerShell comum, reserve a porta com `$listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 3000)` e depois `$listener.Start()`. Se já estiver ocupada, não encerre o processo existente. Confirme com `Get-NetTCPConnection -LocalPort 3000 -State Listen` que há escuta em 127.0.0.1 ou 0.0.0.0. Sem essa confirmação, o cenário fica pendente.
 6. Reabra sem internet enquanto a porta continua ocupada. Entre como B e confira o canal, a conversa e a resposta de A, sem duplicação. Envie nova mensagem, saia e confirme a entrega como A após novo reinício. Verifique novamente o diretório e a escuta. Libere apenas a reserva criada por você com `$listener.Stop()` na mesma sessão.
 
 Aprove somente se todos os resultados esperados ocorrerem sem travamento, acesso indevido ou perda de dados. Registre versão e arquitetura do Windows, perfil comum, ausência de Node, versão do pacote, resultado da integridade e, por etapa, esperado, observado e estado (passou, falhou ou bloqueado). Omita dados pessoais, convites, logs e conteúdo de mensagens.
 
-Depois, teste DEB e AppImage no Linux conforme o [guia](README.md#como-instalar-o-preview-2). Não recrie a tag nem republique a prévia. B a G continuam pausadas.
+Depois, teste DEB e AppImage no Linux conforme o guia da versão no GitHub Releases. Não recrie a tag nem republique a prévia. B a G continuam pausadas.

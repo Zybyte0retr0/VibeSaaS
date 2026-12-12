@@ -15,11 +15,11 @@ export async function listDevices(db: Database, workspace: string, owner: string
 
 export async function newPairing(db: Database, workspace: string, owner: string) {
   const code = randomBytes(32).toString('base64url');
-  const result = await db.query(`
+  const result = await db.query<{ expires_at: Date }>(`
     INSERT INTO device_pairing (token_hash, workspace_id)
-    SELECT $3, id FROM workspace WHERE id = $1 AND owner_id = $2
+    SELECT $3, id FROM workspace WHERE id = $1 AND owner_id = $2 RETURNING expires_at
   `, [workspace, owner, hashToken(code)]);
-  return result.affectedRows ? code : undefined;
+  return result.rows[0] && { code, expires: result.rows[0].expires_at.getTime() };
 }
 
 export async function pairDevice(db: Database, code: string, name: string) {

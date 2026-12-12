@@ -34,6 +34,7 @@ const assets = new Map([
   ['/pwa/icon-180.png', ['pwa/icon-180.png', 'image/png']],
   ['/pwa/icon-192.png', ['pwa/icon-192.png', 'image/png']],
   ['/pwa/icon-512.png', ['pwa/icon-512.png', 'image/png']],
+  ['/panels.js', ['panels.js', 'text/javascript']],
   ['/live.js', ['live.js', 'text/javascript']],
   ['/limits.js', ['limits.js', 'text/javascript']],
   ['/agent.js', ['agent.js', 'text/javascript']],
@@ -521,10 +522,22 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
 
       if (path === '/devices' || path.startsWith('/devices/')) {
         if (!permits(access.role, 'manage')) throw new HttpError(404, 'Página indisponível.');
-        const renderDevices = async (code?: string) => html(res, devicesPage(
-          access, await listDevices(db, workspaceId, accountId), await listBridgeRequests(db, workspaceId, accountId), code
+        const renderDevices = async (code?: Awaited<ReturnType<typeof newPairing>>) => html(res, devicesPage(
+          access, await listDevices(db, workspaceId, accountId), await listBridgeRequests(db, workspaceId, accountId), code, Boolean(desktopKey)
         ), code ? 201 : 200);
         if (method === 'GET' && path === '/devices') return await renderDevices();
+        if (method === 'POST' && path === '/devices/pair-state') {
+          const code = (await form(req)).get('code') ?? '';
+          if (!/^[\w-]{43}$/.test(code)) throw new HttpError(400, 'Código inválido.');
+          // Only a successful pair consumes a previously issued code. No tokens in URLs.
+          const { rows: [pair] } = await db.query<{ remaining: number | null }>(`
+            SELECT ceil(extract(epoch FROM p.expires_at - clock_timestamp()))::int AS remaining
+            FROM workspace w LEFT JOIN device_pairing p ON p.workspace_id=w.id AND p.token_hash=$3
+            WHERE w.id=$1 AND w.owner_id=$2`, [workspaceId, accountId, hashToken(code)]);
+          if (!pair) throw new HttpError(404, 'Workspace indisponível.');
+          res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(pair));
+          return;
+        }
         if (method === 'POST' && path === '/devices/pair') {
           const code = await newPairing(db, workspaceId, accountId);
           if (!code) throw new HttpError(404, 'Workspace indisponível.');
@@ -575,7 +588,9 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       const signedInViewer = viewer;
       async function renderWorkspace(selected: string | null, error = '', status = 200) {
         const { rows: channels } = await db.query<Channel>(
-          `SELECT channel.id, channel.name FROM channel
+          `SELECT channel.id, channel.name,
+            (SELECT m.id::text FROM message m WHERE m.channel_id = channel.id ORDER BY m.id DESC LIMIT 1) AS latest
+            FROM channel
             JOIN workspace_access ON workspace_access.workspace_id = channel.workspace_id
             WHERE channel.workspace_id = $1 AND account_id = $2 ORDER BY (channel.name = 'geral') DESC, channel.name`,
           [workspaceId, accountId]
@@ -583,13 +598,13 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         const active = selected ? channels.find(channel => channel.id === selected) : channels[0];
         if (!active) throw new HttpError(404, 'Canal indisponível.');
         const { rows: messages } = await db.query<Message>(`
-          SELECT recent.id::text AS id, account.name AS author, recent.body, recent.created_at
+          SELECT recent.id::text AS id, account.name AS author, recent.author_id, recent.body, recent.created_at
           FROM (SELECT message.* FROM message JOIN channel ON channel.id = message.channel_id
             JOIN workspace_access ON workspace_access.workspace_id = channel.workspace_id
             WHERE channel_id = $1 AND account_id = $2 ORDER BY message.id DESC LIMIT 100) AS recent
           JOIN account ON account.id = recent.author_id ORDER BY recent.id
         `, [active.id, accountId]);
-        html(res, workspacePage(signedInViewer, access!, channels, active, messages, error), status);
+        html(res, workspacePage(signedInViewer, access!, channels, active, messages, error, hashToken('panels:' + token)), status);
       }
 
       if (path === '/threads' || path.startsWith('/threads/')) {
@@ -637,7 +652,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             ? await readDirect(db, workspaceId, accountId, conversation, before) : undefined;
           if (conversation !== null && !thread) throw new HttpError(404, 'Conversa indisponível.');
           const { contacts, conversations } = await listDirect(db, workspaceId, accountId, filter);
-          return html(res, directPage(access, contacts, conversations, filter,
+          return html(res, directPage(access, contacts, conversations, filter, hashToken('panels:' + token),
             thread && conversation ? { ...thread, id: conversation, archive: before !== null } : undefined));
         }
         if (method === 'POST' && path === '/direct/start') {

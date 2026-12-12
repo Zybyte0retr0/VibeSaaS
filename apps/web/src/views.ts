@@ -1,3 +1,4 @@
+import { authorGroup } from './live.ts';
 import type { FeedFilter, listFeed } from './feed.ts';
 import type { RemoteSession, RemoteState } from './remote-sessions.ts';
 import type { BridgeRequest } from './bridge-requests.ts';
@@ -7,8 +8,8 @@ import type { ChannelThread } from './threads.ts';
 import { permits, type Access, type Role, type Viewer } from './auth.ts';
 import type { Invite, Member } from './collaboration.ts';
 
-export type Channel = { id: string; name: string };
-export type Message = { id: string; author: string; body: string; created_at: Date };
+export type Channel = { id: string; name: string; latest?: string };
+export type Message = { id: string; author: string; author_id?: string; body: string; created_at: Date };
 
 const entities: Record<string, string> = {
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -23,7 +24,7 @@ function page(title: string, content: string) {
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
-    <meta name="theme-color" content="#090b0a">
+    <meta name="theme-color" content="#09090B">
     <title>${escapeHtml(title)} · TalkByte</title>
     <link rel="manifest" href="/manifest.webmanifest">
     <link rel="icon" href="/pwa/icon-192.png" type="image/png">
@@ -34,6 +35,8 @@ function page(title: string, content: string) {
     <a class="skip-link" href="#main-content">Pular para o conteúdo</a>
     <p class="network-status" data-connection-status role="status"></p>
     ${content}
+    <script src="/live.js" defer></script>
+    <script src="/panels.js" defer></script>
     <script src="/pwa-client.js" defer></script>
   </body>
   </html>`;
@@ -68,61 +71,87 @@ const dateFormatter = new Intl.DateTimeFormat('pt-BR', {
 });
 const numberFormatter = new Intl.NumberFormat('pt-BR');
 
-export function workspacePage(viewer: Viewer, access: Access, channels: Channel[], active: Channel, messages: Message[], error = '') {
+const paths = {
+  feed: 'M4 5h16v14H4z M8 9h8m-8 4h4m-4 3h7',
+  chat: 'M3 5h18v13H9l-5 3v-3H3z M7 10h10m-10 4h6',
+  people: 'M3 20v-2a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v2 M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M19 8v6m-3-3h6',
+  screen: 'M2 4h20v13H2z M12 17v4m-4 0h8',
+  terminal: 'M3 4h18v16H3z M7 9l3 3-3 3m6 0h4',
+  menu: 'M3 6h18M3 12h18M3 18h18',
+  close: 'M5 5l14 14M19 5 5 19',
+  user: 'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M4 21a8 7 0 0 1 16 0',
+  send: 'M3 4l18 8-18 8 3-8z M6 12h14'
+};
+function icon(key: keyof typeof paths) {
+  return `<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[key]}"/></svg>`;
+}
+function avatar(name: string) {
+  return `<span class="avatar" aria-hidden="true">${escapeHtml(Array.from(name)[0]?.toUpperCase() ?? '')}</span>`;
+}
+const menu = `<button class="drawer-open" aria-controls="sidebar" aria-expanded="false">${icon('menu')} Menu</button>`;
+const closeMenu = `<button class="drawer-close" aria-label="Fechar menu">${icon('close')}</button>`;
+const jump = '<a class="mobile-jump" href="#main-content">Ir para a conversa</a>';
+
+export function workspacePage(viewer: Viewer, access: Access, channels: Channel[], active: Channel, messages: Message[], error = '', scope = '') {
   const selection = access.workspace_id === viewer.access[0].workspace_id ? '' : `workspace=${access.workspace_id}`;
   const actionQuery = selection ? `?${selection}` : '';
   const channelQuery = selection ? `&${selection}` : '';
   const threadBase = `/threads?workspace=${access.workspace_id}&amp;channel=${active.id}`;
-  return page(active.name, `<div class="workspace">
-    <aside>
-      ${brand}
-      <a class="mobile-jump" href="#main-content">Ir para a conversa</a>
-      <div class="workspace-label">${escapeHtml(access.workspace_name)}</div>
-      <a href="/feed">Feed</a>
-      <nav aria-label="Workspaces">
-        ${viewer.access.map(item => `<a href="/?workspace=${item.workspace_id}" ${item.workspace_id === access.workspace_id ? 'aria-current="page"' : ''}>${escapeHtml(item.workspace_name)}</a>`).join('')}
+  return page(active.name, `<div class="workspace" data-scope="${scope}">
+    <aside id="sidebar" aria-label="Navegação">
+      <nav class="rail" tabindex="0" aria-label="Workspaces">
+        ${viewer.access.map(item => `<a href="/?workspace=${item.workspace_id}" title="${escapeHtml(item.workspace_name)}" aria-label="${escapeHtml(item.workspace_name)}" ${item.workspace_id === access.workspace_id ? 'aria-current="page"' : ''}>${escapeHtml(Array.from(item.workspace_name.replace(/^Workspace de /, '')).slice(0, 2).join('').toUpperCase())}</a>`).join('')}
       </nav>
-      ${permits(access.role, 'manage') ? `<a href="/access?workspace=${access.workspace_id}">Gerenciar acesso</a><a href="/devices?workspace=${access.workspace_id}">Dispositivos</a><a href="/remote?workspace=${access.workspace_id}">Remote Control</a>` : ''}
+      <div class="side-title">${brand}${closeMenu}</div>
+      <div class="options" tabindex="0" role="region" aria-label="Opções do workspace">
+      ${jump}
+      <div class="workspace-label">${escapeHtml(access.workspace_name)}</div>
+      <nav aria-label="Atalhos">
+        ${permits(access.role, 'write') ? `<a data-switch href="/direct?workspace=${access.workspace_id}">${icon('chat')}Mensagens diretas</a>` : ''}
+        <a href="/feed">${icon('feed')}Feed</a>
+        ${permits(access.role, 'manage') ? `<a href="/devices?workspace=${access.workspace_id}">${icon('screen')}Dispositivos</a>
+        <a href="/remote?workspace=${access.workspace_id}">${icon('terminal')}Remote Control</a>
+        <a href="/access?workspace=${access.workspace_id}">${icon('people')}Gerenciar acesso</a>` : ''}
+      </nav>
       <details><summary>Aceitar convite</summary>
         <form method="post" action="/invites/accept">
           <label>Código<input name="code" required maxlength="43" autocomplete="off"></label>
           <button>Participar</button>
         </form>
       </details>
-      ${permits(access.role, 'write') ? `<a href="/direct?workspace=${access.workspace_id}">Mensagens diretas</a>` : ''}
       <nav aria-label="Canais">
         <h2>Canais</h2>
-        ${channels.map(channel => `<a href="/?channel=${channel.id}${channelQuery}" ${channel.id === active.id ? 'aria-current="page"' : ''}><span>#</span> ${escapeHtml(channel.name)}</a>`).join('')}
+        ${channels.map(channel => `<a data-switch data-room="${channel.id}" data-latest="${channel.latest ?? 0}" href="/?channel=${channel.id}${channelQuery}" ${channel.id === active.id ? 'aria-current="page"' : ''}><span>#</span> ${escapeHtml(channel.name)}</a>`).join('')}
       </nav>
       ${permits(access.role, 'channels') ? `<form class="channel-form" method="post" action="/channels${actionQuery}">
         <label>Novo canal<input name="name" required maxlength="40" placeholder="ex. produto"></label>
         <button aria-label="Criar canal">+</button>
       </form>` : ''}
-      <a href="/profile">Perfil e pessoas</a><footer><span>${escapeHtml(viewer.name)}</span><form method="post" action="/logout"><button>Sair</button></form></footer>
+      </div>
+      <footer><a href="/profile">${avatar(viewer.name)}<span>${escapeHtml(viewer.name)}<small>Perfil e pessoas</small></span></a><form method="post" action="/logout"><button>Sair</button></form></footer>
     </aside>
     <main id="main-content" tabindex="-1" class="conversation">
-      <header><h1><span>#</span> ${escapeHtml(active.name)}</h1></header>
+      <header>${menu}<h1><span>#</span> ${escapeHtml(active.name)}</h1></header>
       ${error ? `<p class="error" role="alert">${escapeHtml(error)}</p>` : ''}
       <div class="live-status" role="status"></div>
-      <section class="history" aria-label="Últimas mensagens" aria-live="polite"
+      <section tabindex="0" class="history" aria-label="Últimas mensagens" aria-live="polite"
         data-events="/events?channel=${active.id}${channelQuery}&amp;after=${messages.at(-1)?.id ?? '0'}"
         data-thread-base="${threadBase}">
         ${messages.length ? messages.map(message => messageArticle(message, `${threadBase}&amp;message=${message.id}`)).join('') : '<div class="empty"><span aria-hidden="true">#</span><h2>Comece a conversa</h2><p>Envie a primeira mensagem neste canal.</p></div>'}
       </section>
       ${permits(access.role, 'write') ? `<form class="composer" id="composer" method="post" action="/messages${actionQuery}">
         <input type="hidden" name="channel" value="${active.id}">
-        <label>Mensagem<textarea name="body" required maxlength="2000" rows="2" placeholder="Escreva uma mensagem"></textarea></label>
-        <button>Enviar</button>
+        <label>Mensagem<textarea name="body" required maxlength="2000" rows="1" placeholder="Mensagem em #${escapeHtml(active.name)}"></textarea></label>
+        <button>${icon('send')}Enviar</button>
       </form>` : '<p class="read-only">Seu papel permite ler mensagens.</p>'}
     </main>
-    <script src="/live.js" defer></script>
+
   </div>`);
 }
 
 function messageArticle(message: Message, threadLink?: string) {
-  const initial = Array.from(message.author)[0]?.toUpperCase() ?? '';
-  return `<article>
-    <div class="avatar" aria-hidden="true">${escapeHtml(initial)}</div>
+  return `<article data-id="${message.id}" data-group="${authorGroup(message.author_id)}">
+    ${avatar(message.author)}
     <div class="message"><strong>${escapeHtml(message.author)}</strong>
       <time datetime="${message.created_at.toISOString()}">${dateFormatter.format(message.created_at)}</time>
       <p>${escapeHtml(message.body)}</p>
@@ -135,14 +164,17 @@ export function threadPage(access: Access, thread: ChannelThread, archive: boole
   const scope = `?workspace=${access.workspace_id}&amp;channel=${thread.channel.id}&amp;message=${thread.parent.id}`;
   const live = archive ? '' : `aria-live="polite" data-events="/threads/events${scope}&amp;after=${thread.replies.at(-1)?.id ?? '0'}"`;
   return page(`Thread em #${thread.channel.name}`, `<div class="workspace">
-    <aside>
-      ${brand}
+    <aside id="sidebar" aria-label="Navegação">
+      <div class="side-title">${brand}${closeMenu}</div>
+      <div class="options" tabindex="0">
       <a href="/?workspace=${access.workspace_id}&amp;channel=${thread.channel.id}">Voltar ao canal</a>
+      </div>
+      <footer><a href="/profile">${icon('user')}Perfil e pessoas</a></footer>
     </aside>
     <main id="main-content" tabindex="-1" class="conversation">
-      <header><h1>Thread em #${escapeHtml(thread.channel.name)}</h1></header>
+      <header>${menu}<h1>Thread em #${escapeHtml(thread.channel.name)}</h1></header>
       ${archive ? `<p><a href="/threads${scope}">Voltar às respostas recentes</a></p>` : '<div class="live-status" role="status"></div>'}
-      <section class="history" aria-label="Mensagem original e respostas" ${live}>
+      <section tabindex="0" class="history" aria-label="Mensagem original e respostas" ${live}>
         <h2>Mensagem original</h2>
         ${messageArticle(thread.parent)}
         <h2>Respostas <span data-reply-count="${thread.total}">(${numberFormatter.format(BigInt(thread.total))})</span></h2>
@@ -151,10 +183,10 @@ export function threadPage(access: Access, thread: ChannelThread, archive: boole
           '<p class="empty">Nenhuma resposta nesta página.</p>'}
       </section>
       ${archive ? '' : `${permits(access.role, 'write') ? `<form class="composer" id="composer" method="post" action="/threads/reply${scope}">
-        <label>Resposta<textarea name="body" required maxlength="2000" rows="2"></textarea></label>
+        <label>Resposta<textarea name="body" required maxlength="2000" rows="1" placeholder="Escreva uma mensagem"></textarea></label>
         <button>Responder</button>
       </form>` : '<p class="read-only">Seu papel permite ler respostas.</p>'}
-      <script src="/live.js" defer></script>`}
+      `}
     </main>
   </div>`);
 }
@@ -162,19 +194,20 @@ export function threadPage(access: Access, thread: ChannelThread, archive: boole
 type DirectThread = { id: string; peer: string; messages: Message[]; older?: string; archive: boolean };
 
 export function directPage(
-  access: Access, contacts: DirectContact[], conversations: DirectContact[], filter: string, thread?: DirectThread
+  access: Access, contacts: DirectContact[], conversations: DirectContact[], filter: string, scope: string, thread?: DirectThread
 ) {
   const query = `?workspace=${access.workspace_id}`;
   const inbox = `/direct${query}`;
   const selected = thread ? `${inbox}&amp;conversation=${thread.id}` : inbox;
-  return page('Mensagens diretas', `<div class="workspace">
-    <aside>
-      ${brand}
-      <a class="mobile-jump" href="#main-content">Ir para a conversa</a>
-      <a href="/${query}">Voltar ao workspace</a>
+  return page('Mensagens diretas', `<div class="workspace" data-scope="${scope}">
+    <aside id="sidebar" aria-label="Navegação">
+      <div class="side-title">${brand}${closeMenu}</div>
+      <div class="options" tabindex="0" role="region" aria-label="Opções de conversa">
+      ${jump}
+      <a data-switch href="/${query}">← Voltar ao workspace</a>
       <nav aria-label="Conversas diretas">
         <h2>Conversas</h2>
-        ${conversations.map(item => `<a href="${inbox}&amp;conversation=${item.id}" ${thread?.id === item.id ? 'aria-current="page"' : ''}>${escapeHtml(item.name)}</a>`).join('')}
+        ${conversations.map(item => `<a data-switch data-room="${item.id}" data-latest="${item.latest ?? 0}" href="${inbox}&amp;conversation=${item.id}" ${thread?.id === item.id ? 'aria-current="page"' : ''}>${avatar(item.name)}${escapeHtml(item.name)}</a>`).join('')}
       </nav>
       <form action="/direct" method="get">
         <input name="workspace" type="hidden" value="${access.workspace_id}">
@@ -186,12 +219,14 @@ export function directPage(
           `<option value="${contact.id}">${escapeHtml(contact.name)}</option>`).join('')}</select></label>
         <button>Abrir conversa</button>
       </form>` : '<p>Nenhum membro disponível.</p>'}
+      </div>
+      <footer><a href="/profile">${icon('user')}Perfil e pessoas</a></footer>
     </aside>
     <main id="main-content" tabindex="-1" class="conversation">
-      <header><h1>${thread ? escapeHtml(thread.peer) : 'Mensagens diretas'}</h1></header>
+      <header>${menu}<h1>${thread ? escapeHtml(thread.peer) : 'Mensagens diretas'}</h1></header>
       ${thread ? `
         ${thread.archive ? `<p><a href="${selected}">Voltar às mensagens recentes</a></p>` : '<div class="live-status" role="status"></div>'}
-        <section class="history" aria-label="Histórico de mensagens" ${thread.archive ? '' :
+        <section tabindex="0" class="history" aria-label="Histórico de mensagens" ${thread.archive ? '' :
           `aria-live="polite" data-events="/direct/events${query}&amp;conversation=${thread.id}&amp;after=${thread.messages.at(-1)?.id ?? '0'}"`}>
           ${thread.older ? `<a href="${selected}&amp;before=${thread.older}">Mensagens anteriores</a>` : ''}
           ${thread.messages.length ? thread.messages.map(message => messageArticle(message)).join('') :
@@ -199,10 +234,10 @@ export function directPage(
         </section>
         ${thread.archive ? '' : `<form class="composer" id="composer" method="post" action="/direct/send${query}">
           <input name="conversation" type="hidden" value="${thread.id}">
-          <label>Mensagem<textarea name="body" required maxlength="2000" rows="2"></textarea></label>
-          <button>Enviar</button>
-        </form><script src="/live.js" defer></script>`}
-      ` : '<section class="history"><p>Escolha uma conversa ou abra uma com outro membro do workspace.</p></section>'}
+          <label>Mensagem<textarea name="body" required maxlength="2000" rows="1" placeholder="Escreva uma mensagem"></textarea></label>
+          <button>${icon('send')}Enviar</button>
+        </form>`}
+      ` : '<section tabindex="0" class="history"><p>Escolha uma conversa ou abra uma com outro membro do workspace.</p></section>'}
     </main>
   </div>`);
 }
@@ -246,23 +281,35 @@ function revoke(kind: 'invite' | 'member', id: string, query: string) {
   </form>`;
 }
 
-export function devicesPage(access: Access, devices: Device[], requests: BridgeRequest[], code?: string) {
+export function devicesPage(access: Access, devices: Device[], requests: BridgeRequest[], pair?: { code: string; expires: number }, desktop = false) {
   const query = `?workspace=${access.workspace_id}`;
-  return page('Dispositivos', `<main id="main-content" tabindex="-1" class="access-panel">
-    ${brand}
-    <p><a href="/${query}">Voltar ao workspace</a></p>
+  return page('Dispositivos', `<main id="main-content" tabindex="-1" class="access-panel devices">
+    <header>${brand}<a href="/${query}">← Workspace</a></header>
     <h1>Dispositivos</h1>
-    <form action="/devices/pair${query}" method="post"><button>Gerar código de pareamento</button></form>
-    ${code ? `<p>Digite este código no TalkByte Bridge. Uso único, válido por 10 minutos.</p>
-      <label>Código de pareamento<input name="pairing-code" readonly value="${code}"></label>` : ''}
-    <ul>${devices.map(device => `<li>${escapeHtml(device.name)} ·
-      ${device.revoked_at ? 'Revogado' : `Último contato ${dateFormatter.format(device.last_seen_at)}`}
+    <section class="pair-panel">
+      <h2>${icon('screen')} Conectar o TalkByte Bridge</h2>
+      <p>No computador de destino, abra o Bridge com <code>pair</code> e cole o código quando o terminal pedir. Uso único. Não compartilhe o código.</p>
+      ${desktop ? '<p class="warning">Esta prévia local não aceita conexões externas do Bridge. Use o servidor de desenvolvimento para concluir o pareamento.</p>' : ''}
+      <form action="/devices/pair${query}" method="post"><button>Gerar código de pareamento</button></form>
+      ${pair ? `<div data-pair="/devices/pair-state${query}" data-expires="${pair.expires}">
+        <input name="pairing-code" readonly value="${pair.code}" type="hidden">
+        <p class="pair-code" aria-label="Código de pareamento">${pair.code.match(/.{1,6}/g)?.join(' ')}</p>
+        <button type="button" data-copy>Copiar código</button> <span role="status" data-copied></span>
+        <p data-state role="status">Aguardando o Bridge…</p><time></time>
+        <a href="/devices${query}">Atualizar lista</a>
+      </div>` : ''}
+    </section>
+    <h2>Seus dispositivos</h2>
+    ${devices.length ? '' : '<p>Nenhum dispositivo vinculado.</p>'}
+    <ul>${devices.map(device => `<li>${icon('screen')}<div class="device-name"><strong>${escapeHtml(device.name)}</strong>
+      <small>${device.revoked_at ? 'Revogado' : 'Vinculado'} · Último contato ${dateFormatter.format(device.last_seen_at)}</small></div>
       ${device.revoked_at ? '' : `<form action="/devices/status${query}" method="post">
         <input type="hidden" name="id" value="${device.id}"><button>Solicitar confirmação</button>
-      </form><form action="/devices/revoke${query}" method="post">
-        <input type="hidden" name="id" value="${device.id}"><button>Revogar dispositivo</button>
+      </form><form action="/devices/revoke${query}" method="post" data-confirm="Revogar o acesso deste dispositivo e interromper as sessões?">
+        <input type="hidden" name="id" value="${device.id}"><button class="secondary">Revogar dispositivo</button>
       </form>`}</li>`).join('')}</ul>
     <h2>Solicitações de confirmação</h2>
+    ${requests.length ? '' : '<p>Nenhuma solicitação registrada.</p>'}
     <ul>${requests.map(request => `<li>${escapeHtml(request.name)} · ${requestLabels[request.state]}
       ${request.state === 'pending' ? `<form action="/devices/cancel-request${query}" method="post">
         <input type="hidden" name="id" value="${request.id}"><button>Cancelar solicitação</button>
@@ -312,11 +359,48 @@ export function feedPage(data: Awaited<ReturnType<typeof listFeed>>, filter: Fee
   const pageUrl = (page: number) => '/feed?' + new URLSearchParams({
     q: filter.query, category: filter.category, favorites: filter.favorite ? '1' : '0', page: String(page)
   });
-  return page('Feed', `<main id="main-content" tabindex="-1" class="access-panel">
-    ${brand}
-    <p><a href="/">Voltar ao workspace</a></p>
-    <h1>Feed</h1>
-    <h2>Fontes</h2>
+  return page('Feed', `<main id="main-content" tabindex="-1" class="access-panel feed">
+    <header>${brand}<a href="/">← Workspace</a></header>
+    <div class="feed-title"><h1>Feed</h1><a href="/feed/favorites.json">Exportar favoritos em JSON</a></div>
+    <div class="feed-grid">
+    <section class="reading">
+    <details class="publish" ${!entries.length || status ? 'open' : ''}>
+    <summary>${icon('feed')} Importar publicações <small>RSS / Atom</small></summary>
+    <form action="/feed" method="post">
+      <label>Fonte<select name="source"><option value="">Sem fonte</option>${sources.map(source =>
+        `<option value="${source.id}">${escapeHtml(source.name)}</option>`).join('')}</select></label>
+      <label>Formato<select name="format"><option value="rss">RSS</option><option value="atom">Atom</option></select></label>
+      <label>XML do feed<textarea name="rss" rows="6" maxlength="20000" required></textarea></label>
+      <button>Importar publicações</button>
+    </form>
+    </details>
+    <p role="status" data-feedback>${escapeHtml(status)}</p>
+    <h2>Publicações</h2>
+    <form action="/feed" method="get">
+      <label>Categoria<select name="category"><option value="">Todas</option>${[...new Set(sources.map(item => item.category).filter(Boolean))].map(category =>
+        `<option value="${escapeHtml(category)}" ${filter.category === category ? 'selected' : ''}>${escapeHtml(category)}</option>`).join('')}</select></label>
+      <label>Buscar<input name="q" maxlength="120" value="${escapeHtml(filter.query)}"></label>
+      <label><input name="favorites" type="checkbox" value="1" ${filter.favorite ? 'checked' : ''}>Só favoritos</label>
+      <button>Filtrar</button>
+    </form>
+    ${entries.length ? entries.map(entry => {
+      const domain = new URL(entry.url).hostname;
+      const source = entry.source_name || domain;
+      return `<article class="post">${avatar(source)}
+        <div><strong>${escapeHtml(source)}</strong>
+          <time datetime="${entry.imported_at.toISOString()}">Importado em ${dateFormatter.format(entry.imported_at)}</time>
+          <h3><a rel="noreferrer noopener" href="${escapeHtml(entry.url)}">${escapeHtml(entry.title)}</a></h3>
+          <small>${escapeHtml(domain)}</small>
+          <form action="/feed/favorite" method="post">
+            <input name="url" type="hidden" value="${escapeHtml(entry.url)}">
+            <button name="favorite" aria-pressed="${entry.favorite}" value="${entry.favorite ? '0' : '1'}">${entry.favorite ? '★ Remover favorito' : '☆ Favoritar'}</button>
+          </form>
+        </div></article>`;
+    }).join('') : '<p>Nenhuma publicação encontrada. Importe um feed ou revise os filtros.</p>'}
+    ${filter.page > 1 ? `<a href="${escapeHtml(pageUrl(filter.page - 1))}">Página anterior</a>` : ''}
+    ${more ? `<a href="${escapeHtml(pageUrl(filter.page + 1))}">Próxima página</a>` : ''}
+    </section>
+    <div class="sources"><h2>Fontes</h2>
     <form action="/feed/sources" method="post">
       <label>Nome<input name="name" maxlength="80" required></label>
       <label>Categoria<input name="category" maxlength="60"></label>
@@ -327,37 +411,10 @@ export function feedPage(data: Awaited<ReturnType<typeof listFeed>>, filter: Fee
       <form action="/feed/remove-source" method="post">
         <input name="id" type="hidden" value="${source.id}"><button>Remover fonte</button>
       </form></li>`).join('')}</ul>` : '<p>Nenhuma fonte cadastrada.</p>'}
-    <h2>Importar ou atualizar</h2>
-    <form action="/feed" method="post">
-      <label>Fonte<select name="source"><option value="">Sem fonte</option>${sources.map(source =>
-        `<option value="${source.id}">${escapeHtml(source.name)}</option>`).join('')}</select></label>
-      <label>Formato<select name="format"><option value="rss">RSS</option><option value="atom">Atom</option></select></label>
-      <label>XML do feed<textarea name="rss" rows="6" maxlength="20000" required></textarea></label>
-      <button>Importar publicações</button>
-    </form>
-    ${status ? `<p role="status">${escapeHtml(status)}</p>` : ''}
-    <h2>Publicações</h2>
-    <p><a href="/feed/favorites.json">Exportar favoritos em JSON</a></p>
-    <form action="/feed" method="get">
-      <label>Categoria<select name="category"><option value="">Todas</option>${[...new Set(sources.map(item => item.category).filter(Boolean))].map(category =>
-        `<option value="${escapeHtml(category)}" ${filter.category === category ? 'selected' : ''}>${escapeHtml(category)}</option>`).join('')}</select></label>
-      <label>Buscar<input name="q" maxlength="120" value="${escapeHtml(filter.query)}"></label>
-      <label><input name="favorites" type="checkbox" value="1" ${filter.favorite ? 'checked' : ''}>Só favoritos</label>
-      <button>Filtrar</button>
-    </form>
-    ${entries.length ? `<ul>${entries.map(entry =>
-      `<li><a rel="noreferrer noopener" href="${escapeHtml(entry.url)}">${escapeHtml(entry.title)}</a>
-        ${entry.source_name ? `<small>${escapeHtml(entry.source_name)}</small>` : ''}
-        <form action="/feed/favorite" method="post">
-          <input name="url" type="hidden" value="${escapeHtml(entry.url)}">
-          <button name="favorite" value="${entry.favorite ? '0' : '1'}">${entry.favorite ? 'Remover favorito' : 'Favoritar'}</button>
-        </form></li>`
-    ).join('')}</ul>` : '<p>Nenhuma publicação encontrada.</p>'}
-    ${filter.page > 1 ? `<a href="${escapeHtml(pageUrl(filter.page - 1))}">Página anterior</a>` : ''}
-    ${more ? `<a href="${escapeHtml(pageUrl(filter.page + 1))}">Próxima página</a>` : ''}
     <h2>Histórico de importações</h2>
     <ul>${history.map(item => `<li>${escapeHtml(item.source_name ?? 'Sem fonte')} ·
       ${item.added} novas · ${dateFormatter.format(item.imported_at)}</li>`).join('')}</ul>
+    </div></div>
   </main>`);
 }
 

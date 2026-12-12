@@ -1,5 +1,5 @@
 import { sendDirect, startDirect } from '../apps/web/src/direct.ts';
-import { getViewer } from '../apps/web/src/auth.ts';
+import { getViewer, hashToken } from '../apps/web/src/auth.ts';
 import { createChannel, sendChannelMessage } from '../apps/web/src/messages.ts';
 import { localModel } from './ollama-fixture.ts';
 import { spawn } from 'node:child_process';
@@ -512,6 +512,18 @@ test('Bridge local pareia e confirma ou recusa uma solicitação antes da revoga
     assert.equal(page.status, 201);
     const pairCode = (await page.text()).match(/name="pairing-code" readonly value="([\w-]+)"/)?.[1];
     assert(pairCode);
+    const state = '/devices/pair-state' + scope;
+    assert.equal((await app.post(state, { code: pairCode }, outsider)).status, 404);
+    assert.equal((await app.post(state, { code: pairCode }, owner, 'https://other.example')).status, 403);
+    const waiting = await (await app.post(state, { code: pairCode }, owner)).json();
+    assert(waiting.remaining > 0 && waiting.remaining <= 600);
+    assert.deepEqual(Object.keys(waiting), ['remaining']);
+    const another = await app.post('/devices/pair' + scope, {}, owner);
+    const expired = (await another.text()).match(/name="pairing-code" readonly value="([\w-]+)"/)?.[1];
+    assert(expired);
+    await db.query("UPDATE device_pairing SET expires_at=now()-interval '1 second' WHERE token_hash=$1", [hashToken(expired)]);
+    assert((await (await app.post(state, { code: expired }, owner)).json()).remaining <= 0);
+    assert.equal((await app.api('/api/bridge/v1/pair', { code: expired, name: 'Expirado' })).status, 404);
     async function cli(args: string[], input = '') {
       const processHandle = spawn(process.execPath, ['apps/bridge/bridge.mjs', ...args], {
         env: { ...process.env, TALKBYTE_BRIDGE_DIR: directory }, stdio: ['pipe', 'pipe', 'pipe']
@@ -523,6 +535,7 @@ test('Bridge local pareia e confirma ou recusa uma solicitação antes da revoga
       return exit;
     }
     assert.equal(await cli(['pair', app.origin, 'Notebook de teste'], pairCode + '\n'), 0);
+    assert.deepEqual(await (await app.post(state, { code: pairCode }, owner)).json(), { remaining: null });
     assert.equal(await cli(['connect', '--once']), 0);
     assert.equal((await app.api('/api/bridge/v1/pair', { code: pairCode, name: 'Duplicado' })).status, 404);
     assert.equal((await app.api('/api/bridge/v1/heartbeat', {}, 'Bearer invalid')).status, 401);
