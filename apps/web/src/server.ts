@@ -14,7 +14,7 @@ import type { Database } from './database.ts';
 import { AgentSessions, streamAgentSession, validLocalModel } from './agent-sessions.ts';
 import { getBridgeIdentity, heartbeat, listDevices, newPairing, pairDevice, revokeDevice } from './bridge.ts';
 import { openStream, validCursor } from './live.ts';
-import { acceptInvite, createInvite, listCollaboration } from "./collaboration.ts";
+import { acceptInvite, createInvite, listCollaboration, revokeAccess } from "./collaboration.ts";
 import { agentPage, accessPage, authPage, devicesPage, feedPage, remotePage, workspacePage, type Channel, type Message } from './views.ts';
 
 const publicDirectory = new URL(
@@ -363,7 +363,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
 
       if (method === 'POST' && path === '/invites/accept') {
         const code = ((await form(req)).get('code') ?? '').trim();
-        const workspace = /^[\w-]{43}$/.test(code) && await acceptInvite(db, viewer.id, code);
+        const workspace = /^[\w-]{43}$/.test(code) && await acceptInvite(db, viewer.id, token, code);
         if (!workspace) throw new HttpError(404, 'Convite indisponível.');
         return redirect(res, `/?workspace=${workspace}`);
       }
@@ -510,24 +510,17 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
         if (method === 'POST' && path === '/access/invites') {
           const role = (await form(req)).get('role') as InviteRole;
           if (!roles.includes(role)) throw new HttpError(400, 'Papel inválido.');
-          const code = await createInvite(db, workspaceId, accountId, role);
+          const code = await createInvite(db, workspaceId, accountId, token, role);
           if (!code) throw new HttpError(404, 'Workspace indisponível.');
           return html(res, accessPage(access, await listCollaboration(db, workspaceId, accountId), code), 201);
         }
         if (method === 'POST' && (path === '/access/revoke-invite' || path === '/access/revoke-member')) {
           const id = (await form(req)).get('id') ?? '';
           if (!uuid.test(id)) throw new HttpError(404, 'Recurso indisponível.');
-          const result = path === '/access/revoke-invite' ? await db.query(`
-            UPDATE invitation SET revoked_at = now()
-            FROM workspace WHERE invitation.workspace_id = workspace.id AND workspace.id = $1
-              AND workspace.owner_id = $2 AND invitation.id = $3
-              AND revoked_at IS NULL AND used_at IS NULL AND expires_at > now()
-          `, [workspaceId, accountId, id]) : await db.query(`
-            DELETE FROM membership USING workspace
-            WHERE membership.workspace_id = workspace.id AND workspace.id = $1
-              AND workspace.owner_id = $2 AND membership.account_id = $3
-          `, [workspaceId, accountId, id]);
-          if (!result.affectedRows) throw new HttpError(404, 'Recurso indisponível.');
+          const target = path === '/access/revoke-invite' ? 'invite' : 'member';
+          if (!await revokeAccess(db, workspaceId, accountId, token, target, id)) {
+            throw new HttpError(404, 'Recurso indisponível.');
+          }
           return redirect(res, accessLocation);
         }
       }

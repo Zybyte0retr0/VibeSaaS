@@ -1,3 +1,4 @@
+import { acceptInvite, createInvite, revokeAccess } from '../apps/web/src/collaboration.ts';
 import { startDirect, sendDirect } from '../apps/web/src/direct.ts';
 import { EventEmitter } from 'node:events';
 import type { ServerResponse } from 'node:http';
@@ -469,5 +470,42 @@ test(`PostgreSQL: sessão que expira na fila de ${target} não autoriza a escrit
     assert.equal(await directCount(setup, f), '0');
     assert.equal(await openStream(observer, {} as ServerResponse, f.token, f.workspace, f.channel, f.parent), false);
     assert.equal(await count(setup, 'SELECT count(*)::text AS total FROM message WHERE author_id=$1', [f.member]), '0');
+  });
+});
+
+test('PostgreSQL: convite vencido na fila desfaz a associação e convite revogado não pode ser usado', { skip }, async () => {
+  await withConnections(async ({ setup, writer, revoker, observer, f }) => {
+    await setup.query('INSERT INTO session(token_hash,account_id) VALUES ($1,$2)', [hashToken(f.token), f.member]);
+    assert.equal(await createInvite(setup, f.workspace, f.owner, f.token, 'administrator'), undefined);
+    for (const mode of ['expire', 'revoke', 'logout']) {
+      const code = await createInvite(setup, f.workspace, f.owner, f.ownerToken, 'administrator');
+      assert(code);
+      const hash = hashToken(code);
+      const { rows: [invite] } = await setup.query<{id: string}>('SELECT id FROM invitation WHERE token_hash=$1', [hash]);
+      assert(!await acceptInvite(writer, f.member, f.ownerToken, code));
+      assert(!await revokeAccess(writer, f.workspace, f.owner, f.token, 'invite', invite.id));
+      if (mode === 'expire') {
+        await setup.query("UPDATE invitation SET expires_at=clock_timestamp()+interval '1 second' WHERE id=$1", [invite.id]);
+      }
+      await revoker.query('BEGIN');
+      if (mode === 'logout') await revoker.query('DELETE FROM session WHERE token_hash=$1', [hashToken(f.token)]);
+      else await revoker.query('SELECT id FROM invitation WHERE id=$1 FOR UPDATE', [invite.id]);
+      const pending = acceptInvite(writer, f.member, f.token, code);
+      pending.catch(() => undefined);
+      try {
+        await waitForLock(observer, writer.pid, revoker.pid);
+        if (mode === 'expire') await observer.query('SELECT pg_sleep(1.05)');
+        if (mode === 'revoke') await revoker.query('UPDATE invitation SET revoked_at=clock_timestamp() WHERE id=$1', [invite.id]);
+      } finally {
+        await revoker.query('COMMIT');
+      }
+      assert.equal(await pending, undefined);
+      assert.equal(await count(setup, 'SELECT count(*)::text AS total FROM membership WHERE account_id=$1', [f.member]), '0');
+      assert.equal(await count(setup, 'SELECT count(*)::text AS total FROM invitation WHERE id=$1 AND used_at IS NOT NULL', [invite.id]), '0');
+    }
+    await grant(setup, f);
+    assert(!await revokeAccess(writer, f.workspace, f.owner, f.token, 'member', f.member));
+    assert(!await revokeAccess(writer, f.workspace, f.member, f.token, 'member', f.guest));
+    assert(await revokeAccess(writer, f.workspace, f.owner, f.ownerToken, 'member', f.member));
   });
 });

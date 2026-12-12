@@ -165,3 +165,9 @@ Sobre #30. Em PostgreSQL 17.6, remoção, rebaixamento de administrador para mem
 ### Especificação de produto
 
 Sobre #31, plano A–G em [PRODUCT_SPEC](PRODUCT_SPEC.md). Apenas documentação. Lint, tipos, build e 47 testes passaram. Onze condicionais pulados. Próxima entrega de código prioriza autorização em convites.
+
+### Convites e remoções com sessão válida
+
+`critical-02/invite-session`. Convites e remoções travam e revalidam a sessão na transação. Se o convite vencer na fila, a associação é revertida.
+
+Base #32. Onze testes de concorrência PostgreSQL passaram. Cobertura de expiração após espera real, revogação, logout e sessão de outra conta. O teste verifica ausência da associação e do consumo indevido.

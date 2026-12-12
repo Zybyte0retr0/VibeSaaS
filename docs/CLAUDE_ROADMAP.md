@@ -2,7 +2,7 @@
 
 ## [Direção de produto](PRODUCT_SPEC.md)
 
-Primeiro concluir autorização de convites e remoções. Depois seguir em ordem A–G. O usuário traz as próprias IAs. Adaptadores plugáveis para Claude, Codex, modelos locais, Cursor, v0 e outros, chat por conexão e sala separada de notificações de limites. Windows e Linux antes do celular. Em seguida identidade (nome único, apelido moderado, código alfanumérico único de 11 caracteres e busca), múltiplos workspaces, comunidades como Dev com SI, rede social de devs, skills compartilhadas e aba X oficial. Refinar acessibilidade e visual a cada passo. Ao final auditar segurança, testes e qualidade. Plugins somente após o produto pronto.
+Seguir em ordem A–G após as proteções de convites e remoções. O usuário traz as próprias IAs. Adaptadores plugáveis para Claude, Codex, modelos locais, Cursor, v0 e outros, chat por conexão e sala separada de notificações de limites. Windows e Linux antes do celular. Em seguida identidade (nome único, apelido moderado, código alfanumérico único de 11 caracteres e busca), múltiplos workspaces, comunidades como Dev com SI, rede social de devs, skills compartilhadas e aba X oficial. Refinar acessibilidade e visual a cada passo. Ao final auditar segurança, testes e qualidade. Plugins somente após o produto pronto.
 
 Nunca versionar dados brutos, conjuntos de dados ou cargas iniciais, dumps, saídas de testes de carga, logs, dados pessoais ou material de autenticação. Somente código, testes com pequenas fixtures sintéticas e documentação. Não apagar material anterior. Comunicar o arquivo, branch e PR se encontrado.
 
@@ -28,7 +28,7 @@ Selecione uma linha por execução supervisionada. Use o [inventário das 150 et
 ### Ordem recomendada dos bloqueios de engenharia
 
 1. **CRITICAL-10, infraestrutura.** Pool PostgreSQL por socket local e carga sintética em `critical-10/pool-recovery`. Reproduzir com `bash scripts/test-postgres-pool.sh` em duas instâncias descartáveis. [Procedimento e limites](POSTGRES_COMPATIBILITY.md). A validação operacional com carga representativa, restauração e índices permanece separada.
-2. **CRITICAL-10 e 02, autorização.** A criação de canais trava sessão e associação antes de confirmar o papel de proprietário ou administrador na inserção. Próximo passo — Proteja emissão, aceitação e revogação de convites e a remoção de membros contra sessão inválida e expiração durante esperas.
+2. **CRITICAL-10 e 02, autorização.** Convites e remoções travam e revalidam a sessão na transação. Se o convite vencer na fila, a associação é revertida. Próximo passo — Comece A pelo registro plugável de conexões do Bridge e separação entre chats privados e avisos de retorno confirmado.
 3. **CRITICAL-09 e 13, dispositivo autorizado.** Claude Code Desktop deve medir inferência real, cancelamento e revogação com Ollama local. Preservar aprovação e bloqueio de modelos remotos.
 4. **CRITICAL-07, 06 e 14.** No Desktop, validar instalação e proteção das credenciais em Windows nativo e retomada do Bridge após falhas. Antes de distribuição, resolver lacunas de scanners, validar TLS, backups, restauração e limites operacionais.
 5. **Integração e produto.** Rever a pilha na ordem do plano. Manter acesso de agentes a arquivos e rede externa do Feed desativados até concluir a avaliação específica. Itens funcionais abaixo continuam na fila.

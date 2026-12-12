@@ -1,5 +1,9 @@
 # Alterações
 
+## Em revisão — Convites e remoções com sessão válida
+
+- Convites e remoções travam e revalidam a sessão na transação. Se o convite vencer na fila, a associação é revertida.
+
 ## Em revisão — Especificação de produto
 
 - Registrados fluxos, modelos de dados propostos e critérios de aceite em [PRODUCT_SPEC](docs/PRODUCT_SPEC.md).
