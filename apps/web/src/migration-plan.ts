@@ -1,0 +1,29 @@
+import { migrations } from './migrations.ts';
+import { agentAuditMigration, dispatchGrantMigration } from './agent-migration.ts';
+import { dmMigration } from './dm-migration.ts';
+import { threadMigration } from './thread-migration.ts';
+import { projectMigration } from './project-migration.ts';
+
+// Keep the same migration order in PGlite and the PostgreSQL schema check.
+// Installed versions are a set: v70-core can already have 1005 without 1003/1004.
+export const orderedMigrations = [
+  ...migrations.map((sql, index) => ({ version: index + 1, sql })),
+  agentAuditMigration, dmMigration, threadMigration, projectMigration, dispatchGrantMigration
+];
+if (new Set(orderedMigrations.map(item => item.version)).size !== orderedMigrations.length) {
+  throw new Error('Identificadores de migração duplicados.');
+}
+
+export const prepareMigration = `
+  -- Serialize even the first CREATE TABLE, before a table lock is possible.
+  SELECT pg_advisory_xact_lock(hashtext('talkbyte.migrations'), 1);
+  CREATE TABLE IF NOT EXISTS talkbyte_migration (
+    version integer PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now()
+  );
+  LOCK TABLE talkbyte_migration IN EXCLUSIVE MODE;
+  -- Early previews recorded agent audit at 6, before the Feed used that slot.
+  UPDATE talkbyte_migration SET version = ${agentAuditMigration.version}
+  WHERE version = 6 AND to_regclass('public.agent_job') IS NOT NULL
+    AND to_regclass('public.feed_source') IS NULL
+    AND NOT EXISTS (SELECT 1 FROM talkbyte_migration WHERE version = ${agentAuditMigration.version})
+`;

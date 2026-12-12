@@ -12,12 +12,35 @@ const origin = process.env.TALKBYTE_PUBLIC_ORIGIN
 await mkdir(dirname(path), { recursive: true, mode: 0o700 });
 const db = await openDatabase(path);
 const server = createTalkByteServer(db, origin);
-server.on('error', async error => {
+let closing = false;
+async function closeDatabase() {
+  try {
+    await db.close();
+  } catch {
+    console.error('Falha ao fechar o banco local.');
+    process.exitCode = 1;
+  }
+}
+server.on('error', error => {
   console.error(error.message);
   process.exitCode = 1;
-  await db.close();
+  if (!closing) {
+    closing = true;
+    void closeDatabase();
+  }
 });
 server.listen(port, host, () => console.log(`TalkByte escutando em ${host}:${port}`));
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
-  process.once(signal, () => server.close(async () => { await db.close(); }));
+  process.once(signal, () => {
+    if (closing) return;
+    closing = true;
+    // Give in-flight HTTP requests a short grace period. SSE connections
+    // otherwise hold the foreground process indefinitely.
+    const deadline = setTimeout(() => server.closeAllConnections(), 2000);
+    deadline.unref();
+    server.close(() => {
+      clearTimeout(deadline);
+      void closeDatabase();
+    });
+  });
 }

@@ -1,5 +1,7 @@
 const history = document.querySelector('[data-events]');
 const status = document.querySelector('.live-status');
+const replyCount = history.querySelector('[data-reply-count]');
+const numberFormat = new Intl.NumberFormat('pt-BR');
 const stream = new EventSource(history.dataset.events);
 const dateFormat = new Intl.DateTimeFormat('pt-BR', {
   dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo'
@@ -32,8 +34,20 @@ stream.addEventListener('message', event => {
   const time = element('time', dateFormat.format(new Date(message.created_at)));
   time.dateTime = message.created_at;
   body.append(element('strong', message.author), time, element('p', message.body));
+  if (history.dataset.threadBase) {
+    const threadUrl = new URL(history.dataset.threadBase, location.href);
+    threadUrl.searchParams.set('message', event.lastEventId);
+    const thread = element('a', 'Abrir thread');
+    thread.href = threadUrl.href;
+    body.append(thread);
+  }
   article.append(avatar, body);
   history.querySelector('.empty')?.remove();
   history.append(article);
+  if (replyCount) {
+    const total = BigInt(replyCount.dataset.replyCount) + 1n;
+    replyCount.dataset.replyCount = total.toString();
+    replyCount.textContent = `(${numberFormat.format(total)})`;
+  }
   lastId = id;
 });

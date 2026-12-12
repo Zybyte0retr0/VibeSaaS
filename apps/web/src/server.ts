@@ -5,7 +5,8 @@ import { cancelBridgeRequest, decideBridgeRequest, listBridgeRequests, nextBridg
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { listDirect, readDirect, sendDirect, startDirect, streamDirect } from './direct.ts';
-import { directPage } from './views.ts';
+import { directPage, threadPage } from './views.ts';
+import { readChannelThread, sendChannelReply, streamChannelThread } from './threads.ts';
 import { createSession, getViewer, hashPassword, hashToken, verifyPassword, permits, roles, type InviteRole } from './auth.ts';
 import type { Database } from './database.ts';
 import { AgentSessions, streamAgentSession, validLocalModel } from './agent-sessions.ts';
@@ -20,6 +21,14 @@ const publicDirectory = new URL(
 );
 const assets = new Map([
   ['/style.css', ['style.css', 'text/css']],
+  ['/manifest.webmanifest', ['manifest.webmanifest', 'application/manifest+json']],
+  ['/pwa-client.js', ['pwa-client.js', 'text/javascript']],
+  ['/pwa-offline.js', ['pwa-offline.js', 'text/javascript']],
+  ['/pwa/offline.html', ['pwa/offline.html', 'text/html']],
+  ['/pwa/offline.css', ['pwa/offline.css', 'text/css']],
+  ['/pwa/icon-180.png', ['pwa/icon-180.png', 'image/png']],
+  ['/pwa/icon-192.png', ['pwa/icon-192.png', 'image/png']],
+  ['/pwa/icon-512.png', ['pwa/icon-512.png', 'image/png']],
   ['/live.js', ['live.js', 'text/javascript']],
   ['/agent.js', ['agent.js', 'text/javascript']],
   ['/remote.js', ['remote.js', 'text/javascript']]
@@ -89,7 +98,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     // Native form POSTs must retain their same-origin Origin for CSRF validation.
     res.setHeader('Referrer-Policy', 'same-origin');
-    res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+    res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; worker-src 'self'; manifest-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
     try {
       const origin = publicOrigin ?? `http://${req.headers.host}`;
       const url = new URL(req.url ?? '/', origin);
@@ -110,7 +119,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
       if (method === 'GET' && asset) {
         const [file, contentType] = asset;
         const body = await readFile(new URL(file, publicDirectory));
-        res.writeHead(200, { 'Content-Type': contentType + '; charset=utf-8' }).end(body);
+        res.writeHead(200, { 'Content-Type': contentType.startsWith('image/') ? contentType : contentType + '; charset=utf-8' }).end(body);
         return;
       }
       if (method === 'GET' && path === '/health') {
@@ -539,6 +548,38 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
           JOIN account ON account.id = recent.author_id ORDER BY recent.id
         `, [active.id, accountId]);
         html(res, workspacePage(signedInViewer, access!, channels, active, messages, error), status);
+      }
+
+      if (path === '/threads' || path.startsWith('/threads/')) {
+        const channel = url.searchParams.get('channel') ?? '';
+        const parent = url.searchParams.get('message') ?? '';
+        const threadUrl = `/threads?workspace=${workspaceId}&channel=${channel}&message=${parent}`;
+        if (!uuid.test(channel) || !validCursor(parent)) throw new HttpError(404, 'Thread indisponível.');
+        if (method === 'GET' && path === '/threads') {
+          const before = url.searchParams.get('before');
+          if (before !== null && !validCursor(before)) throw new HttpError(400, 'Cursor inválido.');
+          const thread = await readChannelThread(db, workspaceId, accountId, channel, parent, before);
+          if (!thread) throw new HttpError(404, 'Thread indisponível.');
+          return html(res, threadPage(access, thread, before !== null));
+        }
+        if (method === 'POST' && path === '/threads/reply') {
+          if (!permits(access.role, 'write')) throw new HttpError(403, 'Sem permissão para responder.');
+          const body = ((await form(req)).get('body') ?? '').trim();
+          if (!body || body.length > 2000 || body.includes('\0')) throw new HttpError(400, 'Resposta inválida.');
+          if (!await sendChannelReply(db, workspaceId, accountId, token, channel, parent, body)) {
+            throw new HttpError(404, 'Thread indisponível.');
+          }
+          return redirect(res, threadUrl + '#composer');
+        }
+        if (method === 'GET' && path === '/threads/events') {
+          const cursor = req.headers['last-event-id'] ?? url.searchParams.get('after') ?? '0';
+          if (typeof cursor !== 'string' || !validCursor(cursor)) throw new HttpError(400, 'Cursor inválido.');
+          reserveMessageStream(accountId, res);
+          if (!await streamChannelThread(db, res, token, workspaceId, channel, parent, cursor)) {
+            throw new HttpError(404, 'Thread indisponível.');
+          }
+          return;
+        }
       }
 
       if (path === '/direct' || path.startsWith('/direct/')) {

@@ -361,6 +361,123 @@ test('mensagens diretas são privadas, paginadas e encerram o SSE após revogaç
   }
 });
 
+test('threads de canal paginam respostas, respeitam papéis e encerram o SSE ao revogar acesso', { timeout: 15000 }, async () => {
+  const db = await openDatabase();
+  const app = await start(db);
+  try {
+    const owner = session(await app.post('/register', account));
+    const member = session(await app.post('/register', { ...account, email: 'thread-member@example.test' }));
+    const guest = session(await app.post('/register', { ...account, email: 'thread-guest@example.test' }));
+    const outsider = session(await app.post('/register', { ...account, email: 'thread-outsider@example.test' }));
+    const home = await (await app.get('/', owner)).text();
+    const workspace = home.match(/\/access\?workspace=([\w-]+)/)?.[1];
+    const channel = home.match(/name="channel" value="([\w-]+)"/)?.[1];
+    assert(workspace && channel);
+    for (const [cookie, role] of [[member, 'member'], [guest, 'guest']]) {
+      const invite = await app.post(`/access/invites?workspace=${workspace}`, { role }, owner);
+      const code = (await invite.text()).match(/name="invite-code" readonly value="([\w-]+)"/)?.[1];
+      assert(code);
+      assert.equal((await app.post('/invites/accept', { code }, cookie)).status, 303);
+    }
+    const sibling = (await app.post('/channels', { name: 'outro' }, owner)).headers.get('location');
+    assert(sibling);
+    const siblingId = new URL(sibling, app.origin).searchParams.get('channel');
+    assert(siblingId);
+    assert.equal((await app.post('/messages', { channel, body: 'Mensagem original do canal' }, owner)).status, 303);
+    const timeline = await (await app.get('/', owner)).text();
+    const parent = timeline.match(/&amp;message=(\d+)">Abrir thread/)?.[1];
+    assert(parent);
+    assert.match(timeline, /data-thread-base="\/threads\?/);
+    const scope = `?workspace=${workspace}&channel=${channel}&message=${parent}`;
+    const thread = '/threads' + scope;
+    const events = '/threads/events' + scope;
+    const submit = (body: string, cookie: string, origin?: string) => app.post('/threads/reply' + scope, { body }, cookie, origin);
+    assert.equal((await app.get(thread)).status, 401);
+    assert.equal((await app.get(thread, outsider)).status, 404);
+    assert.equal((await app.get(events, outsider)).status, 404);
+    assert.equal((await submit('Não autorizado', outsider)).status, 404);
+    assert.equal((await app.get(thread.replace(channel, siblingId), owner)).status, 404);
+    assert.equal((await app.get(events.replace(channel, siblingId), owner)).status, 404);
+    assert.equal((await submit('Sem permissão de escrita', guest)).status, 403);
+    assert.equal((await submit('Origem inválida', member, 'https://other.example')).status, 403);
+    for (const invalid of ['  ', 'a\0b', 'a'.repeat(2001)]) {
+      assert.equal((await submit(invalid, member)).status, 400);
+    }
+    const guestPage = await (await app.get(thread, guest)).text();
+    assert.match(guestPage, /Mensagem original do canal/);
+    assert.doesNotMatch(guestPage, /id="composer"/);
+
+    const live = await fetch(app.origin + events, { headers: { Cookie: member }, signal: AbortSignal.timeout(6500) });
+    assert.equal(live.status, 200);
+    assert.match(live.headers.get('content-type') ?? '', /^text\/event-stream/);
+    const stream = live.body!.getReader();
+    let frames = '';
+    async function waitFor(pattern: RegExp) {
+      while (!pattern.test(frames)) {
+        const frame = await stream.read();
+        assert(!frame.done, `Evento ausente: ${pattern}`);
+        frames += Buffer.from(frame.value).toString();
+      }
+    }
+    assert.equal((await submit('<b>Primeira resposta</b>', owner)).headers.get('location'), thread + '#composer');
+    await waitFor(/Primeira resposta/);
+    const cursor = frames.match(/^id: (\d+)$/m)?.[1];
+    assert(cursor);
+    assert.equal((await submit('Segunda resposta', member)).status, 303);
+    const current = await (await app.get(thread, owner)).text();
+    assert.match(current, /data-reply-count="2"/);
+    assert.match(current, /&lt;b&gt;Primeira resposta&lt;\/b&gt;/);
+    assert.match(current, /Segunda resposta/);
+    assert.doesNotMatch(await (await app.get('/', owner)).text(), /Primeira resposta|Segunda resposta/);
+    const resumed = await fetch(app.origin + events, {
+      headers: { Cookie: owner, 'Last-Event-ID': cursor }, signal: AbortSignal.timeout(6500)
+    });
+    const resumeReader = resumed.body!.getReader();
+    let resumedFrames = '';
+    while (!resumedFrames.includes('Segunda resposta')) {
+      const frame = await resumeReader.read();
+      assert(!frame.done);
+      resumedFrames += Buffer.from(frame.value).toString();
+    }
+    assert.doesNotMatch(resumedFrames, /Primeira resposta/);
+    await resumeReader.cancel();
+
+    await db.query(`
+      INSERT INTO channel_reply (parent_id, author_id, body)
+      SELECT m.id, m.author_id, 'Histórico ' || i FROM message m CROSS JOIN generate_series(1, 50) i
+      WHERE m.id = $1
+    `, [parent]);
+    const latest = await (await app.get(thread, owner)).text();
+    assert.match(latest, /data-reply-count="52"/);
+    assert.doesNotMatch(latest, /Primeira resposta|Segunda resposta/);
+    const before = latest.match(/before=(\d+)">Respostas anteriores/)?.[1];
+    assert(before);
+    const archived = await (await app.get(`${thread}&before=${before}`, owner)).text();
+    assert.match(archived, /&lt;b&gt;Primeira resposta&lt;\/b&gt;[\s\S]*Segunda resposta/);
+    assert.doesNotMatch(archived, /Histórico 1|data-events|id="composer"/);
+    assert.equal((await app.get(`${thread}&before=9223372036854775808`, owner)).status, 400);
+    assert.equal((await app.get(`${events}&after=9223372036854775808`, owner)).status, 400);
+
+    const { rows: [memberAccount] } = await db.query<{ id: string }>(
+      'SELECT id FROM account WHERE email = $1', ['thread-member@example.test']);
+    assert.equal((await app.post(`/access/revoke-member?workspace=${workspace}`, { id: memberAccount.id }, owner)).status, 303);
+    assert.equal((await submit('Depois da revogação', owner)).status, 303);
+    await waitFor(/event: revoked/);
+    assert.doesNotMatch(frames, /Depois da revogação/);
+    assert.equal((await stream.read()).done, true);
+    assert.equal((await app.get(thread, member)).status, 404);
+    assert.equal((await app.get(events, member)).status, 404);
+    assert.equal((await submit('Sem participação', member)).status, 404);
+
+    await db.query('DELETE FROM message WHERE id = $1', [parent]);
+    assert.equal((await app.get(thread, owner)).status, 404);
+    assert.deepEqual((await db.query('SELECT id FROM channel_reply WHERE parent_id = $1', [parent])).rows, []);
+  } finally {
+    await app.close();
+    await db.close();
+  }
+});
+
 test('Bridge local pareia e confirma ou recusa uma solicitação antes da revogação', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'talkbyte-bridge-'));
   const db = await openDatabase();
@@ -477,7 +594,7 @@ test('migração registra o esquema legado sem perder o workspace existente', as
       assert.equal((await updated.query('SELECT workspace_id FROM organization')).rows.length, 1);
       const { rows: versions } = await updated.query<{ version: number }>('SELECT version FROM talkbyte_migration');
       assert.deepEqual(versions.map(item => item.version).sort((a, b) => a - b),
-        [...migrations.map((_, index) => index + 1), 1001, 1002, 1005]);
+        [...migrations.map((_, index) => index + 1), 1001, 1002, 1003, 1004, 1005]);
     } finally {
       await updated.close();
     }

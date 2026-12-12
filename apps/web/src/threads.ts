@@ -1,0 +1,103 @@
+import type { ServerResponse } from 'node:http';
+import { hashToken } from './auth.ts';
+import type { Database } from './database.ts';
+import { streamMessages } from './live.ts';
+import type { Channel, Message } from './views.ts';
+
+export type ChannelThread = {
+  channel: Channel;
+  parent: Message;
+  replies: Message[];
+  total: string;
+  older?: string;
+};
+
+export async function readChannelThread(
+  db: Database, workspace: string, account: string, channel: string, parent: string, before: string | null
+): Promise<ChannelThread | undefined> {
+  const { rows } = await db.query<{
+    channel_name: string; parent_author: string; parent_body: string; parent_created_at: Date; id: string | null;
+    author: string; body: string; created_at: Date; total: string;
+  }>(`
+    SELECT c.name AS channel_name, author.name AS parent_author, m.body AS parent_body,
+      m.created_at AS parent_created_at, recent.id, recent.author, recent.body, recent.created_at, counts.total
+    FROM channel c
+    JOIN workspace_access access ON access.workspace_id = c.workspace_id
+    JOIN message m ON m.channel_id = c.id
+    JOIN account author ON author.id = m.author_id
+    CROSS JOIN LATERAL (SELECT count(*)::text AS total FROM channel_reply WHERE parent_id = m.id) counts
+    LEFT JOIN LATERAL (
+      SELECT r.id::text AS id, reply_author.name AS author, r.body, r.created_at, r.id AS order_id
+      FROM channel_reply r JOIN account reply_author ON reply_author.id = r.author_id
+      WHERE r.parent_id = m.id AND ($5::bigint IS NULL OR r.id < $5)
+      ORDER BY r.id DESC LIMIT 51
+    ) recent ON true
+    WHERE c.workspace_id = $1 AND access.account_id = $2 AND c.id = $3 AND m.id = $4
+    ORDER BY recent.order_id DESC
+  `, [workspace, account, channel, parent, before]);
+  if (!rows.length) return;
+  const [root] = rows;
+  const replies = rows.slice(0, 50).flatMap(({ id, author, body, created_at }) =>
+    id ? [{ id, author, body, created_at }] : []);
+  return {
+    channel: { id: channel, name: root.channel_name },
+    parent: { id: parent, author: root.parent_author, body: root.parent_body, created_at: root.parent_created_at },
+    total: root.total,
+    older: rows.length > 50 ? replies.at(-1)?.id : undefined,
+    replies: replies.reverse()
+  };
+}
+
+export async function sendChannelReply(
+  db: Database, workspace: string, account: string, token: string, channel: string, parent: string, body: string
+) {
+  const tokenHash = hashToken(token);
+  return db.transaction(async tx => {
+    const { rows: [session] } = await tx.query(`
+      SELECT account_id FROM session
+      WHERE account_id = $1 AND token_hash = $2 AND expires_at > clock_timestamp() FOR SHARE
+    `, [account, tokenHash]);
+    if (!session) return false;
+
+    // Membership revocation and this reply write must serialize.
+    await tx.query('SELECT account_id FROM membership WHERE workspace_id = $1 AND account_id = $2 FOR SHARE',
+      [workspace, account]);
+    // Lock the root before assigning a reply ID so an SSE cursor cannot skip a late commit.
+    const { rows: [allowed] } = await tx.query(`
+      SELECT m.id FROM message m JOIN channel c ON c.id = m.channel_id
+      JOIN workspace_access access ON access.workspace_id = c.workspace_id
+      WHERE c.workspace_id = $1 AND access.account_id = $2 AND c.id = $3 AND m.id = $4
+        AND access.role IN ('owner', 'administrator', 'member')
+      FOR UPDATE OF m
+    `, [workspace, account, channel, parent]);
+    if (!allowed) return false;
+
+    const result = await tx.query(`
+      INSERT INTO channel_reply (parent_id, author_id, body)
+      SELECT $1, $2, $3 FROM session
+      WHERE account_id = $2 AND token_hash = $4 AND expires_at > clock_timestamp()
+    `, [parent, account, body, tokenHash]);
+    return Boolean(result.affectedRows);
+  });
+}
+
+export function streamChannelThread(
+  db: Database, response: ServerResponse, token: string, workspace: string, channel: string, parent: string, cursor: string
+) {
+  const parameters = [hashToken(token), workspace, channel, parent];
+  return streamMessages(response, cursor, after => db.query<Message | { id: null }>(`
+    WITH allowed AS (
+      SELECT m.id FROM message m JOIN channel c ON c.id = m.channel_id
+      JOIN workspace_access access ON access.workspace_id = c.workspace_id
+      JOIN session ON session.account_id = access.account_id
+      WHERE session.token_hash = $1 AND session.expires_at > now()
+        AND c.workspace_id = $2 AND c.id = $3 AND m.id = $4
+    )
+    SELECT next.id, next.author, next.body, next.created_at FROM allowed
+    LEFT JOIN LATERAL (
+      SELECT r.id::text AS id, account.name AS author, r.body, r.created_at
+      FROM channel_reply r JOIN account ON account.id = r.author_id
+      WHERE r.parent_id = allowed.id AND r.id > $5::bigint ORDER BY r.id LIMIT 100
+    ) next ON true
+  `, [...parameters, after]));
+}

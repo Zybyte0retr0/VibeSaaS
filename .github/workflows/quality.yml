@@ -17,6 +17,10 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Check private file policy
+        run: |
+          python3 -B scripts/security/private_file_guard.py
+          python3 -B -m unittest discover -s tests/security
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
           node-version: '24'
