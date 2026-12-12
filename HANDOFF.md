@@ -24,6 +24,8 @@ O [histórico de alterações](CHANGELOG.md) reúne as prévias v0.1.0-preview.2
 
 CRITICAL-14 verificada em `69c4624`. O único workflow (`quality.yml`) já limita `verify` a `contents: read`, fixa ambas as actions por SHA completo e usa o lockfile via `npm ci`. CI do PR #24 aprovada (execução 48917801201). Nenhuma alteração no workflow.
 
+**Sessão na escrita de canal** em `critical-10/channel-session`. Mensagens de canal e respostas travam a sessão do autor antes da associação e conferem a validade no INSERT após as esperas.
+
 ## 3. Decisões de Arquitetura
 
 Atualize backend e Bridge juntos. Preserve aprovação local explícita e escopo por proprietário, workspace, sessão, dispositivo autenticado, operação e modelo. A concessão vale até cinco segundos e somente seu hash é persistido. Não repita despacho após perda de resposta. Reinício interrompe sessões ativas. Metadados de sessões finalizadas têm retenção de sete dias. Prompts e respostas são voláteis. O Bridge continua sem ferramentas nem acesso aos projetos. Preserve controles nativos dos provedores e configurações privadas. Consulte o [contrato](docs/REMOTE_PROTOCOL.md).
@@ -40,4 +42,4 @@ As alterações de instalação `56761d2`, threads `86f595d`, PWA `f3f2924`, Pro
 
 **Prompt de retomada**
 
-> A partir de critical-10/pool-recovery, revalide sessão de canal na transação, incluindo logout concorrente e vencimento durante a espera. Preserve PGlite e o [ensaio do pool](docs/POSTGRES_COMPATIBILITY.md). Deixe Ollama real e Windows nativo para o Desktop.
+> Parta de critical-10/channel-session. Proteja abertura e envio de conversas diretas contra logout, expiração e revogação de qualquer participante. Depois verifique criação de canais e privilégios. Execute os testes em PostgreSQL descartável e preserve PGlite. Ollama real e Windows nativo ficam para Claude Code Desktop.

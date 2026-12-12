@@ -1,3 +1,5 @@
+import { getViewer } from '../apps/web/src/auth.ts';
+import { sendChannelMessage } from '../apps/web/src/messages.ts';
 import { localModel } from './ollama-fixture.ts';
 import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
@@ -78,7 +80,14 @@ test('cadastro, canais, mensagens, isolamento, autenticação e revogação', as
     assert.equal((await app.post('/messages', message, other)).status, 404);
     assert.doesNotMatch(await (await app.get('/', other)).text(), /rascunho|> produto</);
 
+    const token = ana.split('=')[1];
+    const viewer = await getViewer(db, token);
+    assert(viewer);
+    const workspace = viewer.access[0].workspace_id;
+    assert.equal(await sendChannelMessage(db, workspace, viewer.id, other.split('=')[1], channel, 'foreign'), false);
     assert.equal((await app.post('/logout', {}, ana)).status, 303);
+    assert.equal(await sendChannelMessage(db, workspace, viewer.id, token, channel, 'stale'), false);
+    assert.deepEqual((await db.query('SELECT body FROM message WHERE channel_id=$1', [channel])).rows, [{ body: message.body }]);
     assert.equal((await app.get('/', ana)).headers.get('location'), '/login');
     assert.equal((await app.post('/login', { ...account, password: 'incorrecta' })).status, 401);
     const renewed = session(await app.post('/login', account));

@@ -141,3 +141,11 @@ Duas instâncias descartáveis PostgreSQL 17.6 sem rede, executadas em paralelo 
 | B | 8 | 1313.3 | 2.22 | 557.3 | 109.9 |
 
 A confirmou 55025 mensagens e registrou zero sessões em 2.6 ms. B confirmou 54748 mensagens e registrou zero sessões em 37.2 ms. Nenhuma perda, duplicação ou escrita revertida visível. Pico de quatro conexões e zero esperas no fim de cada fase. Houve somente os erros induzidos. Uma primeira leitura imediata após fechar o pool encontrou uma sessão ainda visível. O teste agora mede a saída assíncrona dos processos no servidor e falha se ultrapassar 1,5 s.
+
+### Sessão na escrita de canal
+
+`critical-10/channel-session`. Mensagens de canal e respostas travam a sessão do autor antes da associação e conferem a validade no INSERT após as esperas.
+
+A versão anterior não esperava o logout concorrente. O teste exige espera real nas duas ordens, recusa da sessão de outra conta e zero gravações quando o prazo vence na fila do canal. Um SSE aberto com a sessão vencida também é recusado. A autorização temporal é avaliada na inserção, sem garantia de que o relógio permaneça dentro do prazo até o commit.
+
+Lint, análise de tipos, build e 47 testes padrão aprovados. Os nove testes de concorrência PostgreSQL passaram sem skips. O fluxo HTTP com sessão trocada e encerrada passou também com o pool em PostgreSQL 17.6 descartável.

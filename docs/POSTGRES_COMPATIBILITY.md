@@ -36,7 +36,7 @@ Ambos os processos devem concluir com 11 versões. Para verificar atualização,
 
 ## Concorrência de autorização (CRITICAL-10)
 
-`tests/postgres-concurrency.test.ts` executa as funções reais de escrita em PostgreSQL convencional com conexões independentes. Cada conexão é um processo `psql` 16 ou superior (usa `\bind`). Defina `TALKBYTE_PG_PSQL` com o comando que abre o `psql` na base descartável. Sem a variável, os sete testes ficam pulados.
+`tests/postgres-concurrency.test.ts` executa as funções reais de escrita em PostgreSQL convencional com conexões independentes. Cada conexão é um processo `psql` 16 ou superior (usa `\bind`). Defina `TALKBYTE_PG_PSQL` com o comando que abre o `psql` na base descartável. Sem a variável, os testes de concorrência ficam pulados.
 
 ```sh
 createdb talkbyte_test
@@ -47,7 +47,7 @@ TALKBYTE_PG_PSQL="docker exec -i NOME_DO_CONTAINER psql -U postgres -d talkbyte_
   node --experimental-transform-types --test tests/postgres-concurrency.test.ts
 ```
 
-O teste aplica as migrações, recusa a base se houver conta fora do domínio `@concurrency.test`, cria workspaces sintéticos e remove tudo ao final. Para cada escrita (resposta em thread, mensagem de canal, Project, criação e atualização de tarefa) e cada revogação (remoção, rebaixamento a convidado e, nas respostas, logout), verifica as duas ordens e confirma em `pg_stat_activity` qual conexão esperou a outra. Valores retornados não podem conter quebras de linha. A execução de referência usou PostgreSQL 16.15 local, sem TCP. [Resultado](CRITICAL_ENGINEERING_REPORT.md).
+O teste aplica as migrações, recusa a base se houver conta fora do domínio `@concurrency.test`, cria workspaces sintéticos e remove tudo ao final. Para cada escrita (resposta em thread, mensagem de canal, Project, criação e atualização de tarefa) e cada revogação (remoção, rebaixamento a convidado e, nas respostas e nas mensagens de canal, logout), verifica as duas ordens e confirma em `pg_stat_activity` qual conexão esperou a outra. Valores retornados não podem conter quebras de linha. A execução de referência usou PostgreSQL 16.15 local, sem TCP. [Resultado](CRITICAL_ENGINEERING_REPORT.md).
 
 Para repetir apenas os dois cenários de canais, com `TALKBYTE_PG_PSQL` exportada para a base descartável, execute
 

@@ -71,9 +71,9 @@ const writes: Write[] = [
   },
   {
     name: 'mensagem no canal',
-    revocations: ['remove', 'demote'],
+    revocations: ['remove', 'demote', 'logout'],
     effect: (db, f) => count(db, 'SELECT count(*)::text AS total FROM message WHERE author_id = $1', [f.member]),
-    prepare: async (_, f) => writer => sendChannelMessage(writer, f.workspace, f.member, f.channel, 'message')
+    prepare: async (_, f) => writer => sendChannelMessage(writer, f.workspace, f.member, f.token, f.channel, 'message')
   },
   {
     name: 'criação de Project',
@@ -239,19 +239,20 @@ test('PostgreSQL: isolamento entre workspaces, convidados e membros removidos', 
     const denied: [string, () => Promise<unknown>][] = [
       ['resposta em outro workspace', () => sendChannelReply(writer, other.workspace, f.member, f.token, other.channel, other.parent, 'x')],
       ['resposta com workspace trocado', () => sendChannelReply(writer, f.workspace, f.member, f.token, other.channel, other.parent, 'x')],
-      ['mensagem em outro workspace', () => sendChannelMessage(writer, f.workspace, f.member, other.channel, 'x')],
+      ['sessão alheia no canal', () => sendChannelMessage(writer, f.workspace, f.member, f.guestToken, f.channel, 'x')],
+      ['mensagem em outro workspace', () => sendChannelMessage(writer, f.workspace, f.member, f.token, other.channel, 'x')],
       ['Project em outro workspace', () => createProject(writer, other.workspace, f.member, 'x')],
       ['tarefa em Project alheio', () => createProjectTask(writer, f.workspace, f.member, other.project, 'x')],
       ['tarefa alheia', () => updateProjectTask(writer, f.workspace, f.member, f.project, other.task, true)],
       ['convidado responde', () => sendChannelReply(writer, f.workspace, f.guest, f.guestToken, f.channel, f.parent, 'x')],
       ['convidado cria Project', () => createProject(writer, f.workspace, f.guest, 'x')],
       ['convidado cria tarefa', () => createProjectTask(writer, f.workspace, f.guest, f.project, 'x')],
-      ['externo envia mensagem', () => sendChannelMessage(writer, f.workspace, f.outsider, f.channel, 'x')]
+      ['externo envia mensagem', () => sendChannelMessage(writer, f.workspace, f.outsider, f.token, f.channel, 'x')]
     ];
     for (const [name, run] of denied) assert(!await run(), name);
     await setup.query('DELETE FROM membership WHERE workspace_id = $1 AND account_id = $2', [f.workspace, f.member]);
     assert.equal(await sendChannelReply(writer, f.workspace, f.member, f.token, f.channel, f.parent, 'x'), false);
-    assert.equal(await sendChannelMessage(writer, f.workspace, f.member, f.channel, 'x'), false);
+    assert.equal(await sendChannelMessage(writer, f.workspace, f.member, f.token, f.channel, 'x'), false);
     assert.equal(await createProject(writer, f.workspace, f.member, 'x'), undefined);
     assert.equal(await updateProjectTask(writer, f.workspace, f.member, f.project, f.task, true), false);
     const written = await count(setup, `SELECT (
@@ -304,7 +305,7 @@ test('PostgreSQL: duas escritas no canal preservam a ordem de commit e o cursor 
     const inserted = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
     writer.beforeCommit = async () => { inserted.resolve(); await release.promise; };
-    const send = (db: PsqlConnection, body: string) => sendChannelMessage(db, f.workspace, f.member, f.channel, body);
+    const send = (db: PsqlConnection, body: string) => sendChannelMessage(db, f.workspace, f.member, f.token, f.channel, body);
     const first = send(writer, 'first');
     let next: Promise<boolean>;
     try {
@@ -346,13 +347,13 @@ test('PostgreSQL: rollback libera o escritor do mesmo canal sem publicar o ID re
     let pending: Promise<boolean> | undefined;
     writer.beforeCommit = async () => {
       discarded = await messageId(writer, f.channel, 'discard');
-      pending = sendChannelMessage(second, f.workspace, f.member, f.channel, 'kept');
+      pending = sendChannelMessage(second, f.workspace, f.member, f.token, f.channel, 'kept');
       pending.catch(() => undefined);
       await waitForLock(observer, second.pid, writer.pid);
       assert.deepEqual(await batch(observer, f, f.parent), []);
       throw abort;
     };
-    await assert.rejects(sendChannelMessage(writer, f.workspace, f.member, f.channel, 'discard'),
+    await assert.rejects(sendChannelMessage(writer, f.workspace, f.member, f.token, f.channel, 'discard'),
       error => error === abort);
     assert.equal(await pending, true);
     const kept = await messageId(observer, f.channel, 'kept');
@@ -375,17 +376,37 @@ test('PostgreSQL: canais distintos do mesmo workspace confirmam escritas indepen
     await second.query("SET lock_timeout = '3s'");
     writer.beforeCommit = async () => {
       await messageId(writer, f.channel, 'first');
-      assert(await sendChannelMessage(second, f.workspace, f.member, sibling.channel, 'second'));
+      assert(await sendChannelMessage(second, f.workspace, f.member, f.token, sibling.channel, 'second'));
       const id = await messageId(observer, sibling.channel, 'second');
       assert.deepEqual(await batch(observer, sibling, '0'), [id]);
       assert.deepEqual(await batch(observer, f, f.parent), []);
       t.diagnostic(`canal B confirmou ${id} enquanto a transação do canal A continuava aberta`);
     };
-    assert(await sendChannelMessage(writer, f.workspace, f.member, f.channel, 'first'));
+    assert(await sendChannelMessage(writer, f.workspace, f.member, f.token, f.channel, 'first'));
     const first = await messageId(observer, f.channel, 'first');
     const last = await messageId(observer, sibling.channel, 'second');
     assert(BigInt(first) < BigInt(last));
     assert.deepEqual(await batch(observer, f, f.parent), [first]);
     assert.deepEqual(await batch(observer, sibling, last), []);
+  });
+});
+
+test('PostgreSQL: sessão que expira na fila do canal não autoriza a escrita', { skip }, async () => {
+  await withConnections(async ({ setup, writer, revoker, observer, f }) => {
+    await grant(setup, f);
+    await revoker.query('BEGIN');
+    await revoker.query('SELECT id FROM channel WHERE id=$1 FOR UPDATE', [f.channel]);
+    await setup.query("UPDATE session SET expires_at=clock_timestamp()+interval '1 second' WHERE token_hash=$1", [hashToken(f.token)]);
+    const pending = sendChannelMessage(writer, f.workspace, f.member, f.token, f.channel, 'expired');
+    pending.catch(() => undefined);
+    try {
+      await waitForLock(observer, writer.pid, revoker.pid);
+      await observer.query('SELECT pg_sleep(1.05)');
+    } finally {
+      await revoker.query('COMMIT');
+    }
+    assert.equal(await pending, false);
+    assert.equal(await openStream(observer, {} as ServerResponse, f.token, f.workspace, f.channel, f.parent), false);
+    assert.equal(await count(setup, 'SELECT count(*)::text AS total FROM message WHERE author_id=$1', [f.member]), '0');
   });
 });

@@ -1,3 +1,14 @@
+import type { Queryable } from './database.ts';
+
+// Lock before membership. The write must still check expiry after any lock wait.
+export async function lockSession(tx: Queryable, account: string, tokenHash: string) {
+  const { rows } = await tx.query(`
+    SELECT account_id FROM session
+    WHERE account_id = $1 AND token_hash = $2 AND expires_at > clock_timestamp() FOR SHARE
+  `, [account, tokenHash]).catch(accessLockError);
+  return rows.length === 1;
+}
+
 // Let the transaction roll back before returning the usual denial to the caller.
 class AccessConflict extends Error {}
 

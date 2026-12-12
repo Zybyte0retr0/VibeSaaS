@@ -1,4 +1,4 @@
-import { accessLockError, denyConflict } from './access-lock.ts';
+import { accessLockError, denyConflict, lockSession } from './access-lock.ts';
 import type { ServerResponse } from 'node:http';
 import { hashToken } from './auth.ts';
 import type { Database } from './database.ts';
@@ -54,11 +54,7 @@ export async function sendChannelReply(
 ) {
   const tokenHash = hashToken(token);
   return db.transaction(async tx => {
-    const { rows: [session] } = await tx.query(`
-      SELECT account_id FROM session
-      WHERE account_id = $1 AND token_hash = $2 AND expires_at > clock_timestamp() FOR SHARE
-    `, [account, tokenHash]).catch(accessLockError);
-    if (!session) return false;
+    if (!await lockSession(tx, account, tokenHash)) return false;
 
     // Membership revocation and this reply write must serialize.
     await tx.query('SELECT account_id FROM membership WHERE workspace_id = $1 AND account_id = $2 FOR SHARE',

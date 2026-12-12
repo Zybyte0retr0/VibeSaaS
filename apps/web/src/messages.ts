@@ -1,8 +1,11 @@
-import { accessLockError, denyConflict } from './access-lock.ts';
+import { hashToken } from './auth.ts';
+import { accessLockError, denyConflict, lockSession } from './access-lock.ts';
 import type { Database } from './database.ts';
 
-export async function sendChannelMessage(db: Database, workspace: string, account: string, channel: string, body: string) {
+export async function sendChannelMessage(db: Database, workspace: string, account: string, token: string, channel: string, body: string) {
+  const tokenHash = hashToken(token);
   return db.transaction(async tx => {
+    if (!await lockSession(tx, account, tokenHash)) return false;
     // Membership revocation and this message write must serialize, as in thread replies:
     // a removal either commits first and the write is rejected, or waits for the write to commit.
     await tx.query('SELECT account_id FROM membership WHERE workspace_id = $1 AND account_id = $2 FOR SHARE',
@@ -17,8 +20,10 @@ export async function sendChannelMessage(db: Database, workspace: string, accoun
     `, [channel, workspace, account]);
     if (!allowed) return false;
     const result = await tx.query(
-      'INSERT INTO message (channel_id, author_id, body) VALUES ($1, $2, $3)',
-      [channel, account, body]
+      `INSERT INTO message (channel_id, author_id, body)
+       SELECT $1, $2, $3 FROM session
+       WHERE account_id = $2 AND token_hash = $4 AND expires_at > clock_timestamp()`,
+      [channel, account, body, tokenHash]
     );
     return Boolean(result.affectedRows);
   }).catch(denyConflict(false));

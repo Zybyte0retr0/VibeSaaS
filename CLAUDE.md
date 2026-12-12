@@ -14,6 +14,8 @@ Comunicação empresarial, Feed privado e controle autorizado de IA. Preserve a 
 
 O pool PostgreSQL opcional é local e de processo único. Veja [configuração e ensaio](docs/POSTGRES_COMPATIBILITY.md). Preserve os limites de espera e nunca repita escritas de resultado incerto.
 
+Mensagens de canal e respostas travam a sessão do autor antes da associação e conferem a validade no INSERT após as esperas.
+
 ## Instalar e verificar
 
 Com Git e Node.js 24 instalados, execute na raiz do clone ou da pasta extraída, um comando por vez.

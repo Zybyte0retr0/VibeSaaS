@@ -22,7 +22,7 @@ Selecione uma linha por execução supervisionada. Use o [inventário das 150 et
 ### Ordem recomendada dos bloqueios de engenharia
 
 1. **CRITICAL-10, infraestrutura.** Pool PostgreSQL por socket local e carga sintética em `critical-10/pool-recovery`. Reproduzir com `bash scripts/test-postgres-pool.sh` em duas instâncias descartáveis. [Procedimento e limites](POSTGRES_COMPATIBILITY.md). A validação operacional com carga representativa, restauração e índices permanece separada.
-2. **CRITICAL-10 e 02, autorização.** Próximo passo — revalidar a sessão na escrita de canal após espera por travas. Depois cobrir criação e envio de conversas diretas com revogação de um participante. Verificar criação de canais e alterações de privilégios. Preservar isolamento e ordem das travas.
+2. **CRITICAL-10 e 02, autorização.** Mensagens de canal e respostas travam a sessão do autor antes da associação e conferem a validade no INSERT após as esperas. Próximo passo — Proteja abertura e envio de conversas diretas contra logout, expiração e revogação de qualquer participante. Depois verifique criação de canais e privilégios.
 3. **CRITICAL-09 e 13, dispositivo autorizado.** Claude Code Desktop deve medir inferência real, cancelamento e revogação com Ollama local. Preservar aprovação e bloqueio de modelos remotos.
 4. **CRITICAL-07, 06 e 14.** No Desktop, validar instalação e proteção das credenciais em Windows nativo e retomada do Bridge após falhas. Antes de distribuição, resolver lacunas de scanners, validar TLS, backups, restauração e limites operacionais.
 5. **Integração e produto.** Rever a pilha na ordem do plano. Manter acesso de agentes a arquivos e rede externa do Feed desativados até concluir a avaliação específica. Itens funcionais abaixo continuam na fila.

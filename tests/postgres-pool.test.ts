@@ -1,3 +1,4 @@
+import { createSession } from '../apps/web/src/auth.ts';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { test } from 'node:test';
@@ -52,9 +53,10 @@ test('PostgreSQL isolado: saturação, recuperação e carga em dois canais', {
   const { rows: [user] } = await control.query("INSERT INTO account (email,name,password) VALUES ('load@pool.test','fixture','fixture') RETURNING id");
   const { rows: [space] } = await control.query("INSERT INTO workspace(owner_id,name) VALUES ($1,'fixture') RETURNING id", [user.id]);
   const { rows: channels } = await control.query("INSERT INTO channel(workspace_id,name) VALUES ($1,'a'), ($1,'b') RETURNING id", [space.id]);
+  const token = await createSession(db, user.id);
   const expected = new Set<string>();
   async function write(body: string, index: number) {
-    assert(await sendChannelMessage(db, space.id, user.id, channels[index % 2].id, body));
+    assert(await sendChannelMessage(db, space.id, user.id, token, channels[index % 2].id, body));
     expected.add(body);
   }
   const terminate = async (pid: number) => {

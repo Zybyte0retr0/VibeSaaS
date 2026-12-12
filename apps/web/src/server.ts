@@ -670,7 +670,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
         if (!body || body.length > 2000 || body.includes('\0')) {
           return await renderWorkspace(channel, 'Digite uma mensagem com até 2.000 caracteres.', 400);
         }
-        if (!await sendChannelMessage(db, workspaceId, accountId, channel, body)) {
+        if (!await sendChannelMessage(db, workspaceId, accountId, token, channel, body)) {
           throw new HttpError(404, 'Canal indisponível.');
         }
         return redirect(res, `/?channel=${channel}${workspaceQuery}#composer`);

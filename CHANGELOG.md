@@ -1,5 +1,9 @@
 # Alterações
 
+## Em revisão — Sessão na escrita de canal
+
+- Mensagens de canal e respostas travam a sessão do autor antes da associação e conferem a validade no INSERT após as esperas.
+
 ## Em revisão — PostgreSQL local
 
 - Pool opcional por socket privado, com fila limitada, HTTP 503 em indisponibilidade e ensaio de carga e recuperação. PGlite permanece padrão.
