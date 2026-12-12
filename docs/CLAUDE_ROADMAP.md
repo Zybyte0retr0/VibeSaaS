@@ -1,5 +1,11 @@
 # Fila de continuidade do TalkByte
 
+## B · Checkpoint de identidade
+
+Migração 1006, apelido, usuário único e código público de 11 caracteres. Cadastro, edição e busca exata com descoberta opcional. Etapa B pausada por prioridade do instalador.
+
+Validar a primeira execução do desktop, perfil do usuário e inicialização offline antes de empacotar Windows e Linux. Retomar B a G somente depois.
+
 ## A · Conversas de IA e avisos
 
 Registro local de adaptadores e conversas privadas por dispositivo e modelo. A sala de limites recebe sinais do Bridge e notifica por consentimento na página. Sem cota real integrada, execução v2 apenas Ollama. O texto continua volátil.

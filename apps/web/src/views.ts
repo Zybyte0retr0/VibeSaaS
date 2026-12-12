@@ -52,7 +52,7 @@ export function authPage(mode: 'login' | 'register', error = '') {
       <form method="post" action="/${mode}">
         <h2>${title}</h2>
         ${error ? `<p class="error" role="alert">${escapeHtml(error)}</p>` : ''}
-        ${register ? '<label>Nome<input name="name" autocomplete="name" required maxlength="60"></label>' : ''}
+        ${register ? '<label>Apelido<input name="name" autocomplete="nickname" required maxlength="60"></label><label>Usuário (opcional)<input name="username" maxlength="30" placeholder="Gerado se vazio"></label><label><input type="checkbox" name="visible"> Permitir busca pelo meu usuário ou código</label><small>Código público de 11 caracteres disponível no perfil.</small>' : ''}
         <label>E-mail<input name="email" type="email" autocomplete="email" required maxlength="254"></label>
         <label>Senha<input name="password" type="password" autocomplete="${register ? 'new-password' : 'current-password'}" required ${register ? 'minlength="12"' : ''} maxlength="128"></label>
         ${register ? '<small>Use pelo menos 12 caracteres.</small>' : ''}
@@ -98,7 +98,7 @@ export function workspacePage(viewer: Viewer, access: Access, channels: Channel[
         <label>Novo canal<input name="name" required maxlength="40" placeholder="ex. produto"></label>
         <button aria-label="Criar canal">+</button>
       </form>` : ''}
-      <footer><span>${escapeHtml(viewer.name)}</span><form method="post" action="/logout"><button>Sair</button></form></footer>
+      <a href="/profile">Perfil e pessoas</a><footer><span>${escapeHtml(viewer.name)}</span><form method="post" action="/logout"><button>Sair</button></form></footer>
     </aside>
     <main id="main-content" tabindex="-1" class="conversation">
       <header><h1><span>#</span> ${escapeHtml(active.name)}</h1></header>
@@ -410,4 +410,25 @@ export function agentPage(location: string, devices: { id: string; name: string;
     <p role="status" data-alerts="/agent/limits${scope}" data-latest="${alerts[0]?.id ?? ''}"></p>
     </section></div><script src="/limits.js" defer></script>
   </main>`);
+}
+
+export function profilePage(me: import('./identity.ts').Profile,
+  found?: Pick<import('./identity.ts').Profile, 'name'|'username'|'public_code'> | null) {
+  return page('Perfil e pessoas', `<main id="main-content" class="access-panel" tabindex="-1">${brand}
+    <h1>Perfil e pessoas</h1><section class="ai-chat"><h2>@${escapeHtml(me.username)}</h2>
+    <label>Código público · 11 caracteres<input readonly value="${me.public_code}"></label>
+    <form method="post" action="/profile">
+      <label>Usuário<input name="username" value="${escapeHtml(me.username)}" minlength="3" maxlength="30" required></label>
+      <small>Comece com uma letra. Use letras de a a z, números, hífen ou sublinhado.</small>
+      <label>Apelido nas mensagens<input name="name" value="${escapeHtml(me.name)}" maxlength="60" required></label>
+      <label><input name="visible" type="checkbox" ${me.discoverable ? 'checked' : ''}> Permitir que outras contas encontrem meu perfil</label>
+      <button>Salvar perfil</button>
+    </form></section>
+    <h2>Encontrar pessoas</h2>
+    <form method="get" action="/profile">
+      <label>Buscar por<select name="by"><option value="name">Usuário</option><option value="code">Código</option></select></label>
+      <label>Valor exato<input name="q" maxlength="30" required></label><button>Buscar</button></form>
+    ${found === undefined ? '' : found ? `<p role="status">${escapeHtml(found.name)} · @${escapeHtml(found.username)} · ${found.public_code}</p>`
+      : '<p role="status">Nenhum perfil público encontrado.</p>'}
+    </main>`);
 }

@@ -1,5 +1,11 @@
 # Estado do projeto
 
+## B · Checkpoint de identidade
+
+Migração 1006, apelido, usuário único e código público de 11 caracteres. Cadastro, edição e busca exata com descoberta opcional. Etapa B pausada por prioridade do instalador.
+
+Base #34. PostgreSQL 17.6 passou nos onze casos de concorrência. Faltam teste de colisão forçada, concorrência de cadastro e refinamento de moderação. B a G adiadas.
+
 ## A · Conversas de IA e avisos
 
 Registro local de adaptadores e conversas privadas por dispositivo e modelo. A sala de limites recebe sinais do Bridge e notifica por consentimento na página. Sem cota real integrada, execução v2 apenas Ollama. O texto continua volátil.

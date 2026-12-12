@@ -610,7 +610,7 @@ test('migração registra o esquema legado sem perder o workspace existente', as
       assert.equal((await updated.query('SELECT workspace_id FROM organization')).rows.length, 1);
       const { rows: versions } = await updated.query<{ version: number }>('SELECT version FROM talkbyte_migration');
       assert.deepEqual(versions.map(item => item.version).sort((a, b) => a - b),
-        [...migrations.map((_, index) => index + 1), 1001, 1002, 1003, 1004, 1005]);
+        [...migrations.map((_, index) => index + 1), 1001, 1002, 1003, 1004, 1005, 1006]);
     } finally {
       await updated.close();
     }
@@ -1120,5 +1120,31 @@ test('concessão de despacho é vinculada, curta e consumida uma única vez pelo
     await app.close();
     await db.close();
     await rm(folder, { recursive: true, force: true });
+  }
+});
+
+test('perfil tem código estável, nome único e busca optativa', async () => {
+  const db = await openDatabase();
+  const app = await start(db);
+  try {
+    const owner = session(await app.post('/register', { ...account, username: 'Dev_test' }));
+    const peer = session(await app.post('/register', { ...account, email: 'peer@example.test' }));
+    const profile = await (await app.get('/profile', owner)).text();
+    const code = profile.match(/readonly value="([A-Z0-9]{11})"/)?.[1];
+    assert(code);
+    const search = async (q: string) => (await app.get('/profile?' + q, peer)).text();
+    assert.doesNotMatch(await search('q=dev_test'), /@dev_test/);
+    const fields = { name: account.name, username: 'DEV_TEST', visible: 'on' };
+    assert.equal((await app.post('/profile', fields, peer)).status, 409);
+    assert.equal((await app.post('/profile', { ...fields, name: 'p.0.r.r.a' }, owner)).status, 400);
+    assert.equal((await app.post('/profile', fields, owner)).status, 303);
+    for (const q of ['q=dev_test', 'by=code&q=' + code]) {
+      const result = await search(q);
+      assert.match(result, /@dev_test/);
+      assert(!result.includes(account.email));
+    }
+  } finally {
+    await app.close();
+    await db.close();
   }
 });

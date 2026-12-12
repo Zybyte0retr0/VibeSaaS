@@ -160,3 +160,4 @@ select { max-width: 100%; }
 .ai-chat li { padding: .8rem; border-bottom: 1px solid var(--border); }
 .ai-chat p { color: var(--muted); }
 @media (max-width: 44rem) { .ai-grid { grid-template-columns: minmax(0, 1fr); } }
+input[type=checkbox] { width: 1.2rem; height: 1.2rem; accent-color: var(--green); }

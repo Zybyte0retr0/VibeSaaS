@@ -1,3 +1,5 @@
+import { findProfile, editProfile, insertAccount, validUsername, validNickname, type Profile } from './identity.ts';
+import { profilePage } from './views.ts';
 import { AgentNotices } from './agent-notices.ts';
 import { DatabaseUnavailable } from './database.ts';
 import { createFeedSource, exportFeedFavorites, importFeed, InvalidFeed, listFeed, parseAtom, parseRss, removeFeedSource, setFeedFavorite } from './feed.ts';
@@ -263,14 +265,14 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
           }
           let accountId: string;
           if (mode === 'register') {
+            const username = (fields.get('username') ?? '').trim().toLowerCase();
+            if ((username && !validUsername(username)) || !validNickname(name)) {
+              return html(res, authPage(mode, 'Revise o apelido ou o nome de usuário.'), 400);
+            }
             const passwordHash = await hashPassword(password);
             try {
               accountId = await db.transaction(async tx => {
-                const account = await tx.query<{ id: string }>(
-                  'INSERT INTO account (email, name, password) VALUES ($1, $2, $3) RETURNING id',
-                  [email, name, passwordHash]
-                );
-                const id = account.rows[0].id;
+                const id = await insertAccount(tx, email, name, passwordHash, username, fields.has('visible'));
                 const workspace = await tx.query<{ id: string }>(
                   'INSERT INTO workspace (owner_id, name) VALUES ($1, $2) RETURNING id',
                   [id, `Workspace de ${name}`]
@@ -304,6 +306,26 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
         await db.query('DELETE FROM session WHERE token_hash = $1', [hashToken(token)]);
         res.setHeader('Set-Cookie', sessionCookie('', 0, secure));
         return redirect(res, '/login');
+      }
+
+      if (path === '/profile') {
+        if (method === 'POST') {
+          const fields = await form(req);
+          try {
+            if (!await editProfile(db, viewer.id, token, (fields.get('username') ?? '').trim().toLowerCase(),
+              (fields.get('name') ?? '').trim(), fields.has('visible'))) throw new HttpError(400, 'Revise o apelido, o usuário e a sessão.');
+          } catch (error) {
+            if (isUniqueViolation(error)) throw new HttpError(409, 'Usuário indisponível.');
+            throw error;
+          }
+          return redirect(res, '/profile');
+        }
+        if (method === 'GET') {
+          const { rows: [me] } = await db.query<Profile>('SELECT username,name,public_code,discoverable FROM account WHERE id=$1', [viewer.id]);
+          const q = url.searchParams.get('q')?.trim();
+          if (q) limitAuth('profile:' + viewer.id);
+          return html(res, profilePage(me, q ? await findProfile(db, q, url.searchParams.get('by') === 'code') ?? null : undefined));
+        }
       }
 
       if (path === '/feed' || path.startsWith('/feed/')) {
