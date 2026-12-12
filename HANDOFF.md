@@ -76,7 +76,9 @@ Após G, auditar segurança, testes e qualidade. Plugins do TalkByte para Claude
 
 ## Regra permanente de publicação
 
-Cada entrega concluída, inclusive documental, exige uma prévia testável conforme [AGENTS.md](AGENTS.md). Agrupe as edições. Registre a publicação no PR e na release sem iniciar outro ciclo. A Preview 3 inclui o roteiro e o plano do #41. Confira o estado no GitHub antes de baixar. Exija CI e empacotamento verdes no mesmo SHA, tag correspondente, EXE com runtime, DEB, AppImage e manifesto verificado. Artefatos temporários não bastam.
+Prepare a release em rascunho privado conforme [AGENTS.md](AGENTS.md). Confira CI e empacotamento verdes no mesmo SHA do PR e do rascunho, baixe os anexos e valide o manifesto SHA-256. Registre o resultado no PR. **Publicar como pré-lançamento privado exige o sim explícito do dono neste chat para essa versão e SHA.** Sem o sim, mantenha o rascunho sem criar tag. Nunca publique como latest ou estável.
+
+**A última prévia publicada é a Preview 4** (`77206a3`). A Preview 5 (`b686bb7`) permanece em rascunho aguardando o sim do dono. [Verificação dos anexos no PR #45](https://github.com/Zybyte0retr0/VibeSaaS/pull/45#issuecomment-7660992589).
 
 ## Preview 4 · Interface e navegação
 
@@ -105,9 +107,7 @@ O teste em 1024 × 640 começa com o histórico no meio, usa a roda sobre a late
 
 ## 5. Próximo Passo Exato
 
-**Próximo passo no Windows.** Confira a tag `v0.1.0-preview.5` e o manifesto na [prévia privada](https://github.com/Zybyte0retr0/VibeSaaS/releases/tag/v0.1.0-preview.5). Use o roteiro abaixo. Repita a rolagem em janela compacta com mouse e touchpad físicos, verificando a posição de cada painel e a visibilidade do compositor.
-
-**Trabalho separado na árvore original do #44.** As alterações de código ainda estão na árvore de trabalho original. Ao retomá-las, atualize a base e escolha a próxima versão livre antes de empacotar. Preserve-as antes de trocar de branch. Com Node 24 e Playwright, rode `npm run build` e `python3 -B tests/browser/workspace_layout.py`. No ensaio ampliado, a posição vertical mudou pelo menos dois pixels ao favoritar no Feed. Verifique se a mensagem de retorno acima da lista altera a altura da página. Corrija a causa e repita o ensaio completo antes de empacotar. A instalação e a remoção no Windows ainda não foram verificadas.
+No [PR #46](https://github.com/Zybyte0retr0/VibeSaaS/pull/46), o checkpoint `9bad8ee` preserva a árvore local sobre o #45. Validar a inicialização com porta ocupada sem internet e corrigir a rolagem do Feed. Reproduzir com `npm run build` e `python3 -B tests/browser/workspace_layout.py`. Não publicar as prévias.
 
 **Referência histórica da Preview 2.** A branch `docs/preview-2-validation` parte do [#40](https://github.com/Zybyte0retr0/VibeSaaS/pull/40) (`39263e0`). Em 12/12/2026, a [pilha #19 a #40](docs/PR_INTEGRATION_PLAN.md) tinha CI verde. Apenas documentos mudaram entre o #38 e o #40. O Cloud disponível é Linux x86_64. A instalação e todos os cenários interativos abaixo continuam pendentes.
 
