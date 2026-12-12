@@ -1,10 +1,12 @@
 # >_TalkByte · Manual do Claude Code Desktop
 
-## Retomada em 12/12/2026 · Preview 4 publicada
+## Retomada em 12/12/2026 · Preview 5
+
+Consulte o [teste de rolagem e leitura](HANDOFF.md#preview-5--rolagem-e-leitura) e reproduza a instalação nativa com a [Preview 5](https://github.com/Zybyte0retr0/VibeSaaS/releases/tag/v0.1.0-preview.5) depois de conferir a tag e os anexos. A base do teste é o PR #44 em `7db4c84`.
 
 A [Preview 4](https://github.com/Zybyte0retr0/VibeSaaS/releases/tag/v0.1.0-preview.4) corresponde ao [PR #43](https://github.com/Zybyte0retr0/VibeSaaS/pull/43), commit `77206a3`. Consulte as [notas de atualização](CHANGELOG.md) e o [roteiro de aceitação no Windows](HANDOFF.md#roteiro-de-aceitação-no-windows). O antigo guia do PR #40 descrevia a Preview 2.
 
-Baixe em uma pasta nova com `gh release download v0.1.0-preview.4 -R Zybyte0retr0/VibeSaaS --dir preview4`. No PowerShell, entre em `preview4` e compare `Get-FileHash .\*.exe -Algorithm SHA256` com o manifesto e as notas da versão. No Linux, entre na mesma pasta e rode `sha256sum -c SHA256SUMS.txt` com os quatro anexos presentes. Em caso de divergência, pare.
+Baixe em uma pasta nova com `gh release download v0.1.0-preview.5 -R Zybyte0retr0/VibeSaaS --dir preview5`. No PowerShell, entre em `preview5` e compare `Get-FileHash .\*.exe -Algorithm SHA256` com o manifesto e as notas da versão. No Linux, entre na mesma pasta e rode `sha256sum -c SHA256SUMS.txt` com os quatro anexos presentes. Em caso de divergência, pare.
 
 No Desktop, instale primeiro no Windows como usuário comum sem Node pré-instalado. Em perfil de teste, confira cadastro, login, canal, mensagem direta e logout. Feche e reabra sem rede, com a porta 3000 ocupada. Confira o histórico e o banco em `%APPDATA%\TalkByte\postgres`. Repita no Linux com DEB e AppImage. Registre só resultados sanitizados. Não recrie a tag nem republique a prévia. B a G continuam pausadas.
 

@@ -86,13 +86,28 @@ Reproduza com Node 24, Chromium e Playwright Python. Rode `npm ci`, `npm run lin
 
 Feed usa fonte, domínio e horário de importação reais. Não carrega imagens externas nem inventa autoria. O servidor web autenticado permite parear um Bridge. O isolamento do desktop continua bloqueando clientes externos. O teste com a API web não comprova a conexão de um Bridge externo ao aplicativo instalado.
 
+## Preview 5 · Rolagem e leitura
+
+A branch `desktop/preview-5-scroll` parte do [PR #44](https://github.com/Zybyte0retr0/VibeSaaS/pull/44) em `7db4c84`. A entrega usa a interface da Preview 4. As outras alterações locais de inicialização, Feed e desinstalação continuam separadas.
+
+Para repetir no Linux com Node 24, Python 3 e Chromium no PATH, execute na raiz de um checkout limpo. O ensaio usa um banco em memória, 57 canais e 80 mensagens iniciais geradas no teste. Não requer servidor externo.
+
+```bash
+npm ci --ignore-scripts
+npm run build
+venv="$(mktemp -d)/venv"
+python3 -m venv "$venv"
+"$venv/bin/python" -m pip install playwright==1.62.0
+"$venv/bin/python" -B tests/browser/workspace_layout.py
+```
+
+O teste em 1024 × 640 começa com o histórico no meio, usa a roda sobre a lateral até o último canal e rola o histórico de volta sem mover a lateral. Em controle negativo temporário, bloquear a roda na lateral fez o teste falhar. O cenário de SSE verifica que o aviso preserva o rascunho e leva à nova mensagem. Em 390 × 844, Escape fecha a gaveta e devolve o foco.
+
 ## 5. Próximo Passo Exato
 
-A [Preview 4](https://github.com/Zybyte0retr0/VibeSaaS/releases/tag/v0.1.0-preview.4) e o [PR #43](https://github.com/Zybyte0retr0/VibeSaaS/pull/43) apontam para `77206a3`. A [verificação da base publicada](docs/PROJECT_STATE.md) foi feita separadamente das alterações em andamento na branch `desktop/preview-5`.
+**Próximo passo no Windows.** Confira a tag `v0.1.0-preview.5` e o manifesto na [prévia privada](https://github.com/Zybyte0retr0/VibeSaaS/releases/tag/v0.1.0-preview.5). Use o roteiro abaixo. Repita a rolagem em janela compacta com mouse e touchpad físicos, verificando a posição de cada painel e a visibilidade do compositor.
 
-**Próximo passo no Windows.** Validar o instalador da Preview 4 em Windows x64 nativo isolado. Exercite a lateral com teclado e touchpad, o histórico com SSE, a gaveta em janela estreita, o Feed e o aviso de isolamento em Dispositivos. Não usar o manifesto de outra versão.
-
-**Retomada local da Preview 5.** Este checkpoint registra somente documentação. As alterações de código ainda estão na árvore de trabalho original. Preserve-as antes de trocar de branch. Com Node 24 e Playwright, rode `npm run build` e `python3 -B tests/browser/workspace_layout.py`. No ensaio ampliado, a posição vertical mudou pelo menos dois pixels ao favoritar no Feed. Verifique se a mensagem de retorno acima da lista altera a altura da página. Corrija a causa e repita o ensaio completo antes de empacotar. A instalação e a remoção no Windows ainda não foram verificadas.
+**Trabalho separado na árvore original do #44.** As alterações de código ainda estão na árvore de trabalho original. Ao retomá-las, atualize a base e escolha a próxima versão livre antes de empacotar. Preserve-as antes de trocar de branch. Com Node 24 e Playwright, rode `npm run build` e `python3 -B tests/browser/workspace_layout.py`. No ensaio ampliado, a posição vertical mudou pelo menos dois pixels ao favoritar no Feed. Verifique se a mensagem de retorno acima da lista altera a altura da página. Corrija a causa e repita o ensaio completo antes de empacotar. A instalação e a remoção no Windows ainda não foram verificadas.
 
 **Referência histórica da Preview 2.** A branch `docs/preview-2-validation` parte do [#40](https://github.com/Zybyte0retr0/VibeSaaS/pull/40) (`39263e0`). Em 12/12/2026, a [pilha #19 a #40](docs/PR_INTEGRATION_PLAN.md) tinha CI verde. Apenas documentos mudaram entre o #38 e o #40. O Cloud disponível é Linux x86_64. A instalação e todos os cenários interativos abaixo continuam pendentes.
 
@@ -101,8 +116,8 @@ O [pré-lançamento privado](https://github.com/Zybyte0retr0/VibeSaaS/releases/t
 ### Roteiro de aceitação no Windows
 
 1. Prepare um perfil descartável de usuário comum sem Node instalado (`Get-Command node -ErrorAction SilentlyContinue` não deve localizar o comando). Confirme que `Test-Path "$env:APPDATA\TalkByte\postgres"` retorna `False`. Se já existir um banco, use outro perfil sem apagar dados.
-2. Pelo navegador, baixe da versão privada apenas `TalkByte-0.1.0-preview.4-win-x64.exe` e `SHA256SUMS.txt` em pasta vazia. No PowerShell dessa pasta, rode `Get-FileHash .\TalkByte-0.1.0-preview.4-win-x64.exe -Algorithm SHA256`. Compare os 64 dígitos com a única linha desse nome no manifesto e com as notas da versão, ignorando maiúsculas. **Pare antes de executar se faltar uma referência ou houver divergência.** Verifique sempre o arquivo local.
-3. Instale sem elevar privilégios. Se houver bloqueio de política, registre o impedimento e pare. Mantenha as proteções ativas. Abra TalkByte Preview 4 pelo menu Iniciar. Espere a tela de cadastro sem instalar dependências. Confirme que o mesmo teste de pasta agora retorna `True`.
+2. Pelo navegador, baixe da versão privada apenas `TalkByte-0.1.0-preview.5-win-x64.exe` e `SHA256SUMS.txt` em pasta vazia. No PowerShell dessa pasta, rode `Get-FileHash .\TalkByte-0.1.0-preview.5-win-x64.exe -Algorithm SHA256`. Compare os 64 dígitos com a única linha desse nome no manifesto e com as notas da versão, ignorando maiúsculas. **Pare antes de executar se faltar uma referência ou houver divergência.** Verifique sempre o arquivo local.
+3. Instale sem elevar privilégios. Se houver bloqueio de política, registre o impedimento e pare. Mantenha as proteções ativas. Abra TalkByte Preview 5 pelo menu Iniciar. Espere a tela de cadastro sem instalar dependências. Confirme que o mesmo teste de pasta agora retorna `True`.
 4. Com dados fictícios, cadastre A, crie um canal, envie uma mensagem e crie um convite de **Membro**. Guarde o código apenas durante o teste. Saia e confirme que voltar não permite acessar conteúdo privado. Cadastre B, aceite o convite e confira a mensagem no workspace de A. Envie uma mensagem direta para A. Saia, entre como A e confirme que a mensagem aparece apenas na conversa direta. Responda e feche todas as janelas do app.
 5. Use o isolamento de rede do ambiente de teste, mantendo o loopback. Em outro PowerShell comum, reserve a porta com `$listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 3000)` e depois `$listener.Start()`. Se já estiver ocupada, não encerre o processo existente. Confirme com `Get-NetTCPConnection -LocalPort 3000 -State Listen` que há escuta em 127.0.0.1 ou 0.0.0.0. Sem essa confirmação, o cenário fica pendente.
 6. Reabra sem internet enquanto a porta continua ocupada. Entre como B e confira o canal, a conversa e a resposta de A, sem duplicação. Envie nova mensagem, saia e confirme a entrega como A após novo reinício. Verifique novamente o diretório e a escuta. Libere apenas a reserva criada por você com `$listener.Stop()` na mesma sessão.

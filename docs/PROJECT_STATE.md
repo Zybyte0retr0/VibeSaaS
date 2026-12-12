@@ -2,7 +2,9 @@
 
 ## 2026-12-12 · Estado dos instaladores
 
-A última prévia publicada é a [Preview 4](https://github.com/Zybyte0retr0/VibeSaaS/releases/tag/v0.1.0-preview.4). Os quatro anexos são o EXE, o DEB, o AppImage e o manifesto SHA-256. O [histórico de mudanças](../CHANGELOG.md) distingue as versões disponíveis das alterações em teste local.
+A [Preview 5](../HANDOFF.md#preview-5--rolagem-e-leitura) amplia a regressão da lateral, do aviso de novas mensagens e da gaveta no Chromium 156. Para confirmar a publicação e os hashes, consulte as [notas da versão](https://github.com/Zybyte0retr0/VibeSaaS/releases/tag/v0.1.0-preview.5).
+
+A base de interface é a [Preview 4](https://github.com/Zybyte0retr0/VibeSaaS/releases/tag/v0.1.0-preview.4). Os quatro anexos são o EXE, o DEB, o AppImage e o manifesto SHA-256. O [histórico de mudanças](../CHANGELOG.md) distingue as versões disponíveis das alterações em teste local.
 
 | Entrega | Origem | Evidência |
 | --- | --- | --- |
