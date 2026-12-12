@@ -6,7 +6,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 import shutil
 from auth_forms import SERVER, ROOT, submit
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 from pathlib import Path
 import sys
 
@@ -50,9 +50,9 @@ with (
             "mobile",
             "produto",
             "releases",
-        ] + [f"sprint-{i:02}" for i in range(12)]:
+        ] + [f"sprint-{i:02}" for i in range(48)]:
             post("/channels", {"name": name})
-        for i in range(24):
+        for i in range(80):
             post(
                 "/messages",
                 {
@@ -77,9 +77,7 @@ with (
             assert p.evaluate(
                 "document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight"
             )
-            assert p.locator(".composer").evaluate(
-                "e=>e.getBoundingClientRect().bottom<=innerHeight"
-            )
+            expect(p.locator(".composer")).to_be_in_viewport(ratio=1)
             assert p.locator(".conversation header").evaluate(
                 "e=>e.getBoundingClientRect().top>=0"
             )
@@ -91,33 +89,37 @@ with (
         for w, h in [(1366, 768), (1024, 640), (819, 512), (390, 844)]:
             p.set_viewport_size({"width": w, "height": h})
             check()
-            history.evaluate("e=>e.scrollTop=e.scrollHeight")
+            # Start away from both ends so stray wheel events cannot go unnoticed.
+            history.evaluate("e=>e.scrollTop=(e.scrollHeight-e.clientHeight)/2")
             prior = top(history)
-            assert prior > 0
+            assert prior > 400
             if w < 721:
                 capture("mobile")
                 p.locator(".drawer-open").click()
-            if w >= 721:
+                expect(p.locator(".drawer-open")).to_have_attribute("aria-expanded", "true")
+            else:
+                options.evaluate("e=>e.scrollTop=0")
                 options.hover()
                 p.mouse.wheel(0, 300)
-                p.wait_for_function(
-                    '()=>document.querySelector(".options").scrollTop>0'
-                )
-            options.focus()
-            p.keyboard.press("End")
+                p.wait_for_function('()=>document.querySelector(".options").scrollTop>0')
+                assert top(history) == prior
+                check()
+            if w == 1024:
+                p.mouse.wheel(0, options.evaluate("e=>e.scrollHeight"))
+            else:
+                options.focus()
+                p.keyboard.press("End")
             p.wait_for_function("""() => {
-          const e = document.querySelector(".options");
-          return e.scrollTop > 0 && e.scrollTop + e.clientHeight >= e.scrollHeight - 1;
-        }""")
-            assert p.get_by_role("button", name="Criar canal").evaluate(
-                "e=>e.getBoundingClientRect().bottom<=innerHeight"
-            )
+                const e = document.querySelector(".options");
+                return e.scrollTop > 0 && e.scrollTop + e.clientHeight >= e.scrollHeight - 1;
+            }""")
+            expect(p.get_by_role("link", name="# sprint-47")).to_be_in_viewport(ratio=1)
+            expect(p.get_by_role("button", name="Criar canal")).to_be_in_viewport(ratio=1)
             assert top(history) == prior
             if w < 721:
                 p.keyboard.press("Escape")
-                assert p.locator(".drawer-open").evaluate(
-                    "e=>e===document.activeElement"
-                )
+                expect(p.locator(".drawer-open")).to_have_attribute("aria-expanded", "false")
+                expect(p.locator(".drawer-open")).to_be_focused()
             else:
                 offset = top(options)
                 history.hover()
@@ -134,10 +136,20 @@ with (
         capture("chat")
         history.evaluate("e=>e.scrollTop=120")
         pos = top(history)
+        draft = p.locator(".composer textarea")
+        draft.fill("Rascunho temporário")
         post("/messages", {"channel": channel, "body": "Evento enquanto leio"})
-        p.locator(".unread").wait_for()
+        unread = p.locator(".unread")
+        expect(unread).to_have_text("1 nova ↓")
+        expect(unread).to_be_visible()
         assert top(history) == pos
-        p.locator("textarea").fill("Rascunho temporário")
+        expect(draft).to_have_value("Rascunho temporário")
+        unread.click()
+        expect(unread).to_be_hidden()
+        expect(history.get_by_text("Evento enquanto leio", exact=True)).to_be_in_viewport(ratio=1)
+        assert history.evaluate("e=>e.scrollHeight-e.clientHeight-e.scrollTop<=1")
+        expect(draft).to_have_value("Rascunho temporário")
+        history.evaluate("(e,pos)=>e.scrollTop=pos", pos)
         p.get_by_role("link", name="# backend").click()
         p.wait_for_selector('.conversation h1:has-text("backend")')
         assert p.locator("textarea").input_value() == ""
@@ -147,8 +159,8 @@ with (
         assert abs(top(history) - pos) <= 1
         p.locator(".composer button").click()
         p.get_by_text("Rascunho temporário", exact=True).wait_for()
-        p.get_by_role("link", name="# sprint-11").click()
-        p.wait_for_selector('.conversation h1:has-text("sprint-11")')
+        p.get_by_role("link", name="# sprint-47").click()
+        p.wait_for_selector('.conversation h1:has-text("sprint-47")')
         post("/messages", {"channel": channel, "body": "Novo no outro canal"})
         p.get_by_role("link", name="# backend").click()
         p.locator("[data-room] .badge").wait_for()
