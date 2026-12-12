@@ -2,7 +2,9 @@
 
 ## 2026-12-12 · Estado dos instaladores
 
-A [Preview 5](../HANDOFF.md#preview-5--rolagem-e-leitura) amplia a regressão da lateral, do aviso de novas mensagens e da gaveta no Chromium 156. Para confirmar a publicação e os hashes, consulte as [notas da versão](https://github.com/Zybyte0retr0/VibeSaaS/releases/tag/v0.1.0-preview.5).
+A Preview 4 é a última publicada. A Preview 5 está em rascunho com [hashes conferidos](https://github.com/Zybyte0retr0/VibeSaaS/pull/45#issuecomment-7660992589). A Preview 6 também deve permanecer em rascunho. Consulte o [PR #46](https://github.com/Zybyte0retr0/VibeSaaS/pull/46) para os resultados do empacotamento e o [PR #47](https://github.com/Zybyte0retr0/VibeSaaS/pull/47) para recuperação.
+
+O Electron Linux passou na reabertura sem internet e com a porta ocupada. O Chromium 156 passou no ensaio ampliado, incluindo a correção da altura do Feed e a seleção inequívoca do botão de revogação. [Evidências e limites](TESTES_DESKTOP.md). Falta validar os instaladores nativos.
 
 A base de interface é a [Preview 4](https://github.com/Zybyte0retr0/VibeSaaS/releases/tag/v0.1.0-preview.4). Os quatro anexos são o EXE, o DEB, o AppImage e o manifesto SHA-256. O [histórico de mudanças](../CHANGELOG.md) distingue as versões disponíveis das alterações em teste local.
 

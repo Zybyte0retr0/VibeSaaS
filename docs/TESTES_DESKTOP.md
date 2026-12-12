@@ -1,0 +1,26 @@
+# Preview 6 · Reinício offline e rolagem
+
+## Ambiente isolado no Linux
+
+Em um checkout limpo com Node 24, use `npm ci --ignore-scripts`, `npm run build` e `node --experimental-transform-types --test tests/desktop.test.ts`. Use dados fictícios. O teste exercita um perfil vazio, rotação da chave local, encerramento enquanto o worker inicia, bloqueio de uma segunda abertura pelo caminho alternativo e liberação da reserva após fechar. O bloqueio só protege processos que o respeitam. Evite abrir o perfil com versões antigas em paralelo.
+
+Para validar a janela do Electron, use um DEB x64 do mesmo commit, já conferido contra o manifesto. O roteiro abaixo extrai o pacote sem instalar. Requer Linux com namespaces de usuário e rede habilitados, iproute2, util-linux e as bibliotecas do Electron. Não execute com sudo. Não desative o sandbox.
+
+```bash
+destino="$(mktemp -d)"
+dpkg-deb -x TalkByte-0.1.0-preview.6-linux-amd64.deb "$destino"
+unshare -Urn bash -ec 'ip link set lo up; exec unshare --user --map-user="$1" --map-group="$2" node tests/desktop-offline.mjs "$3"' \
+  teste "$(id -u)" "$(id -g)" "$destino/opt/talkbyte-preview/TalkByte"
+```
+
+O teste exige apenas loopback, ocupa a porta 3000 no namespace e usa pipes privados para controlar o Electron sem janela visível. Cria uma conta em um perfil descartável, envia uma mensagem, confirma a conexão SSE, fecha a janela normalmente e aguarda a saída. Reabre o mesmo perfil, entra na conta e exige uma única cópia da mensagem. A execução sobre o pacote local preparado com o runtime Linux passou. Não comprova instalação gráfica ou comportamento no Windows.
+
+## Feed e navegação
+
+Com Chromium no PATH e Playwright Python, execute `python3 -B tests/browser/workspace_layout.py` após o build. O cenário amplia a [regressão da Preview 5](../HANDOFF.md#preview-5--rolagem-e-leitura) para 100 canais e 98 mensagens iniciais. Inclui Escape, rascunho, SSE, pareamento no servidor web, revogação e zoom de 125% e 150%.
+
+Em 390 × 844, limpar o retorno da importação ao favoritar removia 25 px de texto e alterava o espaçamento. A página encolhia 40 px e a posição vertical passava de 1084 para 1044. A atualização do favorito agora preserva o retorno de importação. A medição repetida permaneceu em 1084 px e a página em 2162 px. O teste verifica o texto e a posição ao adicionar e retirar o favorito.
+
+## Validação manual pendente
+
+No Windows, seguir o [roteiro de aceitação](../HANDOFF.md#roteiro-de-aceitação-no-windows). Conferir fechamento durante a abertura, segunda instância, mouse e touchpad. Remover a versão pelo painel de aplicativos, reinstalar e confirmar que o perfil e os arquivos alheios ao pacote permanecem intactos. Registrar só o resultado sanitizado.

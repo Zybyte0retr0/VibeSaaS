@@ -1,19 +1,19 @@
 # Alterações
 
-## Em desenvolvimento · Fora da Preview 5
+## 0.1.0-preview.6 · Rascunho
 
-Estas alterações estão em teste local e **não fazem parte dos instaladores da Preview 5**.
+Aguardando autorização explícita para publicação. [Testes do desktop](docs/TESTES_DESKTOP.md).
 
 - **Inicialização e dados.** A janela passa a mostrar o progresso da abertura. O banco roda em uma thread separada, com limite de espera na inicialização. Uma reserva por diretório protege o perfil contra uma segunda abertura por processos compatíveis.
 - **Conversas.** Busca de canais pelo teclado, agrupamento por prefixo e blocos de código com botão de cópia. Menções dentro de código deixam de receber destaque.
 - **Feed e dispositivos.** No desktop isolado, a interface permite copiar o endereço de uma publicação e orienta a usar o servidor web para parear o Bridge. A confirmação de remoção também cobre seções atualizadas após uma importação.
 - **Windows.** O desinstalador em preparação usa a lista de arquivos do pacote para preservar o perfil. A remoção e a reinstalação ainda precisam de teste nativo.
 
-**Pendência conhecida.** No ensaio local com mudanças no Feed, a página deslizou ao favoritar um item no Feed. O mesmo controle de rolagem passou na suíte da Preview 4.
+- **Correção do Feed.** Favoritar e desfavoritar preservam o aviso de importação e a posição de leitura. Antes, a página encolhia 40 px no ensaio móvel.
 
 ## 0.1.0-preview.5 · 2026-12-12
 
-[Pacotes de teste](https://github.com/Zybyte0retr0/VibeSaaS/releases/tag/v0.1.0-preview.5) · [Reproduzir a regressão](HANDOFF.md#preview-5--rolagem-e-leitura)
+[Rascunho com hashes verificados](https://github.com/Zybyte0retr0/VibeSaaS/pull/45#issuecomment-7660992589) · [Reproduzir a regressão](HANDOFF.md#preview-5--rolagem-e-leitura)
 
 - A prévia mantém a interface da Preview 4. O teste agora usa a roda do mouse para alcançar o último canal e o botão de criação em 1024 × 640. Verifica que a lateral e o histórico rolam de forma independente, que o campo de envio fica visível e que a página não ganha rolagem horizontal.
 - Uma mensagem recebida enquanto se lê o histórico deve manter a posição e o rascunho. O teste aciona o aviso, confere a última mensagem e verifica que o rascunho continua intacto.

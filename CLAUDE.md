@@ -1,14 +1,10 @@
 # >_TalkByte · Manual do Claude Code Desktop
 
-## Retomada em 12/12/2026 · Preview 5
+## Retomada em 12/12/2026 · Preview 6
 
-Consulte o [teste de rolagem e leitura](HANDOFF.md#preview-5--rolagem-e-leitura) e reproduza a instalação nativa com a [Preview 5](https://github.com/Zybyte0retr0/VibeSaaS/releases/tag/v0.1.0-preview.5) depois de conferir a tag e os anexos. A base do teste é o PR #44 em `7db4c84`.
+Leia o [próximo passo](HANDOFF.md#5-próximo-passo-exato). O [PR #46](https://github.com/Zybyte0retr0/VibeSaaS/pull/46) reúne as alterações do desktop. As referências do [backup #47](https://github.com/Zybyte0retr0/VibeSaaS/pull/47) são apenas para recuperação. A Preview 4 é a última publicada. Mantenha as Previews 5 e 6 em rascunho até o sim explícito do dono neste chat para cada SHA validado, conforme [AGENTS.md](AGENTS.md).
 
-A [Preview 4](https://github.com/Zybyte0retr0/VibeSaaS/releases/tag/v0.1.0-preview.4) corresponde ao [PR #43](https://github.com/Zybyte0retr0/VibeSaaS/pull/43), commit `77206a3`. Consulte as [notas de atualização](CHANGELOG.md) e o [roteiro de aceitação no Windows](HANDOFF.md#roteiro-de-aceitação-no-windows). O antigo guia do PR #40 descrevia a Preview 2.
-
-Baixe em uma pasta nova com `gh release download v0.1.0-preview.5 -R Zybyte0retr0/VibeSaaS --dir preview5`. No PowerShell, entre em `preview5` e compare `Get-FileHash .\*.exe -Algorithm SHA256` com o manifesto e as notas da versão. No Linux, entre na mesma pasta e rode `sha256sum -c SHA256SUMS.txt` com os quatro anexos presentes. Em caso de divergência, pare.
-
-No Desktop, instale primeiro no Windows como usuário comum sem Node pré-instalado. Em perfil de teste, confira cadastro, login, canal, mensagem direta e logout. Feche e reabra sem rede, com a porta 3000 ocupada. Confira o histórico e o banco em `%APPDATA%\TalkByte\postgres`. Repita no Linux com DEB e AppImage. Registre só resultados sanitizados. Não recrie a tag nem republique a prévia. B a G continuam pausadas.
+Repita os [testes do desktop](docs/TESTES_DESKTOP.md). Valide instalação e remoção em Windows x64 com perfil de teste. B a G seguem pausadas.
 
 ## Como reproduzir o empacotamento histórico da Preview 2
 
@@ -85,6 +81,6 @@ GitHub privado. Nunca publique variantes de arquivos de ambiente, credenciais, i
 
 O pacote de fontes não instala ferramentas globais. npm inclui `npm audit`. Confira e, se necessário, instale Gitleaks e Semgrep por distribuição oficial verificada. Inspecione índice, rastreados, histórico e artefatos. Execute Gitleaks com redação, `semgrep scan --metrics=off --config security/scanners/semgrep.yml apps scripts` e `npm audit --audit-level=high`. OSV teve 403 no Cloud. Veja [condições](docs/SCANNERS.md) para Trivy, ZAP, Checkov e Dependency-Check. As [oito coleções de skills](docs/SKILLS_INVENTORY.md) ficam inventariadas. A referência PostgreSQL da Supabase é documental e a instalação local fica fora do Git. Audite qualquer componente antes de usar.
 
-Conclua com regressão reproduzível, validação dos casos negativos, resultados e limitações em PROJECT_STATE e HANDOFF. Atualize contratos, riscos e a fila pertinente. Preserve a base dos PRs. Só publique após os controles de segurança.
+Conclua com regressão reproduzível, validação dos casos negativos, resultados e limitações em PROJECT_STATE e HANDOFF. Atualize contratos, riscos e a fila pertinente. Preserve a base dos PRs. A aprovação dos controles de segurança não autoriza publicação.
 
 Para cada entrega, inclusive documental, siga a [regra permanente de prévias](AGENTS.md). O procedimento do #38 acima é histórico. A Preview 3 usa a branch `desktop/preview-3`. Não repita a criação de uma versão existente.

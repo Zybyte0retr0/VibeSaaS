@@ -1,6 +1,22 @@
 # Plano de integração
 
-## Pilha #19 a #40 · plano de revisão e integração
+## Proposta para aprovação do dono · PRs #1 a #45
+
+Consulta de 12/12/2026. Referências verificadas em `main` (`08e21cf`) e no #45 (`b686bb7`). O plano abaixo substitui as instruções históricas de merge. Nenhuma mudança de base, integração ou baixa de PR foi executada.
+
+### Caminho recomendado
+
+1. **Revisar a composição anterior.** Os PRs #1–#4 formam a base de comunicação. Os #5, #7, #9, #10, #12 e #14 cobrem Bridge e agentes. Os #6, #8 e #11 cobrem Feed. Os #13, #15 e #16 tratam de inventário, mensagens diretas e PostgreSQL. O #17 reúne esses incrementos. Cada ponta de #1 a #17 tem um commit posterior de remoção do template de ambiente. Os respectivos pais já são ancestrais do #45. Confira também os ajustes finais de cada PR, sem aplicar novamente a sequência inteira.
+2. **Conferir a reconciliação.** O #18 (`a60fe77`) contém o empacotamento e a remoção do template. O #19 (`f39c201`) inclui #18 e a reconciliação da main. O #20 reúne os seis checkpoints. Os PRs #1 e #17 conflitam com a main em `docs/PRIVATE_SETUP.md`. O arquivo no #45 é idêntico ao do #17 e preserva o texto da main com as orientações de rotação. Não ressuscitar arquivos de ambiente nem descartar os acréscimos de segurança.
+3. **Revisar a pilha de baixo para cima.** Compare #19 → #20 → #21–#24 → #25–#27 → #28–#33 → #34–#37 → #38–#40 pelos critérios da tabela. Depois confira #41 (plano e aceitação), #42 (conferência dos downloads), #43 (layout e Feed), #44 (notas) e #45 (rolagem e aviso de mensagem). Cada origem de #20 a #45 contém a ponta da base anterior. As regras de publicação antigas devem ceder ao consentimento explícito registrado no #46.
+4. **Reduzir o número de integrações.** Após aprovação, criar uma candidata de integração a partir do SHA revisado do #45 para a main. Incluir nessa candidata a regra de consentimento do #46, revisada separadamente, antes de qualquer distribuição. Repetir a análise abaixo e a CI completa contra a main vigente. Preferir um único merge que preserve o histórico após aprovação final. Se a equipe preferir merges graduais, partir do #19 sobre a main e avançar em ordem numérica até #45, mudando a base de cada PR somente após o anterior, sem squash e com nova CI. Não combinar os dois caminhos.
+5. **Só após validar o resultado na main**, propor ao dono o fechamento de #1–#17 como substituídos pela composição e #18 pelo #19. No caminho consolidado, #19–#45 que continuarem abertos também podem ser fechados como substituídos após comprovar a inclusão das mudanças. Registrar a referência da integração, preservar comentários, branches e tags. #46 é trabalho posterior e #47 é recuperação, ambos fora da decisão sobre os 45 originais.
+
+### Verificações antes de decidir
+
+Atualize os SHAs com `gh pr list --state open --limit 100 --json number,headRefOid,baseRefName,mergeable` e `git ls-remote --heads origin`. Em cópia isolada com esses objetos, rode `git merge-base --is-ancestor 08e21cf b686bb7` e compare `git merge-tree --write-tree 08e21cf b686bb7` com `git rev-parse 'b686bb7^{tree}'`. As árvores coincidiram na consulta. Se a main avançar, substitua as referências e refaça o ensaio. Revise o diff inclusive permissões de workflow e segredos. Exija lint, tipos, build, testes padrão, PostgreSQL descartável, navegador, scanners e aprovação humana. Qualquer divergência suspende a proposta. Uma decisão de merge não autoriza publicar uma release.
+
+## Histórico da pilha #19 a #40 · plano de revisão e integração
 
 Em 12/12/2026, os 22 PRs estavam abertos em rascunho com CI verde nas pontas consultadas, até o #40 (`39263e0`). Cada origem de #20 a #40 continha o commit da base anterior. As verificações na última coluna são critérios de revisão. Revalidar conflitos, CI e aprovações após qualquer troca de base.
 

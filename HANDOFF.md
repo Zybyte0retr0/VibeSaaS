@@ -105,9 +105,17 @@ python3 -m venv "$venv"
 
 O teste em 1024 × 640 começa com o histórico no meio, usa a roda sobre a lateral até o último canal e rola o histórico de volta sem mover a lateral. Em controle negativo temporário, bloquear a roda na lateral fez o teste falhar. O cenário de SSE verifica que o aviso preserva o rascunho e leva à nova mensagem. Em 390 × 844, Escape fecha a gaveta e devolve o foco.
 
+## Preview 6 · Recuperação e correções P0
+
+O [PR #46](https://github.com/Zybyte0retr0/VibeSaaS/pull/46) preserva o trabalho local sobre o #45. O [PR #47](https://github.com/Zybyte0retr0/VibeSaaS/pull/47) lista as referências de recuperação. Não reaplicar os checkpoints antigos sobre a integração. A auditoria encontrou duas aberturas simultâneas possíveis do mesmo PGlite e uma espera sem limite antes de mostrar a janela. A nova reserva de perfil e o worker com prazos cobrem esses riscos. O teste do Electron Linux passou em loopback isolado com a porta 3000 ocupada, incluindo reinício e recuperação da mensagem.
+
+O Feed perdia 40 px ao limpar a confirmação da importação. Agora favoritar preserva a mensagem e a posição. Passou o ensaio ampliado com 100 canais, 98 mensagens iniciais, revogação e zoom. [Comandos de reprodução](docs/TESTES_DESKTOP.md).
+
 ## 5. Próximo Passo Exato
 
-No [PR #46](https://github.com/Zybyte0retr0/VibeSaaS/pull/46), o checkpoint `9bad8ee` preserva a árvore local sobre o #45. Validar a inicialização com porta ocupada sem internet e corrigir a rolagem do Feed. Reproduzir com `npm run build` e `python3 -B tests/browser/workspace_layout.py`. Não publicar as prévias.
+Confira `gh pr checks 46`, `gh pr view 46 --json headRefOid` e os hashes no comentário do #46. Repita o [teste offline](docs/TESTES_DESKTOP.md) com o DEB verificado. Em Windows x64 nativo, use o instalador da Preview 6 do rascunho privado se tiver acesso autorizado. Siga o roteiro abaixo, teste reinstalação, desinstalação e preservação do perfil. Verifique o menu com touchpad físico. O teste em Chromium não cobre esses cenários. Não abra o mesmo perfil com outra versão durante o ensaio.
+
+Mantenha as Previews 5 e 6 em rascunho. A última publicada é a 4. A publicação de cada versão e o [plano de integração](docs/PR_INTEGRATION_PLAN.md) dependem de decisões explícitas separadas do dono. B a G pausadas.
 
 **Referência histórica da Preview 2.** A branch `docs/preview-2-validation` parte do [#40](https://github.com/Zybyte0retr0/VibeSaaS/pull/40) (`39263e0`). Em 12/12/2026, a [pilha #19 a #40](docs/PR_INTEGRATION_PLAN.md) tinha CI verde. Apenas documentos mudaram entre o #38 e o #40. O Cloud disponível é Linux x86_64. A instalação e todos os cenários interativos abaixo continuam pendentes.
 
@@ -116,8 +124,8 @@ O [pré-lançamento privado](https://github.com/Zybyte0retr0/VibeSaaS/releases/t
 ### Roteiro de aceitação no Windows
 
 1. Prepare um perfil descartável de usuário comum sem Node instalado (`Get-Command node -ErrorAction SilentlyContinue` não deve localizar o comando). Confirme que `Test-Path "$env:APPDATA\TalkByte\postgres"` retorna `False`. Se já existir um banco, use outro perfil sem apagar dados.
-2. Pelo navegador, baixe da versão privada apenas `TalkByte-0.1.0-preview.5-win-x64.exe` e `SHA256SUMS.txt` em pasta vazia. No PowerShell dessa pasta, rode `Get-FileHash .\TalkByte-0.1.0-preview.5-win-x64.exe -Algorithm SHA256`. Compare os 64 dígitos com a única linha desse nome no manifesto e com as notas da versão, ignorando maiúsculas. **Pare antes de executar se faltar uma referência ou houver divergência.** Verifique sempre o arquivo local.
-3. Instale sem elevar privilégios. Se houver bloqueio de política, registre o impedimento e pare. Mantenha as proteções ativas. Abra TalkByte Preview 5 pelo menu Iniciar. Espere a tela de cadastro sem instalar dependências. Confirme que o mesmo teste de pasta agora retorna `True`.
+2. Pelo navegador, baixe da versão privada apenas `TalkByte-0.1.0-preview.6-win-x64.exe` e `SHA256SUMS.txt` em pasta vazia. No PowerShell dessa pasta, rode `Get-FileHash .\TalkByte-0.1.0-preview.6-win-x64.exe -Algorithm SHA256`. Compare os 64 dígitos com a única linha desse nome no manifesto e com as notas da versão, ignorando maiúsculas. **Pare antes de executar se faltar uma referência ou houver divergência.** Verifique sempre o arquivo local.
+3. Instale sem elevar privilégios. Se houver bloqueio de política, registre o impedimento e pare. Mantenha as proteções ativas. Abra TalkByte Preview 6 pelo menu Iniciar. Espere a tela de cadastro sem instalar dependências. Confirme que o mesmo teste de pasta agora retorna `True`.
 4. Com dados fictícios, cadastre A, crie um canal, envie uma mensagem e crie um convite de **Membro**. Guarde o código apenas durante o teste. Saia e confirme que voltar não permite acessar conteúdo privado. Cadastre B, aceite o convite e confira a mensagem no workspace de A. Envie uma mensagem direta para A. Saia, entre como A e confirme que a mensagem aparece apenas na conversa direta. Responda e feche todas as janelas do app.
 5. Use o isolamento de rede do ambiente de teste, mantendo o loopback. Em outro PowerShell comum, reserve a porta com `$listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 3000)` e depois `$listener.Start()`. Se já estiver ocupada, não encerre o processo existente. Confirme com `Get-NetTCPConnection -LocalPort 3000 -State Listen` que há escuta em 127.0.0.1 ou 0.0.0.0. Sem essa confirmação, o cenário fica pendente.
 6. Reabra sem internet enquanto a porta continua ocupada. Entre como B e confira o canal, a conversa e a resposta de A, sem duplicação. Envie nova mensagem, saia e confirme a entrega como A após novo reinício. Verifique novamente o diretório e a escuta. Libere apenas a reserva criada por você com `$listener.Stop()` na mesma sessão.

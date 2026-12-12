@@ -230,9 +230,14 @@ with (
         favorite = p.locator(".post button").last
         favorite.scroll_into_view_if_needed()
         previous = p.evaluate("scrollY")
-        favorite.click()
-        p.locator(".post [aria-pressed=true]").wait_for()
-        assert abs(p.evaluate("scrollY") - previous) < 2
+        status = p.locator(".feed [data-feedback]")
+        imported = status.inner_text()
+        assert imported and previous > 0
+        for pressed in ("true", "false"):
+            favorite.click()
+            expect(favorite).to_have_attribute("aria-pressed", pressed)
+            expect(status).to_have_text(imported)
+            assert abs(p.evaluate("scrollY") - previous) < 2
         p.goto(origin + "/devices")
         assert p.evaluate("document.documentElement.scrollWidth <= innerWidth")
         capture("devices")
@@ -264,9 +269,9 @@ with (
         assert p.locator("[name=pairing-code]").input_value() == ""
         p.get_by_text("Atualizar lista").click()
         p.once("dialog", lambda dialog: dialog.dismiss())
-        p.get_by_text("Revogar dispositivo").click()
+        p.get_by_role("button", name="Revogar dispositivo", exact=True).click()
         p.once("dialog", lambda dialog: dialog.accept())
-        p.get_by_text("Revogar dispositivo").click()
+        p.get_by_role("button", name="Revogar dispositivo", exact=True).click()
         p.get_by_text("Revogado", exact=False).wait_for()
         assert not errors, errors
         print(

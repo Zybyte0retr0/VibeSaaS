@@ -100,10 +100,11 @@ feed?.addEventListener('submit', async event => {
   if (!form.matches('.publish form, .post form')) return;
   event.preventDefault();
   const feedback = feed.querySelector('[data-feedback]');
-  feedback.textContent = '';
   const button = event.submitter ?? form.querySelector('button');
   const fields = new FormData(form, button);
   const favorite = button.name === 'favorite';
+  // Clearing the import status above the list shifts the viewport on favorite changes.
+  if (!favorite) feedback.textContent = '';
   const label = button.textContent;
   button.disabled = true;
   button.textContent = favorite ? 'Salvando…' : 'Importando…';

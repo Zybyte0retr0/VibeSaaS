@@ -4,14 +4,16 @@ Fundação do TalkByte para comunicação em canais. Cada cadastro cria um works
 
 Na página Feed, cadastre e categorize fontes, selecione uma fonte ao importar uma atualização e use a busca e os favoritos. O histórico registra a quantidade de novas publicações por importação.
 
-## Como instalar a Preview 5
+## Como instalar a Preview 4
 
-A [Preview 5](CHANGELOG.md#010-preview5--2026-12-12) mantém o campo de envio visível em janelas pequenas, recupera rascunhos ao trocar de canal na mesma aba e permite favoritar no Feed sem recarregar a página.
+Última prévia publicada. As Previews 5 e 6 ficam reservadas para revisão privada. Use os arquivos e o manifesto da mesma versão.
 
-Esta é uma **versão de teste sem assinatura** com Node.js incluído. Use um perfil descartável e dados fictícios. No [pré-lançamento v0.1.0-preview.5](https://github.com/Zybyte0retr0/VibeSaaS/releases/tag/v0.1.0-preview.5), baixe o pacote para seu sistema e o arquivo `SHA256SUMS.txt` na mesma pasta. Abra o terminal nessa pasta. **Se o SHA-256 não conferir, não execute o arquivo.**
+A [Preview 4](CHANGELOG.md#010-preview4--2026-12-12) mantém o campo de envio visível em janelas pequenas, recupera rascunhos ao trocar de canal na mesma aba e permite favoritar no Feed sem recarregar a página.
 
-- **Windows x64** — Baixe o `.exe`. No PowerShell, rode `Get-FileHash .\TalkByte-0.1.0-preview.5-win-x64.exe -Algorithm SHA256` e compare o resultado com a linha do EXE em `SHA256SUMS.txt`. Abra o instalador. Ele não tem assinatura digital. Se o SmartScreen alertar, só prossiga após confirmar a origem e o hash, escolhendo **Mais informações → Executar assim mesmo**.
-- **Linux x64** — Baixe o `.deb` para Ubuntu/Debian ou o `.AppImage` portátil. Rode `sha256sum --ignore-missing -c SHA256SUMS.txt` e confirme que o pacote escolhido aparece com `OK`. Instale com `sudo apt install ./TalkByte-0.1.0-preview.5-linux-amd64.deb` ou rode `chmod +x TalkByte-0.1.0-preview.5-linux-x86_64.AppImage` e abra o AppImage.
+Esta é uma **versão de teste sem assinatura** com Node.js incluído. Use um perfil descartável e dados fictícios. No [pré-lançamento v0.1.0-preview.4](https://github.com/Zybyte0retr0/VibeSaaS/releases/tag/v0.1.0-preview.4), baixe o pacote para seu sistema e o arquivo `SHA256SUMS.txt` na mesma pasta. Abra o terminal nessa pasta. **Se o SHA-256 não conferir, não execute o arquivo.**
+
+- **Windows x64** — Baixe o `.exe`. No PowerShell, rode `Get-FileHash .\TalkByte-0.1.0-preview.4-win-x64.exe -Algorithm SHA256` e compare o resultado com a linha do EXE em `SHA256SUMS.txt`. Abra o instalador. Ele não tem assinatura digital. Se o SmartScreen alertar, só prossiga após confirmar a origem e o hash, escolhendo **Mais informações → Executar assim mesmo**.
+- **Linux x64** — Baixe o `.deb` para Ubuntu/Debian ou o `.AppImage` portátil. Rode `sha256sum --ignore-missing -c SHA256SUMS.txt` e confirme que o pacote escolhido aparece com `OK`. Instale com `sudo apt install ./TalkByte-0.1.0-preview.4-linux-amd64.deb` ou rode `chmod +x TalkByte-0.1.0-preview.4-linux-x86_64.AppImage` e abra o AppImage.
 
 A instalação nativa no Windows ainda precisa de validação. Siga o [roteiro de aceitação](HANDOFF.md#roteiro-de-aceitação-no-windows) para conferir o histórico após reiniciar sem internet.
 
