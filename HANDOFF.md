@@ -76,8 +76,8 @@ Após G, auditar segurança, testes e qualidade. Plugins do TalkByte para Claude
 
 ## 5. Próximo Passo Exato
 
-**Prompt de retomada**
+O [pré-lançamento privado](https://github.com/Zybyte0retr0/VibeSaaS/releases/tag/v0.1.0-preview.2) saiu do PR #38, commit `00e7962`, após a [execução 48943922284](https://github.com/Zybyte0retr0/VibeSaaS/actions/runs/48943922284). O Actions gerou EXE, DEB, AppImage e `SHA256SUMS.txt`. É uma versão de teste sem assinatura. O SmartScreen vai alertar. A instalação nativa ainda precisa de teste.
 
-> PR #38, desktop/preview-installers. Em 48943655900, Linux passou e o Windows validou o ZIP mas faltou unzip. Extração Windows agora via Expand-Archive. Execute `gh pr checks 38` e `gh run list --branch desktop/preview-installers`. Aguarde os dois instaladores e a preparação do rascunho privado. Em falha, confira `gh run view ID --log-failed` ou anotações do job, corrija e faça push normal. O Cloud recebeu 403 ao baixar artefatos. O job final recebe apenas os artefatos e prepara um rascunho, sem executar os pacotes. Não sobrescreva uma tag existente.
->
-> Após sucesso, use `gh release view v0.1.0-preview.2 --json isDraft,isPrerelease,targetCommitish,assets`. Confira o SHA do PR, os três instaladores e SHA256SUMS.txt, compare hashes do Actions e dos anexos e escreva notas em português com instalação e aviso de SmartScreen. Publique somente como pré-lançamento, com `gh release edit v0.1.0-preview.2 --draft=false --prerelease --latest=false --notes-file NOTAS`. Confira no GitHub. Teste Windows nativo e Ollama real somente no Desktop. B–G pausadas.
+Baixe em uma pasta nova com `gh release download v0.1.0-preview.2 -R Zybyte0retr0/VibeSaaS --dir preview2`. No PowerShell, entre em `preview2` e compare `Get-FileHash .\*.exe -Algorithm SHA256` com as notas da versão. No Linux, entre na mesma pasta e rode `sha256sum -c SHA256SUMS.txt` com os quatro anexos presentes. Em caso de divergência, pare.
+
+No Desktop, instale primeiro no Windows como usuário comum sem Node pré-instalado. Em perfil de teste, confira cadastro, login, canal, mensagem direta e logout. Feche e reabra sem rede, com a porta 3000 ocupada. Confira o histórico e o banco em `%APPDATA%\TalkByte\postgres`. Repita no Linux com DEB e AppImage. Registre só resultados sanitizados. Não recrie a tag nem republique a prévia. B a G continuam pausadas.

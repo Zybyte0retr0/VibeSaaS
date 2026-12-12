@@ -1,5 +1,19 @@
 # >_TalkByte · Manual do Claude Code Desktop
 
+## 2026-12-12 · Preview 2 publicada para testes
+
+O [pré-lançamento privado](https://github.com/Zybyte0retr0/VibeSaaS/releases/tag/v0.1.0-preview.2) saiu do PR #38, commit `00e7962`, após a [execução 48943922284](https://github.com/Zybyte0retr0/VibeSaaS/actions/runs/48943922284). O Actions gerou EXE, DEB, AppImage e `SHA256SUMS.txt`. É uma versão de teste sem assinatura. O SmartScreen vai alertar. A instalação nativa ainda precisa de teste.
+
+Baixe em uma pasta nova com `gh release download v0.1.0-preview.2 -R Zybyte0retr0/VibeSaaS --dir preview2`. No PowerShell, entre em `preview2` e compare `Get-FileHash .\*.exe -Algorithm SHA256` com as notas da versão. No Linux, entre na mesma pasta e rode `sha256sum -c SHA256SUMS.txt` com os quatro anexos presentes. Em caso de divergência, pare.
+
+No Desktop, instale primeiro no Windows como usuário comum sem Node pré-instalado. Em perfil de teste, confira cadastro, login, canal, mensagem direta e logout. Feche e reabra sem rede, com a porta 3000 ocupada. Confira o histórico e o banco em `%APPDATA%\TalkByte\postgres`. Repita no Linux com DEB e AppImage. Registre só resultados sanitizados. Não recrie a tag nem republique a prévia. B a G continuam pausadas.
+
+## Como reproduzir o empacotamento
+
+Use o commit da tag como referência e consulte `gh run view 48943922284`. Em checkout limpo, execute `npm ci --ignore-scripts` e `npm run build` com Node 24. Siga a matriz de `.github/workflows/desktop.yml` para verificar o SHA-256 do Electron x64 e extraí-lo em `bundle` (Expand-Archive no Windows, unzip no Linux). Execute `node scripts/desktop/stage.mjs`. No Windows, renomeie `bundle/electron.exe` para `TalkByte.exe` e execute `makensis scripts/desktop/windows.nsi`. No Linux, rode `mv bundle/electron bundle/talkbyte && bash scripts/desktop/linux.sh`. Os instaladores saem em `packages`. Trabalhe fora de qualquer checkout com dados privados e não adicione arquivos gerados ao Git.
+
+A automação está limitada à branch do PR #38 e a criação do rascunho está vinculada a esse PR. Para outra versão, adapte a condição e os identificadores de versão antes de rodar. Não reexecute a criação do rascunho da tag já publicada.
+
 ## Instaladores · Preview 2
 
 Electron com Node embutido, NSIS por usuário e Linux x64 em Debian e AppImage. Builds em .github/workflows/desktop.yml no PR desktop/preview-installers. Sem assinatura. O SmartScreen vai alertar. Confira a origem e o SHA-256. Dados do Windows em %APPDATA%/TalkByte. Não execute com privilégios elevados.

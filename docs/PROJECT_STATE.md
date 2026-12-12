@@ -1,10 +1,15 @@
 # Estado do projeto
 
+## 2026-12-12 · Preview 2 publicada para testes
+
+O [pré-lançamento privado](https://github.com/Zybyte0retr0/VibeSaaS/releases/tag/v0.1.0-preview.2) saiu do PR #38, commit `00e7962`, após a [execução 48943922284](https://github.com/Zybyte0retr0/VibeSaaS/actions/runs/48943922284). O Actions gerou EXE, DEB, AppImage e `SHA256SUMS.txt`. É uma versão de teste sem assinatura. O SmartScreen vai alertar. A instalação nativa ainda precisa de teste.
+
+A execução 48943655900 falhou no Windows pela ausência de unzip. Agora o Windows extrai o ZIP com Expand-Archive após a validação SHA-256. O Linux mantém unzip. A CI passou e os hashes dos três anexos conferem com o manifesto do Actions. O appimagetool avisou que faltam metadados opcionais do AppStream. Os testes de servidor isolado não cobrem a instalação nos sistemas nativos. O servidor da prévia não aceita acesso do Bridge externo.
+
 ## Instaladores · Preview 2
 
 Electron com Node embutido, NSIS por usuário e Linux x64 em Debian e AppImage. Builds em .github/workflows/desktop.yml no PR desktop/preview-installers. Sem assinatura. O SmartScreen vai alertar. Confira a origem e o SHA-256. Dados do Windows em %APPDATA%/TalkByte. Não execute com privilégios elevados.
 
-Workflow salvo antes da validação. Sem publicação automática. O servidor desktop é privado, sem acesso de Bridge externo. Teste Windows manual pendente.
 
 ## Cadastro · Nome de exibição
 
@@ -93,7 +98,7 @@ A branch integration-v66 reúne os PRs #1 a #16 para continuidade. O Bridge é i
 
 ## Incremento crítico v7.2
 
-A distribuição `a60fe77` foi o ponto de partida confirmado. A composição `v70-core` inclui o estado da main e a correção de formulários e despacho no Bridge. A negociação de inicialização do Codex foi exercitada com o binário Linux real e perfil descartável. O diagnóstico Ollama foi implementado e o serviço estava indisponível nesta máquina. A versão publicada do produto continua 0.1.0 Preview 1. Os dois protocolos armazenados usam `%USERPROFILE%` para proteger o nome do perfil Windows.
+A distribuição `a60fe77` foi o ponto de partida confirmado. A composição `v70-core` inclui o estado da main e a correção de formulários e despacho no Bridge. A negociação de inicialização do Codex foi exercitada com o binário Linux real e perfil descartável. O diagnóstico Ollama foi implementado e o serviço estava indisponível nesta máquina. Naquele checkpoint, a versão publicada era 0.1.0 Preview 1. Os dois protocolos armazenados usam `%USERPROFILE%` para proteger o nome do perfil Windows.
 
 O catálogo de modelos da plataforma permite escolher Astra ou Sol e o esforço na criação de um subagente. A revisão crítica independente foi solicitada com Astra Ultra. A sessão principal não tem um comando de troca de modelo ou de esforço em andamento. O [HANDOFF](../HANDOFF.md) contém o ponto exato de troca manual.
 
