@@ -1,5 +1,11 @@
 # Fila de continuidade do TalkByte
 
+## Instaladores · Preview 2
+
+Electron com Node embutido, NSIS por usuário e Linux x64 em Debian e AppImage. Builds em .github/workflows/desktop.yml no PR desktop/preview-installers. Sem assinatura. O SmartScreen vai alertar. Confira a origem e o SHA-256. Dados do Windows em %APPDATA%/TalkByte. Não execute com privilégios elevados.
+
+Confira gh run list --workflow desktop.yml --branch desktop/preview-installers e gh pr checks. Em falha use gh run view ID --log-failed, corrija no mesmo PR e faça push normal. Só depois de sucesso baixe com gh run download ID --dir DIRETORIO_PRIVADO. Verifique os três instaladores e calcule sha256sum. Publique v0.1.0-preview.2 no SHA aprovado com gh release create v0.1.0-preview.2 ARQUIVOS --target SHA --prerelease --latest=false --title "TalkByte 0.1.0 Preview 2 (teste Windows)" --notes-file NOTAS. Inclua instalação, aviso SmartScreen e hashes. Não duplicar tag. B–G pausadas.
+
 ## Cadastro · Nome de exibição
 
 Rótulo do apelido no cadastro restaurado como Nome de exibição (apelido), mantendo o nome acessível aos leitores de tela e a identificação do campo original.

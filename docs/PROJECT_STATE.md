@@ -1,5 +1,11 @@
 # Estado do projeto
 
+## Instaladores · Preview 2
+
+Electron com Node embutido, NSIS por usuário e Linux x64 em Debian e AppImage. Builds em .github/workflows/desktop.yml no PR desktop/preview-installers. Sem assinatura. O SmartScreen vai alertar. Confira a origem e o SHA-256. Dados do Windows em %APPDATA%/TalkByte. Não execute com privilégios elevados.
+
+Workflow salvo antes da validação. Sem publicação automática. O servidor desktop é privado, sem acesso de Bridge externo. Teste Windows manual pendente.
+
 ## Cadastro · Nome de exibição
 
 Rótulo do apelido no cadastro restaurado como Nome de exibição (apelido), mantendo o nome acessível aos leitores de tela e a identificação do campo original.

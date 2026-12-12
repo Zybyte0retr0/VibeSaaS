@@ -40,6 +40,8 @@ CRITICAL-14 verificada em `69c4624`. O único workflow (`quality.yml`) já limit
 
 **Cadastro · Nome de exibição** · `desktop/registration-label`. Rótulo do apelido no cadastro restaurado como Nome de exibição (apelido), mantendo o nome acessível aos leitores de tela e a identificação do campo original.
 
+**Instaladores · Preview 2** · `desktop/preview-installers`. Electron com Node embutido, NSIS por usuário e Linux x64 em Debian e AppImage. Builds em .github/workflows/desktop.yml no PR desktop/preview-installers. Sem assinatura. O SmartScreen vai alertar. Confira a origem e o SHA-256. Dados do Windows em %APPDATA%/TalkByte. Não execute com privilégios elevados.
+
 ## 3. Decisões de Arquitetura
 
 Atualize backend e Bridge juntos. Preserve aprovação local explícita e escopo por proprietário, workspace, sessão, dispositivo autenticado, operação e modelo. A concessão vale até cinco segundos e somente seu hash é persistido. Não repita despacho após perda de resposta. Reinício interrompe sessões ativas. Metadados de sessões finalizadas têm retenção de sete dias. Prompts e respostas são voláteis. O Bridge continua sem ferramentas nem acesso aos projetos. Preserve controles nativos dos provedores e configurações privadas. Consulte o [contrato](docs/REMOTE_PROTOCOL.md).
@@ -76,4 +78,4 @@ Após G, auditar segurança, testes e qualidade. Plugins do TalkByte para Claude
 
 **Prompt de retomada**
 
-> Última entrega em desktop/registration-label. Gerar instaladores de teste Windows e Linux no Actions. Não publicar artefatos de execução falha. Consulte a especificação. Sem dados brutos. Windows e Ollama reais somente no Desktop.
+> Última entrega em desktop/preview-installers. Confira gh run list --workflow desktop.yml --branch desktop/preview-installers e gh pr checks. Em falha use gh run view ID --log-failed, corrija no mesmo PR e faça push normal. Só depois de sucesso baixe com gh run download ID --dir DIRETORIO_PRIVADO. Verifique os três instaladores e calcule sha256sum. Publique v0.1.0-preview.2 no SHA aprovado com gh release create v0.1.0-preview.2 ARQUIVOS --target SHA --prerelease --latest=false --title "TalkByte 0.1.0 Preview 2 (teste Windows)" --notes-file NOTAS. Inclua instalação, aviso SmartScreen e hashes. Não duplicar tag. B–G pausadas. Consulte a especificação. Sem dados brutos. Windows e Ollama reais somente no Desktop.

@@ -1,0 +1,72 @@
+name: TalkByte desktop preview
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/desktop.yml'
+      - 'scripts/desktop/**'
+permissions:
+  contents: read
+jobs:
+  installers:
+    if: github.head_ref == 'desktop/preview-installers' && github.event.pull_request.head.repo.full_name == github.repository
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: win32
+            sha: 911cf1d9f6f0af55971f53a3e316b5c22706eaba6c54095f976446932c3cfd82
+          - os: ubuntu-latest
+            platform: linux
+            sha: 12d485d751fd7b301898d7186704f8826e639d9d246be12edc7f3bb0090e768d
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - name: Download and verify Electron
+        shell: bash
+        run: |
+          curl -fsSL --retry 2 https://github.com/electron/electron/releases/download/v45.7.0/electron-v45.7.0-${{ matrix.platform }}-x64.zip -o runtime.zip
+          echo '${{ matrix.sha }}  runtime.zip' | sha256sum -c -
+          unzip -q runtime.zip -d bundle
+      - run: node scripts/desktop/stage.mjs
+      - name: NSIS per user
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Rename-Item bundle/electron.exe TalkByte.exe
+          $nsis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          if (!(Test-Path $nsis)) { choco install nsis -y --no-progress }
+          & $nsis scripts/desktop/windows.nsi
+      - name: Debian and AppImage
+        if: runner.os == 'Linux'
+        run: mv bundle/electron bundle/talkbyte && bash scripts/desktop/linux.sh
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: runner.os == 'Windows'
+        with:
+          name: TalkByte-Windows-x64
+          path: packages/*.exe
+          if-no-files-found: error
+          compression-level: 0
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: runner.os == 'Linux'
+        with:
+          name: TalkByte-Debian-amd64
+          path: packages/*.deb
+          if-no-files-found: error
+          compression-level: 0
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: runner.os == 'Linux'
+        with:
+          name: TalkByte-AppImage-x86_64
+          path: packages/*.AppImage
+          if-no-files-found: error
+          compression-level: 0

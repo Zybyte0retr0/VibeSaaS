@@ -1,5 +1,9 @@
 # >_TalkByte · Manual do Claude Code Desktop
 
+## Instaladores · Preview 2
+
+Electron com Node embutido, NSIS por usuário e Linux x64 em Debian e AppImage. Builds em .github/workflows/desktop.yml no PR desktop/preview-installers. Sem assinatura. O SmartScreen vai alertar. Confira a origem e o SHA-256. Dados do Windows em %APPDATA%/TalkByte. Não execute com privilégios elevados.
+
 ## Cadastro · Nome de exibição
 
 Rótulo do apelido no cadastro restaurado como Nome de exibição (apelido), mantendo o nome acessível aos leitores de tela e a identificação do campo original.
@@ -66,3 +70,5 @@ GitHub privado. Nunca publique variantes de arquivos de ambiente, credenciais, i
 O pacote de fontes não instala ferramentas globais. npm inclui `npm audit`. Confira e, se necessário, instale Gitleaks e Semgrep por distribuição oficial verificada. Inspecione índice, rastreados, histórico e artefatos. Execute Gitleaks com redação, `semgrep scan --metrics=off --config security/scanners/semgrep.yml apps scripts` e `npm audit --audit-level=high`. OSV teve 403 no Cloud. Veja [condições](docs/SCANNERS.md) para Trivy, ZAP, Checkov e Dependency-Check. As [oito coleções de skills](docs/SKILLS_INVENTORY.md) ficam inventariadas. A referência PostgreSQL da Supabase é documental e a instalação local fica fora do Git. Audite qualquer componente antes de usar.
 
 Conclua com regressão reproduzível, validação dos casos negativos, resultados e limitações em PROJECT_STATE e HANDOFF. Atualize contratos, riscos e a fila pertinente. Preserve a base dos PRs. Só publique após os controles de segurança.
+
+Para gerar os artefatos, abra ou atualize o PR de `desktop/preview-installers` e acompanhe `gh pr checks`. Para nova tentativa do mesmo commit use `gh run rerun ID`. Confira os jobs Windows e Ubuntu, os três artefatos e o procedimento no HANDOFF. A geração não publica uma release.
