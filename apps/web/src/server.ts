@@ -7,6 +7,7 @@ import { readFile } from 'node:fs/promises';
 import { listDirect, readDirect, sendDirect, startDirect, streamDirect } from './direct.ts';
 import { directPage, threadPage } from './views.ts';
 import { readChannelThread, sendChannelReply, streamChannelThread } from './threads.ts';
+import { sendChannelMessage } from './messages.ts';
 import { createSession, getViewer, hashPassword, hashToken, verifyPassword, permits, roles, type InviteRole } from './auth.ts';
 import type { Database } from './database.ts';
 import { AgentSessions, streamAgentSession, validLocalModel } from './agent-sessions.ts';
@@ -668,14 +669,9 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
         if (!body || body.length > 2000 || body.includes('\0')) {
           return await renderWorkspace(channel, 'Digite uma mensagem com até 2.000 caracteres.', 400);
         }
-        const result = await db.query(`
-          INSERT INTO message (channel_id, author_id, body)
-          SELECT channel.id, $3, $4 FROM channel
-          JOIN workspace_access ON workspace_access.workspace_id = channel.workspace_id
-          WHERE channel.id = $1 AND channel.workspace_id = $2 AND account_id = $3
-            AND role IN ('owner', 'administrator', 'member')
-        `, [channel, workspaceId, accountId, body]);
-        if (!result.affectedRows) throw new HttpError(404, 'Canal indisponível.');
+        if (!await sendChannelMessage(db, workspaceId, accountId, channel, body)) {
+          throw new HttpError(404, 'Canal indisponível.');
+        }
         return redirect(res, `/?channel=${channel}${workspaceQuery}#composer`);
       }
       throw new HttpError(404, 'Página não encontrada.');

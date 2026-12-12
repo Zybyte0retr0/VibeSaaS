@@ -1,0 +1,256 @@
+import assert from 'node:assert/strict';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { test, type TestContext } from 'node:test';
+import { hashToken } from '../apps/web/src/auth.ts';
+import { orderedMigrations, prepareMigration } from '../apps/web/src/migration-plan.ts';
+import { sendChannelMessage } from '../apps/web/src/messages.ts';
+import { createProject, createProjectTask, updateProjectTask } from '../apps/web/src/projects.ts';
+import { sendChannelReply } from '../apps/web/src/threads.ts';
+import { PsqlConnection } from './postgres-psql.ts';
+
+// CRITICAL-10: revocation versus writes in conventional PostgreSQL, with real independent backends.
+// Opt-in: TALKBYTE_PG_PSQL is the command that opens psql on a DISPOSABLE database, for example
+//   TALKBYTE_PG_PSQL="psql -h /tmp/talkbyte-pg -U postgres -d talkbyte_test"
+//   TALKBYTE_PG_PSQL="docker exec -i talkbyte-pg psql -U postgres -d talkbyte_test"
+const command = process.env.TALKBYTE_PG_PSQL?.trim().split(/\s+/);
+const skip = command ? false : 'defina TALKBYTE_PG_PSQL para executar contra PostgreSQL descartável';
+const domain = '@concurrency.test';
+
+type Fixture = Awaited<ReturnType<typeof seed>>;
+type Write = {
+  name: string;
+  revocations: string[];
+  effect: (db: PsqlConnection, f: Fixture) => Promise<string>;
+  prepare: (db: PsqlConnection, f: Fixture) => Promise<(writer: PsqlConnection) => Promise<boolean>>;
+};
+type Revocation = { sql: string; params: (f: Fixture) => unknown[] };
+
+const revocations: Record<string, Revocation> = {
+  // Same statement as POST /access/revoke-member in server.ts.
+  remove: {
+    sql: `DELETE FROM membership USING workspace
+      WHERE membership.workspace_id = workspace.id AND workspace.id = $1
+        AND workspace.owner_id = $2 AND membership.account_id = $3`,
+    params: f => [f.workspace, f.owner, f.member]
+  },
+  demote: {
+    sql: "UPDATE membership SET role = 'guest' WHERE workspace_id = $1 AND account_id = $2",
+    params: f => [f.workspace, f.member]
+  },
+  logout: { sql: 'DELETE FROM session WHERE token_hash = $1', params: f => [hashToken(f.token)] }
+};
+
+// Same steps as migrate() in database.ts; psql returns text, so versions are compared as text.
+async function migrate(db: PsqlConnection) {
+  await db.transaction(async tx => {
+    await tx.exec(prepareMigration);
+    const { rows } = await tx.query<{ version: string }>('SELECT version::text AS version FROM talkbyte_migration');
+    const applied = new Set(rows.map(row => row.version));
+    for (const { version, sql } of orderedMigrations) {
+      if (applied.has(String(version))) continue;
+      await tx.exec(sql);
+      await tx.query('INSERT INTO talkbyte_migration (version) VALUES ($1)', [version]);
+    }
+  });
+}
+
+async function count(db: PsqlConnection, sql: string, params: unknown[]) {
+  const { rows: [row] } = await db.query<{ total: string }>(sql, params);
+  return row.total;
+}
+
+const writes: Write[] = [
+  {
+    name: 'resposta em thread',
+    revocations: ['remove', 'demote', 'logout'],
+    effect: (db, f) => count(db, 'SELECT count(*)::text AS total FROM channel_reply WHERE author_id = $1', [f.member]),
+    prepare: async (_, f) => writer => sendChannelReply(writer, f.workspace, f.member, f.token, f.channel, f.parent, 'reply')
+  },
+  {
+    name: 'mensagem no canal',
+    revocations: ['remove', 'demote'],
+    effect: (db, f) => count(db, 'SELECT count(*)::text AS total FROM message WHERE author_id = $1', [f.member]),
+    prepare: async (_, f) => writer => sendChannelMessage(writer, f.workspace, f.member, f.channel, 'message')
+  },
+  {
+    name: 'criação de Project',
+    revocations: ['remove', 'demote'],
+    effect: (db, f) => count(db, 'SELECT count(*)::text AS total FROM project WHERE workspace_id = $1', [f.workspace]),
+    prepare: async (_, f) => async writer => Boolean(await createProject(writer, f.workspace, f.member, 'project'))
+  },
+  {
+    name: 'criação de tarefa',
+    revocations: ['remove', 'demote'],
+    effect: (db, f) => count(db, 'SELECT count(*)::text AS total FROM project_task WHERE project_id = $1', [f.project]),
+    prepare: async (_, f) => writer => createProjectTask(writer, f.workspace, f.member, f.project, 'task')
+  },
+  {
+    name: 'atualização de tarefa',
+    revocations: ['remove', 'demote'],
+    effect: (db, f) => count(db, "SELECT COALESCE(completed_at::text, 'aberta') AS total FROM project_task WHERE id = $1", [f.task]),
+    prepare: async (db, f) => {
+      const open = await count(db, "SELECT (completed_at IS NULL)::text AS total FROM project_task WHERE id = $1", [f.task]);
+      return writer => updateProjectTask(writer, f.workspace, f.member, f.project, f.task, open === 'true');
+    }
+  }
+];
+
+async function seed(db: PsqlConnection) {
+  const suffix = randomUUID().slice(0, 8);
+  const account = async (role: string) => (await db.query<{ id: string }>(
+    "INSERT INTO account (email, name, password) VALUES ($1, $2, 'fixture') RETURNING id",
+    [`${role}-${suffix}${domain}`, role]
+  )).rows[0].id;
+  const [owner, member, guest, outsider] = [await account('owner'), await account('member'), await account('guest'), await account('outsider')];
+  const space = async (id: string) => {
+    const { rows: [row] } = await db.query<{ id: string }>("INSERT INTO workspace (owner_id, name) VALUES ($1, 'Fixture') RETURNING id", [id]);
+    await db.query('INSERT INTO organization (workspace_id) VALUES ($1)', [row.id]);
+    const { rows: [channel] } = await db.query<{ id: string }>("INSERT INTO channel (workspace_id, name) VALUES ($1, 'geral') RETURNING id", [row.id]);
+    const { rows: [parent] } = await db.query<{ id: string }>(
+      "INSERT INTO message (channel_id, author_id, body) VALUES ($1, $2, 'root') RETURNING id::text", [channel.id, id]);
+    const { rows: [project] } = await db.query<{ id: string }>("INSERT INTO project (workspace_id, title) VALUES ($1, 'Fixture') RETURNING id", [row.id]);
+    const { rows: [task] } = await db.query<{ id: string }>("INSERT INTO project_task (project_id, title) VALUES ($1, 'Fixture') RETURNING id", [project.id]);
+    return { workspace: row.id, channel: channel.id, parent: parent.id, project: project.id, task: task.id };
+  };
+  const first = await space(owner);
+  const second = await space(outsider);
+  await db.query("INSERT INTO membership (workspace_id, account_id, role) VALUES ($1, $2, 'guest')", [first.workspace, guest]);
+  const token = randomBytes(32).toString('base64url');
+  const guestToken = randomBytes(32).toString('base64url');
+  await db.query('INSERT INTO session (token_hash, account_id) VALUES ($1, $2)', [hashToken(guestToken), guest]);
+  return { ...first, owner, member, guest, outsider, token, guestToken, second };
+}
+
+async function grant(db: PsqlConnection, f: Fixture) {
+  await db.query(`INSERT INTO membership (workspace_id, account_id, role) VALUES ($1, $2, 'member')
+    ON CONFLICT (workspace_id, account_id) DO UPDATE SET role = 'member'`, [f.workspace, f.member]);
+  await db.query(`INSERT INTO session (token_hash, account_id) VALUES ($1, $2)
+    ON CONFLICT (token_hash) DO NOTHING`, [hashToken(f.token), f.member]);
+}
+
+// Proves a real lock wait: the backend is waiting for a heavyweight lock held by `holder`.
+async function waitForLock(observer: PsqlConnection, waiter: number, holder: number) {
+  for (let attempt = 0; attempt < 250; attempt++) {
+    const { rows: [row] } = await observer.query<{ wait: string | null; blockers: string }>(`
+      SELECT wait_event_type AS wait, pg_blocking_pids(pid)::text AS blockers FROM pg_stat_activity WHERE pid = $1::int
+    `, [waiter]);
+    if (row?.wait === 'Lock' && row.blockers.replace(/[{}]/g, '').split(',').map(Number).includes(holder)) return row.blockers;
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+  throw new Error(`backend ${waiter} não ficou bloqueado por ${holder}`);
+}
+
+async function withConnections(run: (c: { setup: PsqlConnection; writer: PsqlConnection; revoker: PsqlConnection; observer: PsqlConnection; f: Fixture }) => Promise<void>) {
+  assert(command);
+  const setup = await PsqlConnection.open(command);
+  const [writer, revoker, observer] = [await PsqlConnection.open(command), await PsqlConnection.open(command), await PsqlConnection.open(command)];
+  try {
+    await migrate(setup);
+    const foreign = await count(setup, 'SELECT count(*)::text AS total FROM account WHERE email NOT LIKE $1', [`%${domain}`]);
+    assert.equal(foreign, '0', 'A base contém contas reais: use somente PostgreSQL descartável.');
+    const f = await seed(setup);
+    try {
+      await run({ setup, writer, revoker, observer, f });
+    } finally {
+      // A failed assertion can leave a transaction open; end it before removing fixtures.
+      writer.beforeCommit = undefined;
+      for (const connection of [revoker, writer]) await connection.query('ROLLBACK');
+      await setup.query('DELETE FROM account WHERE email LIKE $1', [`%${domain}`]);
+    }
+  } finally {
+    for (const connection of [writer, revoker, observer, setup]) await connection.close();
+  }
+}
+
+test('PostgreSQL: revogação antes da escrita rejeita a gravação pendente', { skip }, async (t: TestContext) => {
+  await withConnections(async ({ setup, writer, revoker, observer, f }) => {
+    for (const write of writes) for (const kind of write.revocations) {
+      const revocation = revocations[kind];
+      await grant(setup, f);
+      const before = await write.effect(setup, f);
+      const run = await write.prepare(setup, f);
+      await revoker.query('BEGIN');
+      assert.equal((await revoker.query(revocation.sql, revocation.params(f))).affectedRows, 1);
+      const pending = run(writer);
+      pending.catch(() => undefined);
+      let blockers: string;
+      try {
+        blockers = await waitForLock(observer, writer.pid, revoker.pid);
+      } finally {
+        await revoker.query('COMMIT');
+      }
+      assert.equal(await pending, false, `${write.name} aceita após ${kind}`);
+      assert.equal(await write.effect(setup, f), before, `${write.name} gravou após ${kind}`);
+      t.diagnostic(`${write.name} / ${kind}: escrita esperou ${blockers}, revogação confirmada primeiro, gravação rejeitada`);
+    }
+  });
+});
+
+test('PostgreSQL: escrita antes da revogação conclui e a revogação espera o commit', { skip }, async (t: TestContext) => {
+  await withConnections(async ({ setup, writer, revoker, observer, f }) => {
+    for (const write of writes) for (const kind of write.revocations) {
+      const revocation = revocations[kind];
+      await grant(setup, f);
+      const before = await write.effect(setup, f);
+      const run = await write.prepare(setup, f);
+      let release!: () => void;
+      let reached!: () => void;
+      const gate = new Promise<void>(resolve => { release = resolve; });
+      const atCommit = new Promise<void>(resolve => { reached = resolve; });
+      writer.beforeCommit = async () => { reached(); await gate; };
+      const pending = run(writer);
+      let blockers: string;
+      let revoking: ReturnType<PsqlConnection['query']>;
+      try {
+        await atCommit;
+        await revoker.query('BEGIN');
+        revoking = revoker.query(revocation.sql, revocation.params(f));
+        revoking.catch(() => undefined);
+        blockers = await waitForLock(observer, revoker.pid, writer.pid);
+      } finally {
+        release();
+      }
+      try {
+        assert.equal(await pending, true, `${write.name} rejeitada antes de ${kind}`);
+      } finally {
+        writer.beforeCommit = undefined;
+      }
+      assert.equal((await revoking).affectedRows, 1);
+      await revoker.query('COMMIT');
+      assert.notEqual(await write.effect(setup, f), before);
+      const after = await write.effect(setup, f);
+      assert.equal(await (await write.prepare(setup, f))(writer), false, `${write.name} aceita depois de ${kind}`);
+      assert.equal(await write.effect(setup, f), after);
+      t.diagnostic(`${write.name} / ${kind}: revogação esperou ${blockers}, escrita confirmada antes, nova escrita rejeitada`);
+    }
+  });
+});
+
+test('PostgreSQL: isolamento entre workspaces, convidados e membros removidos', { skip }, async () => {
+  await withConnections(async ({ setup, writer, f }) => {
+    await grant(setup, f);
+    const other = f.second;
+    const denied: [string, () => Promise<unknown>][] = [
+      ['resposta em outro workspace', () => sendChannelReply(writer, other.workspace, f.member, f.token, other.channel, other.parent, 'x')],
+      ['resposta com workspace trocado', () => sendChannelReply(writer, f.workspace, f.member, f.token, other.channel, other.parent, 'x')],
+      ['mensagem em outro workspace', () => sendChannelMessage(writer, f.workspace, f.member, other.channel, 'x')],
+      ['Project em outro workspace', () => createProject(writer, other.workspace, f.member, 'x')],
+      ['tarefa em Project alheio', () => createProjectTask(writer, f.workspace, f.member, other.project, 'x')],
+      ['tarefa alheia', () => updateProjectTask(writer, f.workspace, f.member, f.project, other.task, true)],
+      ['convidado responde', () => sendChannelReply(writer, f.workspace, f.guest, f.guestToken, f.channel, f.parent, 'x')],
+      ['convidado cria Project', () => createProject(writer, f.workspace, f.guest, 'x')],
+      ['convidado cria tarefa', () => createProjectTask(writer, f.workspace, f.guest, f.project, 'x')],
+      ['externo envia mensagem', () => sendChannelMessage(writer, f.workspace, f.outsider, f.channel, 'x')]
+    ];
+    for (const [name, run] of denied) assert(!await run(), name);
+    await setup.query('DELETE FROM membership WHERE workspace_id = $1 AND account_id = $2', [f.workspace, f.member]);
+    assert.equal(await sendChannelReply(writer, f.workspace, f.member, f.token, f.channel, f.parent, 'x'), false);
+    assert.equal(await sendChannelMessage(writer, f.workspace, f.member, f.channel, 'x'), false);
+    assert.equal(await createProject(writer, f.workspace, f.member, 'x'), undefined);
+    assert.equal(await updateProjectTask(writer, f.workspace, f.member, f.project, f.task, true), false);
+    const written = await count(setup, `SELECT (
+      (SELECT count(*) FROM channel_reply WHERE body = 'x') + (SELECT count(*) FROM message WHERE body = 'x')
+      + (SELECT count(*) FROM project WHERE title = 'x') + (SELECT count(*) FROM project_task WHERE title = 'x'))::text AS total`, []);
+    assert.equal(written, '0');
+  });
+});
