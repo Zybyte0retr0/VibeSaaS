@@ -74,9 +74,15 @@ O TalkByte reúne comunicação e IAs do próprio usuário em um só app para de
 
 Após G, auditar segurança, testes e qualidade. Plugins do TalkByte para Claude e Codex ficam apenas anotados para depois do produto pronto.
 
+## Regra permanente de publicação
+
+Cada entrega concluída, inclusive documental, exige uma prévia testável conforme [AGENTS.md](AGENTS.md). Agrupe as edições. Registre a publicação no PR e na release sem iniciar outro ciclo. A Preview 3 inclui o roteiro e o plano do #41. Confira o estado no GitHub antes de baixar. Exija CI e empacotamento verdes no mesmo SHA, tag correspondente, EXE com runtime, DEB, AppImage e manifesto verificado. Artefatos temporários não bastam.
+
 ## 5. Próximo Passo Exato
 
-**Próximo passo:** testar a Preview 2 em Windows x64 nativo isolado. A branch `docs/preview-2-validation` parte do [#40](https://github.com/Zybyte0retr0/VibeSaaS/pull/40) (`39263e0`). Em 12/12/2026, a [pilha #19 a #40](docs/PR_INTEGRATION_PLAN.md) tinha CI verde. Apenas documentos mudaram entre o #38 e o #40. O Cloud disponível é Linux x86_64. A instalação e todos os cenários interativos abaixo continuam pendentes.
+**Próximo passo:** testar a prévia publicada em Windows x64 nativo isolado. Para a Preview 3, use a tag `v0.1.0-preview.3`, o EXE `TalkByte-0.1.0-preview.3-win-x64.exe`, o manifesto e os hashes dessa mesma versão em todo o roteiro abaixo. Use o atalho TalkByte Preview 3. Mantenha os resultados separados por versão.
+
+**Referência histórica da Preview 2.** A branch `docs/preview-2-validation` parte do [#40](https://github.com/Zybyte0retr0/VibeSaaS/pull/40) (`39263e0`). Em 12/12/2026, a [pilha #19 a #40](docs/PR_INTEGRATION_PLAN.md) tinha CI verde. Apenas documentos mudaram entre o #38 e o #40. O Cloud disponível é Linux x86_64. A instalação e todos os cenários interativos abaixo continuam pendentes.
 
 O [pré-lançamento privado](https://github.com/Zybyte0retr0/VibeSaaS/releases/tag/v0.1.0-preview.2) saiu do PR #38, commit `00e7962`, após a [execução 48943922284](https://github.com/Zybyte0retr0/VibeSaaS/actions/runs/48943922284). O Actions gerou EXE, DEB, AppImage e `SHA256SUMS.txt`. É uma versão de teste sem assinatura. O SmartScreen vai alertar. A instalação nativa ainda precisa de teste.
 

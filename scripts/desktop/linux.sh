@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
-name=TalkByte-0.1.0-preview.2
+name=TalkByte-0.1.0-preview.3
 mkdir -p deb/{DEBIAN,opt,usr/share/applications,usr/share/icons/hicolor/512x512/apps}
 mv bundle/talkbyte bundle/TalkByte
 cat >deb/DEBIAN/control <<'CONTROL'
 Package: talkbyte-preview
-Version: 0.1.0~preview.2
+Version: 0.1.0~preview.3
 Architecture: amd64
 Maintainer: TalkByte <maintainer@example.invalid>
 Depends: libgtk-3-0, libnss3, libxss1, libxtst6, libgbm1, libasound2 | libasound2t64, libnotify4, libx11-xcb1

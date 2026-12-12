@@ -2,7 +2,7 @@
 
 ## 2026-12-12 · Preview 2 publicada para testes
 
-O último PR é o [#40](https://github.com/Zybyte0retr0/VibeSaaS/pull/40) (`docs/preview-2-install`). O próximo passo é testar a instalação nativa no Windows seguindo o [guia do Preview 2](README.md#como-instalar-o-preview-2).
+Na publicação do guia, o PR era o [#40](https://github.com/Zybyte0retr0/VibeSaaS/pull/40) (`docs/preview-2-install`). O próximo passo é testar a instalação nativa no Windows seguindo o [guia do Preview 2](README.md#como-instalar-o-preview-2).
 
 O [pré-lançamento privado](https://github.com/Zybyte0retr0/VibeSaaS/releases/tag/v0.1.0-preview.2) saiu do PR #38, commit `00e7962`, após a [execução 48943922284](https://github.com/Zybyte0retr0/VibeSaaS/actions/runs/48943922284). O Actions gerou EXE, DEB, AppImage e `SHA256SUMS.txt`. É uma versão de teste sem assinatura. O SmartScreen vai alertar. A instalação nativa ainda precisa de teste.
 
@@ -14,7 +14,7 @@ No Desktop, instale primeiro no Windows como usuário comum sem Node pré-instal
 
 Use o commit da tag como referência e consulte `gh run view 48943922284`. Em checkout limpo, execute `npm ci --ignore-scripts` e `npm run build` com Node 24. Siga a matriz de `.github/workflows/desktop.yml` para verificar o SHA-256 do Electron x64 e extraí-lo em `bundle` (Expand-Archive no Windows, unzip no Linux). Execute `node scripts/desktop/stage.mjs`. No Windows, renomeie `bundle/electron.exe` para `TalkByte.exe` e execute `makensis scripts/desktop/windows.nsi`. No Linux, rode `mv bundle/electron bundle/talkbyte && bash scripts/desktop/linux.sh`. Os instaladores saem em `packages`. Trabalhe fora de qualquer checkout com dados privados e não adicione arquivos gerados ao Git.
 
-A automação está limitada à branch do PR #38 e a criação do rascunho está vinculada a esse PR. Para outra versão, adapte a condição e os identificadores de versão antes de rodar. Não reexecute a criação do rascunho da tag já publicada.
+Na Preview 2, a automação estava limitada à branch do PR #38 e a criação do rascunho está vinculada a esse PR. Para outra versão, adapte a condição e os identificadores de versão antes de rodar. Não reexecute a criação do rascunho da tag já publicada.
 
 ## Instaladores · Preview 2
 
@@ -87,4 +87,4 @@ O pacote de fontes não instala ferramentas globais. npm inclui `npm audit`. Con
 
 Conclua com regressão reproduzível, validação dos casos negativos, resultados e limitações em PROJECT_STATE e HANDOFF. Atualize contratos, riscos e a fila pertinente. Preserve a base dos PRs. Só publique após os controles de segurança.
 
-Para gerar os artefatos, abra ou atualize o PR de `desktop/preview-installers` e acompanhe `gh pr checks`. Para nova tentativa do mesmo commit use `gh run rerun ID`. Confira os jobs Windows e Ubuntu, os três artefatos e o procedimento no HANDOFF. A geração não publica uma release.
+Para cada entrega, inclusive documental, siga a [regra permanente de prévias](AGENTS.md). O procedimento do #38 acima é histórico. A Preview 3 usa a branch `desktop/preview-3`. Não repita a criação de uma versão existente.
