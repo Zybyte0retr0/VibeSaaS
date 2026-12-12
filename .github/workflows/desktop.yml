@@ -49,6 +49,8 @@ jobs:
         shell: pwsh
         run: |
           Rename-Item bundle/electron.exe TalkByte.exe
+          node scripts/desktop/uninstall-list.mjs
+          if ($LASTEXITCODE -ne 0) { throw "Invalid package inventory" }
           $nsis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
           if (!(Test-Path $nsis)) { choco install nsis -y --no-progress }
           & $nsis scripts/desktop/windows.nsi
@@ -112,7 +114,7 @@ jobs:
         run: |
           set -euo pipefail
           gh release create v0.1.0-preview.5 --target "$TARGET" --draft --prerelease --latest=false \
-            --title 'TalkByte 0.1.0 Preview 5 (rolagem e leitura)' --notes 'Aguardando verificação. Não publicar automaticamente.' \
+            --title 'TalkByte 0.1.0 Preview 5 (inicialização e chat)' --notes 'Aguardando verificação. Não publicar automaticamente.' \
             TalkByte-0.1.0-preview.5-{win-x64.exe,linux-amd64.deb,linux-x86_64.AppImage} SHA256SUMS.txt
           mkdir verified
           for f in TalkByte-0.1.0-preview.5-{win-x64.exe,linux-amd64.deb,linux-x86_64.AppImage} SHA256SUMS.txt; do

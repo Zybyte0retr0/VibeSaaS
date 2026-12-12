@@ -342,7 +342,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           page: /^[1-9]\d{0,3}$/.test(url.searchParams.get('page') ?? '') ? Number(url.searchParams.get('page')) : 1
         };
         const showFeed = async (status = '', responseStatus = 200) =>
-          html(res, feedPage(await listFeed(db, viewer.id, filter), filter, status), responseStatus);
+          html(res, feedPage(await listFeed(db, viewer.id, filter), filter, status, Boolean(desktopKey)), responseStatus);
 
         if (method === 'GET' && path === '/feed/favorites.json') {
           const after = (url.searchParams.get('after') ?? '').replaceAll('\0', '').slice(0, 2048);
@@ -539,6 +539,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           return;
         }
         if (method === 'POST' && path === '/devices/pair') {
+          if (desktopKey) throw new HttpError(403, 'Gere o código no servidor web do Bridge.');
           const code = await newPairing(db, workspaceId, accountId);
           if (!code) throw new HttpError(404, 'Workspace indisponível.');
           return await renderDevices(code);

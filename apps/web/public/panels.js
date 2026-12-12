@@ -1,8 +1,11 @@
-for (const form of document.querySelectorAll('form[data-confirm]')) {
-  form.addEventListener('submit', event => {
-    if (!window.confirm(form.dataset.confirm)) event.preventDefault();
-  });
-}
+// Imported Feed sections are replaced in-place, so confirmation must be delegated.
+document.addEventListener('submit', event => {
+  const reason = event.target.dataset.confirm;
+  if (reason && !window.confirm(reason)) event.preventDefault();
+}, true);
+
+const address = document.querySelector('[data-bridge-origin]');
+if (address && !document.querySelector('.pair-panel .warning')) address.textContent = location.origin;
 
 function watchPairing(panel) {
   const input = panel.querySelector('input');
@@ -16,6 +19,7 @@ function watchPairing(panel) {
   let closed = false;
   let timeout;
   generate.disabled = true;
+  panel.scrollIntoView({ block: 'nearest' });
   copy.onclick = async () => {
     try {
       await navigator.clipboard.writeText(input.value);
@@ -34,6 +38,7 @@ function watchPairing(panel) {
     input.value = '';
     feedback.textContent = clock.textContent = '';
     state.textContent = label;
+    clock.remove();
     generate.disabled = false;
     generate.textContent = 'Gerar novo código';
   }
@@ -78,11 +83,24 @@ const pairing = document.querySelector('[data-pair]');
 if (pairing) watchPairing(pairing);
 
 const feed = document.querySelector('.feed');
+feed?.addEventListener('click', async event => {
+  const copy = event.target.closest('[data-copy-url]');
+  if (!copy) return;
+  const url = copy.closest('article').querySelector('input[name=url]').value;
+  const feedback = copy.nextElementSibling;
+  try {
+    await navigator.clipboard.writeText(url);
+    feedback.textContent = 'Link copiado';
+  } catch {
+    feedback.textContent = url;
+  }
+});
 feed?.addEventListener('submit', async event => {
   const form = event.target;
   if (!form.matches('.publish form, .post form')) return;
   event.preventDefault();
   const feedback = feed.querySelector('[data-feedback]');
+  feedback.textContent = '';
   const button = event.submitter ?? form.querySelector('button');
   const fields = new FormData(form, button);
   const favorite = button.name === 'favorite';
@@ -116,6 +134,7 @@ feed?.addEventListener('submit', async event => {
     } else {
       feedback.textContent = result.textContent + ' Corrija o XML e tente novamente.';
       button.textContent = 'Tentar novamente';
+      feedback.scrollIntoView({ block: 'nearest' });
     }
   } catch {
     button.textContent = 'Tentar novamente';

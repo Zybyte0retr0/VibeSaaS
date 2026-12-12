@@ -283,3 +283,27 @@ button, svg { flex-shrink: 0; }
   .post { gap: .65rem; }
   .post time { margin-left: 0; display: block; }
 }
+
+/* Developer conversations */
+.options [hidden] { display: none; }
+.options .channel-search { margin: .15rem 0 .4rem; font-size: .88rem; background: #101013; border: 1px solid #51515b; }
+.options .channel-group { padding: .18rem 0; border: 0; }
+.channel-group summary { font-size: .82rem; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.channel-group summary::before { content: '›'; }
+.channel-group[open] summary::before { content: '⌄'; }
+.channel-group summary small { margin-left: auto; }
+.snippet { display: block; margin: .5rem 0; border-radius: .6rem; background: var(--black); border: 1px solid var(--border); }
+.language { display: flex; justify-content: space-between; align-items: center; padding: .25rem .5rem .25rem .85rem; font-size: .8rem; color: var(--muted); background: var(--carbon); border-radius: .6rem .6rem 0 0; }
+.copy-code { padding: .35rem .65rem; color: var(--white); background: var(--graphite); font-weight: 550; }
+.copy-code:hover { background: #494951; }
+.snippet code { display: block; padding: .85rem; tab-size: 4; font: .9rem/1.6 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.feed-info { color: var(--muted); margin: 0 0 1.4rem; font-size: .9rem; }
+.post [data-copy-url] { display: block; text-align: left; color: #ff9298; }
+.post [data-copy-url]:hover { text-decoration: underline; }
+.pair-steps { padding: 0 0 0 1.5rem; margin-bottom: 0; color: #d9d9df; }
+.pair-steps li { display: list-item; border: 0; margin: .8rem 0; padding: 0; }
+.pair-steps li::marker { color: var(--yellow); font-weight: 700; }
+.pair-steps code { display: block; padding: .65rem; margin: .35rem 0; border-radius: .4rem; background: var(--black); font-size: .87rem; }
+[data-filter-info] { color: var(--yellow); }
+[data-pair] time { color: var(--yellow); font-variant-numeric: tabular-nums; }
+button:disabled { cursor: default; background: var(--graphite); color: var(--muted); }

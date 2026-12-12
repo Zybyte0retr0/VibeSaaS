@@ -1,3 +1,4 @@
+import { reserveProfile } from './profile-lock.ts';
 import { orderedMigrations, prepareMigration } from './migration-plan.ts';
 import { interruptAgentJobs } from './agent-sessions.ts';
 import { PGlite } from '@electric-sql/pglite';
@@ -30,13 +31,25 @@ export async function migrate(db: Database) {
 }
 
 export async function openDatabase(path = 'memory://'): Promise<Database> {
-  const db = new PGlite(path);
+  const release = await reserveProfile(path);
+  let db: PGlite | undefined;
   try {
+    db = new PGlite(path);
     await migrate(db);
     await interruptAgentJobs(db);
-    return db;
+    if (!release) return db;
+    const client = db;
+    let closing: Promise<void> | undefined;
+    return {
+      query: client.query.bind(client),
+      exec: client.exec.bind(client),
+      transaction: client.transaction.bind(client),
+      // Fail closed if closing the database fails. The OS releases the name on exit.
+      close: () => closing ??= client.close().then(release)
+    };
   } catch (error) {
-    await db.close();
+    await db?.close();
+    await release?.();
     throw error;
   }
 }
