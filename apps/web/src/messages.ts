@@ -1,15 +1,12 @@
 import { hashToken } from './auth.ts';
 import { accessLockError, denyConflict, lockSession } from './access-lock.ts';
-import type { Database } from './database.ts';
+import type { Database, Queryable } from './database.ts';
 
 export async function sendChannelMessage(db: Database, workspace: string, account: string, token: string, channel: string, body: string) {
   const tokenHash = hashToken(token);
   return db.transaction(async tx => {
     if (!await lockSession(tx, account, tokenHash)) return false;
-    // Membership revocation and this message write must serialize, as in thread replies:
-    // a removal either commits first and the write is rejected, or waits for the write to commit.
-    await tx.query('SELECT account_id FROM membership WHERE workspace_id = $1 AND account_id = $2 FOR SHARE',
-      [workspace, account]).catch(accessLockError);
+    await lockMembership(tx, workspace, account);
     // Allocate IDs only after earlier writers in this channel commit or roll back.
     const { rows: [allowed] } = await tx.query(`
       SELECT channel.id FROM channel
@@ -27,4 +24,26 @@ export async function sendChannelMessage(db: Database, workspace: string, accoun
     );
     return Boolean(result.affectedRows);
   }).catch(denyConflict(false));
+}
+
+function lockMembership(tx: Queryable, workspace: string, account: string) {
+  return tx.query('SELECT account_id FROM membership WHERE workspace_id = $1 AND account_id = $2 FOR SHARE',
+    [workspace, account]).catch(accessLockError);
+}
+
+export async function createChannel(db: Database, workspace: string, account: string, token: string, name: string) {
+  const tokenHash = hashToken(token);
+  return db.transaction(async tx => {
+    if (!await lockSession(tx, account, tokenHash)) return;
+    await lockMembership(tx, workspace, account);
+    const { rows: [channel] } = await tx.query<{ id: string }>(`
+      INSERT INTO channel (workspace_id, name)
+      SELECT access.workspace_id, $2 FROM workspace_access access
+      JOIN session ON session.account_id = access.account_id
+      WHERE access.workspace_id = $1 AND access.account_id = $3 AND access.role IN ('owner', 'administrator')
+        AND session.token_hash = $4 AND session.expires_at > clock_timestamp()
+      RETURNING id
+    `, [workspace, name, account, tokenHash]);
+    return channel?.id;
+  }).catch(denyConflict(undefined));
 }

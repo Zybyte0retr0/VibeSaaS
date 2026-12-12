@@ -7,7 +7,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { test, type TestContext } from 'node:test';
 import { hashToken } from '../apps/web/src/auth.ts';
 import { orderedMigrations, prepareMigration } from '../apps/web/src/migration-plan.ts';
-import { sendChannelMessage } from '../apps/web/src/messages.ts';
+import { createChannel, sendChannelMessage } from '../apps/web/src/messages.ts';
 import { createProject, createProjectTask, updateProjectTask } from '../apps/web/src/projects.ts';
 import { sendChannelReply } from '../apps/web/src/threads.ts';
 import { PsqlConnection } from './postgres-psql.ts';
@@ -24,6 +24,7 @@ type Fixture = Awaited<ReturnType<typeof seed>>;
 type Write = {
   name: string;
   revocations: string[];
+  role?: 'administrator';
   effect: (db: PsqlConnection, f: Fixture) => Promise<string>;
   prepare: (db: PsqlConnection, f: Fixture) => Promise<(writer: PsqlConnection) => Promise<boolean>>;
 };
@@ -39,6 +40,10 @@ const revocations: Record<string, Revocation> = {
   },
   demote: {
     sql: "UPDATE membership SET role = 'guest' WHERE workspace_id = $1 AND account_id = $2",
+    params: f => [f.workspace, f.member]
+  },
+  downgrade: {
+    sql: "UPDATE membership SET role = 'member' WHERE workspace_id = $1 AND account_id = $2",
     params: f => [f.workspace, f.member]
   },
   logout: { sql: 'DELETE FROM session WHERE token_hash = $1', params: f => [hashToken(f.token)] }
@@ -68,6 +73,16 @@ const directCount = (db: PsqlConnection, f: Fixture) => count(db, `
   ON c.id=m.conversation_id WHERE c.workspace_id=$1`, [f.workspace]);
 
 const writes: Write[] = [
+  {
+    name: 'criação de canal',
+    role: 'administrator',
+    revocations: ['remove', 'downgrade', 'logout'],
+    effect: (db, f) => count(db, 'SELECT count(*)::text AS total FROM channel WHERE workspace_id=$1', [f.workspace]),
+    prepare: async (_, f) => {
+      const name = randomUUID();
+      return async writer => Boolean(await createChannel(writer, f.workspace, f.member, f.token, name));
+    }
+  },
   {
     name: 'abertura de conversa',
     revocations: ['logout', 'remove', 'demote'],
@@ -159,9 +174,9 @@ async function seed(db: PsqlConnection) {
   return { ...first, direct: pair.id, ownerToken, owner, member, guest, outsider, token, guestToken, second };
 }
 
-async function grant(db: PsqlConnection, f: Fixture) {
-  await db.query(`INSERT INTO membership (workspace_id, account_id, role) VALUES ($1, $2, 'member')
-    ON CONFLICT (workspace_id, account_id) DO UPDATE SET role = 'member'`, [f.workspace, f.member]);
+async function grant(db: PsqlConnection, f: Fixture, role: 'member' | 'administrator' = 'member') {
+  await db.query(`INSERT INTO membership (workspace_id, account_id, role) VALUES ($1, $2, $3)
+    ON CONFLICT (workspace_id, account_id) DO UPDATE SET role = EXCLUDED.role`, [f.workspace, f.member, role]);
   await db.query(`INSERT INTO session (token_hash, account_id) VALUES ($1, $2)
     ON CONFLICT (token_hash) DO NOTHING`, [hashToken(f.token), f.member]);
 }
@@ -207,7 +222,7 @@ test(`PostgreSQL: revogação antes da escrita rejeita a gravação pendente em 
     else await writer.query('SET SESSION CHARACTERISTICS AS TRANSACTION ISOLATION LEVEL READ COMMITTED');
     for (const write of writes) for (const kind of write.revocations) {
       const revocation = revocations[kind];
-      await grant(setup, f);
+      await grant(setup, f, write.role);
       const before = await write.effect(setup, f);
       const run = await write.prepare(setup, f);
       await revoker.query('BEGIN');
@@ -231,7 +246,7 @@ test('PostgreSQL: escrita antes da revogação conclui e a revogação espera o 
   await withConnections(async ({ setup, writer, revoker, observer, f }) => {
     for (const write of writes) for (const kind of write.revocations) {
       const revocation = revocations[kind];
-      await grant(setup, f);
+      await grant(setup, f, write.role);
       const before = await write.effect(setup, f);
       const run = await write.prepare(setup, f);
       let release!: () => void;
@@ -272,6 +287,8 @@ test('PostgreSQL: isolamento entre workspaces, convidados e membros removidos', 
     await grant(setup, f);
     const other = f.second;
     const denied: [string, () => Promise<unknown>][] = [
+      ['canal com sessão alheia', () => createChannel(writer, f.workspace, f.owner, f.token, 'blocked')],
+      ['canal em outro workspace', () => createChannel(writer, other.workspace, f.owner, f.ownerToken, 'blocked')],
       ['conversa com sessão alheia', () => startDirect(writer, f.workspace, f.member, f.ownerToken, f.owner)],
       ['envio com sessão alheia', () => sendDirect(writer, f.workspace, f.member, f.ownerToken, f.direct, 'x')],
       ['envio em outro workspace', () => sendDirect(writer, other.workspace, f.member, f.token, f.direct, 'x')],

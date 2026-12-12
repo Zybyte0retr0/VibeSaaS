@@ -1,6 +1,6 @@
 import { sendDirect, startDirect } from '../apps/web/src/direct.ts';
 import { getViewer } from '../apps/web/src/auth.ts';
-import { sendChannelMessage } from '../apps/web/src/messages.ts';
+import { createChannel, sendChannelMessage } from '../apps/web/src/messages.ts';
 import { localModel } from './ollama-fixture.ts';
 import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
@@ -88,6 +88,8 @@ test('cadastro, canais, mensagens, isolamento, autenticação e revogação', as
     assert.equal(await sendChannelMessage(db, workspace, viewer.id, other.split('=')[1], channel, 'foreign'), false);
     assert.equal((await app.post('/logout', {}, ana)).status, 303);
     assert.equal(await sendChannelMessage(db, workspace, viewer.id, token, channel, 'stale'), false);
+    assert.equal(await createChannel(db, workspace, viewer.id, token, 'stale'), undefined);
+    assert.deepEqual((await db.query("SELECT id FROM channel WHERE name='stale'")).rows, []);
     assert.deepEqual((await db.query('SELECT body FROM message WHERE channel_id=$1', [channel])).rows, [{ body: message.body }]);
     assert.equal((await app.get('/', ana)).headers.get('location'), '/login');
     assert.equal((await app.post('/login', { ...account, password: 'incorrecta' })).status, 401);

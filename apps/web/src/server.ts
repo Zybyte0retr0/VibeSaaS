@@ -8,7 +8,7 @@ import { readFile } from 'node:fs/promises';
 import { listDirect, readDirect, sendDirect, startDirect, streamDirect } from './direct.ts';
 import { directPage, threadPage } from './views.ts';
 import { readChannelThread, sendChannelReply, streamChannelThread } from './threads.ts';
-import { sendChannelMessage } from './messages.ts';
+import { createChannel, sendChannelMessage } from './messages.ts';
 import { createSession, getViewer, hashPassword, hashToken, verifyPassword, permits, roles, type InviteRole } from './auth.ts';
 import type { Database } from './database.ts';
 import { AgentSessions, streamAgentSession, validLocalModel } from './agent-sessions.ts';
@@ -648,14 +648,9 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
           return await renderWorkspace(null, 'Use até 40 letras, números ou hífens.', 400);
         }
         try {
-          const { rows: [channel] } = await db.query<Channel>(
-            `INSERT INTO channel (workspace_id, name)
-              SELECT workspace_id, $2 FROM workspace_access
-              WHERE workspace_id = $1 AND account_id = $3 AND role IN ('owner', 'administrator')
-              RETURNING id`, [workspaceId, name, accountId]
-          );
+          const channel = await createChannel(db, workspaceId, accountId, token, name);
           if (!channel) throw new HttpError(404, 'Workspace indisponível.');
-          return redirect(res, `/?channel=${channel.id}${workspaceQuery}`);
+          return redirect(res, `/?channel=${channel}${workspaceQuery}`);
         } catch (error) {
           if (!isUniqueViolation(error)) throw error;
           return await renderWorkspace(null, 'Já existe um canal com esse nome.', 409);

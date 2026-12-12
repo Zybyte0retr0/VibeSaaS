@@ -1,5 +1,9 @@
 # Alterações
 
+## Em revisão — Criação de canais sob revogação
+
+- A criação de canais trava sessão e associação antes de confirmar o papel de proprietário ou administrador na inserção.
+
 ## Em revisão — Autorização em conversas diretas
 
 - Abertura e envio de mensagens diretas validam a sessão do autor, travam associações por ordem de conta e conferem validade na escrita. O envio trava também a conversa.

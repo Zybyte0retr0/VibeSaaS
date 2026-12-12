@@ -18,6 +18,8 @@ Mensagens de canal e respostas travam a sessão do autor antes da associação e
 
 Abertura e envio de mensagens diretas validam a sessão do autor, travam associações por ordem de conta e conferem validade na escrita. O envio trava também a conversa.
 
+A criação de canais trava sessão e associação antes de confirmar o papel de proprietário ou administrador na inserção.
+
 ## Instalar e verificar
 
 Com Git e Node.js 24 instalados, execute na raiz do clone ou da pasta extraída, um comando por vez.

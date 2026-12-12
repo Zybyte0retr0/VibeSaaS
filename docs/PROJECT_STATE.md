@@ -155,3 +155,9 @@ Lint, análise de tipos, build e 47 testes padrão aprovados. Os nove testes de 
 `critical-02/direct-session`. Abertura e envio de mensagens diretas validam a sessão do autor, travam associações por ordem de conta e conferem validade na escrita. O envio trava também a conversa.
 
 Sobre #29. Dez testes PostgreSQL 17.6 passaram, incluindo a disputa entre abertura, envio, logout e mudança de papel nos dois níveis de isolamento, o envio a destinatário removido e o vencimento enquanto a conversa estava travada. O ensaio HTTP pelo pool confirmou isolamento, paginação e encerramento do SSE após revogação.
+
+### Criação de canais sob revogação
+
+`critical-02/channel-admin`. A criação de canais trava sessão e associação antes de confirmar o papel de proprietário ou administrador na inserção.
+
+Sobre #30. Em PostgreSQL 17.6, remoção, rebaixamento de administrador para membro e logout impediram a escrita quando confirmados primeiro em READ COMMITTED e REPEATABLE READ. Na ordem inversa, a revogação aguardou e a tentativa posterior foi negada. O fluxo HTTP com o pool local manteve criação, rejeição a duplicatas e bloqueio da sessão encerrada.
