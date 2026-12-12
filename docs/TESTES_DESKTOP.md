@@ -1,4 +1,4 @@
-# Preview 6 · Reinício offline e rolagem
+# Preview 7 · Reinício offline e rolagem
 
 ## Ambiente isolado no Linux
 
@@ -8,12 +8,16 @@ Para validar a janela do Electron, use um DEB x64 do mesmo commit, já conferido
 
 ```bash
 destino="$(mktemp -d)"
-dpkg-deb -x TalkByte-0.1.0-preview.6-linux-amd64.deb "$destino"
+dpkg-deb -x TalkByte-0.1.0-preview.7-linux-amd64.deb "$destino"
 unshare -Urn bash -ec 'ip link set lo up; exec unshare --user --map-user="$1" --map-group="$2" node tests/desktop-offline.mjs "$3"' \
   teste "$(id -u)" "$(id -g)" "$destino/opt/talkbyte-preview/TalkByte"
 ```
 
-O teste exige apenas loopback, ocupa a porta 3000 no namespace e usa pipes privados para controlar o Electron sem janela visível. Cria uma conta em um perfil descartável, envia uma mensagem, confirma a conexão SSE, fecha a janela normalmente e aguarda a saída. Reabre o mesmo perfil, entra na conta e exige uma única cópia da mensagem. A execução sobre o pacote local preparado com o runtime Linux passou. Não comprova instalação gráfica ou comportamento no Windows.
+O teste atrasa a primeira folha de estilo e aciona o cadastro enquanto o login ainda está carregando. Ele exige apenas loopback, ocupa a porta 3000 no namespace e usa pipes privados para controlar o Electron sem janela visível. Cria uma conta em um perfil descartável, envia uma mensagem, confirma a conexão SSE, fecha a janela normalmente e aguarda a saída. Reabre o mesmo perfil, entra na conta e exige uma única cópia da mensagem. A execução sobre o pacote local preparado com o runtime Linux passou. Não comprova instalação gráfica ou comportamento no Windows.
+
+### Falha reproduzida no pacote anterior
+
+Com a Preview 6 extraída, a navegação para o cadastro iniciava antes de a promessa de abertura resolver. O Electron emitia `ERR_ABORTED` antes de `will-navigate` e o aplicativo acionava a recuperação de tela sem necessidade. O teste com CSS atrasado falhou na Preview 6. Na Preview 7, o processo principal observa o início da navegação do quadro principal e aguarda a conclusão da página substituta apenas se a origem é local. O prazo original de 15 segundos e os bloqueios de requisições externas continuam ativos. Outros erros de carregamento seguem para recuperação.
 
 ## Feed e navegação
 

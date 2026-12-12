@@ -53,13 +53,18 @@ async function run(executable, home, reopen) {
   }
   async function session() {
     const page = await until(async () => (await call('Target.getTargets')).targetInfos
-      .find(target => target.type === 'page' && target.url.startsWith('http://127.0.0.1:')));
-    assert.notEqual(new URL(page.url).port, '3000');
+      .find(target => target.type === 'page' && target.url.startsWith('data:text/html')));
     ({ sessionId } = await call('Target.attachToTarget', { targetId: page.targetId, flatten: true }));
+    // Hold the first stylesheet so Register replaces the login page before load.
+    if (!reopen) await call('Fetch.enable', { patterns: [{ urlPattern: '*/style.css' }] });
     await until(() => evaluate(`!!document.querySelector('form[action="/login"]')`));
+    assert.equal(await evaluate('location.hostname'), '127.0.0.1');
+    assert.notEqual(await evaluate('location.port'), '3000');
     if (!reopen) {
+      assert.notEqual(await evaluate('document.readyState'), 'complete');
       await evaluate(`document.querySelector('a[href="/register"]').click()`);
       await until(() => evaluate('!!document.querySelector("[name=name]")'));
+      await call('Fetch.disable');
     }
     await evaluate(`{
       const form = document.querySelector('form');

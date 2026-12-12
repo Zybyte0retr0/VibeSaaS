@@ -2,7 +2,7 @@
 
 ## 2026-12-12 · Estado dos instaladores
 
-A Preview 4 é a última publicada. A Preview 5 está em rascunho com [hashes conferidos](https://github.com/Zybyte0retr0/VibeSaaS/pull/45#issuecomment-7660992589). A Preview 6 também deve permanecer em rascunho. Consulte o [PR #46](https://github.com/Zybyte0retr0/VibeSaaS/pull/46) para os resultados do empacotamento e o [PR #47](https://github.com/Zybyte0retr0/VibeSaaS/pull/47) para recuperação.
+A Preview 4 é a última publicada. A Preview 5 está em rascunho com [hashes conferidos](https://github.com/Zybyte0retr0/VibeSaaS/pull/45#issuecomment-7660992589). A Preview 6 falhou ao abrir o cadastro durante o carregamento e deve permanecer em rascunho. A Preview 7 corrige a corrida e também exige autorização do dono para publicação. Consulte o [PR #46](https://github.com/Zybyte0retr0/VibeSaaS/pull/46) para os resultados do empacotamento e o [PR #47](https://github.com/Zybyte0retr0/VibeSaaS/pull/47) para recuperação.
 
 O Electron Linux passou na reabertura sem internet e com a porta ocupada. O Chromium 156 passou no ensaio ampliado, incluindo a correção da altura do Feed e a seleção inequívoca do botão de revogação. [Evidências e limites](TESTES_DESKTOP.md). Falta validar os instaladores nativos.
 

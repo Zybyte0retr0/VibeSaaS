@@ -1,8 +1,12 @@
 # Alterações
 
-## 0.1.0-preview.6 · Rascunho
+## 0.1.0-preview.7 · Rascunho
 
-Aguardando autorização explícita para publicação. [Testes do desktop](docs/TESTES_DESKTOP.md).
+O cadastro pode abrir enquanto a tela de login ainda carrega. A janela aguarda a nova página local dentro do mesmo prazo. O [teste offline](docs/TESTES_DESKTOP.md) atrasa o CSS, abre a conta e verifica a mensagem após reiniciar.
+
+## 0.1.0-preview.6 · Rascunho bloqueado
+
+Preservado para comparação. Não distribuir devido à falha de abertura corrigida na prévia seguinte. [Testes do desktop](docs/TESTES_DESKTOP.md).
 
 - **Inicialização e dados.** A janela passa a mostrar o progresso da abertura. O banco roda em uma thread separada, com limite de espera na inicialização. Uma reserva por diretório protege o perfil contra uma segunda abertura por processos compatíveis.
 - **Conversas.** Busca de canais pelo teclado, agrupamento por prefixo e blocos de código com botão de cópia. Menções dentro de código deixam de receber destaque.

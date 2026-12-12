@@ -91,7 +91,28 @@ async function start() {
     done({ requestHeaders: { ...details.requestHeaders, 'X-TalkByte-Desktop': connection.key } });
   });
   window.setTitle('Carregando a interface · ' + title);
-  await bounded(window.loadURL(connection.origin + '/'), 15000, 'screen');
+  // An early click on Register can replace the login page before loadURL settles.
+  // Only a permitted local navigation can take over the original startup deadline.
+  const initial = connection.origin + '/';
+  let localNavigation = false;
+  const onNavigation = (_event, url, _inPlace, mainFrame) => {
+    if (mainFrame) localNavigation = local(url) && url !== initial;
+  };
+  contents.on('did-start-navigation', onNavigation);
+  const loaded = new Promise(resolve => {
+    contents.once('did-finish-load', () => {
+      if (local(contents.getURL())) resolve();
+    });
+  });
+  const opening = window.loadURL(initial).catch(error => {
+    if (error.code !== 'ERR_ABORTED' || !localNavigation) throw error;
+    return loaded;
+  });
+  try {
+    await bounded(opening, 15000, 'screen');
+  } finally {
+    if (!contents.isDestroyed()) contents.off('did-start-navigation', onNavigation);
+  }
 }
 
 if (!app.requestSingleInstanceLock()) {

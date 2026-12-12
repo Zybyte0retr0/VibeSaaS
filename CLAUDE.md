@@ -1,8 +1,8 @@
 # >_TalkByte · Manual do Claude Code Desktop
 
-## Retomada em 12/12/2026 · Preview 6
+## Retomada em 12/12/2026 · Preview 7
 
-Leia o [próximo passo](HANDOFF.md#5-próximo-passo-exato). O [PR #46](https://github.com/Zybyte0retr0/VibeSaaS/pull/46) reúne as alterações do desktop. As referências do [backup #47](https://github.com/Zybyte0retr0/VibeSaaS/pull/47) são apenas para recuperação. A Preview 4 é a última publicada. Mantenha as Previews 5 e 6 em rascunho até o sim explícito do dono neste chat para cada SHA validado, conforme [AGENTS.md](AGENTS.md).
+Leia o [próximo passo](HANDOFF.md#5-próximo-passo-exato). O [PR #46](https://github.com/Zybyte0retr0/VibeSaaS/pull/46) reúne as alterações do desktop. As referências do [backup #47](https://github.com/Zybyte0retr0/VibeSaaS/pull/47) são apenas para recuperação. A Preview 4 é a última publicada. Use a Preview 7 para testes, pois a 6 falhou ao abrir o cadastro. Mantenha as Previews 5, 6 e 7 em rascunho até o sim explícito do dono neste chat para cada SHA validado, conforme [AGENTS.md](AGENTS.md).
 
 Repita os [testes do desktop](docs/TESTES_DESKTOP.md). Valide instalação e remoção em Windows x64 com perfil de teste. B a G seguem pausadas.
 

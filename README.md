@@ -6,7 +6,7 @@ Na página Feed, cadastre e categorize fontes, selecione uma fonte ao importar u
 
 ## Como instalar a Preview 4
 
-Última prévia publicada. As Previews 5 e 6 ficam reservadas para revisão privada. Use os arquivos e o manifesto da mesma versão.
+Última prévia publicada. As Previews 5 a 7 ficam reservadas para revisão privada. Use os arquivos e o manifesto da mesma versão.
 
 A [Preview 4](CHANGELOG.md#010-preview4--2026-12-12) mantém o campo de envio visível em janelas pequenas, recupera rascunhos ao trocar de canal na mesma aba e permite favoritar no Feed sem recarregar a página.
 

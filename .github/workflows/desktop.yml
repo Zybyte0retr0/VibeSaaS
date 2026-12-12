@@ -98,7 +98,7 @@ jobs:
         working-directory: packages
         run: |
           set -euo pipefail
-          files=(TalkByte-0.1.0-preview.6-{win-x64.exe,linux-amd64.deb,linux-x86_64.AppImage})
+          files=(TalkByte-0.1.0-preview.7-{win-x64.exe,linux-amd64.deb,linux-x86_64.AppImage})
           for f in "${files[@]}"; do test -s "$f" && test ! -L "$f" || exit 1; done
           file "${files[0]}" | grep -q 'PE32'
           dpkg-deb -f "${files[1]}" Package | grep -x talkbyte-preview
@@ -113,13 +113,13 @@ jobs:
           TARGET: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          gh release create v0.1.0-preview.6 --target "$TARGET" --draft --prerelease --latest=false \
-            --title 'TalkByte 0.1.0 Preview 6 (inicialização e chat)' --notes 'Aguardando verificação. Não publicar automaticamente.' \
-            TalkByte-0.1.0-preview.6-{win-x64.exe,linux-amd64.deb,linux-x86_64.AppImage} SHA256SUMS.txt
+          gh release create v0.1.0-preview.7 --target "$TARGET" --draft --prerelease --latest=false \
+            --title 'TalkByte 0.1.0 Preview 7 (inicialização e cadastro)' --notes 'Aguardando verificação. Não publicar automaticamente.' \
+            TalkByte-0.1.0-preview.7-{win-x64.exe,linux-amd64.deb,linux-x86_64.AppImage} SHA256SUMS.txt
           mkdir verified
-          for f in TalkByte-0.1.0-preview.6-{win-x64.exe,linux-amd64.deb,linux-x86_64.AppImage} SHA256SUMS.txt; do
+          for f in TalkByte-0.1.0-preview.7-{win-x64.exe,linux-amd64.deb,linux-x86_64.AppImage} SHA256SUMS.txt; do
             id=$(gh api "repos/$GH_REPO/releases" | jq -er --arg f "$f" --arg sha "$TARGET" '
-              .[] | select(.draft and .prerelease and .tag_name == "v0.1.0-preview.6" and .target_commitish == $sha)
+              .[] | select(.draft and .prerelease and .tag_name == "v0.1.0-preview.7" and .target_commitish == $sha)
               | .assets[] | select(.name == $f) | .id')
             gh api "repos/$GH_REPO/releases/assets/$id" -H 'Accept: application/octet-stream' > "verified/$f"
           done
