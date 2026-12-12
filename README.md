@@ -2,7 +2,14 @@
 
 Fundação do TalkByte para comunicação em canais. Cada cadastro cria um workspace privado com o canal geral. O proprietário pode compartilhar o workspace com convites de uso único e revogar acessos. Os canais entregam novas mensagens em tempo real. A página Dispositivos conecta um Bridge local para pareamento e heartbeat.
 
-Na página Feed, cadastre e categorize fontes, selecione uma fonte ao importar uma atualização e use busca e favoritos. O histórico registra a quantidade de novas publicações por importação.
+Na página Feed, cadastre e categorize fontes, selecione uma fonte ao importar uma atualização e use a busca e os favoritos. O histórico registra a quantidade de novas publicações por importação.
+
+## Como instalar o Preview 2
+
+Esta é uma **versão de teste**. No [pré-lançamento v0.1.0-preview.2](https://github.com/Zybyte0retr0/VibeSaaS/releases/tag/v0.1.0-preview.2), baixe o pacote para seu sistema e o arquivo `SHA256SUMS.txt` na mesma pasta. Abra o terminal nessa pasta. **Se o SHA-256 não conferir, não execute o arquivo.**
+
+- **Windows x64** — Baixe o `.exe`. No PowerShell, rode `Get-FileHash .\TalkByte-0.1.0-preview.2-win-x64.exe -Algorithm SHA256` e compare o resultado com a linha do EXE em `SHA256SUMS.txt`. Abra o instalador. Ele não tem assinatura digital. Se o SmartScreen alertar, só prossiga após confirmar a origem e o hash, escolhendo **Mais informações → Executar assim mesmo**.
+- **Linux x64** — Baixe o `.deb` para Ubuntu/Debian ou o `.AppImage` portátil. Rode `sha256sum --ignore-missing -c SHA256SUMS.txt` e confirme que o pacote escolhido aparece com `OK`. Instale com `sudo apt install ./TalkByte-0.1.0-preview.2-linux-amd64.deb` ou rode `chmod +x TalkByte-0.1.0-preview.2-linux-x86_64.AppImage` e abra o AppImage.
 
 ## Executar localmente
 
@@ -30,7 +37,7 @@ npm run start
 
 `npm test` gera o build e valida os fluxos HTTP com dados temporários. `npm run start` usa o build e serve o CSS do checkout. O endpoint `/health` verifica a conexão com o banco.
 
-Consulte [estado do projeto](docs/PROJECT_STATE.md), [roadmap](docs/ROADMAP.md) e [segurança](SECURITY.md).
+Consulte o [estado do projeto](docs/PROJECT_STATE.md), o [roadmap](docs/ROADMAP.md) e a seção de [segurança](SECURITY.md).
 
 Na tela Remote Control, o proprietário pode solicitar um diagnóstico de conexão para um dispositivo pareado e acompanhar a sessão. No Bridge, execute `node apps/bridge/bridge.mjs review-session` para revisar a operação.
 

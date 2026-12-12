@@ -8,7 +8,7 @@ O TalkByte integra comunicação empresarial, Feed privado e controle autorizado
 
 Canais, convites, mensagens diretas, Feed RSS/Atom manual, pareamento e auditoria de sessões têm testes de integração. Cadastro, logout e login passaram anteriormente no Chromium 156 em Linux.
 
-A migração 1005 e o Bridge v2 em `4341845` introduziram concessão curta de uso único. A revisão `b02d1fe` corrigiu o envio indevido quando o cancelamento chega durante a resposta de `POST /api/bridge/v1/agent/dispatch`. O Bridge consulta `state` outra vez antes de enviar. A auditoria e o SSE diferenciam envio evitado, aborto do transporte e interrupção desconhecida. O [relatório](docs/CRITICAL_ENGINEERING_REPORT.md) documenta a reprodução. O teste HTTP observou o fechamento da conexão em loopback.
+A migração 1005 e o Bridge v2 em `4341845` introduziram uma concessão curta de uso único. A revisão `b02d1fe` corrigiu o envio indevido quando o cancelamento chega durante a resposta de `POST /api/bridge/v1/agent/dispatch`. O Bridge consulta `state` outra vez antes de enviar. A auditoria e o SSE diferenciam envio evitado, aborto do transporte e interrupção desconhecida. O [relatório](docs/CRITICAL_ENGINEERING_REPORT.md) documenta a reprodução. O teste HTTP observou o fechamento da conexão em loopback.
 
 **CRITICAL-13, `ed2b086`.** O adaptador Ollama revalida o modelo depois da aprovação. O teste registrou zero envios para aliases remotos, inventários ambíguos e consultas com falha. O modelo local autorizado gerou uma chamada a `/api/chat` em transporte controlado. Cancelamento, revogação e vencimento durante a descoberta impediram o envio. Linux x64 com Node.js 24.22.3, lint, tipos, build e 41 testes aprovados.
 
@@ -18,7 +18,7 @@ A migração 1005 e o Bridge v2 em `4341845` introduziram concessão curta de us
 
 **CRITICAL-10, cursor SSE, `6b185c2`.** Após `membership FOR SHARE`, a escrita autorizada trava o canal com `FOR UPDATE` antes de reservar o ID. Dois ensaios isolados em PostgreSQL 17.6 passaram nos cinco testes, incluindo o controle negativo e a retomada sem perda nem duplicação. Lint, tipos, build e 47 testes locais passaram.
 
-CRITICAL-10 em `critical-10/channel-rollback` confirmou que rollback libera o escritor seguinte sem evento SSE revertido e que outro canal confirma independentemente. PostgreSQL 17.6 descartável passou duas vezes nos sete testes. Nenhuma mudança no runtime. [Reprodução](docs/POSTGRES_COMPATIBILITY.md).
+CRITICAL-10 em `critical-10/channel-rollback` confirmou que o rollback libera o escritor seguinte sem evento SSE revertido e que outro canal confirma independentemente. PostgreSQL 17.6 descartável passou duas vezes nos sete testes. Nenhuma mudança no runtime. [Reprodução](docs/POSTGRES_COMPATIBILITY.md).
 
 O [histórico de alterações](CHANGELOG.md) reúne as prévias v0.1.0-preview.2 a .7 dos PRs #19 a #24.
 
@@ -26,7 +26,7 @@ CRITICAL-14 verificada em `69c4624`. O único workflow (`quality.yml`) já limit
 
 **Sessão na escrita de canal** em `critical-10/channel-session`. Mensagens de canal e respostas travam a sessão do autor antes da associação e conferem a validade no INSERT após as esperas.
 
-**Autorização em conversas diretas** em `critical-02/direct-session`. Abertura e envio de mensagens diretas validam a sessão do autor, travam associações por ordem de conta e conferem validade na escrita. O envio trava também a conversa.
+**Autorização em conversas diretas** em `critical-02/direct-session`. Abertura e envio de mensagens diretas validam a sessão do autor, travam associações por ordem de conta e conferem a validade na escrita. O envio trava também a conversa.
 
 **Criação de canais sob revogação** em `critical-02/channel-admin`. A criação de canais trava sessão e associação antes de confirmar o papel de proprietário ou administrador na inserção.
 
@@ -44,7 +44,7 @@ CRITICAL-14 verificada em `69c4624`. O único workflow (`quality.yml`) já limit
 
 ## 3. Decisões de Arquitetura
 
-Atualize backend e Bridge juntos. Preserve aprovação local explícita e escopo por proprietário, workspace, sessão, dispositivo autenticado, operação e modelo. A concessão vale até cinco segundos e somente seu hash é persistido. Não repita despacho após perda de resposta. Reinício interrompe sessões ativas. Metadados de sessões finalizadas têm retenção de sete dias. Prompts e respostas são voláteis. O Bridge continua sem ferramentas nem acesso aos projetos. Preserve controles nativos dos provedores e configurações privadas. Consulte o [contrato](docs/REMOTE_PROTOCOL.md).
+Atualize backend e Bridge juntos. Preserve a aprovação local explícita e o escopo por proprietário, workspace, sessão, dispositivo autenticado, operação e modelo. A concessão vale até cinco segundos e somente seu hash é persistido. Não repita despacho após perda de resposta. Reinício interrompe sessões ativas. Metadados de sessões finalizadas têm retenção de sete dias. Prompts e respostas são voláteis. O Bridge continua sem ferramentas nem acesso aos projetos. Preserve controles nativos dos provedores e configurações privadas. Consulte o [contrato](docs/REMOTE_PROTOCOL.md).
 
 A listagem inicial não autoriza o envio. Preserve a nova leitura de `/api/tags` sem texto, a verificação final de estado e prazo e o seletor obrigatório `:local`. Mantenha a recusa de respostas ambíguas. A proteção contra troca de alias entre consulta e envio depende de um servidor local confiável que respeite esse seletor.
 
