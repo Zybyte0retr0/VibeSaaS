@@ -6,7 +6,7 @@ Selecione uma linha por execução supervisionada. Use o [inventário das 150 et
 
 | Ordem | Frente | Próxima entrega e dependências |
 | --- | --- | --- |
-| P0 | CRITICAL-13 | Validar a origem local do modelo no instante do envio. Recusar ambiguidades, aliases remotos e falhas de descoberta antes de transmitir conteúdo. Testes controlados independem do serviço real. |
+| P0 | CRITICAL-13 | Origem revalidada e restrição local testada com transporte controlado em `ed2b086`. Confirmar suporte ao seletor `:local` no dispositivo autorizado antes do ensaio real de 09. |
 | P0 | CRITICAL-09 | Após 13, medir cancelamento e revogação com Ollama autorizado. Registrar separadamente pedido, interrupção do fluxo e evidência independente do provedor. Ampliar o vínculo para agente e projeto quando houver suporte seguro. [Resultado atual](CRITICAL_ENGINEERING_REPORT.md). |
 | P0 | CRITICAL-01 | Antes de integrar, revisar diferenças dos seis checkpoints, migrações 1003/1004 e conflitos históricos de documentação #1/#17. Testar a composição sem alterar main. [Bases](PR_INTEGRATION_PLAN.md). |
 | P0 | CRITICAL-02 e 11 | Por fronteira alterada, testar IDOR, sessões e privilégios, CSRF, injeções, XSS, replay, concorrência e vazamentos. Verificar isolamento entre usuários e organizações em mensagens, dispositivos, SSE, Feed, notificações e projetos. |

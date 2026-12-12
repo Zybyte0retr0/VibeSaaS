@@ -8,11 +8,15 @@ O TalkByte integra comunicação empresarial, Feed privado e controle autorizado
 
 Canais, convites, mensagens diretas, Feed RSS/Atom manual, pareamento e auditoria de sessões têm testes de integração. Cadastro, logout e login passaram anteriormente no Chromium 156 em Linux.
 
-A migração 1005 e o Bridge v2 em `4341845` introduziram concessão curta de uso único. A revisão `b02d1fe` corrigiu o envio indevido quando o cancelamento chega durante a resposta de `POST /api/bridge/v1/agent/dispatch`. O Bridge consulta `state` outra vez antes de enviar. A auditoria e o SSE diferenciam envio evitado, aborto do transporte e interrupção desconhecida. O [relatório](docs/CRITICAL_ENGINEERING_REPORT.md) documenta a reprodução. Linux x64, Node.js 24.22.3, lint, tipos, build e 36 testes aprovados. O teste HTTP observou o fechamento da conexão em loopback.
+A migração 1005 e o Bridge v2 em `4341845` introduziram concessão curta de uso único. A revisão `b02d1fe` corrigiu o envio indevido quando o cancelamento chega durante a resposta de `POST /api/bridge/v1/agent/dispatch`. O Bridge consulta `state` outra vez antes de enviar. A auditoria e o SSE diferenciam envio evitado, aborto do transporte e interrupção desconhecida. O [relatório](docs/CRITICAL_ENGINEERING_REPORT.md) documenta a reprodução. O teste HTTP observou o fechamento da conexão em loopback.
+
+**CRITICAL-13, `ed2b086`.** O adaptador Ollama revalida o modelo depois da aprovação. O teste registrou zero envios para aliases remotos, inventários ambíguos e consultas com falha. O modelo local autorizado gerou uma chamada a `/api/chat` em transporte controlado. Cancelamento, revogação e vencimento durante a descoberta impediram o envio. Linux x64 com Node.js 24.22.3, lint, tipos, build e 41 testes aprovados.
 
 ## 3. Decisões de Arquitetura
 
 Atualize backend e Bridge juntos. Preserve aprovação local explícita e escopo por proprietário, workspace, sessão, dispositivo autenticado, operação e modelo. A concessão vale até cinco segundos e somente seu hash é persistido. Não repita despacho após perda de resposta. Reinício interrompe sessões ativas. Metadados de sessões finalizadas têm retenção de sete dias. Prompts e respostas são voláteis. Ferramentas e acesso a projetos permanecem desabilitados. Preserve controles nativos dos provedores e configurações privadas. Consulte o [contrato](docs/REMOTE_PROTOCOL.md).
+
+A listagem inicial não autoriza o envio. Preserve a nova leitura de `/api/tags` sem texto, a verificação final de estado e prazo e o seletor obrigatório `:local`. Mantenha a recusa de respostas ambíguas. A proteção contra troca de alias entre consulta e envio depende de um servidor local confiável que respeite esse seletor.
 
 ## 4. Pendências e Bugs
 
@@ -22,10 +26,10 @@ Preserve os checkpoints locais de instalação `56761d2`, threads `86f595d`, PWA
 
 ## 5. Próximo Passo Exato
 
-**CRITICAL-13, C3.** Verificar a origem local do modelo imediatamente antes de transmitir texto. Branch `v70-core`, referência de código `b02d1fe`. Confira o commit documental posterior. Modelo recomendado GPT-6.3 Astra com raciocínio High. A decisão envolve privacidade e mudanças de metadados entre descoberta e uso.
+**CRITICAL-09, ensaio real pendente.** Branch `v70-core`, referência de implementação `ed2b086`. Confira também o commit documental posterior. Modelo recomendado GPT-6.3 Astra com raciocínio High para distinguir sinais do cliente de evidência independente do provedor.
 
-Consulte `apps/bridge/adapters/ollama.mjs`, `remote-agent.mjs` e `tests/agent-adapter.test.ts`. Use respostas controladas da interface oficial. Aceite quando casos remotos, ambíguos ou indisponíveis gerarem zero chamadas a `/api/chat`, o modelo local autorizado gerar uma e o cancelamento continuar funcionando. Execute `npm ci`, lint, typecheck, build e `npm test`. A validação real depende de Ollama e de modelo autorizado já instalado.
+Depende de dispositivo autorizado, Ollama compatível com `:local` e modelo já instalado. Consulte [teste local](docs/BRIDGE_LOCAL_TESTING.md), `apps/bridge/adapters/ollama.mjs` e `remote-agent.mjs`. Execute `npm test` e `node apps/bridge/desktop.mjs validate-ollama`. Para completar o ensaio, registre tempos e estados sanitizados de conclusão, cancelamento e revogação após o primeiro trecho. Marque a parada da inferência como desconhecida se faltar evidência.
 
 **Prompt de retomada**
 
-> Na v70-core, execute somente CRITICAL-13. Revalide a origem local do modelo Ollama antes do envio. Bloqueie aliases remotos, metadados ambíguos e falhas de consulta. Teste zero envios indevidos e um envio local válido, preserve aprovação e cancelamento e atualize HANDOFF.md. Não baixe modelos.
+> Na v70-core, execute somente o ensaio real pendente da CRITICAL-09 em dispositivo autorizado com Ollama compatível e modelo local já instalado. Verifique conclusão, cancelamento e revogação. Diferencie encerramento HTTP de parada da inferência. Sem os pré-requisitos, registre o bloqueio. Não baixe modelos nem registre conteúdo privado. Atualize HANDOFF.md.

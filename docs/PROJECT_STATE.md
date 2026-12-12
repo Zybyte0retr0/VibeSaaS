@@ -92,3 +92,9 @@ git log -1 --oneline
 ```
 
 Se o clone já existir, confira origem e alterações locais antes de atualizar. Com árvore limpa, use `git switch v70-core` e `git pull --ff-only origin v70-core`. Em caso de divergência, preserve o trabalho e compare revisões antes de integrar. Siga [CLAUDE.md](../CLAUDE.md) para instalar e testar.
+
+## CRITICAL-13 · v70-core
+
+Em `ed2b086`, cada envio Ollama revalida o inventário local e exige roteamento explícito para execução local. [Contrato](REMOTE_PROTOCOL.md) e [testes de regressão](CRITICAL_ENGINEERING_REPORT.md). Sem alteração de esquema, dependências ou permissões. Atualize o Bridge instalado antes de usar a mudança.
+
+Linux x64, Node.js 24.22.3. Lint, tipos, build e 41 testes aprovados, sem omissões. Gitleaks sem achados no índice, histórico e artefatos verificados, Semgrep sem achados em quatro regras locais e npm audit sem vulnerabilidades reportadas. `node apps/bridge/desktop.mjs validate-ollama` informou indisponibilidade. O contrato da versão v0.40.22 foi consultado no código oficial. Nenhum modelo foi baixado e nenhuma inferência real foi executada.

@@ -70,7 +70,7 @@ O envelope de trabalho passou à versão 2. Atualize backend e Bridge juntos par
 
 Antes de chamar o adaptador, o Bridge confirma o estado e usa `POST dispatch` com o mesmo escopo e segredo. Um UPDATE condicional consome o hash, registra o instante de despacho e exige dispositivo vigente, sessão em execução e prazo válido. Apenas um consumidor recebe 204. O Bridge precisa receber essa confirmação dentro da validade. Reiniciar o backend interrompe sessões ativas. Se a confirmação se perder após o consumo, a execução pode ficar sem iniciar e o segredo não pode ser reaproveitado. Uma nova execução exige nova sessão e nova aprovação.
 
-Depois do 204, o Bridge consulta `state` novamente. Só inicia com `running` e prazo da concessão ainda válido. Falha de rede, JSON inválido ou perda da autorização impedem o envio. Atualize o backend e o Bridge juntos. Um cliente antigo não faz a leitura final.
+Depois do 204, o Bridge consulta `state` novamente. O adaptador confere a origem do modelo e o Bridge revalida `state` e o prazo após essa consulta. Só envia com `running` e concessão vigente. Falha de rede, JSON inválido ou perda da autorização impedem o envio. Atualize o backend e o Bridge juntos. Um cliente antigo não faz a leitura final.
 
 | Situação | Ação do Bridge | Motivo na auditoria |
 | --- | --- | --- |
@@ -80,3 +80,13 @@ Depois do 204, o Bridge consulta `state` novamente. Só inicia com `running` e p
 | Cancelamento disputou a conclusão ou faltou evidência de aborto | `cancelled_unconfirmed` | `transport_abort_unconfirmed` |
 
 Essas ações exigem o estado `cancelling` e o dispositivo autenticado da sessão. A segunda exige despacho e zero bytes de saída. A auditoria registra o que o Bridge informou. A leitura final ainda pode preceder uma revogação enquanto a resposta viaja até o Bridge ou durante a chamada ao provedor. Durante a execução, o Bridge consulta o estado a cada 250 ms após a consulta anterior e a requisição de estado tem timeout de um segundo. O agendamento, a rede e o provedor influenciam o atraso observado. Abortar o transporte não comprova que o provedor parou de processar.
+
+## Origem do modelo Ollama · CRITICAL-13
+
+A descoberta inicial serve para seleção. Em cada execução local, remota ou de diagnóstico, após aprovação, o adaptador consulta `GET /api/tags` em `127.0.0.1:11434` sem prompt, cache ou redirecionamento. A consulta tem limite de dois segundos e 64 KiB e recebe o sinal de cancelamento. Exige HTTP 200 e inventário JSON íntegro.
+
+O nome selecionado precisa coincidir exatamente com `name` e `model` numa única entrada. A verificação de colisões considera caixa, namespace padrão e tag implícita. O Bridge requer tamanho inteiro positivo, digest de 64 dígitos hexadecimais e formato `gguf` ou `safetensors`. Recusa marcadores remotos, mesmo vazios, seletores de origem fornecidos pelo usuário, aliases de nuvem e entradas ambíguas. Um modelo local fora desse contrato fica indisponível.
+
+No `POST /api/chat`, o Bridge acrescenta o seletor de origem `:local` à referência com tag. Para uma referência sem tag, explicita `:latest` antes do seletor. Não tenta novamente sem a restrição. O [parser oficial](https://github.com/ollama/ollama/blob/v0.40.22/internal/modelref/modelref.go) e o [ChatHandler](https://github.com/ollama/ollama/blob/v0.40.22/server/routes.go#L3117-L3174) do Ollama v0.40.22 implementam essa restrição no próprio servidor. Os campos do inventário seguem [model_list.go](https://github.com/ollama/ollama/blob/v0.40.22/server/model_list.go#L184-L204).
+
+Use uma instalação local confiável com suporte ao seletor. A consulta do catálogo e a inferência são separadas. A proteção contra uma troca para a nuvem nesse intervalo depende do servidor respeitar `:local`. O digest é validado quanto ao formato. Não há garantia de imutabilidade dos pesos locais. O Bridge não baixa modelos.
