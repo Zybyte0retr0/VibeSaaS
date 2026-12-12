@@ -66,3 +66,20 @@ A composição ampliada na branch integration-v66 reúne os PRs #1 a #16. Foram 
 A base de distribuição publicada no PR #18 era `a60fe77` com dois checks bem-sucedidos. A `main` estava em `08e21cf`. Os PRs #1 e #17 apresentavam conflito em `docs/PRIVATE_SETUP.md`. Os PRs #2 a #16 e #18 apareciam integráveis. Os heads dos PRs #1 a #17 não apresentavam checks no rollup consultado após a remoção descentralizada de arquivos de ambiente.
 
 A composição `v70-core` parte do código do #18 e inclui a correção de configuração da main. O commit local de integração `fcd1d4a` preservou as instruções de segurança da distribuição, que englobam as da main. `git merge-tree --write-tree 08e21cf HEAD` verifica a compatibilidade dessa composição. Os PRs históricos mantêm suas bases. Para integração futura, revisar a diferença consolidada e as migrações em um banco descartável, selecionar um único caminho para entrada na main e obter autorização para o merge.
+
+## CRITICAL-01 · Composição de revisão
+
+A branch `integration/v70-checkpoints` usa `v70-core` em `f39c201` como base. O commit `d314113` aplica as diferenças revisadas dos seis checkpoints locais sobre `a60fe77`. As referências originais ficaram separadas. O histórico da composição é linear e o PR #19 mantém sua base `release-platforms-v66`.
+
+| Origem | Decisão |
+| --- | --- |
+| Instalação `56761d2` | Usar o inicializador em loopback e incluir os recursos públicos rastreados da PWA. |
+| Threads `86f595d` | Integrar 1003, páginas e SSE existentes. Preservar os testes anteriores e a navegação de foco da PWA. |
+| PWA `f3f2924` | Manter uma política de referrer, validar Origin e restringir imagens, manifesto e worker à própria origem. |
+| Projects `2ebdd65` | Integrar 1004 e a camada de dados sem adicionar rotas ou acesso pelo Bridge. |
+| Privacidade `7d55c51` | Verificar o índice na CI e validar os três ZIPs temporários antes da cópia ao destino. |
+| Inventário `7ff4152` | Preservar as seções 00–29 como [registro parcial histórico](V7_REQUIREMENTS_INVENTORY.md). |
+
+O GitHub indicou conflito dos PRs #1 (`957d38f`) e #17 (`7cee476`) sobre `main` (`08e21cf`). A simulação com `git merge-tree --write-tree --name-only` indicou somente `docs/PRIVATE_SETUP.md`. O documento da composição é idêntico ao de #17 e conserva todo o texto de main. A resolução herdada de `v70-core` já contém a seção de segurança e rotação. Não reintroduza os PRs históricos em cima desta árvore.
+
+Para revisar, compare `git diff f39c201..HEAD`, constate `git merge-base --is-ancestor 08e21cf HEAD` e compare a saída de `git merge-tree --write-tree 08e21cf HEAD` com `git rev-parse HEAD^{tree}`. Após qualquer avanço das bases, repita a simulação e os testes na nova composição. Mantenha o caminho de revisão #18 → #19 → composição. Uma futura integração em main exige autorização própria.

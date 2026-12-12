@@ -26,7 +26,7 @@ def build(output):
                 text = (f'Continue o TalkByte no {tool}. Abra a pasta TalkByte. Leia HANDOFF.md primeiro e '
                         'depois CLAUDE.md e AGENTS.md. Consulte as seções relevantes de docs/PROJECT_STATE.md '
                         'e docs/CLAUDE_ROADMAP.md. Preserve o trabalho válido e as alterações locais. '
-                        f'Confira a branch v70-core e o commit de origem {commit} em Zybyte0retr0/VibeSaaS. '
+                        f'Confira a branch indicada no HANDOFF.md e o commit de origem {commit} em Zybyte0retr0/VibeSaaS. '
                         'Sem .git, trate a extração como uma cópia de fontes e confira a revisão no clone privado. '
                         'Se a revisão avançou, confira o novo HANDOFF.md. Evite repetir investigações concluídas. '
                         'Execute a próxima tarefa em incrementos seguros. Implemente, teste, corrija e atualize os '

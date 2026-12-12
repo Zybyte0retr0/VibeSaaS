@@ -8,9 +8,9 @@ Selecione uma linha por execução supervisionada. Use o [inventário das 150 et
 | --- | --- | --- |
 | P0 | CRITICAL-13 | Origem revalidada e restrição local testada com transporte controlado em `ed2b086`. Confirmar suporte ao seletor `:local` no dispositivo autorizado antes do ensaio real de 09. |
 | P0 | CRITICAL-09 | Após 13, medir cancelamento e revogação com Ollama autorizado. Registrar separadamente pedido, interrupção do fluxo e evidência independente do provedor. Ampliar o vínculo para agente e projeto quando houver suporte seguro. [Resultado atual](CRITICAL_ENGINEERING_REPORT.md). |
-| P0 | CRITICAL-01 | Antes de integrar, revisar diferenças dos seis checkpoints, migrações 1003/1004 e conflitos históricos de documentação #1/#17. Testar a composição sem alterar main. [Bases](PR_INTEGRATION_PLAN.md). |
+| P0 | CRITICAL-01 | Composição dos seis checkpoints validada em `d314113`. Revisar a diferença sobre `f39c201` sem reaplicar os patches. Preservar #19 e aguardar autorização para merge. [Bases](PR_INTEGRATION_PLAN.md). |
 | P0 | CRITICAL-02 e 11 | Por fronteira alterada, testar IDOR, sessões e privilégios, CSRF, injeções, XSS, replay, concorrência e vazamentos. Verificar isolamento entre usuários e organizações em mensagens, dispositivos, SSE, Feed, notificações e projetos. |
-| P0 | CRITICAL-14 | Revisar o checkpoint de privacidade/CI, integridade de pacotes, permissões, lockfile, migrações e scanners antes de distribuir. OSV depende de acesso oficial autorizado. |
+| P0 | CRITICAL-14 | A política de privacidade verifica índice e ZIPs na composição. Falta validar a distribuição em Windows e revisar permissões antes de distribuir. OSV depende de acesso oficial autorizado. |
 | P1 | CRITICAL-07 e 06 | Validar armazenamento de credenciais e ciclo de pareamento em Windows, perda de rede, heartbeat, revogação e reinício do Bridge. Depois ensaiar entre dois dispositivos em rede privada sem repetir tarefas. |
 | P1 | CRITICAL-10 | Após estabilizar migrações, validar adaptador PostgreSQL, pool, transações concorrentes, índices, isolamento, carga e recuperação de backup com dados sintéticos. Preservar PGlite. |
 | P1 | CRITICAL-03 | Consolidar capacidades variáveis, operação, sessão, aprovação, eventos, cancelamento e recuperação por provedor. Revisar ferramentas somente após 08. |
@@ -22,7 +22,7 @@ Selecione uma linha por execução supervisionada. Use o [inventário das 150 et
 ## Desenvolvimento de produto para Claude Code
 
 1. **Comunicação**. A partir de canais e DMs, revisar o checkpoint de threads. Grupos privados, participantes removidos, contagem, paginação, reações únicas, menções, fixadas e não lidas dependem de autorização e cursores consistentes. Depois implementar pesquisa, presença opcional, digitação efêmera e notificações sem conteúdo sensível.
-2. **Projetos**. Revisar o checkpoint de Projects e a migração isolada. Kanban, tarefas, subtarefas e arquivos exigem isolamento por workspace. Acesso local de IA depende de 08.
+2. **Projetos**. A camada de dados Projects e a migração 1004 estão na composição. Rotas e interface permanecem pendentes. Kanban, tarefas, subtarefas e arquivos exigem isolamento por workspace. Acesso local de IA depende de 08.
 3. **Interface e distribuição**. Consolidar design system, navegação, central de IA, microinterações, responsividade, teclado e leitores de tela. Revisar PWA sem cache privado, atualizações, instaladores Windows/Linux e desinstalação. Medir desempenho em hardware modesto.
 4. **Feed e integrações**. Manter RSS/Atom manuais, favoritos e exportação. Após 12, implementar atualização limitada, deduplicação, fontes autorizadas e integrações convencionais. Avaliar outros agentes pela [matriz](INTEGRATION_MATRIX.md).
 5. **Operação e comercialização**. Rever políticas de retenção, exportação, exclusão, consentimento, incidentes, revogação e LGPD. Preparar planos e limites sem cobrança. Seguir os [critérios operacionais](PRODUCTION_READINESS.md) antes de promover a versão.

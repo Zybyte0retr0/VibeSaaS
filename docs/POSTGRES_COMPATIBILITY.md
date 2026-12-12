@@ -14,3 +14,22 @@ A checagem é de esquema e restrições. O pool da aplicação, o adaptador conv
 A execução de referência usou PostgreSQL 17.6 Debian em contêiner sem rede e sem porta publicada. As seis migrações da branch de auditoria foram aplicadas, reaplicadas e verificadas após restaurar um dump em um segundo banco descartável. Nenhum dado de usuário foi usado.
 
 A composição v6.6 confirmou os identificadores 1 a 6, 1001 e 1002 em PostgreSQL 17.6. O dump de esquema foi restaurado em um banco distinto, e a verificação detectou as migrações aplicadas e passou novamente.
+
+## Composição de checkpoints
+
+`apps/web/src/migration-plan.ts` define a preparação transacional e o registro comum. Para reproduzir a primeira instalação concorrente, use um banco novo chamado `pristine` em PostgreSQL 17 descartável. Defina `PG_CONTAINER` para o contêiner local sem portas publicadas e execute em Bash.
+
+```sh
+set -euo pipefail
+schema=$(mktemp)
+node --experimental-transform-types scripts/verify-postgres-schema.mjs > "$schema"
+check_schema() {
+  docker exec -i "$PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d "$1" < "$schema"
+}
+check_schema pristine &
+first=$!
+check_schema pristine
+wait "$first"
+```
+
+Ambos os processos devem concluir com 11 versões. Para verificar atualização, gere o SQL de `f39c201` em checkout separado, aplique em outra base vazia e confirme nove versões. Execute `check_schema` duas vezes nessa base. Restaure `pg_dump` dela em uma terceira base vazia e repita a checagem. Confira 1–6 e 1001–1005. Use apenas dados sintéticos. O verificador também testa as relações de exclusão em cascata de respostas e tarefas.
