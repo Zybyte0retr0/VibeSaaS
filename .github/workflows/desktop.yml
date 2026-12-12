@@ -36,7 +36,13 @@ jobs:
         run: |
           curl -fsSL --retry 2 https://github.com/electron/electron/releases/download/v45.7.0/electron-v45.7.0-${{ matrix.platform }}-x64.zip -o runtime.zip
           echo '${{ matrix.sha }}  runtime.zip' | sha256sum -c -
-          unzip -q runtime.zip -d bundle
+      - name: Extract Windows runtime
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Expand-Archive -LiteralPath runtime.zip -DestinationPath bundle
+      - name: Extract Linux runtime
+        if: runner.os == 'Linux'
+        run: unzip -q runtime.zip -d bundle
       - run: node scripts/desktop/stage.mjs
       - name: NSIS per user
         if: runner.os == 'Windows'
@@ -46,6 +52,8 @@ jobs:
           $nsis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
           if (!(Test-Path $nsis)) { choco install nsis -y --no-progress }
           & $nsis scripts/desktop/windows.nsi
+          if ($LASTEXITCODE -ne 0) { throw 'NSIS failed' }
+          Get-FileHash packages/*.exe -Algorithm SHA256
       - name: Debian and AppImage
         if: runner.os == 'Linux'
         run: mv bundle/electron bundle/talkbyte && bash scripts/desktop/linux.sh
@@ -70,3 +78,39 @@ jobs:
           path: packages/*.AppImage
           if-no-files-found: error
           compression-level: 0
+  preview-draft:
+    needs: installers
+    if: github.event.pull_request.number == 38 && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'desktop/preview-installers'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          path: packages
+          merge-multiple: true
+          pattern: TalkByte-*
+      - name: Check packages and compute SHA-256
+        working-directory: packages
+        run: |
+          set -euo pipefail
+          files=(TalkByte-0.1.0-preview.2-{win-x64.exe,linux-amd64.deb,linux-x86_64.AppImage})
+          for f in "${files[@]}"; do test -s "$f" && test ! -L "$f" || exit 1; done
+          file "${files[0]}" | grep -q 'PE32'
+          dpkg-deb -f "${files[1]}" Package | grep -x talkbyte-preview
+          file "${files[2]}" | grep -q 'ELF 64-bit'
+          sha256sum "${files[@]}" > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+      - name: Stage private draft only
+        working-directory: packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TARGET: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          gh release create v0.1.0-preview.2 --target "$TARGET" --draft --prerelease --latest=false \
+            --title 'TalkByte 0.1.0 Preview 2 (teste Windows)' --notes 'Aguardando verificação. Não publicar automaticamente.' \
+            TalkByte-0.1.0-preview.2-{win-x64.exe,linux-amd64.deb,linux-x86_64.AppImage} SHA256SUMS.txt
