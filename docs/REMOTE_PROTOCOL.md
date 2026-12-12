@@ -46,7 +46,7 @@ O dispositivo consulta `POST /api/bridge/v1/sessions/next` e informa o ID, a rev
 
 Execute `node apps/bridge/bridge.mjs agent-remote MODELO` em terminal local com um modelo que já apareça no Ollama em loopback. O Bridge anuncia um modelo por vez. No navegador, o proprietário abre Geração remota, seleciona o dispositivo e escreve uma solicitação. A operação fixa `agent.text.generate` usa aprovação interativa e concessão local de uso único. O cliente apresenta dispositivo, sessão, modelo, texto, prazo e limites antes de confirmar. A aprovação não atesta presença física.
 
-`POST /api/bridge/v1/agent/next` anuncia disponibilidade por dez segundos e consulta a fila. `state` acompanha cancelamento, expiração ou perda de autorização a cada 250 ms, com timeout de rede de um segundo. `event` recebe aprovações, resultados e texto ordenado. O SSE retoma a partir de `Last-Event-ID`. Cancelamento em andamento exige confirmação do Bridge após abortar o transporte. Um dispositivo revogado perde acesso imediatamente no backend. O Bridge interrompe o transporte após detectar o bloqueio.
+`POST /api/bridge/v1/agent/next` anuncia disponibilidade por dez segundos e consulta a fila. `state` acompanha cancelamento, expiração ou perda de autorização a cada 250 ms, com timeout de rede de um segundo. `event` recebe aprovações, resultados e texto ordenado. O SSE retoma a partir de `Last-Event-ID`. O Bridge informa o resultado observável do cancelamento. Um dispositivo revogado perde acesso imediatamente no backend. O Bridge interrompe o transporte após detectar o bloqueio.
 
 Há uma sessão ativa por conta e por dispositivo, com até 128 sessões recentes por processo. Prompts têm até 4 KiB, o adaptador limita a geração a 256 tokens, contexto 2048 e 60 segundos, e o servidor limita texto a 64 KiB e até 512 eventos antes da transição final. A sessão expira após 90 segundos. O prompt é descartado no início ou encerramento. Eventos de resposta ficam em memória por até cinco minutos após o prazo da sessão. Reiniciar o backend perde a fila e o histórico recente. Dados não são gravados no banco ou em logs pela aplicação.
 
@@ -70,4 +70,13 @@ O envelope de trabalho passou à versão 2. Atualize backend e Bridge juntos par
 
 Antes de chamar o adaptador, o Bridge confirma o estado e usa `POST dispatch` com o mesmo escopo e segredo. Um UPDATE condicional consome o hash, registra o instante de despacho e exige dispositivo vigente, sessão em execução e prazo válido. Apenas um consumidor recebe 204. O Bridge precisa receber essa confirmação dentro da validade. Reiniciar o backend interrompe sessões ativas. Se a confirmação se perder após o consumo, a execução pode ficar sem iniciar e o segredo não pode ser reaproveitado. Uma nova execução exige nova sessão e nova aprovação.
 
-O consumo autoriza o início. Revogar depois do consumo pode disputar com o primeiro acesso ao provedor. Durante a execução, o Bridge consulta o estado a cada 250 ms após a consulta anterior e a requisição de estado tem timeout de um segundo. O agendamento, a rede e o provedor influenciam o atraso observado. Abortar o transporte não comprova que o provedor parou de processar.
+Depois do 204, o Bridge consulta `state` novamente. Só inicia com `running` e prazo da concessão ainda válido. Falha de rede, JSON inválido ou perda da autorização impedem o envio. Atualize o backend e o Bridge juntos. Um cliente antigo não faz a leitura final.
+
+| Situação | Ação do Bridge | Motivo na auditoria |
+| --- | --- | --- |
+| Cancelamento antes do consumo | `cancelled_before_dispatch` | `bridge_reported_not_started` |
+| Consumo confirmado, cancelamento antes da chamada | `cancelled_before_provider` | `bridge_stopped_before_provider` |
+| Monitor detectou cancelamento e o fluxo lançou AbortError | `cancelled` | `transport_aborted` |
+| Cancelamento disputou a conclusão ou faltou evidência de aborto | `cancelled_unconfirmed` | `transport_abort_unconfirmed` |
+
+Essas ações exigem o estado `cancelling` e o dispositivo autenticado da sessão. A segunda exige despacho e zero bytes de saída. A auditoria registra o que o Bridge informou. A leitura final ainda pode preceder uma revogação enquanto a resposta viaja até o Bridge ou durante a chamada ao provedor. Durante a execução, o Bridge consulta o estado a cada 250 ms após a consulta anterior e a requisição de estado tem timeout de um segundo. O agendamento, a rede e o provedor influenciam o atraso observado. Abortar o transporte não comprova que o provedor parou de processar.

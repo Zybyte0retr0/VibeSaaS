@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
@@ -93,6 +95,72 @@ test('remote provider dispatch requires explicit consent and a fresh running sta
     assert.equal(calls, expected === 'completed' ? 1 : 0);
     if (expected === 'denied') assert.deepEqual(sequence, ['next', 'deny']);
     if (state === 'cancelling') assert.deepEqual(sequence, ['next', 'grant', 'state', 'cancelled_before_dispatch']);
-    if (expected === 'completed') assert.deepEqual(sequence, ['next', 'grant', 'state', 'dispatch', 'provider', 'text', 'completed']);
+    if (expected === 'completed') assert.deepEqual(sequence, ['next', 'grant', 'state', 'dispatch', 'state', 'provider', 'text', 'completed']);
   }
+});
+
+test('post-dispatch failures block execution and late cancellation cannot attest a transport abort', async () => {
+  const { executeRemoteAgent } = await import(new URL('remote-agent.mjs', modules).href);
+  for (const mode of ['offline', 'malformed', 'interrupted', 'late-cancel']) {
+    const job = { ...scope(), id: '11111111-1111-4111-8111-111111111111', device: 'fixture',
+      operation: 'agent.text.generate', version: 2 };
+    let dispatched = false;
+    let calls = 0;
+    const actions: string[] = [];
+    const result = await executeRemoteAgent({
+      model: job.model, approve: () => true,
+      request: async (endpoint: string, fields: { action: string }) => {
+        if (endpoint === 'next') return Response.json(job);
+        if (endpoint === 'grant') return Response.json({ token: 'x'.repeat(43), expiresAt: job.expiresAt });
+        if (endpoint === 'state') {
+          if (dispatched && mode === 'offline') throw new Error('offline');
+          if (dispatched && mode === 'malformed') return new Response('{');
+          if (dispatched && mode === 'interrupted') return Response.json({ state: 'interrupted' });
+          return Response.json({ state: calls ? 'cancelling' : 'running' });
+        }
+        if (endpoint === 'dispatch') dispatched = true;
+        if (endpoint === 'event') actions.push(fields.action);
+        return new Response(null, { status: fields.action === 'completed' ? 409 : 204 });
+      },
+      adapter: { async *streamText() { calls++; yield { type: 'completed' }; } }
+    });
+    assert(dispatched);
+    assert.equal(calls, mode === 'late-cancel' ? 1 : 0);
+    assert.equal(result, mode === 'late-cancel' ? 'cancelled' : 'unavailable');
+    assert.deepEqual(actions, mode === 'late-cancel' ? ['completed', 'cancelled_unconfirmed'] : []);
+  }
+});
+
+test('cancelling a streaming response closes the loopback HTTP connection', { timeout: 8000 }, async t => {
+  const { executeRemoteAgent } = await import(new URL('remote-agent.mjs', modules).href);
+  const closed = Promise.withResolvers<void>();
+  const server = createServer((req, res) => {
+    req.resume();
+    res.once('close', () => closed.resolve());
+    res.write('{"message":{"content":"partial"}}\n');
+  });
+  t.after(() => { server.close(); server.closeAllConnections(); });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const address = server.address();
+  assert(address && typeof address !== 'string');
+  const adapter = createOllamaAdapter({
+    transport: (url: URL, options: RequestInit) => fetch('http://127.0.0.1:' + address.port + url.pathname, options)
+  });
+  const job = { ...scope(), id: '11111111-1111-4111-8111-111111111111', device: 'fixture',
+    operation: 'agent.text.generate', version: 2 };
+  const actions: string[] = [];
+  const result = await executeRemoteAgent({
+    model: job.model, approve: () => true, adapter,
+    request: async (endpoint: string, fields: { action: string }) => {
+      if (endpoint === 'next') return Response.json(job);
+      if (endpoint === 'grant') return Response.json({ token: 'x'.repeat(43), expiresAt: job.expiresAt });
+      if (endpoint === 'state') return Response.json({ state: actions.includes('text') ? 'cancelling' : 'running' });
+      if (endpoint === 'event') actions.push(fields.action);
+      return new Response(null, { status: 204 });
+    }
+  });
+  assert.equal(result, 'cancelled');
+  assert.deepEqual(actions, ['text', 'cancelled']);
+  await closed.promise;
 });

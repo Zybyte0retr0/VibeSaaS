@@ -50,7 +50,13 @@ export async function executeRemoteAgent({ request, adapter, approve, model }) {
     }
     return 'unavailable';
   }
-  if (Date.now() >= grant.expiresAt) return 'unavailable';
+  // Dispatch consumes the grant. Authorization can change while its response is in transit.
+  const finalState = await check().catch(() => 'unavailable');
+  if (finalState !== 'running' || Date.now() >= grant.expiresAt) {
+    local.revoke();
+    if (finalState === 'cancelling') return acknowledgeCancellation('cancelled_before_provider');
+    return 'unavailable';
+  }
   const monitor = (async () => {
     try {
       while (!stop.signal.aborted) {
@@ -82,9 +88,13 @@ export async function executeRemoteAgent({ request, adapter, approve, model }) {
     }
     if (!reason && (await event('completed')).status === 204) return 'completed';
     throw new Error('Conclusão recusada.');
-  } catch {
+  } catch (error) {
+    const aborted = reason === 'cancelling' && error?.name === 'AbortError';
     const state = await check().catch(() => reason);
-    if (state === 'cancelling') return acknowledgeCancellation('cancelled');
+    if (state === 'cancelling') {
+      // A rejected completion or output event alone does not prove a transport abort.
+      return acknowledgeCancellation(aborted ? 'cancelled' : 'cancelled_unconfirmed');
+    }
     if (state === 'running') await event('failed').catch(() => {});
     return state === 'running' ? 'failed' : (state ?? 'unavailable');
   } finally {

@@ -616,6 +616,9 @@ test('geração remota transmite, cancela e revoga com o adaptador em transporte
           ? await app.post('/agent/cancel' + scope, { id }, owner)
           : await app.post('/devices/revoke' + scope, { id: device }, owner);
         assert.equal(action.status, 303);
+        if (mode === 'cancel') {
+          assert.equal((await request('event', { id, action: 'cancelled_before_provider' })).status, 409);
+        }
         assert.equal(await worker, mode === 'cancel' ? 'cancelled' : 'unavailable');
         assert(abortedAt !== undefined);
         t.diagnostic(`${mode}: abortamento observado em ${Math.round(abortedAt - before)} ms`);
@@ -723,6 +726,7 @@ test('auditoria sobrevive ao reinício sem retomar a geração ou persistir cont
     const waitingId = new URL(waiting.headers.get('location')!, app.origin).searchParams.get('session')!;
     assert.equal((await issue(waitingId)).status, 200);
     assert.equal((await app.post('/agent/cancel' + scope, { id: waitingId }, owner)).status, 303);
+    assert.equal((await call('event', { id: waitingId, action: 'cancelled_before_provider' })).status, 409);
     assert.equal((await call('event', { id: waitingId, action: 'cancelled_before_dispatch' })).status, 204);
     assert.equal((await call('event', { id: waitingId, action: 'completed' })).status, 409);
     assert.match(await (await app.get(`/agent/events${scope}&session=${waitingId}`, owner)).text(), /bridge_reported_not_started/);
@@ -853,13 +857,16 @@ test('concessão de despacho é vinculada, curta e consumida uma única vez pelo
       assert(code);
       return (await app.api('/api/bridge/v1/pair', { code, name })).json();
     }
-    const device = await pair('A');
+    let device = await pair('A');
     const other = await pair('B');
     const model = 'fixture-local';
     const call = (endpoint: string, fields: Record<string, string>, bearer = device.token) =>
       app.api('/api/bridge/v1/agent/' + endpoint, fields, 'Bearer ' + bearer);
     let previousId = '';
-    for (const mode of ['race', 'expire', 'restart', 'cancel-at-dispatch', 'revoke']) {
+    for (const mode of [
+      'race', 'expire', 'restart', 'cancel-at-dispatch', 'cancel-after-consumption',
+      'cancel-at-completion', 'revoke', 'revoke-after-consumption'
+    ]) {
       await call('next', { model });
       const queued = await app.post('/agent/start' + scope, { selection: device.id + '|' + model, prompt: 'fixture' }, owner);
       assert.equal(queued.status, 303);
@@ -909,7 +916,16 @@ test('concessão de despacho é vinculada, curta e consumida uma única vez pelo
           }
           const response = await call(endpoint, payload);
           consumeStatuses.push(response.status);
+          // Hold the successful response until the owner has withdrawn permission.
+          if (mode === 'cancel-after-consumption') {
+            assert.equal((await app.post('/agent/cancel' + scope, { id: job.id }, owner)).status, 303);
+          } else if (mode === 'revoke-after-consumption') {
+            assert.equal((await app.post('/devices/revoke' + scope, { id: device.id }, owner)).status, 303);
+          }
           return response;
+        }
+        if (mode === 'cancel-at-completion' && payload.action === 'completed') {
+          assert.equal((await app.post('/agent/cancel' + scope, { id: job.id }, owner)).status, 303);
         }
         return call(endpoint, payload);
       };
@@ -919,16 +935,31 @@ test('concessão de despacho é vinculada, curta e consumida uma única vez pelo
         assert.deepEqual((await Promise.all([worker(), worker()])).sort(), ['completed', 'unavailable']);
         assert.deepEqual(consumeStatuses.sort(), [204, 409]);
         assert.equal(calls, 1);
+      } else if (mode === 'cancel-at-completion') {
+        assert.equal(await worker(), 'cancelled');
+        assert.equal(calls, 1);
+        const timeline = await (await app.get(`/agent/events${scope}&session=${job.id}`, owner)).text();
+        assert.match(timeline, /transport_abort_unconfirmed/);
+        assert.doesNotMatch(timeline, /transport_aborted/);
       } else {
-        assert.equal(await worker(), mode === 'cancel-at-dispatch' ? 'cancelled' : 'unavailable');
-        assert.deepEqual(consumeStatuses, [mode === 'revoke' ? 401 : 409]);
-        assert.equal(calls, 0);
+        const result = await worker();
+        assert.equal(calls, 0, mode);
+        assert.equal(result, mode.startsWith('cancel') ? 'cancelled' : 'unavailable');
+        const expectedStatus = mode.endsWith('after-consumption') ? 204 : mode === 'revoke' ? 401 : 409;
+        assert.deepEqual(consumeStatuses, [expectedStatus]);
+        if (mode === 'cancel-after-consumption') {
+          const timeline = await (await app.get(`/agent/events${scope}&session=${job.id}`, owner)).text();
+          assert.match(timeline, /bridge_stopped_before_provider/);
+          assert.doesNotMatch(timeline, /transport_aborted/);
+          assert.equal((await call('event', { id: job.id, action: 'cancelled_before_provider' })).status, 409);
+        }
+        if (mode === 'revoke') device = await pair('C');
       }
       if (mode === 'expire') {
         await app.post('/agent/cancel' + scope, { id: job.id }, owner);
         await call('event', { id: job.id, action: 'cancelled_before_dispatch' });
       }
-      previousId = job.id;
+      previousId = mode === 'revoke' ? '' : job.id;
     }
   } finally {
     await app.close();

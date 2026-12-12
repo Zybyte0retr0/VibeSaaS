@@ -18,6 +18,8 @@ const transitions = {
   deny: ['pending', 'denied', 'local_denial'],
   cancelled: ['cancelling', 'cancelled', 'transport_aborted'],
   cancelled_before_dispatch: ['cancelling', 'cancelled', 'bridge_reported_not_started'],
+  cancelled_before_provider: ['cancelling', 'cancelled', 'bridge_stopped_before_provider'],
+  cancelled_unconfirmed: ['cancelling', 'cancelled', 'transport_abort_unconfirmed'],
   failed: ['running', 'failed', 'bridge_reported_failure'],
   completed: ['running', 'completed', 'provider_response_completed'],
   text: ['running', 'running', null]
@@ -196,6 +198,8 @@ export class AgentSessions {
     if (!Object.hasOwn(transitions, action)) return false;
     const [from, to, reason] = transitions[action as keyof typeof transitions];
     const isText = action === 'text';
+    const requiresDispatch = isText || action === 'completed' ||
+      (from === 'cancelling' && action !== 'cancelled_before_dispatch');
     const bytes = isText ? Buffer.byteLength(text) : 0;
     if (isText && (!Number.isSafeInteger(sequence) || !bytes || bytes > 4096)) return false;
     let cachedSequence: number | undefined;
@@ -209,6 +213,7 @@ export class AgentSessions {
               end_reason = $8, finished_at = CASE WHEN $8::text IS NULL THEN NULL ELSE now() END
             FROM permitted d WHERE j.id = $1 AND j.device_id = d.id AND j.state = $3 AND j.expires_at > now()
               AND ($8::text IS DISTINCT FROM 'bridge_reported_not_started' OR j.dispatched_at IS NULL)
+              AND ($8::text IS DISTINCT FROM 'bridge_stopped_before_provider' OR j.output_bytes = 0)
               AND ($9::boolean = false OR j.dispatched_at IS NOT NULL)
               AND (NOT $6::boolean OR (j.sequence + 1 = $7 AND j.sequence < 512 AND j.output_bytes + $5 <= 65536))
             RETURNING j.id, j.sequence, j.state
@@ -216,7 +221,7 @@ export class AgentSessions {
           INSERT INTO agent_job_event (session_id, sequence, state, kind, reason)
           SELECT id, sequence, state, CASE WHEN $6 THEN 'text' ELSE 'state' END, $8 FROM changed
           RETURNING sequence
-        `, [id, device, from, to, bytes, isText, isText ? sequence : 0, reason, isText || action === 'completed' || action === 'cancelled']);
+        `, [id, device, from, to, bytes, isText, isText ? sequence : 0, reason, requiresDispatch]);
         if (!job) return false;
         if (isText) {
           cachedSequence = job.sequence;
