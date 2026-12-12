@@ -6,13 +6,19 @@ export async function sendChannelMessage(db: Database, workspace: string, accoun
     // a removal either commits first and the write is rejected, or waits for the write to commit.
     await tx.query('SELECT account_id FROM membership WHERE workspace_id = $1 AND account_id = $2 FOR SHARE',
       [workspace, account]);
-    const result = await tx.query(`
-      INSERT INTO message (channel_id, author_id, body)
-      SELECT channel.id, $3, $4 FROM channel
+    // Allocate IDs only after earlier writers in this channel commit or roll back.
+    const { rows: [allowed] } = await tx.query(`
+      SELECT channel.id FROM channel
       JOIN workspace_access ON workspace_access.workspace_id = channel.workspace_id
       WHERE channel.id = $1 AND channel.workspace_id = $2 AND account_id = $3
         AND role IN ('owner', 'administrator', 'member')
-    `, [channel, workspace, account, body]);
+      FOR UPDATE OF channel
+    `, [channel, workspace, account]);
+    if (!allowed) return false;
+    const result = await tx.query(
+      'INSERT INTO message (channel_id, author_id, body) VALUES ($1, $2, $3)',
+      [channel, account, body]
+    );
     return Boolean(result.affectedRows);
   });
 }

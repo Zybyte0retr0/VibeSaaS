@@ -1,3 +1,6 @@
+import { EventEmitter } from 'node:events';
+import type { ServerResponse } from 'node:http';
+import { openStream } from '../apps/web/src/live.ts';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { test, type TestContext } from 'node:test';
@@ -252,5 +255,75 @@ test('PostgreSQL: isolamento entre workspaces, convidados e membros removidos', 
       (SELECT count(*) FROM channel_reply WHERE body = 'x') + (SELECT count(*) FROM message WHERE body = 'x')
       + (SELECT count(*) FROM project WHERE title = 'x') + (SELECT count(*) FROM project_task WHERE title = 'x'))::text AS total`, []);
     assert.equal(written, '0');
+  });
+});
+
+// Capture the initial SSE batch from the real channel reader, then disconnect
+// before its polling timer. Each subsequent batch resumes at the last frame ID.
+async function batch(db: PsqlConnection, f: Fixture, cursor: string) {
+  let frames = '';
+  const response = Object.assign(new EventEmitter(), {
+    writeHead() {},
+    write(chunk: string) { frames += chunk; return true; }
+  });
+  try {
+    assert(await openStream(db, response as unknown as ServerResponse, f.token, f.workspace, f.channel, cursor));
+    return Array.from(frames.matchAll(/^id: (\d+)$/gm), match => match[1]);
+  } finally {
+    response.emit('close');
+  }
+}
+
+test('PostgreSQL: controle sem trava perde o ID menor ao retomar o SSE de canal', { skip }, async t => {
+  await withConnections(async ({ setup, writer, revoker: second, observer, f }) => {
+    await grant(setup, f);
+    // Negative control: bypass the channel lock only in this synthetic fixture.
+    const insert = async (db: PsqlConnection, body: string) => (await db.query<{ id: string }>(
+      'INSERT INTO message(channel_id, author_id, body) VALUES ($1, $2, $3) RETURNING id::text',
+      [f.channel, f.member, body])).rows[0].id;
+    await writer.query('BEGIN');
+    const low = await insert(writer, 'first');
+    const high = await insert(second, 'second');
+    assert(BigInt(low) < BigInt(high));
+    const delivered = await batch(observer, f, f.parent);
+    assert.deepEqual(delivered, [high]);
+    await writer.query('COMMIT');
+    assert.deepEqual(await batch(observer, f, delivered[0]), []);
+    assert.deepEqual(await batch(observer, f, f.parent), [low, high]);
+    t.diagnostic(`sem trava: ID ${high} entregue antes do commit de ${low}, retomada vazia`);
+  });
+});
+
+test('PostgreSQL: duas escritas no canal preservam a ordem de commit e o cursor SSE', { skip }, async t => {
+  await withConnections(async ({ setup, writer, revoker: second, observer, f }) => {
+    await grant(setup, f);
+    assert.notEqual(writer.pid, second.pid);
+    const inserted = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    writer.beforeCommit = async () => { inserted.resolve(); await release.promise; };
+    const send = (db: PsqlConnection, body: string) => sendChannelMessage(db, f.workspace, f.member, f.channel, body);
+    const first = send(writer, 'first');
+    let next: Promise<boolean>;
+    try {
+      await Promise.race([inserted.promise, first.then(() => assert.fail('commit sem barreira'))]);
+      next = send(second, 'second');
+      next.catch(() => undefined);
+      await waitForLock(observer, second.pid, writer.pid);
+      assert.deepEqual(await batch(observer, f, f.parent), []);
+    } finally {
+      release.resolve();
+      writer.beforeCommit = undefined;
+      assert.equal(await first, true);
+    }
+    assert.equal(await next, true);
+    const { rows } = await observer.query<{ id: string; body: string }>(
+      'SELECT id::text, body FROM message WHERE channel_id = $1 AND id > $2 ORDER BY message.id', [f.channel, f.parent]);
+    assert.deepEqual(rows.map(row => row.body), ['first', 'second']);
+    const [low, high] = rows.map(row => row.id);
+    assert(BigInt(low) < BigInt(high));
+    assert.deepEqual(await batch(observer, f, f.parent), [low, high]);
+    assert.deepEqual(await batch(observer, f, low), [high]);
+    assert.deepEqual(await batch(observer, f, high), []);
+    t.diagnostic(`backend ${second.pid} esperou ${writer.pid}, SSE entregou ${low}, ${high} em ordem`);
   });
 });
