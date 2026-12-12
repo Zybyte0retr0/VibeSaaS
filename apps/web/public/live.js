@@ -32,8 +32,62 @@ function decorate(article) {
   time.title = time.textContent;
   time.textContent = time.textContent.split(' ').at(-1);
   const text = article.querySelector('p');
-  const parts = text.textContent.split(/(^@[\p{L}\d_-]+|(?<=\s)@[\p{L}\d_-]+)/gu);
-  if (parts.length > 1) text.replaceChildren(...parts.map((part, i) => i % 2 ? element('mark', part) : part));
+  const source = text.textContent;
+  const fence = /^`{3}([\w+#.-]{0,32})[ \t]*\r?\n([\s\S]*?)^`{3}[ \t]*\r?$/gm;
+  const content = document.createDocumentFragment();
+  let start = 0;
+  function prose(value) {
+    const parts = value.split(/(^@[\p{L}\d_-]+|(?<=\s)@[\p{L}\d_-]+)/gu);
+    for (const [i, part] of parts.entries()) content.append(i % 2 ? element('mark', part) : part);
+  }
+  for (const match of source.matchAll(fence)) {
+    prose(source.slice(start, match.index));
+    const block = element('span', '', 'snippet');
+    const label = element('span', match[1] || 'Código', 'language');
+    const copy = element('button', 'Copiar', 'copy-code');
+    copy.type = 'button';
+    copy.setAttribute('aria-label', 'Copiar bloco de código');
+    copy.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(match[2]);
+        copy.textContent = 'Copiado';
+      } catch {
+        copy.textContent = 'Selecione e copie';
+      }
+    };
+    label.append(copy);
+    block.append(label, element('code', match[2]));
+    content.append(block);
+    start = match.index + match[0].length;
+  }
+  prose(source.slice(start));
+  text.replaceChildren(content);
+}
+
+function setupChannelFilter(aside) {
+  const filter = aside.querySelector('.channel-search');
+  if (!filter) return;
+  const info = aside.querySelector('[data-filter-info]');
+  const links = [...aside.querySelectorAll('[data-channel]')];
+  const groups = [...aside.querySelectorAll('.channel-group')];
+  filter.oninput = () => {
+    const query = filter.value.trim().toLowerCase().replace(/^#/, '');
+    for (const link of links) link.hidden = !link.dataset.channel.includes(query);
+    for (const group of groups) {
+      group.hidden = !group.querySelector('a:not([hidden])');
+      if (query && !group.hidden) group.open = true;
+    }
+    const count = links.filter(link => !link.hidden).length;
+    info.textContent = query ? (count ? 'Resultados: ' + count : 'Nenhum canal encontrado') : '';
+  };
+  filter.onkeydown = event => {
+    if (event.key === 'Enter' && filter.value.trim()) links.find(link => !link.hidden)?.click();
+    if (event.key === 'Escape' && filter.value) {
+      event.stopPropagation();
+      filter.value = '';
+      filter.oninput();
+    }
+  };
 }
 
 function listen() {
@@ -169,8 +223,10 @@ function mount() {
       item.append(element('small', 'Novas', 'badge'));
     }
   }
+  setupChannelFilter(aside);
   const stop = listen();
   return () => {
+    document.querySelector('.skip-link').inert = false;
     small.removeEventListener('change', reset);
     stop();
   };
@@ -208,6 +264,7 @@ if (document.querySelector('.workspace')) {
       if (push) window.history.pushState({ panel: true }, '', url);
       unmount = mount();
       if (same) next.querySelector('.options').scrollTop = offset;
+      if (next.querySelector('#sidebar').offsetWidth) next.querySelector('[data-room][aria-current]')?.scrollIntoView({ block: 'nearest' });
       next.querySelector('main').focus({ preventScroll: true });
     } catch {
       if (controller.signal.aborted) return;

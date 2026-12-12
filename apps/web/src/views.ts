@@ -92,6 +92,26 @@ const menu = `<button class="drawer-open" aria-controls="sidebar" aria-expanded=
 const closeMenu = `<button class="drawer-close" aria-label="Fechar menu">${icon('close')}</button>`;
 const jump = '<a class="mobile-jump" href="#main-content">Ir para a conversa</a>';
 
+// Only group channels the viewer can already read. Prefixes grant no permissions.
+function channelGroups(channels: Channel[], active: Channel, channelQuery: string) {
+  const groups = new Map<string, Channel[]>();
+  const loose: Channel[] = [];
+  for (const channel of channels) {
+    const prefix = channel.name.match(/^([^-]+)-./)?.[1];
+    if (!prefix) loose.push(channel);
+    else {
+      const siblings = groups.get(prefix) ?? [];
+      siblings.push(channel);
+      groups.set(prefix, siblings);
+    }
+  }
+  for (const group of groups.values()) if (group.length === 1) loose.push(group[0]);
+  const links = (items: Channel[]) => items.map(channel => `<a data-switch data-channel="${escapeHtml(channel.name)}" data-room="${channel.id}" data-latest="${channel.latest ?? 0}" href="/?channel=${channel.id}${channelQuery}" ${channel.id === active.id ? 'aria-current="page"' : ''}><span>#</span> ${escapeHtml(channel.name)}</a>`).join('');
+  return links(loose) + Array.from(groups, ([prefix, group]) => group.length < 2 ? '' :
+    `<details class="channel-group" open><summary>${escapeHtml(prefix)} <small>${group.length}</small></summary>${links(group)}</details>`
+  ).join('');
+}
+
 export function workspacePage(viewer: Viewer, access: Access, channels: Channel[], active: Channel, messages: Message[], error = '', scope = '') {
   const selection = access.workspace_id === viewer.access[0].workspace_id ? '' : `workspace=${access.workspace_id}`;
   const actionQuery = selection ? `?${selection}` : '';
@@ -121,7 +141,9 @@ export function workspacePage(viewer: Viewer, access: Access, channels: Channel[
       </details>
       <nav aria-label="Canais">
         <h2>Canais</h2>
-        ${channels.map(channel => `<a data-switch data-room="${channel.id}" data-latest="${channel.latest ?? 0}" href="/?channel=${channel.id}${channelQuery}" ${channel.id === active.id ? 'aria-current="page"' : ''}><span>#</span> ${escapeHtml(channel.name)}</a>`).join('')}
+        <input type="search" class="channel-search" aria-label="Filtrar canais" placeholder="Filtrar canais" autocomplete="off">
+        <small data-filter-info role="status"></small>
+        ${channelGroups(channels, active, channelQuery)}
       </nav>
       ${permits(access.role, 'channels') ? `<form class="channel-form" method="post" action="/channels${actionQuery}">
         <label>Novo canal<input name="name" required maxlength="40" placeholder="ex. produto"></label>
@@ -288,9 +310,8 @@ export function devicesPage(access: Access, devices: Device[], requests: BridgeR
     <h1>Dispositivos</h1>
     <section class="pair-panel">
       <h2>${icon('screen')} Conectar o TalkByte Bridge</h2>
-      <p>No computador de destino, abra o Bridge com <code>pair</code> e cole o código quando o terminal pedir. Uso único. Não compartilhe o código.</p>
-      ${desktop ? '<p class="warning">Esta prévia local não aceita conexões externas do Bridge. Use o servidor de desenvolvimento para concluir o pareamento.</p>' : ''}
-      <form action="/devices/pair${query}" method="post"><button>Gerar código de pareamento</button></form>
+      ${desktop ? '<p class="warning">A janela local aceita apenas este aplicativo. Para vincular outro computador, abra Dispositivos no TalkByte web do seu servidor privado. Selecione Gerar código de pareamento lá e substitua ORIGEM pelo endereço do servidor.</p>' : `
+      <form action="/devices/pair${query}" method="post"><button>Gerar código de pareamento</button></form>`}
       ${pair ? `<div data-pair="/devices/pair-state${query}" data-expires="${pair.expires}">
         <input name="pairing-code" readonly value="${pair.code}" type="hidden">
         <p class="pair-code" aria-label="Código de pareamento">${pair.code.match(/.{1,6}/g)?.join(' ')}</p>
@@ -298,6 +319,12 @@ export function devicesPage(access: Access, devices: Device[], requests: BridgeR
         <p data-state role="status">Aguardando o Bridge…</p><time></time>
         <a href="/devices${query}">Atualizar lista</a>
       </div>` : ''}
+      <ol class="pair-steps">
+        <li>Abra o terminal no computador com o Bridge instalado. Confirme o endereço do seu servidor privado.</li>
+        <li>Execute <code>talkbyte-bridge pair <span data-bridge-origin>ORIGEM</span> "Meu computador"</code>Use HTTPS entre computadores. Um endereço local só funciona na mesma máquina.</li>
+        <li>Gere o código no servidor web. Copie e cole apenas quando o terminal pedir. Não envie pelo chat nem salve no histórico do terminal.</li>
+        <li>Após a confirmação, execute <code>talkbyte-bridge connect</code> e confira o último contato. Para desconectar definitivamente, selecione Revogar dispositivo e confirme.</li>
+      </ol>
     </section>
     <h2>Seus dispositivos</h2>
     ${devices.length ? '' : '<p>Nenhum dispositivo vinculado.</p>'}
@@ -354,7 +381,7 @@ export function remotePage(access: Access, devices: Device[], sessions: RemoteSe
   </main>`);
 }
 
-export function feedPage(data: Awaited<ReturnType<typeof listFeed>>, filter: FeedFilter, status = '') {
+export function feedPage(data: Awaited<ReturnType<typeof listFeed>>, filter: FeedFilter, status = '', desktop = false) {
   const { entries, sources, history, more } = data;
   const pageUrl = (page: number) => '/feed?' + new URLSearchParams({
     q: filter.query, category: filter.category, favorites: filter.favorite ? '1' : '0', page: String(page)
@@ -362,6 +389,7 @@ export function feedPage(data: Awaited<ReturnType<typeof listFeed>>, filter: Fee
   return page('Feed', `<main id="main-content" tabindex="-1" class="access-panel feed">
     <header>${brand}<a href="/">← Workspace</a></header>
     <div class="feed-title"><h1>Feed</h1><a href="/feed/favorites.json">Exportar favoritos em JSON</a></div>
+    <p class="feed-info">Biblioteca privada · Só você vê estas importações. Os horários indicam quando os itens foram importados.</p>
     <div class="feed-grid">
     <section class="reading">
     <details class="publish" ${!entries.length || status ? 'open' : ''}>
@@ -389,8 +417,9 @@ export function feedPage(data: Awaited<ReturnType<typeof listFeed>>, filter: Fee
       return `<article class="post">${avatar(source)}
         <div><strong>${escapeHtml(source)}</strong>
           <time datetime="${entry.imported_at.toISOString()}">Importado em ${dateFormatter.format(entry.imported_at)}</time>
-          <h3><a rel="noreferrer noopener" href="${escapeHtml(entry.url)}">${escapeHtml(entry.title)}</a></h3>
-          <small>${escapeHtml(domain)}</small>
+          <h3>${desktop ? escapeHtml(entry.title) : `<a rel="noreferrer noopener" href="${escapeHtml(entry.url)}">${escapeHtml(entry.title)}</a>`}</h3>
+          ${entry.source_name ? `<small>${escapeHtml(domain)}</small>` : ''}
+          ${desktop ? '<button type="button" data-copy-url>Copiar link para abrir no navegador</button><small role="status"></small>' : ''}
           <form action="/feed/favorite" method="post">
             <input name="url" type="hidden" value="${escapeHtml(entry.url)}">
             <button name="favorite" aria-pressed="${entry.favorite}" value="${entry.favorite ? '0' : '1'}">${entry.favorite ? '★ Remover favorito' : '☆ Favoritar'}</button>
@@ -400,7 +429,7 @@ export function feedPage(data: Awaited<ReturnType<typeof listFeed>>, filter: Fee
     ${filter.page > 1 ? `<a href="${escapeHtml(pageUrl(filter.page - 1))}">Página anterior</a>` : ''}
     ${more ? `<a href="${escapeHtml(pageUrl(filter.page + 1))}">Próxima página</a>` : ''}
     </section>
-    <div class="sources"><h2>Fontes</h2>
+    <div class="sources"><h2>Fontes</h2><p class="feed-info">Organize as importações por origem e categoria. A atualização é manual.</p>
     <form action="/feed/sources" method="post">
       <label>Nome<input name="name" maxlength="80" required></label>
       <label>Categoria<input name="category" maxlength="60"></label>
@@ -408,7 +437,7 @@ export function feedPage(data: Awaited<ReturnType<typeof listFeed>>, filter: Fee
     </form>
     ${sources.length ? `<ul>${sources.map(source => `<li>${escapeHtml(source.name)}
       ${source.category ? `· ${escapeHtml(source.category)}` : ''}
-      <form action="/feed/remove-source" method="post">
+      <form action="/feed/remove-source" method="post" data-confirm="Remover esta fonte? As publicações importadas serão mantidas.">
         <input name="id" type="hidden" value="${source.id}"><button>Remover fonte</button>
       </form></li>`).join('')}</ul>` : '<p>Nenhuma fonte cadastrada.</p>'}
     <h2>Histórico de importações</h2>
