@@ -1,3 +1,4 @@
+import { localModel } from './ollama-fixture.ts';
 import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -580,6 +581,7 @@ test('geração remota transmite, cancela e revoga com o adaptador em transporte
       let opened = false;
       const adapter = createOllamaAdapter({
         transport: async (url: URL, options: RequestInit) => {
+          if (url.pathname === '/api/tags') return Response.json({ models: [localModel(model)] });
           assert.equal(url.pathname, '/api/chat');
           opened = true;
           return new Response(new ReadableStream({

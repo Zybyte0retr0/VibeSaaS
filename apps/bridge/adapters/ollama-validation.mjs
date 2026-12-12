@@ -34,11 +34,8 @@ export async function validateOllama({
   };
   if (availability !== 'detected') return report;
   if (!models.includes(model)) return { ...report, status: 'model-not-installed' };
-  if (!await approve({ model, mode, version, memoryMiB, maxTokens, timeoutMs })) {
+  if ((await approve({ model, mode, version, memoryMiB, maxTokens, timeoutMs })) !== true) {
     return { ...report, status: 'not-authorized' };
-  }
-  if (!(await ollamaInventory(adapter)).models.includes(model)) {
-    return { ...report, status: 'model-unavailable-after-approval' };
   }
 
   const localAdapter = { streamText: request => adapter.streamText({ ...request, maxTokens }) };
@@ -66,7 +63,9 @@ export async function validateOllama({
     report.status = mode === 'complete' && report.firstTextMs !== null ? 'completed' :
       mode === 'complete' ? 'no-text' : 'completed-before-stop';
   } catch {
-    if (stopRequested !== null && requestSignal?.aborted) {
+    if (!requestSignal) {
+      report.status = 'model-unavailable-after-approval';
+    } else if (stopRequested !== null && requestSignal.aborted) {
       report.status = mode === 'cancel' ? 'local-cancelled' : 'local-revoked';
       report.localStopMs = Math.round(performance.now() - stopRequested);
       report.transportAbortSignal = true;

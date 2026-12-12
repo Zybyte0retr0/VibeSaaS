@@ -76,9 +76,18 @@ export async function executeRemoteAgent({ request, adapter, approve, model }) {
     }
   })();
 
+  // A fresh model lookup may take longer than a monitor interval or outlive the grant.
+  let started = false;
+  const beforeSend = async () => {
+    if (await check() !== 'running' || reason || Date.now() >= grant.expiresAt) {
+      throw new Error('Autorização indisponível após verificar o modelo.');
+    }
+    started = true;
+  };
   let sequence = 2;
   try {
-    for await (const item of local.run()) {
+    for await (const item of local.run({ beforeSend })) {
+      started = true;
       if (item.type !== 'text') continue;
       for (const chunk of item.text.match(/[\s\S]{1,900}/gu) ?? []) {
         if (reason || (await event('text', { sequence: String(++sequence), text: chunk })).status !== 204) {
@@ -92,6 +101,7 @@ export async function executeRemoteAgent({ request, adapter, approve, model }) {
     const aborted = reason === 'cancelling' && error?.name === 'AbortError';
     const state = await check().catch(() => reason);
     if (state === 'cancelling') {
+      if (!started) return acknowledgeCancellation('cancelled_before_provider');
       // A rejected completion or output event alone does not prove a transport abort.
       return acknowledgeCancellation(aborted ? 'cancelled' : 'cancelled_unconfirmed');
     }

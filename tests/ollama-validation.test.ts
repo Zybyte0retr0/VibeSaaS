@@ -1,3 +1,4 @@
+import { localModel } from './ollama-fixture.ts';
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -7,7 +8,7 @@ const { ollamaInventory, validateOllama } = await import(pathToFileURL(
   resolve('apps/bridge/adapters/ollama-validation.mjs')
 ).href);
 
-const local = { name: 'local-model:latest' };
+const local = localModel('local-model:latest');
 const model = local.name;
 
 function fixture({ finish = true, inventory = [local] } = {}) {
@@ -27,7 +28,7 @@ function fixture({ finish = true, inventory = [local] } = {}) {
       assert.equal(url.pathname, '/api/chat');
       assert.equal(options.method, 'POST');
       const body = JSON.parse(String(options.body));
-      assert.equal(body.model, model);
+      assert.equal(body.model, model + ':local');
       assert.equal(body.options.num_predict, 64);
       assert.equal(body.options.num_ctx, 2048);
       assert.equal(body.tools, undefined);
@@ -83,7 +84,8 @@ test('cancelamento e revogação locais observam somente o sinal de aborto do tr
 });
 
 test('validação exige modelo local instalado, aprovação e disponibilidade após decisão', async () => {
-  const server = fixture({ inventory: [local, { name: 'provider-cloud' }, { name: 'proxy-model', remote_host: 'external' }] as typeof local[] });
+  const proxy = { ...localModel('proxy-model'), remote_host: 'external' };
+  const server = fixture({ inventory: [local, localModel('provider-cloud'), proxy] });
   const missing = await validateOllama({ model: 'proxy-model', transport: server.transport, approve: async () => assert.fail() });
   assert.equal(missing.status, 'model-not-installed');
   const denied = await validateOllama({ model, transport: server.transport, approve: async () => false });
