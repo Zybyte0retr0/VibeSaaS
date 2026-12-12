@@ -697,6 +697,26 @@ test('geração remota transmite, cancela e revoga com o adaptador em transporte
       assert.equal((await request('next', { model })).status, 204);
       const selection = `${device}|${model}`;
       if (mode === 'complete') {
+        const privateRoom = await (await app.get('/agent' + scope + '&room=' + encodeURIComponent(selection), owner)).text();
+        assert.match(privateRoom, /fixture-local/);
+        assert.match(privateRoom, /name="prompt"/);
+        const notices = '/agent/limits' + scope;
+        const sample = { provider: 'fixture', model, cycle: '1', state: 'limited', observedAt: String(Date.now() - 500) };
+        assert.equal((await app.api('/api/bridge/v1/agent/limit', sample)).status, 401);
+        assert.equal((await request('limit', sample)).status, 204);
+        assert.deepEqual(await (await app.get(notices, owner)).json(), []);
+        const ready = { ...sample, state: 'available', observedAt: String(Date.now()) };
+        assert.equal((await request('limit', ready)).status, 204);
+        assert.equal((await request('limit', ready)).status, 400);
+        const inbox = await (await app.get(notices, owner)).json();
+        assert.equal(inbox.length, 1);
+        assert.equal(inbox[0].unread, true);
+        assert.equal((await app.get(notices, other)).status, 404);
+        const room = await (await app.get('/agent' + scope + '&room=limits', owner)).text();
+        assert.match(room, /limite restabelecido/);
+        assert.doesNotMatch(room, /name="prompt"|data-agent-events/);
+        assert.equal((await app.post('/agent/read' + scope, { id: inbox[0].id }, owner)).status, 303);
+        assert.equal((await (await app.get(notices, owner)).json())[0].unread, false);
         assert.match(await (await app.get('/agent' + scope, owner)).text(), /fixture-local/);
         assert.equal((await request('next', { model: 'fixture-replacement' })).status, 204);
         const stale = await app.post('/agent/start' + scope, { selection, prompt: 'Texto de teste' }, owner);

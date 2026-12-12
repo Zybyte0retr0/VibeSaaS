@@ -1,5 +1,9 @@
 # Alterações
 
+## A · Conversas de IA e avisos
+
+Registro local de adaptadores e conversas privadas por dispositivo e modelo. A sala de limites recebe sinais do Bridge e notifica por consentimento na página. Sem cota real integrada, execução v2 apenas Ollama. O texto continua volátil.
+
 ## Em revisão — Convites e remoções com sessão válida
 
 - Convites e remoções travam e revalidam a sessão na transação. Se o convite vencer na fila, a associação é revertida.

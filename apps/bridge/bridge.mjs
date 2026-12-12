@@ -1,3 +1,4 @@
+import { createRegistry } from './adapters/registry.mjs';
 import { executeRemoteAgent } from './adapters/remote-agent.mjs';
 import { createOllamaAdapter } from './adapters/ollama.mjs';
 import { createLocalAgentSession } from './adapters/local-session.mjs';
@@ -136,8 +137,9 @@ async function localAgent(model) {
 
 async function remoteAgent(model) {
   if (!stdin.isTTY) throw new Error('Use um terminal interativo para habilitar o Bridge remoto.');
-  const adapter = createOllamaAdapter();
-  if (!(await adapter.models()).includes(model)) throw new Error('O modelo deve estar instalado localmente.');
+  const connection = await createRegistry().connect('ollama', model);
+  const adapter = connection.execution;
+  if (!adapter) throw new Error('Execução não autorizada.');
   const { origin, token } = await readDevice();
   const terminal = createInterface({ input: stdin, output: stderr });
   const submit = (endpoint, fields) => fetch(new URL('/api/bridge/v1/agent/' + endpoint, trustedOrigin(origin)), {
@@ -147,6 +149,7 @@ async function remoteAgent(model) {
   try {
     const deadline = Date.now() + 60_000;
     while (Date.now() < deadline) {
+      await connection.reportLimit(submit);
       const result = await executeRemoteAgent({
         request: submit, adapter, model,
         approve: async job => {

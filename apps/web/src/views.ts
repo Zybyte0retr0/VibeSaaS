@@ -288,7 +288,7 @@ export function remotePage(access: Access, devices: Device[], sessions: RemoteSe
     ${brand}
     <p><a href="/${scope}">Voltar ao workspace</a></p>
     <h1>Remote Control</h1>
-    <p><a href="/agent${scope}">Geração remota com Ollama</a></p>
+    <p><a href="/agent${scope}">Conversas de IA e limites</a></p>
     <p>Solicite um diagnóstico de um dispositivo pareado. A operação depende da aprovação no Bridge.</p>
     <h2>Dispositivos</h2>
     <ul>${devices.filter(device => !device.revoked_at).map(device => `<li>${escapeHtml(device.name)}
@@ -368,28 +368,46 @@ const agentStateLabels: Record<string, string> = {
 };
 
 export function agentPage(location: string, devices: { id: string; name: string; model: string }[],
-  history: { id: string; model: string; state: string; created_at: Date }[], session?: string) {
+  history: { id: string; device_id: string; model: string; state: string; created_at: Date }[],
+  alerts: import('./agent-notices.ts').Notice[], selected: string | null, session?: string) {
   const scope = location.slice('/agent'.length);
-  return page('Geração remota', `<main id="main-content" tabindex="-1" class="access-panel">
-    ${brand}
-    <p><a href="/remote${scope}">Voltar ao Remote Control</a></p>
-    <h1>Geração remota</h1>
-    <p>Ollama local · geração de texto com aprovação no Bridge</p>
-    ${devices.length ? `<form action="/agent/start${scope}" method="post">
-      <label>Dispositivo e modelo<select name="selection" required>${devices.map(device =>
-        `<option value="${device.id}|${escapeHtml(device.model)}">${escapeHtml(device.name)} · ${escapeHtml(device.model)}</option>`).join('')}</select></label>
-      <label>Solicitação<textarea name="prompt" maxlength="4096" rows="4" required></textarea></label>
-      <button>Solicitar aprovação</button>
-    </form>` : '<p>Nenhum Bridge anunciou um modelo disponível.</p>'}
-    <h2>Sessões recentes</h2>
-    ${history.length ? `<ul>${history.map(job => `<li><a href="${location}&amp;session=${job.id}">${escapeHtml(job.model)}</a>
-      · ${escapeHtml(agentStateLabels[job.state] ?? 'Indisponível')} · ${dateFormatter.format(job.created_at)}</li>`).join('')}</ul>`
-      : '<p>Nenhuma sessão registrada.</p>'}
+  const rooms = new Map<string, string>();
+  for (const job of history) rooms.set(job.device_id + '|' + job.model, job.model + ' · ' + job.device_id.slice(0, 8));
+  for (const d of devices) rooms.set(d.id + '|' + d.model, d.model + ' · ' + d.name);
+  const active = selected ?? rooms.keys().next().value;
+  const online = devices.some(d => d.id + '|' + d.model === active);
+  const unread = alerts.filter(a => a.unread);
+  const recent = history.filter(job => job.device_id + '|' + job.model === active);
+  const limits = active === 'limits';
+  return page('Conversas de IA', `<main id="main-content" tabindex="-1" class="access-panel ai-hub">
+    ${brand}<p><a href="/remote${scope}">Remote Control</a> / Conversas de IA</p>
+    <h1>Suas IAs</h1>
+    <div class="ai-grid"><nav aria-label="Conversas de IA">
+      <a href="${location}&amp;room=limits" ${limits ? 'aria-current="page"' : ''}>Avisos de limites <b data-unread>${unread.length}</b></a>
+      <h2>Chats privados</h2>
+      ${Array.from(rooms, ([key, label]) => `<a href="${location}&amp;room=${encodeURIComponent(key)}" ${key === active ? 'aria-current="page"' : ''}>${escapeHtml(label)}</a>`).join('')}
+      <a href="/devices${scope}">Gerenciar dispositivos</a>
+    </nav><section class="ai-chat">
+    ${limits ? `<h2>Avisos de limites</h2>
+      <p>O Bridge informa quando uma cota volta. Apenas avisos das suas IAs, por até 24 horas nesta execução.</p>
+      <button type="button" data-notify>Ativar notificações nesta aba</button>
+      <ul>${alerts.map(a => `<li>${escapeHtml(a.provider)} · ${escapeHtml(a.model)} · limite restabelecido · ${dateFormatter.format(new Date(a.at))}
+      ${a.unread ? `<form action="/agent/read${scope}" method="post"><input type="hidden" name="id" value="${a.id}"><button>Marcar como lido</button></form>` : 'Lido'}</li>`).join('') || '<li>Nenhum retorno de limite informado.</li>'}</ul>`
+    : `<h2>${escapeHtml(rooms.get(active ?? '') ?? 'Conecte uma IA')}</h2>
+    ${online ? `<p>Ollama local · aprovação no computador a cada mensagem</p>
+      <form action="/agent/start${scope}" method="post">
+      <input type="hidden" name="selection" value="${escapeHtml(active!)}">
+      <label>Nova mensagem<textarea name="prompt" maxlength="4096" rows="4" required></textarea></label>
+      <button>Solicitar aprovação</button></form>` : '<p>IA offline. Inicie o Bridge com um modelo local autorizado.</p>'}
     ${session ? `<section data-agent-events="/agent/events${scope}&amp;session=${session}">
-      <h2>Resposta</h2><p role="status"></p><pre class="agent-output"></pre>
+      <h3>Resposta</h3><p role="status"></p><pre class="agent-output"></pre>
       <form action="/agent/cancel${scope}" method="post">
         <input type="hidden" name="id" value="${session}"><button>Cancelar</button>
-      </form>
-    </section><script src="/agent.js" defer></script>` : ''}
+      </form></section><script src="/agent.js" defer></script>` : ''}
+    <h3>Sessões recentes</h3><p>Solicitações independentes. O texto é temporário.</p>
+    <ul>${recent.map(job => `<li><a href="${location}&amp;session=${job.id}">${dateFormatter.format(job.created_at)}</a>
+      · ${escapeHtml(agentStateLabels[job.state] ?? 'Indisponível')}</li>`).join('')}</ul>`}
+    <p role="status" data-alerts="/agent/limits${scope}" data-latest="${alerts[0]?.id ?? ''}"></p>
+    </section></div><script src="/limits.js" defer></script>
   </main>`);
 }

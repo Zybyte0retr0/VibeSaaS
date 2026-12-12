@@ -147,3 +147,16 @@ select { max-width: 100%; }
 @media (prefers-reduced-motion: no-preference) {
   button, nav a { transition: background-color .15s ease; }
 }
+
+.ai-hub { max-width: 68rem; }
+.ai-grid { display: grid; grid-template-columns: minmax(12rem, 16rem) minmax(0, 1fr); gap: 1rem; }
+.ai-grid nav, .ai-chat { padding: 1.25rem; border: 1px solid var(--border); border-radius: 1rem; background: var(--carbon); }
+.ai-grid nav a { display: block; padding: .8rem; border-radius: .55rem; color: var(--white); text-decoration: none; }
+.ai-grid nav a:hover, .ai-grid [aria-current] { background: var(--graphite); color: var(--green); }
+.ai-grid nav h2 { font-size: .85rem; color: var(--muted); padding-inline: .8rem; }
+.ai-grid [data-unread] { float: right; color: var(--green); }
+.ai-chat h2, .ai-chat li { overflow-wrap: anywhere; }
+.ai-chat label { flex: 1 1 100%; }
+.ai-chat li { padding: .8rem; border-bottom: 1px solid var(--border); }
+.ai-chat p { color: var(--muted); }
+@media (max-width: 44rem) { .ai-grid { grid-template-columns: minmax(0, 1fr); } }

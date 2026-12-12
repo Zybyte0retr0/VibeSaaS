@@ -11,7 +11,7 @@ export function validLocalModel(model: string) {
 
 type State = 'pending' | 'running' | 'cancelling' | 'completed' | 'cancelled' | 'denied' | 'failed' | 'revoked' | 'expired' | 'interrupted';
 type AgentEvent = { sequence: number; state: State; kind: 'state' | 'text'; reason: string | null; text?: string };
-type Session = { id: string; state: State; events: AgentEvent[] };
+type Session = { id: string; device: string; model: string; state: State; events: AgentEvent[] };
 type Payload = { prompt: string; until: number; text: Map<number, string> };
 
 const transitions = {
@@ -130,22 +130,22 @@ export class AgentSessions {
 
   async forOwner(id: string, owner: string, workspace: string): Promise<Session | undefined> {
     // Text and stage metadata are read together. A revoked or interrupted session never replays output.
-    const { rows } = await this.db.query<AgentEvent & { job_state: State }>(`
-      SELECT j.state AS job_state, e.sequence, e.state, e.kind, e.reason
+    const { rows } = await this.db.query<AgentEvent & { job_state: State; device_id: string; model: string }>(`
+      SELECT j.device_id, j.model, j.state AS job_state, e.sequence, e.state, e.kind, e.reason
       FROM agent_job j JOIN agent_job_event e ON e.session_id = j.id
       WHERE j.id::text = $1 AND j.owner_id = $2 AND j.workspace_id = $3 ORDER BY e.sequence
     `, [id, owner, workspace]);
     if (!rows.length) return;
     const state = rows[0].job_state;
     const text = state === 'revoked' || state === 'interrupted' ? undefined : this.payloads.get(id)?.text;
-    return { id, state, events: rows.map(({ sequence, state, kind, reason }) => ({
+    return { id, device: rows[0].device_id, model: rows[0].model, state, events: rows.map(({ sequence, state, kind, reason }) => ({
       sequence, state, kind, reason, ...(kind === 'text' && text?.has(sequence) ? { text: text.get(sequence) } : {})
     })) };
   }
 
   async history(owner: string, workspace: string) {
-    const { rows } = await this.db.query<{ id: string; model: string; state: State; created_at: Date }>(`
-      SELECT id, model, state, created_at FROM agent_job
+    const { rows } = await this.db.query<{ id: string; device_id: string; model: string; state: State; created_at: Date }>(`
+      SELECT id, device_id, model, state, created_at FROM agent_job
       WHERE owner_id = $1 AND workspace_id = $2
       ORDER BY created_at DESC, id DESC LIMIT 20
     `, [owner, workspace]);

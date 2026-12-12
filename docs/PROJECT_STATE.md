@@ -1,5 +1,11 @@
 # Estado do projeto
 
+## A · Conversas de IA e avisos
+
+Registro local de adaptadores e conversas privadas por dispositivo e modelo. A sala de limites recebe sinais do Bridge e notifica por consentimento na página. Sem cota real integrada, execução v2 apenas Ollama. O texto continua volátil.
+
+Base #33. Registro, eventos atrasados, duplicação, isolamento e autorização testados com adaptador sintético. Fluxo HTTP, cancelamento e revogação na suíte de 49 testes. Doze condicionais pulados. Chromium Linux em 360 e 1280 px verificou largura e separação dos formulários. Faltam fontes oficiais de limite, execução de outras ferramentas e ensaio entre dispositivos.
+
 ## Incremento Feed v6.4
 
 O Feed importa Atom e RSS por colagem, filtra publicações por categoria e exporta favoritos privados em JSON paginado. O servidor continua sem baixar URLs.

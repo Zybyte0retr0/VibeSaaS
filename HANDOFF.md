@@ -32,6 +32,8 @@ CRITICAL-14 verificada em `69c4624`. O único workflow (`quality.yml`) já limit
 
 **Convites e remoções com sessão válida** em `critical-02/invite-session`. Convites e remoções travam e revalidam a sessão na transação. Se o convite vencer na fila, a associação é revertida.
 
+**A · Conversas de IA e avisos** · `product/agent-connections`. Registro local de adaptadores e conversas privadas por dispositivo e modelo. A sala de limites recebe sinais do Bridge e notifica por consentimento na página. Sem cota real integrada, execução v2 apenas Ollama. O texto continua volátil.
+
 ## 3. Decisões de Arquitetura
 
 Atualize backend e Bridge juntos. Preserve aprovação local explícita e escopo por proprietário, workspace, sessão, dispositivo autenticado, operação e modelo. A concessão vale até cinco segundos e somente seu hash é persistido. Não repita despacho após perda de resposta. Reinício interrompe sessões ativas. Metadados de sessões finalizadas têm retenção de sete dias. Prompts e respostas são voláteis. O Bridge continua sem ferramentas nem acesso aos projetos. Preserve controles nativos dos provedores e configurações privadas. Consulte o [contrato](docs/REMOTE_PROTOCOL.md).
@@ -68,4 +70,4 @@ Após G, auditar segurança, testes e qualidade. Plugins do TalkByte para Claude
 
 **Prompt de retomada**
 
-> Parta de critical-02/invite-session. Comece A pelo registro plugável de conexões do Bridge e separação entre chats privados e avisos de retorno confirmado. Execute os testes em PostgreSQL descartável e preserve PGlite. Ollama real e Windows nativo ficam para Claude Code Desktop.
+> Última entrega em product/agent-connections. Prosseguir com B, identidade e busca. Manter provedores sem contrato verificado desativados. Consulte a especificação. Sem dados brutos. Windows e Ollama reais somente no Desktop.
