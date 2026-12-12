@@ -327,3 +327,62 @@ test('PostgreSQL: duas escritas no canal preservam a ordem de commit e o cursor 
     t.diagnostic(`backend ${second.pid} esperou ${writer.pid}, SSE entregou ${low}, ${high} em ordem`);
   });
 });
+
+async function messageId(db: PsqlConnection, channel: string, body: string) {
+  const { rows } = await db.query<{ id: string }>(
+    'SELECT id::text FROM message WHERE channel_id = $1 AND body = $2', [channel, body]);
+  assert.equal(rows.length, 1);
+  return rows[0].id;
+}
+
+test('PostgreSQL: rollback libera o escritor do mesmo canal sem publicar o ID revertido', { skip }, async t => {
+  await withConnections(async ({ setup, writer, revoker: second, observer, f }) => {
+    await grant(setup, f);
+    const abort = new Error('rollback intencional');
+    let discarded = '';
+    let pending: Promise<boolean> | undefined;
+    writer.beforeCommit = async () => {
+      discarded = await messageId(writer, f.channel, 'discard');
+      pending = sendChannelMessage(second, f.workspace, f.member, f.channel, 'kept');
+      pending.catch(() => undefined);
+      await waitForLock(observer, second.pid, writer.pid);
+      assert.deepEqual(await batch(observer, f, f.parent), []);
+      throw abort;
+    };
+    await assert.rejects(sendChannelMessage(writer, f.workspace, f.member, f.channel, 'discard'),
+      error => error === abort);
+    assert.equal(await pending, true);
+    const kept = await messageId(observer, f.channel, 'kept');
+    assert(BigInt(kept) > BigInt(discarded));
+    assert.equal(await count(observer, 'SELECT count(*)::text AS total FROM message WHERE id = $1', [discarded]), '0');
+    assert.deepEqual(await batch(observer, f, f.parent), [kept]);
+    assert.deepEqual(await batch(observer, f, kept), []);
+    t.diagnostic(`rollback de ${discarded} liberou ${second.pid}, SSE entregou somente ${kept}`);
+  });
+});
+
+test('PostgreSQL: canais distintos do mesmo workspace confirmam escritas independentemente', { skip }, async t => {
+  await withConnections(async ({ setup, writer, revoker: second, observer, f }) => {
+    await grant(setup, f);
+    assert.notEqual(writer.pid, second.pid);
+    const { rows: [other] } = await setup.query<{ id: string }>(
+      "INSERT INTO channel (workspace_id, name) VALUES ($1, 'outro') RETURNING id", [f.workspace]);
+    const sibling = { ...f, channel: other.id };
+    // A workspace-wide lock would prevent the nested commit. Bound that failure.
+    await second.query("SET lock_timeout = '3s'");
+    writer.beforeCommit = async () => {
+      await messageId(writer, f.channel, 'first');
+      assert(await sendChannelMessage(second, f.workspace, f.member, sibling.channel, 'second'));
+      const id = await messageId(observer, sibling.channel, 'second');
+      assert.deepEqual(await batch(observer, sibling, '0'), [id]);
+      assert.deepEqual(await batch(observer, f, f.parent), []);
+      t.diagnostic(`canal B confirmou ${id} enquanto a transação do canal A continuava aberta`);
+    };
+    assert(await sendChannelMessage(writer, f.workspace, f.member, f.channel, 'first'));
+    const first = await messageId(observer, f.channel, 'first');
+    const last = await messageId(observer, sibling.channel, 'second');
+    assert(BigInt(first) < BigInt(last));
+    assert.deepEqual(await batch(observer, f, f.parent), [first]);
+    assert.deepEqual(await batch(observer, sibling, last), []);
+  });
+});

@@ -81,3 +81,12 @@ node --experimental-transform-types --test tests/postgres-concurrency.test.ts
 ```
 
 O arquivo agora contém cinco testes. O controle negativo usa SQL direto em duas conexões reais para reproduzir a inversão. O teste protegido chama a função de produção nas duas conexões, suspende a primeira antes do commit e confirma a espera por `pg_blocking_pids`. Uma conexão observadora consulta o leitor real de SSE. Somente a saída HTTP é capturada em memória. Antes da liberação, nenhum ID novo fica visível. Após os commits, o cursor inicial entrega os dois IDs na ordem, o intermediário entrega apenas o segundo e o final não repete nenhum.
+
+### CRITICAL-10 — rollback e independência por canal
+
+Dois ensaios em PostgreSQL 17.6 descartável sem rede, com dados sintéticos, dois escritores e observador independentes. Em ambos, 7/7 em `tests/postgres-concurrency.test.ts`.
+
+- Mesmo canal — o observador confirmou o bloqueio do segundo escritor. Uma exceção antes do commit reverteu o ID 19. A linha ficou ausente, o segundo escritor confirmou 20 e a leitura SSE entregou somente 20, sem repetição ao retomar.
+- Canais distintos — para o mesmo membro e workspace, B confirmou 24 enquanto A ainda mantinha aberta a escrita de ID menor. Somente B estava visível. Após o commit de A, seu cursor entregou a mensagem e o de B não repetiu eventos.
+
+Os IDs ilustram estas execuções. Os testes comparam IDs gerados dinamicamente e capturam a saída SSE em memória. Não medem carga, transporte HTTP ou pool de produção. Lint, typecheck e build passaram. A suíte padrão passou com 47 testes e pulou os sete executados separadamente.

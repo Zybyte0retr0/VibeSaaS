@@ -18,6 +18,8 @@ A migração 1005 e o Bridge v2 em `4341845` introduziram concessão curta de us
 
 **CRITICAL-10, cursor SSE, `6b185c2`.** Após `membership FOR SHARE`, a escrita autorizada trava o canal com `FOR UPDATE` antes de reservar o ID. Dois ensaios isolados em PostgreSQL 17.6 passaram nos cinco testes, incluindo o controle negativo e a retomada sem perda nem duplicação. Lint, tipos, build e 47 testes locais passaram.
 
+CRITICAL-10 em `critical-10/channel-rollback` confirmou que rollback libera o escritor seguinte sem evento SSE revertido e que outro canal confirma independentemente. PostgreSQL 17.6 descartável passou duas vezes nos sete testes. Nenhuma mudança no runtime. [Reprodução](docs/POSTGRES_COMPATIBILITY.md).
+
 ## 3. Decisões de Arquitetura
 
 Atualize backend e Bridge juntos. Preserve aprovação local explícita e escopo por proprietário, workspace, sessão, dispositivo autenticado, operação e modelo. A concessão vale até cinco segundos e somente seu hash é persistido. Não repita despacho após perda de resposta. Reinício interrompe sessões ativas. Metadados de sessões finalizadas têm retenção de sete dias. Prompts e respostas são voláteis. O Bridge continua sem ferramentas nem acesso aos projetos. Preserve controles nativos dos provedores e configurações privadas. Consulte o [contrato](docs/REMOTE_PROTOCOL.md).
@@ -32,8 +34,8 @@ As alterações de instalação `56761d2`, threads `86f595d`, PWA `f3f2924`, Pro
 
 ## 5. Próximo Passo Exato
 
-**CRITICAL-10, revisão pendente.** Base `critical-10/channel-sse`, correção `6b185c2`. Confira o HEAD documental. Recomenda-se GPT-6.3 Astra Medium para verificar isolamento das travas em PostgreSQL descartável. Consulte `messages.ts`, `live.ts` e `tests/postgres-concurrency.test.ts`. Critério adicional de revisão para o futuro: uma transação revertida não deve publicar eventos e um canal distinto deve continuar gravando. Use `TALKBYTE_PG_PSQL` conforme o [roteiro](docs/POSTGRES_COMPATIBILITY.md).
+Revisar os dois testes sobre a base `critical-10/channel-sse` em `f3ba0b6`. A recuperação de conexões do pool de produção continua sem validação.
 
 **Prompt de retomada**
 
-> Na branch critical-10/channel-sse, verifique a retomada após rollback e a independência de canais distintos em PostgreSQL descartável. Preserve a ordem de travas, sem merge ou inferência. Atualize HANDOFF.md.
+> Parta de critical-10/channel-rollback. Revise os testes de rollback e canais distintos em PostgreSQL descartável com TALKBYTE_PG_PSQL. Preserve a ordem de travas e os cursores por canal. Sem merge ou inferência.
