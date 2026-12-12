@@ -20,6 +20,14 @@ const publicDirectory = new URL(
 );
 const assets = new Map([
   ['/style.css', ['style.css', 'text/css']],
+  ['/manifest.webmanifest', ['manifest.webmanifest', 'application/manifest+json']],
+  ['/pwa-client.js', ['pwa-client.js', 'text/javascript']],
+  ['/pwa-offline.js', ['pwa-offline.js', 'text/javascript']],
+  ['/pwa/offline.html', ['pwa/offline.html', 'text/html']],
+  ['/pwa/offline.css', ['pwa/offline.css', 'text/css']],
+  ['/pwa/icon-180.png', ['pwa/icon-180.png', 'image/png']],
+  ['/pwa/icon-192.png', ['pwa/icon-192.png', 'image/png']],
+  ['/pwa/icon-512.png', ['pwa/icon-512.png', 'image/png']],
   ['/live.js', ['live.js', 'text/javascript']],
   ['/agent.js', ['agent.js', 'text/javascript']],
   ['/remote.js', ['remote.js', 'text/javascript']]
@@ -87,8 +95,9 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
   const server = createServer(async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Referrer-Policy', 'no-referrer');
-    res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+    // A no-referrer policy also suppresses the Origin of native form POSTs.
+    res.setHeader('Referrer-Policy', 'same-origin');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; worker-src 'self'; manifest-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
     try {
       const origin = publicOrigin ?? `http://${req.headers.host}`;
       const url = new URL(req.url ?? '/', origin);
@@ -108,7 +117,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
       if (method === 'GET' && asset) {
         const [file, contentType] = asset;
         const body = await readFile(new URL(file, publicDirectory));
-        res.writeHead(200, { 'Content-Type': contentType + '; charset=utf-8' }).end(body);
+        res.writeHead(200, { 'Content-Type': contentType.startsWith('image/') ? contentType : contentType + '; charset=utf-8' }).end(body);
         return;
       }
       if (method === 'GET' && path === '/health') {

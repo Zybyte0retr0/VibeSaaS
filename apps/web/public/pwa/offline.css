@@ -1,0 +1,14 @@
+:root {
+  color-scheme: dark;
+  font: 16px/1.55 system-ui, sans-serif;
+  background: #090b0a;
+  color: #e8ede9;
+}
+body { margin: 0; }
+main { max-width: 34rem; padding: clamp(1.5rem, 7vw, 4rem); margin: 12vh auto; }
+.brand { font-weight: 800; }
+.brand span, a { color: #39e580; }
+h1 { margin-block: .8rem .25rem; }
+main > p:not(.brand) { color: #a0aaa2; margin-block: 0 1rem; }
+a { display: inline-flex; align-items: center; min-height: 44px; text-underline-offset: .2em; }
+:focus-visible { outline: 2px solid #39e580; outline-offset: 4px; }
