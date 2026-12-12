@@ -1,5 +1,9 @@
 # Alterações
 
+## Em revisão — Especificação de produto
+
+- Registrados fluxos, modelos de dados propostos e critérios de aceite em [PRODUCT_SPEC](docs/PRODUCT_SPEC.md).
+
 ## Em revisão — Criação de canais sob revogação
 
 - A criação de canais trava sessão e associação antes de confirmar o papel de proprietário ou administrador na inserção.

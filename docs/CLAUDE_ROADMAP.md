@@ -1,5 +1,11 @@
 # Fila de continuidade do TalkByte
 
+## [Direção de produto](PRODUCT_SPEC.md)
+
+Primeiro concluir autorização de convites e remoções. Depois seguir em ordem A–G. O usuário traz as próprias IAs. Adaptadores plugáveis para Claude, Codex, modelos locais, Cursor, v0 e outros, chat por conexão e sala separada de notificações de limites. Windows e Linux antes do celular. Em seguida identidade (nome único, apelido moderado, código alfanumérico único de 11 caracteres e busca), múltiplos workspaces, comunidades como Dev com SI, rede social de devs, skills compartilhadas e aba X oficial. Refinar acessibilidade e visual a cada passo. Ao final auditar segurança, testes e qualidade. Plugins somente após o produto pronto.
+
+Nunca versionar dados brutos, conjuntos de dados ou cargas iniciais, dumps, saídas de testes de carga, logs, dados pessoais ou material de autenticação. Somente código, testes com pequenas fixtures sintéticas e documentação. Não apagar material anterior. Comunicar o arquivo, branch e PR se encontrado.
+
 Selecione uma linha por execução supervisionada. Use o [inventário das 150 etapas](MASTER_PROTOCOL_INVENTORY.md) para os requisitos originais e o [protocolo v7](PROTOCOL_V7.md) para o detalhamento de produto. O [protocolo v8](PROTOCOL_V80.md) rege esta fila. O [estado técnico](PROJECT_STATE.md) registra as evidências mais recentes. As listas históricas continuam disponíveis.
 
 ## Engenharia crítica

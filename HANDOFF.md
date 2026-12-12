@@ -42,8 +42,28 @@ Revogar depois da última leitura ainda pode coincidir com o envio. O monitor es
 
 As alterações de instalação `56761d2`, threads `86f595d`, PWA `f3f2924`, Projects `2ebdd65`, privacidade/CI `7d55c51` e inventário parcial `7ff4152` já estão na composição. Não reaplique os patches. Projects tem apenas persistência e consultas. O inventário v7 cobre 00–29. Os PRs históricos #1 e #17 conflitam em `docs/PRIVATE_SETUP.md`. A composição já preserva a configuração da main e as orientações de rotação. [Plano de integração](docs/PR_INTEGRATION_PLAN.md).
 
+## Próximas partes do projeto
+
+O TalkByte reúne comunicação e IAs do próprio usuário em um só app para devs, inspirado em Slack e Discord. A [especificação](docs/PRODUCT_SPEC.md) detalha cada passo. A sequência abaixo é de desenvolvimento futuro.
+
+| Parte | 1. Módulos e dados | 2. Fluxo e telas | 3. Teste e aceite |
+| --- | --- | --- | --- |
+| A1 · Adaptadores | Bridge e registro de conexões por conta, workspace, dispositivo e instância | Conectar Claude, Codex, IA local, Cursor, Vercel v0 e outras ferramentas por interfaces oficiais | Contratos inválidos e revogação bloqueiam operações. Só anunciar capacidades verificadas |
+| A2 · Desktop e celular | Bridge Desktop, pareamento de uso único e sessões autorizadas | Windows e Linux primeiro. Depois PWA para controlar de onde estiver a IA no computador por chat | Dois dispositivos, aprovação local, queda de rede e cancelamento sem repetir despacho |
+| A3 · Chat privado | Sessões de agente e cursor por conexão, texto volátil | Um chat por IA com dispositivo, estado e resposta em tempo real | Duas IAs simultâneas sem vazamento ou mistura de respostas |
+| A4 · Avisos | Eventos por conexão, recurso, ciclo e estado, leitura por conta | Chat separado compartilhado pelas IAs do dono e notificação consentida de retorno de limites | Repetir e atrasar eventos. Um aviso por retorno confirmado e nenhum por simples estimativa |
+| B · Identidade | Conta com nome único normalizado, apelido livre repetível com filtro de palavrões e código público aleatório de 11 caracteres alfanuméricos. Índices únicos e nova tentativa limitada em colisão | Cadastro e perfil com os três campos, apelido no chat, busca por nome de usuário ou código | Concorrência, Unicode, colisão e privacidade. Encontrar pessoa sem expor contato |
+| C · Workspaces | Auth e colaboração, vários espaços próprios e associações por papel | Criar e alternar empresa própria, outra empresa e clientes | Revogação e troca encerram acessos e streams antigos |
+| D · Comunidades | Tema, linguagem, membros e sala moderada | Catálogo e chat incluindo Dev com SI (superinteligência) | Remoção e bloqueio impedem novas leituras e escritas |
+| E · Rede de devs | Feed próprio, posts, comentários e visibilidade | Conversas sobre IA, tecnologia, SI, AGI, programação, carreira dev e criação de SaaS | Moderação, paginação e separação do X e RSS/Atom |
+| F · Skills | Catálogo de versões personalizadas, hashes e licenças | Revisar e compartilhar para Claude e Codex | Rejeitar adulteração e exportar só versão autorizada, sem executar conteúdo |
+| G · X | Adaptador oficial e autorização privada por conta | Aba separada, configuração do usuário documentada e revogação | Testar escopos, limites e expiração. Sem contratação ou acesso indevido |
+| Visual transversal | Views, CSS e preferências por conta | Desktop caprichado, depois celular, foco e estados claros | Validar contraste, teclado, zoom, leitura e toque sem perder funcionalidades |
+
+Após G, auditar segurança, testes e qualidade. Plugins do TalkByte para Claude e Codex ficam apenas anotados para depois do produto pronto.
+
 ## 5. Próximo Passo Exato
 
 **Prompt de retomada**
 
-> Parta de critical-02/channel-admin. Proteja emissão, aceitação e revogação de convites e a remoção de membros contra sessão inválida e expiração durante esperas. Execute os testes em PostgreSQL descartável e preserve PGlite. Ollama real e Windows nativo ficam para Claude Code Desktop.
+> Base docs/product-spec sobre #31. Especificação registrada. Resolva primeiro a autorização de convites e remoção de membros. Depois siga A–G, um incremento testado por PR. Windows e Ollama reais ficam no Desktop.

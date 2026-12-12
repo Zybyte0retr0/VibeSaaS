@@ -161,3 +161,7 @@ Sobre #29. Dez testes PostgreSQL 17.6 passaram, incluindo a disputa entre abertu
 `critical-02/channel-admin`. A criação de canais trava sessão e associação antes de confirmar o papel de proprietário ou administrador na inserção.
 
 Sobre #30. Em PostgreSQL 17.6, remoção, rebaixamento de administrador para membro e logout impediram a escrita quando confirmados primeiro em READ COMMITTED e REPEATABLE READ. Na ordem inversa, a revogação aguardou e a tentativa posterior foi negada. O fluxo HTTP com o pool local manteve criação, rejeição a duplicatas e bloqueio da sessão encerrada.
+
+### Especificação de produto
+
+Sobre #31, plano A–G em [PRODUCT_SPEC](PRODUCT_SPEC.md). Apenas documentação. Lint, tipos, build e 47 testes passaram. Onze condicionais pulados. Próxima entrega de código prioriza autorização em convites.
