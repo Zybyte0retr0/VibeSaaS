@@ -1,17 +1,36 @@
-# TalkByte
+# >_TalkByte · Manual do Claude Code Desktop
 
-Retome pelo [handoff](HANDOFF.md) e siga AGENTS.md. Antes de editar, leia docs/PROJECT_STATE.md, docs/PR_INTEGRATION_PLAN.md, docs/THREAT_MODEL.md e docs/ROADMAP.md. Consulte docs/MASTER_PROTOCOL_INVENTORY.md para o histórico das 150 etapas.
+Leia [HANDOFF.md](HANDOFF.md) primeiro. Confira `git status -sb`, `git log -1` e a base do PR. Siga [AGENTS.md](AGENTS.md) e consulte somente as partes necessárias do [estado técnico](docs/PROJECT_STATE.md), da [fila](docs/CLAUDE_ROADMAP.md) e dos contratos relacionados. Preserve mudanças locais. Execute uma tarefa supervisionada por vez.
 
-O repositório oficial é o GitHub privado Zybyte0retr0/VibeSaaS. A branch v70-core continua o trabalho integrado a partir da distribuição v6.6. Confira o estado do Git e das PRs. Preserve alterações locais, bases dos PRs e a main. Peça autorização específica antes de merge na main, publicação pública ou serviços pagos.
+## Arquitetura e convenções
 
-## Desenvolvimento
+Comunicação empresarial, Feed privado e controle autorizado de IA. Preserve a interface preta, cinza e verde, foco visível, acessibilidade e baixo consumo. Use Node.js 24, módulos ES, TypeScript estrito com imports locais explícitos e JavaScript nativo no navegador. Evite dependências desnecessárias.
 
-Use Node.js 24. Execute npm ci, npm run lint, npm run typecheck, npm run build e npm test. Use npm run dev para desenvolvimento local ou npm start após o build. A aplicação usa PGlite e um processo por banco. Use dados sintéticos.
+- `apps/web/src` contém servidor HTTP, HTML, autenticação e persistência. `apps/web/public` recebe eventos SSE. Escape HTML, use nós de texto e valide cursores e acesso em cada retomada.
+- `auth.ts` usa scrypt com sal e hash dos tokens de sessão. Preserve cookies protegidos e validação de origem. Confira associação atual ao workspace, papel, propriedade e escopo no backend. Mensagens privadas exigem participantes autorizados.
+- `database.ts` abre PGlite com um processo por banco. Ao abrir, aplica migrações pendentes sob bloqueio transacional e interrompe gerações ativas. Use SQL parametrizado. Acrescente versões inéditas e registre-as em `migrate`. Reserve 1003/1004 para os trabalhos isolados. Valide instalação e reabertura com banco temporário. Para PostgreSQL descartável, execute duas vezes o [ensaio de esquema](docs/POSTGRES_COMPATIBILITY.md).
+- `apps/bridge` mantém a conexão de saída e a identidade local. Remote Control separa diagnóstico e geração. Preserve o [protocolo v2 de texto](docs/REMOTE_PROTOCOL.md), aprovação local explícita, concessão de uso único e consulta após o despacho. Falha de autorização impede o envio. Interromper HTTP não comprova parada do modelo. Atualize cliente e servidor juntos.
+- O Universal AI Gateway anuncia somente [capacidades verificadas](docs/PROVIDER_CAPABILITIES.md). Ferramentas, projetos e execução arbitrária ficam desabilitados. Preserve sandbox e permissões nativas. RSS/Atom usam saxes e importação manual. Mantenha a busca externa desativada até revisão de rede.
 
-## Segurança e continuidade
+## Instalar e verificar
 
-- Mantenha credenciais, sessões autenticadas, logs, bancos, backups e pacotes privados fora do Git. Valide alterações com Gitleaks, Semgrep e npm audit.
-- Mensagens diretas exigem associação vigente ao workspace. Preserve os testes de isolamento, revogação e retomada SSE.
-- O Bridge exige aprovação local para geração. Preserve a distinção entre testes de transporte e inferência real. Consulte docs/BRIDGE_INSTALLATION.md e docs/AI_INTEGRATIONS.md.
-- RSS e Atom são manuais. A política HTTPS existe para validação separada. Downloads pelo servidor exigem revisão de rede e autorização antes da ativação.
-- Ao concluir um incremento, registre evidências e pendências em docs/PROJECT_STATE.md e mantenha alterações revisáveis.
+Com Git e Node.js 24 instalados, execute na raiz do clone ou da pasta extraída, um comando por vez.
+
+```sh
+npm ci
+npm run lint
+npm run typecheck
+npm run build
+npm test
+npm run dev
+```
+
+O último comando inicia o servidor de desenvolvimento. Use `npm start` após o build para executar o compilado. Os testes usam `node:test`, dados sintéticos e bancos temporários. Para o Bridge use [instalação](docs/BRIDGE_INSTALLATION.md), `node apps/bridge/desktop.mjs doctor` e [teste local](docs/BRIDGE_LOCAL_TESTING.md). Para configuração privada consulte [PRIVATE_SETUP](docs/PRIVATE_SETUP.md).
+
+## Segurança e conclusão
+
+GitHub privado. Nunca publique variantes de arquivos de ambiente, credenciais, informações pessoais, bancos, logs, backups ou configurações locais. Mantenha prompts e respostas fora da auditoria persistente. Sem force push, merge, deploy público ou custos.
+
+O pacote de fontes não instala ferramentas globais. npm inclui `npm audit`. Confira e, se necessário, instale Gitleaks e Semgrep por distribuição oficial verificada. Inspecione índice, rastreados, histórico e artefatos. Execute Gitleaks com redação, `semgrep scan --metrics=off --config security/scanners/semgrep.yml apps scripts` e `npm audit --audit-level=high`. OSV teve 403 no Cloud. Veja [condições](docs/SCANNERS.md) para Trivy, ZAP, Checkov e Dependency-Check. As [oito coleções de skills](docs/SKILLS_INVENTORY.md) ficam inventariadas. A referência PostgreSQL da Supabase é documental e a instalação local fica fora do Git. Audite qualquer componente antes de usar.
+
+Conclua com regressão reproduzível, validação dos casos negativos, resultados e limitações em PROJECT_STATE e HANDOFF. Atualize contratos, riscos e a fila pertinente. Preserve a base dos PRs. Só publique após os controles de segurança.

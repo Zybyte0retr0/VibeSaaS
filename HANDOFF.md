@@ -2,26 +2,30 @@
 
 ## 1. Resumo do App
 
-Comunicação empresarial, Feed privado e controle autorizado de agentes. Node.js 24, TypeScript, HTML no servidor, SSE, PGlite e Bridge local. A branch de continuidade é `v70-core`, baseada no #18 (`a60fe77`) com a main `08e21cf` reconciliada. A concessão de despacho foi acrescentada após a revisão `4f32da2`. Consulte o HEAD de `v70-core`.
+O TalkByte integra comunicação empresarial, Feed privado e controle autorizado de agentes. O backend Node.js 24 e TypeScript entrega HTML e eventos SSE. Usa PGlite com um processo por banco e Bridge local com conexões de saída. A branch de continuidade é `v70-core`, PR #19 em rascunho sobre `release-platforms-v66` (#18, `a60fe77`), com a main `08e21cf` reconciliada. Confira o HEAD antes de editar. Leia [CLAUDE.md](CLAUDE.md) e consulte somente os documentos do incremento.
 
 ## 2. O que já está pronto
 
-Canais, convites, mensagens diretas, Feed RSS/Atom manual, pareamento e auditoria de sessões têm testes de integração. Cadastro, logout e login via navegador passaram no Chromium 156 após correção da política de referrer. O Bridge exige aprovação local booleana e consulta do estado remoto antes de enviar o prompt. Há teste de cancelamento prévio, revogação e auditoria do resultado. A migração 1005 guarda o hash e o prazo da concessão e registra seu consumo atômico. A suíte integrada cobre concorrência, escopo inválido, expiração, revogação e reinício com PGlite temporário e adaptador contador. Para iniciar, execute `npm ci && npm run dev` e abra o endereço de loopback exibido.
+Canais, convites, mensagens diretas, Feed RSS/Atom manual, pareamento e auditoria de sessões têm testes de integração. Cadastro, logout e login passaram anteriormente no Chromium 156 em Linux.
+
+A migração 1005 e o Bridge v2 em `4341845` introduziram concessão curta de uso único. A revisão `b02d1fe` corrigiu o envio indevido quando o cancelamento chega durante a resposta de `POST /api/bridge/v1/agent/dispatch`. O Bridge consulta `state` outra vez antes de enviar. A auditoria e o SSE diferenciam envio evitado, aborto do transporte e interrupção desconhecida. O [relatório](docs/CRITICAL_ENGINEERING_REPORT.md) documenta a reprodução. Linux x64, Node.js 24.22.3, lint, tipos, build e 36 testes aprovados. O teste HTTP observou o fechamento da conexão em loopback.
 
 ## 3. Decisões de Arquitetura
 
-Um processo por banco. Segredos e configuração são gerados pelo proprietário. O texto de prompts e respostas permanece volátil. Codex confirmou somente o handshake stdio com o processo real em Linux isolado. Ollama oferece diagnóstico local e há testes com transporte controlado. Preserve as aprovações nativas e o escopo por dispositivo e operação. [Contrato de provedores](docs/PROVIDER_CAPABILITIES.md)
+Atualize backend e Bridge juntos. Preserve aprovação local explícita e escopo por proprietário, workspace, sessão, dispositivo autenticado, operação e modelo. A concessão vale até cinco segundos e somente seu hash é persistido. Não repita despacho após perda de resposta. Reinício interrompe sessões ativas. Metadados de sessões finalizadas têm retenção de sete dias. Prompts e respostas são voláteis. Ferramentas e acesso a projetos permanecem desabilitados. Preserve controles nativos dos provedores e configurações privadas. Consulte o [contrato](docs/REMOTE_PROTOCOL.md).
 
 ## 4. Pendências e Bugs
 
-- A concessão de cinco segundos cobre o início da tentativa. Após seu consumo, uma revogação pode chegar entre o despacho e a próxima consulta do monitor. A interrupção do transporte não atesta a parada da inferência. Atualize backend e Bridge juntos para a geração remota com envelope v2. Há bloqueios para ferramentas, projetos locais, inferência real e suporte Windows 10/11 verificado.
-- O limite de uso interrompeu trabalhos paralelos do v7. Os checkpoints locais isolados são instalação `56761d2`, threads `86f595d`, PWA `f3f2924`, Projects `2ebdd65`, privacidade/CI `7d55c51` e inventário parcial `7ff4152`. Use `git worktree list`. Threads e Projects têm migrações experimentais 1003/1004 fora da composição. A PWA contém a mesma correção de origem. Revise as diferenças antes de integrar. O pacote de patches separado permite recuperar essas frentes em outro ambiente a partir de `a60fe77`.
-- #1 e #17 apresentam conflito histórico de documentação. A composição foi reconciliada para revisão e o #18 preserva sua base. Os testes de esquema anteriores em PostgreSQL 17.6 não qualificam o runtime em produção. A consulta OSV recebeu HTTP 403. [Riscos e critérios](docs/THREAT_MODEL.md) · [Estado e evidências](docs/PROJECT_STATE.md)
+Revogar depois da última leitura ainda pode coincidir com o envio. O monitor espera 250 ms entre consultas, com timeout de um segundo por consulta. Falta medir a parada real da inferência. Ollama indisponível nesta máquina. Codex local validou inicialização, Claude permanece experimental e Windows 10/11 ainda requer teste. PostgreSQL 17.6 passou no ensaio de esquema das nove migrações. Falta validar o runtime. OSV recebeu HTTP 403.
+
+Preserve os checkpoints locais de instalação `56761d2`, threads `86f595d`, PWA `f3f2924`, Projects `2ebdd65`, privacidade/CI `7d55c51` e inventário parcial `7ff4152`. Confira `git worktree list` ou use os patches separados sobre `a60fe77`. Revise 1003/1004, a correção duplicada de origem e os conflitos históricos de documentação #1/#17 antes de integrar. Veja a [fila](docs/CLAUDE_ROADMAP.md).
 
 ## 5. Próximo Passo Exato
 
-**Modelo recomendado** GPT-6.2 Astra, raciocínio High. Confira o HEAD de `v70-core`. Para validar esta revisão, execute `npm ci && npm run lint && npm run typecheck && npm run build && npm test`. Aplique a migração também no ensaio com PostgreSQL descrito em docs/POSTGRES_COMPATIBILITY.md. O esquema passou em PostgreSQL 17.6 na aplicação e reaplicação das nove migrações.
+**CRITICAL-13, C3.** Verificar a origem local do modelo imediatamente antes de transmitir texto. Branch `v70-core`, referência de código `b02d1fe`. Confira o commit documental posterior. Modelo recomendado GPT-6.3 Astra com raciocínio High. A decisão envolve privacidade e mudanças de metadados entre descoberta e uso.
+
+Consulte `apps/bridge/adapters/ollama.mjs`, `remote-agent.mjs` e `tests/agent-adapter.test.ts`. Use respostas controladas da interface oficial. Aceite quando casos remotos, ambíguos ou indisponíveis gerarem zero chamadas a `/api/chat`, o modelo local autorizado gerar uma e o cancelamento continuar funcionando. Execute `npm ci`, lint, typecheck, build e `npm test`. A validação real depende de Ollama e de modelo autorizado já instalado.
 
 **Prompt de retomada**
 
-> Na branch v70-core, valide a janela de interrupção após o início da tentativa em um dispositivo com modelo Ollama local já instalado e autorizado. Leia docs/REMOTE_PROTOCOL.md. Distinga interrupção do transporte, resposta do provedor e momento observável da parada. Registre as condições do ensaio, sem salvar prompts ou credenciais. Se o provedor estiver indisponível, registre o bloqueio e preserve o teste controlado.
+> Na v70-core, execute somente CRITICAL-13. Revalide a origem local do modelo Ollama antes do envio. Bloqueie aliases remotos, metadados ambíguos e falhas de consulta. Teste zero envios indevidos e um envio local válido, preserve aprovação e cancelamento e atualize HANDOFF.md. Não baixe modelos.

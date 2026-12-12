@@ -68,3 +68,27 @@ A distribuição `a60fe77` foi o ponto de partida confirmado. A composição `v7
 O catálogo de modelos da plataforma permite escolher Astra ou Sol e o esforço na criação de um subagente. A revisão crítica independente foi solicitada com Astra Ultra. A sessão principal não tem um comando de troca de modelo ou de esforço em andamento. O [HANDOFF](../HANDOFF.md) contém o ponto exato de troca manual.
 
 A medição local da composição v7 anterior a esta correção, com 30 consultas a /health por cenário no Linux x64/Node 24, registrou 2.669 ms até saúde em banco novo e 182 ms na reabertura no mesmo processo. Os RSS medidos foram 488 e 458 MiB. O ensaio usa PGlite e loopback; hardware de referência, navegador e distribuição Windows ainda precisam de medições próprias. Reproduza com `npm run build && node scripts/measure-local.mjs`.
+
+## Revisão v8.0 · CRITICAL-09
+
+Base local `4341845` em `v70-core`, PR #19 sobre `release-platforms-v66`. A migração 1005 usa o intervalo reservado após os checkpoints 1003 e 1004. O diagnóstico do Ollama nesta instância informou serviço indisponível e zero modelos.
+
+A correção `b02d1fe` preserva o protocolo de geração v2 e a aprovação local. Acrescenta consulta após consumo e separa saída nunca iniciada, aborto do transporte e interrupção desconhecida. [Evidência e riscos](CRITICAL_ENGINEERING_REPORT.md). Atualize o servidor e o Bridge juntos. A verificação anterior da migração 1005 aplicou e reaplicou as nove migrações no PostgreSQL 17.6 descartável. A execução desta correção usou PGlite e HTTP controlado.
+
+Linux x64, Node.js 24.22.3. Lint, tipos, build e 36 testes passaram, sem omissões. Gitleaks no índice, artefatos e histórico, Semgrep com quatro regras locais e npm audit sem achados no escopo executado. O diagnóstico local do Bridge foi exercitado sem pareamento. A interface recebeu rótulos de estado, ainda sem ensaio visual específico. A CI remota deve ser conferida no [PR #19](https://github.com/Zybyte0retr0/VibeSaaS/pull/19) pelo SHA do HEAD.
+
+O [protocolo v8.0](PROTOCOL_V80.md) preserva os requisitos com identidade e caminho pessoal substituídos. A [fila de continuidade](CLAUDE_ROADMAP.md) referencia os requisitos anteriores. O pacote de fontes leva somente a árvore versionada e dois prompts ao lado da pasta TalkByte. Gere-o com `python3 scripts/release/source-kit.py ../TalkByte-continuacao.zip` no checkout limpo. Escolha um caminho novo.
+
+### Retomada no Windows
+
+Em uma pasta vazia extraia o ZIP, confira a soma com `Get-FileHash` e abra a pasta TalkByte. A extração não contém histórico Git. Para um clone privado, use estes comandos no PowerShell somente se o destino não existir.
+
+```powershell
+Set-Location "$HOME\Projetos"
+git clone --branch v70-core https://github.com/Zybyte0retr0/VibeSaaS.git TalkByte
+Set-Location TalkByte
+git status -sb
+git log -1 --oneline
+```
+
+Se o clone já existir, confira origem e alterações locais antes de atualizar. Com árvore limpa, use `git switch v70-core` e `git pull --ff-only origin v70-core`. Em caso de divergência, preserve o trabalho e compare revisões antes de integrar. Siga [CLAUDE.md](../CLAUDE.md) para instalar e testar.

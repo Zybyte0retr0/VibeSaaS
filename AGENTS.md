@@ -1,8 +1,8 @@
 # TalkByte
 
-Retome pelo [handoff](HANDOFF.md), pelas [diretrizes de execução](docs/MODEL_ROUTING.md) e pelo [estado do projeto](docs/PROJECT_STATE.md).
+Retome pelo [handoff](HANDOFF.md), pelo [protocolo de execução v8.0](docs/PROTOCOL_V80.md) e pelo [estado do projeto](docs/PROJECT_STATE.md).
 
-Leia docs/PROJECT_STATE.md e docs/ROADMAP.md antes de alterar funcionalidades. Use o checkout existente no Codex Cloud. Preserve alterações locais. Nunca versione credenciais, logs, arquivos de configuração privados ou dados locais. Execute lint, análise de tipos, testes e verificações de segredos antes de preparar alterações para revisão.
+Consulte docs/PROJECT_STATE.md e a fila atual em docs/CLAUDE_ROADMAP.md antes de alterar funcionalidades. Use o checkout existente no Codex Cloud. Preserve alterações locais. Nunca versione credenciais, logs, arquivos de configuração privados ou dados locais. Execute lint, análise de tipos, testes e verificações de segredos antes de preparar alterações para revisão.
 
 Para alterações do Bridge, consulte docs/REMOTE_PROTOCOL.md e execute os testes HTTP de sessão e revogação.
 

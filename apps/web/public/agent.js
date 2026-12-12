@@ -22,7 +22,9 @@ stream.addEventListener('output', event => {
   cursor = next;
   const { state, text, reason } = JSON.parse(event.data);
   if (text) result.append(document.createTextNode(text));
-  status.textContent = cancellationLabels.get(reason) ?? labels.get(state) ?? '';
+  status.textContent = state === 'expired' && reason === 'transport_abort_unconfirmed'
+    ? 'Sessão expirada. Interrupção do transporte sem confirmação'
+    : cancellationLabels.get(reason) ?? labels.get(state) ?? '';
   if (state === 'revoked' || state === 'interrupted') result.replaceChildren();
 });
 stream.addEventListener('error', () => { status.textContent = 'Reconectando'; });
