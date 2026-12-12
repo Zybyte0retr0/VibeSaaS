@@ -2,6 +2,8 @@
 
 ## 2026-12-12 · Preview 2 publicada para testes
 
+O último PR é o [#40](https://github.com/Zybyte0retr0/VibeSaaS/pull/40) (`docs/preview-2-install`). O próximo passo é testar a instalação nativa no Windows seguindo o [guia do Preview 2](README.md#como-instalar-o-preview-2).
+
 O [pré-lançamento privado](https://github.com/Zybyte0retr0/VibeSaaS/releases/tag/v0.1.0-preview.2) saiu do PR #38, commit `00e7962`, após a [execução 48943922284](https://github.com/Zybyte0retr0/VibeSaaS/actions/runs/48943922284). O Actions gerou EXE, DEB, AppImage e `SHA256SUMS.txt`. É uma versão de teste sem assinatura. O SmartScreen vai alertar. A instalação nativa ainda precisa de teste.
 
 Baixe em uma pasta nova com `gh release download v0.1.0-preview.2 -R Zybyte0retr0/VibeSaaS --dir preview2`. No PowerShell, entre em `preview2` e compare `Get-FileHash .\*.exe -Algorithm SHA256` com as notas da versão. No Linux, entre na mesma pasta e rode `sha256sum -c SHA256SUMS.txt` com os quatro anexos presentes. Em caso de divergência, pare.

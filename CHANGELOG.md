@@ -1,8 +1,10 @@
 # Alterações
 
-## 2026-12-12 · Preview 2 publicada para testes
+## 0.1.0-preview.2 · 2026-12-12
 
-O [pré-lançamento privado](https://github.com/Zybyte0retr0/VibeSaaS/releases/tag/v0.1.0-preview.2) saiu do PR #38, commit `00e7962`, após a [execução 48943922284](https://github.com/Zybyte0retr0/VibeSaaS/actions/runs/48943922284). O Actions gerou EXE, DEB, AppImage e `SHA256SUMS.txt`. É uma versão de teste sem assinatura. O SmartScreen vai alertar. A instalação nativa ainda precisa de teste.
+Os PRs #28 a #40 cobrem a preparação e a documentação desta prévia. Os PRs #28 a #37 incluem melhorias no PostgreSQL, nas permissões e na execução local. O PR #38 gerou os instaladores. Os PRs #39 e #40 documentam a instalação e os testes após a publicação.
+
+O [pré-lançamento privado](https://github.com/Zybyte0retr0/VibeSaaS/releases/tag/v0.1.0-preview.2) saiu do PR #38, commit `00e7962`, após a [execução 48943922284](https://github.com/Zybyte0retr0/VibeSaaS/actions/runs/48943922284). O Actions gerou o instalador para Windows (`.exe`), os pacotes para Linux (`.deb` e AppImage) e `SHA256SUMS.txt`. É uma versão de teste sem assinatura. O SmartScreen vai alertar. A instalação nativa ainda precisa de teste.
 
 A execução 48943655900 falhou no Windows pela ausência de unzip. Agora o Windows extrai o ZIP com Expand-Archive após a validação SHA-256. O Linux mantém unzip. A CI passou e os hashes dos três anexos conferem com o manifesto do Actions. Os testes de servidor isolado não cobrem a instalação nos sistemas nativos.
 
