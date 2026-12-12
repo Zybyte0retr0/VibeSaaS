@@ -3,7 +3,10 @@ import { dirname, resolve } from 'node:path';
 import { openDatabase } from './database.ts';
 import { createTalkByteServer } from './server.ts';
 
-const path = resolve(process.env.TALKBYTE_DATA ?? '.talkbyte/postgres');
+import { desktopData } from './desktop.ts';
+
+const path = resolve(process.env.TALKBYTE_DATA ?? (process.platform === 'win32'
+  ? desktopData(process.env.APPDATA ?? '') : '.talkbyte/postgres'));
 const port = Number(process.env.PORT ?? 3000);
 const host = process.env.HOST ?? '127.0.0.1';
 const origin = process.env.TALKBYTE_PUBLIC_ORIGIN

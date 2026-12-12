@@ -75,7 +75,7 @@ function isUniqueViolation(error: unknown) {
   return typeof error === 'object' && error !== null && 'code' in error && error.code === '23505';
 }
 
-export function createTalkByteServer(db: Database, publicOrigin?: string) {
+export function createTalkByteServer(db: Database, publicOrigin?: string, desktopKey?: string) {
   const agents = new AgentSessions(db);
   const notices = new AgentNotices();
   const streams = new Map<string, number>();
@@ -102,6 +102,11 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
   const dummyPassword = hashPassword('dummy-password-for-timing');
   const server = createServer(async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
+    if (desktopKey && (req.headers['x-talkbyte-desktop'] !== desktopKey ||
+        req.headers.host !== `127.0.0.1:${req.socket.localPort}`)) {
+      res.writeHead(403).end();
+      return;
+    }
     res.setHeader('X-Content-Type-Options', 'nosniff');
     // Native form POSTs must retain their same-origin Origin for CSRF validation.
     res.setHeader('Referrer-Policy', 'same-origin');

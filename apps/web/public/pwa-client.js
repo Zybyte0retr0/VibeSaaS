@@ -1,7 +1,10 @@
 const connectionStatus = document.querySelector('[data-connection-status]');
 
 function showConnectionStatus() {
-  connectionStatus.textContent = navigator.onLine ? '' : 'Sem conexão. Reconecte para acessar dados ou enviar alterações.';
+  const local = ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname);
+  connectionStatus.textContent = navigator.onLine ? '' : local
+    ? 'Sem conexão externa. O servidor local continua disponível.'
+    : 'Sem conexão. Reconecte para acessar dados ou enviar alterações.';
 }
 
 window.addEventListener('online', showConnectionStatus);

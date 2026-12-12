@@ -1,5 +1,11 @@
 # Fila de continuidade do TalkByte
 
+## Desktop · Primeira execução privada
+
+O servidor desktop usa o diretório TalkByte no perfil de dados do usuário, banco PGlite e porta dinâmica em loopback. Cada execução exige uma credencial efêmera injetada pelo processo da janela. B a G pausadas.
+
+Restaurar a identificação acessível do nome no cadastro e repetir os dois cenários Chromium antes de preparar os instaladores.
+
 ## B · Checkpoint de identidade
 
 Migração 1006, apelido, usuário único e código público de 11 caracteres. Cadastro, edição e busca exata com descoberta opcional. Etapa B pausada por prioridade do instalador.

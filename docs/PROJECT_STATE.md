@@ -1,5 +1,11 @@
 # Estado do projeto
 
+## Desktop · Primeira execução privada
+
+O servidor desktop usa o diretório TalkByte no perfil de dados do usuário, banco PGlite e porta dinâmica em loopback. Cada execução exige uma credencial efêmera injetada pelo processo da janela. B a G pausadas.
+
+Base #35. Servidor compilado em Linux, sem rede externa, porta 3000 ocupada, diretório de instalação somente leitura e perfil temporário vazio. Cadastro, criação de canal, convite, mensagem pública no canal e direta, logout, reinício, novo login e histórico passaram. Acesso sem credencial recusado. Lint, tipos, build, 51 testes padrão e seis testes Python passaram. A regressão de rótulo no teste de formulário Chromium segue para PR separado. Não testado no Windows.
+
 ## B · Checkpoint de identidade
 
 Migração 1006, apelido, usuário único e código público de 11 caracteres. Cadastro, edição e busca exata com descoberta opcional. Etapa B pausada por prioridade do instalador.
