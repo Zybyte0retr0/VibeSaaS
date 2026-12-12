@@ -33,3 +33,18 @@ wait "$first"
 ```
 
 Ambos os processos devem concluir com 11 versões. Para verificar atualização, gere o SQL de `f39c201` em checkout separado, aplique em outra base vazia e confirme nove versões. Execute `check_schema` duas vezes nessa base. Restaure `pg_dump` dela em uma terceira base vazia e repita a checagem. Confira 1–6 e 1001–1005. Use apenas dados sintéticos. O verificador também testa as relações de exclusão em cascata de respostas e tarefas.
+
+## Concorrência de autorização (CRITICAL-10)
+
+`tests/postgres-concurrency.test.ts` executa as funções reais de escrita em PostgreSQL convencional com conexões independentes. Cada conexão é um processo `psql` 16 ou superior (usa `\bind`). Defina `TALKBYTE_PG_PSQL` com o comando que abre o `psql` na base descartável. Sem a variável, os três testes ficam pulados.
+
+```sh
+createdb talkbyte_test
+TALKBYTE_PG_PSQL="psql -h /tmp/talkbyte-pg -U postgres -d talkbyte_test" \
+  node --experimental-transform-types --test tests/postgres-concurrency.test.ts
+# ou, com contêiner sem porta publicada:
+TALKBYTE_PG_PSQL="docker exec -i NOME_DO_CONTAINER psql -U postgres -d talkbyte_test" \
+  node --experimental-transform-types --test tests/postgres-concurrency.test.ts
+```
+
+O teste aplica as migrações, recusa a base se houver conta fora do domínio `@concurrency.test`, cria workspaces sintéticos e remove tudo ao final. Para cada escrita (resposta em thread, mensagem de canal, Project, criação e atualização de tarefa) e cada revogação (remoção, rebaixamento a convidado e, nas respostas, logout), verifica as duas ordens e confirma em `pg_stat_activity` qual conexão esperou a outra. Valores retornados não podem conter quebras de linha. A execução de referência usou PostgreSQL 16.15 local, sem TCP. [Resultado](CRITICAL_ENGINEERING_REPORT.md).

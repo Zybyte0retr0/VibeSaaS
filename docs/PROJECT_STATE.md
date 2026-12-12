@@ -107,3 +107,12 @@ A revisão `d314113` em `integration/v70-checkpoints` tem pai único `f39c201` d
 - **Persistência.** PGlite temporário reabriu três bases com 1003, 1004 ou 1005 isolada após 1002. O teste `tests/checkpoint-migrations.test.ts` confere preenchimento das lacunas, reaplicação, preservação de registros e isolamento de Projects. A suíte HTTP de threads cobriu papéis, paginação, cursor, CSRF e encerramento do SSE após revogação. PostgreSQL 17.6 validou duas instalações concorrentes no mesmo banco novo, atualização da base do PR #19, reaplicação e restauração com 11 versões. [Reprodução](POSTGRES_COMPATIBILITY.md).
 - **Instalação e PWA.** Os ZIPs Linux, Windows e Bridge passaram na política de arquivos, no teste de integridade e nos checksums. A cópia Linux extraída passou por setup com cache local, doctor e inicialização em loopback. Chromium 156 passou no [teste da PWA](PWA.md) com banco temporário, inclusive modo offline sem conteúdo privado. Windows 10/11 e instalação em dispositivos móveis físicos seguem sem validação.
 - **Segurança.** Os seis testes Python da política de arquivos passaram. Gitleaks sem achados no índice, histórico pertinente, build e pacotes extraídos. Semgrep aplicou quatro regras locais aos 14 arquivos JS/TS alterados elegíveis. Nenhum achado. npm audit reportou zero vulnerabilidades. As verificações foram direcionadas à composição.
+
+## CRITICAL-10 · Revogação e escrita
+
+A revisão `9db2898` em `critical-10/postgres-concurrency` parte de `f256c23`. PostgreSQL 16.15 local sem TCP, quatro conexões reais e dados sintéticos. Threads e Projects já eram seguros nas duas ordens. Mensagens de canal gravavam após a remoção do membro e agora travam `membership`. [Evidência e riscos](CRITICAL_ENGINEERING_REPORT.md) · [Reprodução](POSTGRES_COMPATIBILITY.md).
+
+- **Linux x64, Node.js 24.22.3.** `npm ci`, lint, tipos e build passaram. `npm test` com `TALKBYTE_PG_PSQL`: 50 testes aprovados. Sem a variável: 47 aprovados e 3 pulados. O ensaio de esquema passou duas vezes em base nova com 11 versões, e o teste de concorrência passou duas vezes nela.
+- **Mutação.** Sem o `FOR SHARE` em `projects.ts`, `threads.ts` ou `messages.ts`, os testes das duas ordens falharam.
+- **Segurança.** Política de arquivos e `npm audit --audit-level=high` sem achados. Gitleaks e Semgrep não estavam instalados nesta máquina e ficam para a CI do PR.
+

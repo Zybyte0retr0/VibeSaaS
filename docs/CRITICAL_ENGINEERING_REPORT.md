@@ -43,3 +43,25 @@ O conflito em `server.ts` tratava da política de origem de formulários. Não h
 A prévia e a CI passam pela mesma política de arquivos. O empacotador inspeciona o índice e os ZIPs antes de disponibilizá-los. O kit de fontes remete à branch do HANDOFF para evitar retomar na base anterior à composição. A verificação de nomes e estrutura dos ZIPs é complementada por Gitleaks nos arquivos extraídos.
 
 [Resultados](PROJECT_STATE.md) · [Proveniência e conflitos documentais](PR_INTEGRATION_PLAN.md). O esquema PostgreSQL foi exercitado sem adaptador de produção. A concorrência de autorização em duas conexões reais permanece pendente. A integração de Projects limita-se à camada de dados.
+
+# CRITICAL-10 · Revogação e escrita no PostgreSQL convencional
+
+**C3, 9db2898.** Ensaio em PostgreSQL 16.15 descartável, sem rede (socket Unix local), com dados sintéticos e quatro conexões reais independentes: preparação, escrita, revogação e observação. As funções reais de `threads.ts`, `projects.ts` e `messages.ts` foram executadas por `tests/postgres-psql.ts`, que abre um processo `psql` por conexão. Nenhuma dependência nova.
+
+## Resultado
+
+- **Respostas em threads e Projects estavam corretos.** `sendChannelReply`, `createProject`, `createProjectTask` e `updateProjectTask` travam `membership` com `FOR SHARE` antes de checar o acesso. Com a revogação primeiro, a escrita esperou o bloqueio da conexão revogadora (confirmado em `pg_stat_activity` e `pg_blocking_pids`) e foi rejeitada sem gravar. Com a escrita primeiro, a revogação esperou o commit da escrita, a escrita foi aceita e a escrita seguinte foi rejeitada. Valeu para remoção do membro (mesmo `DELETE` de `/access/revoke-member`), rebaixamento para convidado e, nas respostas, logout.
+- **Mensagens de canal tinham a corrida.** `POST /messages` usava um único `INSERT ... SELECT` sem trava. Com uma transação segurando a linha do canal para alargar a janela, a remoção do membro concluiu em 3 ms e o `INSERT` antigo gravou depois dela uma mensagem do membro já removido. Sem o alargamento, a janela é a duração do próprio `INSERT`.
+- **Correção mínima.** `apps/web/src/messages.ts` faz a mesma escrita dentro de uma transação, depois de `SELECT ... FROM membership ... FOR SHARE`. `server.ts` só chama a função. As duas ordens passaram nos mesmos testes.
+- **Isolamento.** Respostas, mensagens, Projects e tarefas recusaram outro workspace, workspace trocado, Project e tarefa alheios, convidado, conta externa e membro removido. Nenhuma linha foi gravada.
+
+## Regressão
+
+`tests/postgres-concurrency.test.ts` roda somente com `TALKBYTE_PG_PSQL` apontando para base descartável e recusa base com contas fora de `@concurrency.test`. Remover o `FOR SHARE` de `projects.ts`, `threads.ts` ou `messages.ts` fez os testes das duas ordens falharem. [Reprodução](POSTGRES_COMPATIBILITY.md).
+
+## Risco residual
+
+- Em `REPEATABLE READ` ou `SERIALIZABLE`, a mesma disputa termina com erro `40001` em vez de recusa. Nada é gravado, mas a rota responderia 500. Um adaptador convencional deve usar `READ COMMITTED` nessas transações ou tratar `40001` como recusa.
+- Mensagens de canal não conferem a sessão dentro da transação. Logout concorrente segue a validação anterior do servidor.
+- Os IDs de `message` podem confirmar fora de ordem entre conexões. Uma transação aberta com o ID 42 e outra confirmada com o 43 fazem o cursor SSE de `live.ts` avançar para 43 e nunca entregar o 42. Threads e mensagens diretas já serializam pela linha raiz; canais não. Não corrigido aqui por estar fora da revogação.
+- Pool, adaptador de produção, carga e restauração com dados reais continuam sem teste.
