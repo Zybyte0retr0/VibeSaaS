@@ -65,3 +65,19 @@ A prévia e a CI passam pela mesma política de arquivos. O empacotador inspecio
 - Mensagens de canal não conferem a sessão dentro da transação. Logout concorrente segue a validação anterior do servidor.
 - Os IDs de `message` podem confirmar fora de ordem entre conexões. Uma transação aberta com o ID 42 e outra confirmada com o 43 fazem o cursor SSE de `live.ts` avançar para 43 e nunca entregar o 42. Threads e mensagens diretas já serializam pela linha raiz; canais não. Não corrigido aqui por estar fora da revogação.
 - Pool, adaptador de produção, carga e restauração com dados reais continuam sem teste.
+
+## CRITICAL-10 · Ordem de commit e retomada SSE de canal
+
+Em `70923be`, a sequência de `message` distribuía IDs antes do commit. No ensaio inicial, a conexão A manteve o ID 3 aberto, B confirmou 4 e `openStream` entregou 4. Após A confirmar, retomar de 4 não entregou 3. A releitura do cursor original encontrou ambos. O teste de espera também falhou na base porque B não bloqueou.
+
+Em `6b185c2`, `sendChannelMessage` preserva a ordem de travas dentro de uma transação. Primeiro adquire `FOR SHARE` em `membership`, depois verifica workspace, conta e papel e adquire `FOR UPDATE OF channel` no canal autorizado. Só então o INSERT reserva o ID. A próxima escrita no mesmo canal aguarda o fim da transação anterior. Isso pode aumentar a espera em canais movimentados. IDs podem ter lacunas e não há garantia de ordem global. Escritas diretas que ignorem o protocolo continuam inseguras. A correção não recupera eventos que um cursor antigo já ultrapassou.
+
+### Reprodução
+
+Siga [o procedimento com psql](POSTGRES_COMPATIBILITY.md) em PostgreSQL descartável. Configure `TALKBYTE_PG_PSQL` para o comando psql do contêiner sem rede, com TCP desativado. Execute duas vezes, com base nova em cada rodada.
+
+```sh
+node --experimental-transform-types --test tests/postgres-concurrency.test.ts
+```
+
+O arquivo agora contém cinco testes. O controle negativo usa SQL direto em duas conexões reais para reproduzir a inversão. O teste protegido chama a função de produção nas duas conexões, suspende a primeira antes do commit e confirma a espera por `pg_blocking_pids`. Uma conexão observadora consulta o leitor real de SSE. Somente a saída HTTP é capturada em memória. Antes da liberação, nenhum ID novo fica visível. Após os commits, o cursor inicial entrega os dois IDs na ordem, o intermediário entrega apenas o segundo e o final não repete nenhum.

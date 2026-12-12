@@ -116,3 +116,9 @@ A revisão `9db2898` em `critical-10/postgres-concurrency` parte de `f256c23`. P
 - **Mutação.** Sem o `FOR SHARE` em `projects.ts`, `threads.ts` ou `messages.ts`, os testes das duas ordens falharam.
 - **Segurança.** Política de arquivos e `npm audit --audit-level=high` sem achados. Gitleaks e Semgrep não estavam instalados nesta máquina e ficam para a CI do PR.
 
+
+## CRITICAL-10 · Cursor SSE de mensagens
+
+`critical-10/channel-sse` parte de `70923be` (#21). A revisão `6b185c2` serializa a atribuição dos IDs de mensagem por canal após a trava da associação. Leitor, migrações, PGlite e Bridge permanecem inalterados.
+
+Linux x64, Node.js 24.22.3. Lint, typecheck e build passaram. `npm test` passou em 47 testes com 5 condicionais pulados. Com `TALKBYTE_PG_PSQL`, os 5 passaram duas vezes em PostgreSQL 17.6, com instâncias descartáveis distintas, sem rede e sem portas TCP. No controle, o cursor avançou para 12 e perdeu 11. Com a trava, os pares de processos 255/248 e 241/235 demonstraram espera e a leitura entregou 15 e 16 em ordem nas duas rodadas. [Regressão e limites](CRITICAL_ENGINEERING_REPORT.md).
