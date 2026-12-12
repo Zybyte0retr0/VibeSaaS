@@ -1,5 +1,44 @@
 # Plano de integração
 
+## Pilha #19 a #26 · plano de revisão e integração
+
+Em 12/12/2026, os oito PRs estavam abertos em rascunho. O GitHub indicava
+`MERGEABLE` para cada par de branches abaixo. Isso indica ausência de conflito
+textual na base consultada. Cada aprovação e cada execução de CI precisam
+corresponder à versão que será integrada.
+
+### Ordem de revisão e verificações específicas antes de cada merge
+
+Revise de baixo para cima, do #19 ao #26, comparando cada origem com sua
+base imediata. As bases da tabela são as originais, antes de qualquer integração.
+
+| PR | Origem | Base original | Entrega e verificação |
+| --- | --- | --- | --- |
+| #19 | `v70-core` | `release-platforms-v66` | CRITICAL-09 e 13. Conferir a migração 1005 e atualizar Bridge e backend juntos. Exigir aprovação local, concessão de uso único e revalidação do modelo. Confirmar zero chamadas nos casos bloqueados e uma no caso local controlado. A parada da inferência real segue pendente. |
+| #20 | `integration/v70-checkpoints` | `v70-core` | CRITICAL-01 reúne instalação, threads, PWA, Projects, privacidade/CI e inventário parcial. Validar inicialização concorrente, atualização de 9 para 11 migrações, reaplicação e restauração. Conferir 1003 e 1004 sem perder 1005, origem exata dos formulários e cache apenas da tela offline e CSS. |
+| #21 | `critical-10/postgres-concurrency` | `integration/v70-checkpoints` | CRITICAL-10 protege a escrita de canal com a trava de associação. Verificar com conexões independentes as duas ordens de revogação e escrita em canais, threads e Projects. Confirmar isolamento entre workspaces e recusa após remoção ou rebaixamento. |
+| #22 | `critical-10/channel-sse` | `critical-10/postgres-concurrency` | Ordena mensagens por canal. Conferir a sequência associação → canal → geração do ID. O controle sem trava deve reproduzir a perda e o leitor SSE protegido deve retomar sem pular a mensagem de ID menor. |
+| #23 | `critical-10/channel-rollback` | `critical-10/channel-sse` | Acrescenta testes e documentação. Confirmar que o rollback libera o próximo escritor sem evento revertido e que um segundo canal confirma enquanto a primeira transação continua aberta. |
+| #24 | `critical-10/serialization-denial` | `critical-10/channel-rollback` | Trata SQLSTATE 40001 apenas nas travas de sessão e associação. Confirmar recusa após rollback, sem escrita nem erro 500, nos dois níveis de isolamento testados. Preservar os demais erros e a ordem das travas. |
+| #25 | `docs/preview-2-7` | `critical-10/serialization-denial` | Histórico das prévias .2 a .7. Conferir correspondência com #19 a #24, datas de abertura em UTC, resultados e registro da CRITICAL-14 no handoff. |
+| #26 | `docs/claude-desktop-handoff` | `docs/preview-2-7` | Transferência ao Claude Code Desktop. Conferir referências de branches, proteção do trabalho local no clone e atualização e instruções para Windows, Ollama e PostgreSQL. Distinguir instruções de testes efetivamente executados. |
+
+### Ordem de merge recomendada, somente após autorização
+
+1. Confirmar que `release-platforms-v66` (PR #18) ainda é o destino acordado e contém a base revisada. Se o destino mudou, parar e recalcular a pilha. Este plano não inclui integrar em `main`.
+2. Integrar **#19 → #20 → #21 → #22 → #23 → #24 → #25 → #26**, um de cada vez, no mesmo destino. Preferir commits de merge que conservem a ancestralidade. Manter as branches enquanto houver dependentes.
+3. Após cada merge, confirmar que o destino contém o commit de origem aprovado. Antes de integrar o próximo PR, conferir e, quando autorizado, redirecionar sua base para esse destino. Por exemplo, após #19, revisar #20 contra `release-platforms-v66`. Integrar #20 apenas em `v70-core` deixaria a mudança fora do destino já atualizado.
+4. A cada passo, comparar o novo diff com o incremento revisado. Se reaparecerem commits anteriores, houver squash, divergência ou conflitos, suspender a sequência e revisar a composição em branch separada, sem reescrever o histórico. Evitar publicar estados intermediários da CRITICAL-10 antes de validar o conjunto até #24.
+
+### Antes de autorizar cada passo
+
+- Registrar base e HEAD, conferir o diff, resolver comentários, sair do rascunho com autorização e exigir aprovações e CI verde na base atual. Repetir a validação se a base ou o HEAD mudar. Conferir lockfile, lint, tipos, build, testes, scanners e ausência de arquivos privados.
+- Para #21 a #24, exigir também PostgreSQL descartável com `TALKBYTE_PG_PSQL` e dados sintéticos. Conferir respectivamente 3, 5, 7 e 8 testes de concorrência nas versões descritas. Testes pulados na suíte padrão não comprovam esses cenários.
+- Ao resolver divergências, preservar a política de configuração privada já reconciliada no #19. Os conflitos históricos de #1 e #17 em `docs/PRIVATE_SETUP.md` pertencem àquelas branches. Não reaplicar os seis checkpoints do #20.
+- Os pontos de sobreposição mais prováveis são as travas e os testes cumulativos de #21 a #24 e as notas de continuidade em `HANDOFF.md`. Preservar regressões anteriores e conferir se o próximo passo documental ainda corresponde à base integrada.
+
+## Histórico anterior ao plano da pilha
+
 A revisão v6.6 conferiu as bases, os commits e a CI da pilha abaixo no GitHub privado. Cada PR estava aberto, em rascunho e com a verificação de qualidade concluída com sucesso na revisão indicada. A situação se refere a esses commits. A integração em branches permanentes depende de revisão e autorização.
 
 | PR | Branch | Base | Commit verificado | Escopo |
