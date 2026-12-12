@@ -165,8 +165,11 @@ async function withConnections(run: (c: { setup: PsqlConnection; writer: PsqlCon
   }
 }
 
-test('PostgreSQL: revogação antes da escrita rejeita a gravação pendente', { skip }, async (t: TestContext) => {
+for (const isolation of ['READ COMMITTED', 'REPEATABLE READ'])
+test(`PostgreSQL: revogação antes da escrita rejeita a gravação pendente em ${isolation}`, { skip }, async (t: TestContext) => {
   await withConnections(async ({ setup, writer, revoker, observer, f }) => {
+    if (isolation === 'REPEATABLE READ') await writer.query('SET SESSION CHARACTERISTICS AS TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+    else await writer.query('SET SESSION CHARACTERISTICS AS TRANSACTION ISOLATION LEVEL READ COMMITTED');
     for (const write of writes) for (const kind of write.revocations) {
       const revocation = revocations[kind];
       await grant(setup, f);

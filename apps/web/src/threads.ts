@@ -1,3 +1,4 @@
+import { accessLockError, denyConflict } from './access-lock.ts';
 import type { ServerResponse } from 'node:http';
 import { hashToken } from './auth.ts';
 import type { Database } from './database.ts';
@@ -56,12 +57,12 @@ export async function sendChannelReply(
     const { rows: [session] } = await tx.query(`
       SELECT account_id FROM session
       WHERE account_id = $1 AND token_hash = $2 AND expires_at > clock_timestamp() FOR SHARE
-    `, [account, tokenHash]);
+    `, [account, tokenHash]).catch(accessLockError);
     if (!session) return false;
 
     // Membership revocation and this reply write must serialize.
     await tx.query('SELECT account_id FROM membership WHERE workspace_id = $1 AND account_id = $2 FOR SHARE',
-      [workspace, account]);
+      [workspace, account]).catch(accessLockError);
     // Lock the root before assigning a reply ID so an SSE cursor cannot skip a late commit.
     const { rows: [allowed] } = await tx.query(`
       SELECT m.id FROM message m JOIN channel c ON c.id = m.channel_id
@@ -78,7 +79,7 @@ export async function sendChannelReply(
       WHERE account_id = $2 AND token_hash = $4 AND expires_at > clock_timestamp()
     `, [parent, account, body, tokenHash]);
     return Boolean(result.affectedRows);
-  });
+  }).catch(denyConflict(false));
 }
 
 export function streamChannelThread(

@@ -98,12 +98,13 @@ export class PsqlConnection implements Database {
     const marker = `__talkbyte_psql_${process.pid}_${++this.counter}__`;
     const result = this.chain.then(() => new Promise<{ lines: string[]; errors: string[] }>((resolve, reject) => {
       this.current = { marker, lines: [], errors: [], out: false, err: false, resolve, reject };
-      this.child.stdin.write(`${text}\n\\echo ${marker}\n\\warn ${marker}\n`);
+      this.child.stdin.write(`${text}\n\\warn :SQLSTATE\n\\echo ${marker}\n\\warn ${marker}\n`);
     }));
     this.chain = result.catch(() => undefined);
     return result.then(({ lines, errors }) => {
+      const code = errors.pop();
       const failure = errors.filter(line => /^(ERROR|FATAL|psql:)/.test(line));
-      if (failure.length) throw new Error(errors.join('\n'));
+      if (failure.length) throw Object.assign(new Error(errors.join('\n')), { code });
       return lines;
     });
   }

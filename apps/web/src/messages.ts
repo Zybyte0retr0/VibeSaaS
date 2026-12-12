@@ -1,3 +1,4 @@
+import { accessLockError, denyConflict } from './access-lock.ts';
 import type { Database } from './database.ts';
 
 export async function sendChannelMessage(db: Database, workspace: string, account: string, channel: string, body: string) {
@@ -5,7 +6,7 @@ export async function sendChannelMessage(db: Database, workspace: string, accoun
     // Membership revocation and this message write must serialize, as in thread replies:
     // a removal either commits first and the write is rejected, or waits for the write to commit.
     await tx.query('SELECT account_id FROM membership WHERE workspace_id = $1 AND account_id = $2 FOR SHARE',
-      [workspace, account]);
+      [workspace, account]).catch(accessLockError);
     // Allocate IDs only after earlier writers in this channel commit or roll back.
     const { rows: [allowed] } = await tx.query(`
       SELECT channel.id FROM channel
@@ -20,5 +21,5 @@ export async function sendChannelMessage(db: Database, workspace: string, accoun
       [channel, account, body]
     );
     return Boolean(result.affectedRows);
-  });
+  }).catch(denyConflict(false));
 }

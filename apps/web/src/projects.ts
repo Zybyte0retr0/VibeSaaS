@@ -1,3 +1,4 @@
+import { accessLockError, denyConflict } from './access-lock.ts';
 import type { Database, Queryable } from './database.ts';
 
 export type Project = { id: string; title: string };
@@ -55,7 +56,7 @@ function holdMembership(tx: Queryable, workspace: string, account: string) {
   // Check permissions in the write after locking any revocable membership.
   return tx.query(`
     SELECT account_id FROM membership WHERE workspace_id = $1 AND account_id = $2 FOR SHARE
-  `, [workspace, account]);
+  `, [workspace, account]).catch(accessLockError);
 }
 
 export async function createProject(db: Database, workspace: string, account: string, title: string) {
@@ -68,7 +69,7 @@ export async function createProject(db: Database, workspace: string, account: st
       RETURNING id
     `, [workspace, account, title]);
     return project?.id;
-  });
+  }).catch(denyConflict(undefined));
 }
 
 export async function createProjectTask(db: Database, workspace: string, account: string, project: string, title: string) {
@@ -80,7 +81,7 @@ export async function createProjectTask(db: Database, workspace: string, account
       WHERE p.workspace_id = $1 AND access.account_id = $2 AND access.role <> 'guest' AND p.id = $3
     `, [workspace, account, project, title]);
     return Boolean(affectedRows);
-  });
+  }).catch(denyConflict(false));
 }
 
 export async function updateProjectTask(
@@ -96,5 +97,5 @@ export async function updateProjectTask(
         AND p.id = $3 AND t.project_id = p.id AND t.id = $4
     `, [workspace, account, project, task, completed]);
     return Boolean(affectedRows);
-  });
+  }).catch(denyConflict(false));
 }

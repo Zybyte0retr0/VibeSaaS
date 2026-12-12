@@ -28,14 +28,14 @@ A listagem inicial não autoriza o envio. Preserve a nova leitura de `/api/tags`
 
 ## 4. Pendências e Bugs
 
-Revogar depois da última leitura ainda pode coincidir com o envio. O monitor espera 250 ms entre consultas, com timeout de um segundo por consulta. Falta medir a parada real da inferência. Ollama indisponível nesta máquina. Codex local validou inicialização, Claude permanece experimental e Windows 10/11 ainda requer teste. PostgreSQL 17.6 passou na instalação concorrente, atualização de nove para onze migrações, reaplicação e restauração de teste. Falta validar o adaptador de produção, pool e carga. As escritas que dependem de associação travam `membership` com `FOR SHARE` e exigem `READ COMMITTED`; em `REPEATABLE READ` a disputa termina em erro `40001`. Cursores antigos que já ultrapassaram mensagens exigem releitura do histórico. Toda escrita de canal deve usar a mesma ordem de travas. OSV recebeu HTTP 403.
+Revogar depois da última leitura ainda pode coincidir com o envio. O monitor espera 250 ms entre consultas, com timeout de um segundo por consulta. Falta medir a parada real da inferência. Ollama indisponível nesta máquina. Codex local validou inicialização, Claude permanece experimental e Windows 10/11 ainda requer teste. PostgreSQL 17.6 passou na instalação concorrente, atualização de nove para onze migrações, reaplicação e restauração de teste. Falta validar o adaptador de produção, pool e carga. As escritas que dependem de associação travam `membership` com `FOR SHARE` e mantêm a ordem das travas. Em `REPEATABLE READ`, o SQLSTATE `40001` nas travas de sessão ou associação resulta na recusa habitual após rollback. Cursores antigos que já ultrapassaram mensagens exigem releitura do histórico. Toda escrita de canal deve usar a mesma ordem de travas. OSV recebeu HTTP 403.
 
 As alterações de instalação `56761d2`, threads `86f595d`, PWA `f3f2924`, Projects `2ebdd65`, privacidade/CI `7d55c51` e inventário parcial `7ff4152` já estão na composição. Não reaplique os patches. Projects tem apenas persistência e consultas. O inventário v7 cobre 00–29. Os PRs históricos #1 e #17 conflitam em `docs/PRIVATE_SETUP.md`. A composição já preserva a configuração da main e as orientações de rotação. [Plano de integração](docs/PR_INTEGRATION_PLAN.md).
 
 ## 5. Próximo Passo Exato
 
-Revisar os dois testes sobre a base `critical-10/channel-sse` em `f3ba0b6`. A recuperação de conexões do pool de produção continua sem validação.
+Revisar `critical-10/serialization-denial` sobre `critical-10/channel-rollback`. PostgreSQL 17.6 reproduziu 40001 antes da correção e passou nos oito testes após ela.
 
 **Prompt de retomada**
 
-> Parta de critical-10/channel-rollback. Revise os testes de rollback e canais distintos em PostgreSQL descartável com TALKBYTE_PG_PSQL. Preserve a ordem de travas e os cursores por canal. Sem merge ou inferência.
+> Confira a recusa sem gravação em READ COMMITTED e REPEATABLE READ com TALKBYTE_PG_PSQL em banco descartável. Sem merge.
