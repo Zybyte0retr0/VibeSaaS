@@ -1,5 +1,44 @@
 # Alterações
 
+As prévias seguem a v0.1.0-preview.1. As datas correspondem à abertura dos PRs em UTC.
+
+## v0.1.0-preview.7 — 12/12/2026 — Recusa de acesso em REPEATABLE READ · [PR #24](https://github.com/Zybyte0retr0/VibeSaaS/pull/24)
+
+- **Atualização** — As travas de sessão e associação identificam o erro de serialização `40001`.
+- **Correção** — Após o rollback, a disputa com uma revogação retorna a recusa habitual de acesso e evita o erro HTTP 500. A ordem das travas foi mantida.
+- **Testes** — Oito testes passaram no PostgreSQL 17.6, incluindo as disputas em `READ COMMITTED` e `REPEATABLE READ`.
+- **CI (CRITICAL-14)** — A verificação confirmou que o workflow já usava apenas `contents: read`, actions fixadas por SHA completo e `npm ci` com o lockfile.
+
+## v0.1.0-preview.6 — 12/12/2026 — Rollback e canais simultâneos · [PR #23](https://github.com/Zybyte0retr0/VibeSaaS/pull/23)
+
+- **Atualização** — Dois testes cobrem a retomada após rollback e a gravação simultânea em canais distintos do mesmo membro.
+- **Correção** — A cobertura agora verifica que o rollback libera o próximo escritor sem emitir o evento revertido e que outro canal pode confirmar sua escrita enquanto a primeira transação permanece aberta. O código de produção permaneceu intacto.
+- **Testes** — Os sete testes passaram duas vezes no PostgreSQL 17.6 isolado. A suíte local teve 47 aprovações.
+
+## v0.1.0-preview.5 — 12/12/2026 — Ordem das mensagens no SSE · [PR #22](https://github.com/Zybyte0retr0/VibeSaaS/pull/22)
+
+- **Atualização** — O envio trava a associação e depois o canal autorizado antes de gerar o ID da mensagem.
+- **Correção** — Escritas no mesmo canal aguardam a confirmação anterior. Isso impede que o cursor SSE avance além de uma mensagem ainda pendente.
+- **Testes** — O controle sem trava reproduziu a perda. Cinco testes passaram em cada uma de duas instâncias PostgreSQL 17.6, incluindo a retomada pelo leitor de produção.
+
+## v0.1.0-preview.4 — 12/12/2026 — CRITICAL-10 · Revogação de acesso · [PR #21](https://github.com/Zybyte0retr0/VibeSaaS/pull/21)
+
+- **Atualização** — O envio de mensagens de canal trava a associação com `FOR SHARE` na transação de escrita.
+- **Correção** — Se a remoção do membro for confirmada primeiro, o canal rejeita a mensagem. Se a escrita obtiver a trava primeiro, a revogação aguarda sua confirmação.
+- **Testes** — 50 testes passaram com PostgreSQL 16.15 habilitado. Conexões independentes verificaram as duas ordens em canais, threads e Projects, além do isolamento entre workspaces.
+
+## v0.1.0-preview.3 — 12/12/2026 — CRITICAL-01 · Integração dos checkpoints · [PR #20](https://github.com/Zybyte0retr0/VibeSaaS/pull/20)
+
+- **Atualização** — A composição reuniu instalação, threads, PWA, Projects, privacidade e CI, além do inventário parcial.
+- **Correção** — O plano comum de migrações aplica 1003 e 1004 onde faltavam e preserva 1005. Uma trava evita colisões na inicialização simultânea. A validação de origem dos formulários foi unificada.
+- **Testes** — Passaram 47 testes Node e seis Python. A validação cobriu três esquemas PGlite e inicialização concorrente, atualização, reaplicação e restauração no PostgreSQL 17.6.
+
+## v0.1.0-preview.2 — 11/12/2026 — CRITICAL-09 e CRITICAL-13 · Execução remota de texto · [PR #19](https://github.com/Zybyte0retr0/VibeSaaS/pull/19)
+
+- **Atualização** — Além da aprovação local, o Bridge exige uma concessão de uso único vinculada à sessão, dispositivo, operação e modelo. Backend e Bridge devem ser atualizados juntos.
+- **Correção** — O Bridge reconfirma a autorização após consumir a concessão e exige origem local no Ollama. Aliases remotos, metadados ambíguos e falhas de consulta bloqueiam o envio.
+- **Testes** — A CRITICAL-09 registrou 36 testes aprovados, incluindo concorrência, expiração, revogação e reinício. A CRITICAL-13 registrou 41, com nenhuma chamada nos cenários bloqueados e uma chamada local controlada. A interrupção de inferência real permanece sem comprovação.
+
 ## Em revisão · protocolo v7.2
 
 - Bridge exige decisão local afirmativa e estado remoto vigente antes de entregar texto ao provedor. Auditoria distingue cancelamento antes do despacho.

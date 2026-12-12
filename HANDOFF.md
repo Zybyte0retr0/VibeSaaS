@@ -20,6 +20,10 @@ A migração 1005 e o Bridge v2 em `4341845` introduziram concessão curta de us
 
 CRITICAL-10 em `critical-10/channel-rollback` confirmou que rollback libera o escritor seguinte sem evento SSE revertido e que outro canal confirma independentemente. PostgreSQL 17.6 descartável passou duas vezes nos sete testes. Nenhuma mudança no runtime. [Reprodução](docs/POSTGRES_COMPATIBILITY.md).
 
+O [histórico de alterações](CHANGELOG.md) reúne as prévias v0.1.0-preview.2 a .7 dos PRs #19 a #24.
+
+CRITICAL-14 verificada em `69c4624`. O único workflow (`quality.yml`) já limita `verify` a `contents: read`, fixa ambas as actions por SHA completo e usa o lockfile via `npm ci`. CI do PR #24 aprovada (execução 48917801201). Nenhuma alteração no workflow.
+
 ## 3. Decisões de Arquitetura
 
 Atualize backend e Bridge juntos. Preserve aprovação local explícita e escopo por proprietário, workspace, sessão, dispositivo autenticado, operação e modelo. A concessão vale até cinco segundos e somente seu hash é persistido. Não repita despacho após perda de resposta. Reinício interrompe sessões ativas. Metadados de sessões finalizadas têm retenção de sete dias. Prompts e respostas são voláteis. O Bridge continua sem ferramentas nem acesso aos projetos. Preserve controles nativos dos provedores e configurações privadas. Consulte o [contrato](docs/REMOTE_PROTOCOL.md).
