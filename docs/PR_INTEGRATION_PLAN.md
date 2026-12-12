@@ -1,15 +1,12 @@
 # Plano de integração
 
-## Pilha #19 a #26 · plano de revisão e integração
+## Pilha #19 a #40 · plano de revisão e integração
 
-Em 12/12/2026, os oito PRs estavam abertos em rascunho. O GitHub indicava
-`MERGEABLE` para cada par de branches abaixo. Isso indica ausência de conflito
-textual na base consultada. Cada aprovação e cada execução de CI precisam
-corresponder à versão que será integrada.
+Em 12/12/2026, os 22 PRs estavam abertos em rascunho com CI verde nas pontas consultadas, até o #40 (`39263e0`). Cada origem de #20 a #40 continha o commit da base anterior. As verificações na última coluna são critérios de revisão. Revalidar conflitos, CI e aprovações após qualquer troca de base.
 
 ### Ordem de revisão e verificações específicas antes de cada merge
 
-Revise de baixo para cima, do #19 ao #26, comparando cada origem com sua
+Revise de baixo para cima, do #19 ao #40, comparando cada origem com sua
 base imediata. As bases da tabela são as originais, antes de qualquer integração.
 
 | PR | Origem | Base original | Entrega e verificação |
@@ -22,11 +19,25 @@ base imediata. As bases da tabela são as originais, antes de qualquer integraç
 | #24 | `critical-10/serialization-denial` | `critical-10/channel-rollback` | Trata SQLSTATE 40001 apenas nas travas de sessão e associação. Confirmar recusa após rollback, sem escrita nem erro 500, nos dois níveis de isolamento testados. Preservar os demais erros e a ordem das travas. |
 | #25 | `docs/preview-2-7` | `critical-10/serialization-denial` | Histórico das prévias .2 a .7. Conferir correspondência com #19 a #24, datas de abertura em UTC, resultados e registro da CRITICAL-14 no handoff. |
 | #26 | `docs/claude-desktop-handoff` | `docs/preview-2-7` | Transferência ao Claude Code Desktop. Conferir referências de branches, proteção do trabalho local no clone e atualização e instruções para Windows, Ollama e PostgreSQL. Distinguir instruções de testes efetivamente executados. |
+| #27 | `docs/pr-stack-19-26` | `docs/claude-desktop-handoff` | Plano e histórico. Conferir referências do #19 ao #26 e distinguir os registros históricos das tags publicadas. |
+| #28 | `critical-10/pool-recovery` | `docs/pr-stack-19-26` | Pool PostgreSQL opcional. Repetir carga, perda e recuperação em banco descartável, com espera limitada e sem perder escritas confirmadas. Preservar PGlite. |
+| #29 | `critical-10/channel-session` | `critical-10/pool-recovery` | Escrita em canais e threads. Verificar logout e expiração durante a espera, na ordem sessão → associação → canal. |
+| #30 | `critical-02/direct-session` | `critical-10/channel-session` | Mensagens diretas. Verificar revogação dos participantes, ordem das travas e isolamento entre workspaces. |
+| #31 | `critical-02/channel-admin` | `critical-02/direct-session` | Criação de canal. Confirmar recusa após rebaixamento ou revogação enquanto a escrita espera. |
+| #32 | `docs/product-spec` | `critical-02/channel-admin` | Especificação de produto. Separar propostas das entregas e manter B a G pausadas. |
+| #33 | `critical-02/invite-session` | `docs/product-spec` | Convites e remoções. Conferir sessão revogada e rollback se o convite expirar na fila. |
+| #34 | `product/agent-connections` | `critical-02/invite-session` | Conversas por IA e avisos. Verificar isolamento, duplicatas e eventos atrasados. Cotas reais seguem pendentes. |
+| #35 | `product/identity` | `product/agent-connections` | Identidade parcial. Revisar migração 1006 e privacidade da busca. Colisão forçada e cadastro concorrente pendentes para a retomada de B. |
+| #36 | `desktop/local-runtime` | `product/identity` | Servidor desktop. Revalidar banco novo, loopback, acesso sem credencial, reinício sem rede e porta ocupada. |
+| #37 | `desktop/registration-label` | `desktop/local-runtime` | Cadastro. Repetir no Chromium a identificação acessível do apelido, login e logout. |
+| #38 | `desktop/preview-installers` | `desktop/registration-label` | Instaladores. Conferir a tag em 00e7962, manifesto e anexos. Pendem testes nativos do EXE, DEB e AppImage. Não recriar o rascunho da versão. |
+| #39 | `docs/preview-2-handoff` | `desktop/preview-installers` | Continuidade. Validar referências ao build e à versão privada, mantendo explícito o teste nativo pendente. |
+| #40 | `docs/preview-2-install` | `docs/preview-2-handoff` | Guia de instalação e histórico. Conferir nomes, hashes e aviso de assinatura. Distinguir documentação posterior do pacote do #38. |
 
 ### Ordem de merge recomendada, somente após autorização
 
 1. Confirmar que `release-platforms-v66` (PR #18) ainda é o destino acordado e contém a base revisada. Se o destino mudou, parar e recalcular a pilha. Este plano não inclui integrar em `main`.
-2. Integrar **#19 → #20 → #21 → #22 → #23 → #24 → #25 → #26**, um de cada vez, no mesmo destino. Preferir commits de merge que conservem a ancestralidade. Manter as branches enquanto houver dependentes.
+2. Integrar **#19 → #20 → #21 → #22 → #23 → #24 → #25 → #26 → #27 → #28 → #29 → #30 → #31 → #32 → #33 → #34 → #35 → #36 → #37 → #38 → #39 → #40**, um de cada vez, no mesmo destino. Preferir commits de merge que conservem a ancestralidade. Manter as branches enquanto houver dependentes.
 3. Após cada merge, confirmar que o destino contém o commit de origem aprovado. Antes de integrar o próximo PR, conferir e, quando autorizado, redirecionar sua base para esse destino. Por exemplo, após #19, revisar #20 contra `release-platforms-v66`. Integrar #20 apenas em `v70-core` deixaria a mudança fora do destino já atualizado.
 4. A cada passo, comparar o novo diff com o incremento revisado. Se reaparecerem commits anteriores, houver squash, divergência ou conflitos, suspender a sequência e revisar a composição em branch separada, sem reescrever o histórico. Evitar publicar estados intermediários da CRITICAL-10 antes de validar o conjunto até #24.
 
@@ -36,6 +47,8 @@ base imediata. As bases da tabela são as originais, antes de qualquer integraç
 - Para #21 a #24, exigir também PostgreSQL descartável com `TALKBYTE_PG_PSQL` e dados sintéticos. Conferir respectivamente 3, 5, 7 e 8 testes de concorrência nas versões descritas. Testes pulados na suíte padrão não comprovam esses cenários.
 - Ao resolver divergências, preservar a política de configuração privada já reconciliada no #19. Os conflitos históricos de #1 e #17 em `docs/PRIVATE_SETUP.md` pertencem àquelas branches. Não reaplicar os seis checkpoints do #20.
 - Os pontos de sobreposição mais prováveis são as travas e os testes cumulativos de #21 a #24 e as notas de continuidade em `HANDOFF.md`. Preservar regressões anteriores e conferir se o próximo passo documental ainda corresponde à base integrada.
+
+- Rever em conjunto as travas dos PRs #28 a #31 e #33 e as alterações de cadastro dos PRs #35 a #37. Preservar a separação entre o [teste do pacote publicado](../HANDOFF.md) e o código de uma futura integração. Os PRs #39 e #40 só alteram documentação.
 
 ## Histórico anterior ao plano da pilha
 
