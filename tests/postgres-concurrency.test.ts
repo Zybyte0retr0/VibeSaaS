@@ -1,3 +1,4 @@
+import { startDirect, sendDirect } from '../apps/web/src/direct.ts';
 import { EventEmitter } from 'node:events';
 import type { ServerResponse } from 'node:http';
 import { openStream } from '../apps/web/src/live.ts';
@@ -62,7 +63,35 @@ async function count(db: PsqlConnection, sql: string, params: unknown[]) {
   return row.total;
 }
 
+const directCount = (db: PsqlConnection, f: Fixture) => count(db, `
+  SELECT count(*)::text AS total FROM direct_message m JOIN direct_conversation c
+  ON c.id=m.conversation_id WHERE c.workspace_id=$1`, [f.workspace]);
+
 const writes: Write[] = [
+  {
+    name: 'abertura de conversa',
+    revocations: ['logout', 'remove', 'demote'],
+    effect: (db, f) => count(db, 'SELECT count(*)::text AS total FROM direct_conversation WHERE workspace_id=$1', [f.workspace]),
+    prepare: async (db, f) => {
+      // A fresh peer makes every successful start observable even with ON CONFLICT.
+      const { rows: [peer] } = await db.query<{ id: string }>(
+        "INSERT INTO account(email,name,password) VALUES ($1,'peer','fixture') RETURNING id", [randomUUID() + domain]);
+      await db.query("INSERT INTO membership(workspace_id,account_id,role) VALUES ($1,$2,'member')", [f.workspace, peer.id]);
+      return async writer => Boolean(await startDirect(writer, f.workspace, f.member, f.token, peer.id));
+    }
+  },
+  {
+    name: 'mensagem direta do membro',
+    revocations: ['logout', 'remove', 'demote'],
+    effect: directCount,
+    prepare: async (_, f) => writer => sendDirect(writer, f.workspace, f.member, f.token, f.direct, 'member')
+  },
+  {
+    name: 'mensagem direta para membro',
+    revocations: ['remove', 'demote'],
+    effect: directCount,
+    prepare: async (_, f) => writer => sendDirect(writer, f.workspace, f.owner, f.ownerToken, f.direct, 'owner')
+  },
   {
     name: 'resposta em thread',
     revocations: ['remove', 'demote', 'logout'],
@@ -121,7 +150,13 @@ async function seed(db: PsqlConnection) {
   const token = randomBytes(32).toString('base64url');
   const guestToken = randomBytes(32).toString('base64url');
   await db.query('INSERT INTO session (token_hash, account_id) VALUES ($1, $2)', [hashToken(guestToken), guest]);
-  return { ...first, owner, member, guest, outsider, token, guestToken, second };
+  const ownerToken = randomBytes(32).toString('base64url');
+  await db.query('INSERT INTO session(token_hash, account_id) VALUES ($1,$2)', [hashToken(ownerToken), owner]);
+  const { rows: [pair] } = await db.query<{ id: string }>(`
+    INSERT INTO direct_conversation(workspace_id,first_id,second_id)
+    VALUES ($1,LEAST($2::uuid,$3::uuid),GREATEST($2::uuid,$3::uuid)) RETURNING id
+  `, [first.workspace, owner, member]);
+  return { ...first, direct: pair.id, ownerToken, owner, member, guest, outsider, token, guestToken, second };
 }
 
 async function grant(db: PsqlConnection, f: Fixture) {
@@ -208,7 +243,7 @@ test('PostgreSQL: escrita antes da revogação conclui e a revogação espera o 
       let blockers: string;
       let revoking: ReturnType<PsqlConnection['query']>;
       try {
-        await atCommit;
+        await Promise.race([atCommit, pending.then(() => assert.fail('transação sem barreira'))]);
         await revoker.query('BEGIN');
         revoking = revoker.query(revocation.sql, revocation.params(f));
         revoking.catch(() => undefined);
@@ -237,6 +272,9 @@ test('PostgreSQL: isolamento entre workspaces, convidados e membros removidos', 
     await grant(setup, f);
     const other = f.second;
     const denied: [string, () => Promise<unknown>][] = [
+      ['conversa com sessão alheia', () => startDirect(writer, f.workspace, f.member, f.ownerToken, f.owner)],
+      ['envio com sessão alheia', () => sendDirect(writer, f.workspace, f.member, f.ownerToken, f.direct, 'x')],
+      ['envio em outro workspace', () => sendDirect(writer, other.workspace, f.member, f.token, f.direct, 'x')],
       ['resposta em outro workspace', () => sendChannelReply(writer, other.workspace, f.member, f.token, other.channel, other.parent, 'x')],
       ['resposta com workspace trocado', () => sendChannelReply(writer, f.workspace, f.member, f.token, other.channel, other.parent, 'x')],
       ['sessão alheia no canal', () => sendChannelMessage(writer, f.workspace, f.member, f.guestToken, f.channel, 'x')],
@@ -256,6 +294,7 @@ test('PostgreSQL: isolamento entre workspaces, convidados e membros removidos', 
     assert.equal(await createProject(writer, f.workspace, f.member, 'x'), undefined);
     assert.equal(await updateProjectTask(writer, f.workspace, f.member, f.project, f.task, true), false);
     const written = await count(setup, `SELECT (
+      (SELECT count(*) FROM direct_message WHERE body = 'x') +
       (SELECT count(*) FROM channel_reply WHERE body = 'x') + (SELECT count(*) FROM message WHERE body = 'x')
       + (SELECT count(*) FROM project WHERE title = 'x') + (SELECT count(*) FROM project_task WHERE title = 'x'))::text AS total`, []);
     assert.equal(written, '0');
@@ -391,13 +430,17 @@ test('PostgreSQL: canais distintos do mesmo workspace confirmam escritas indepen
   });
 });
 
-test('PostgreSQL: sessão que expira na fila do canal não autoriza a escrita', { skip }, async () => {
+for (const target of ['canal', 'conversa direta'])
+test(`PostgreSQL: sessão que expira na fila de ${target} não autoriza a escrita`, { skip }, async () => {
   await withConnections(async ({ setup, writer, revoker, observer, f }) => {
     await grant(setup, f);
     await revoker.query('BEGIN');
-    await revoker.query('SELECT id FROM channel WHERE id=$1 FOR UPDATE', [f.channel]);
+    if (target === 'canal') await revoker.query('SELECT id FROM channel WHERE id=$1 FOR UPDATE', [f.channel]);
+    else await revoker.query('SELECT id FROM direct_conversation WHERE id=$1 FOR UPDATE', [f.direct]);
     await setup.query("UPDATE session SET expires_at=clock_timestamp()+interval '1 second' WHERE token_hash=$1", [hashToken(f.token)]);
-    const pending = sendChannelMessage(writer, f.workspace, f.member, f.token, f.channel, 'expired');
+    const pending = target === 'canal'
+      ? sendChannelMessage(writer, f.workspace, f.member, f.token, f.channel, 'expired')
+      : sendDirect(writer, f.workspace, f.member, f.token, f.direct, 'expired');
     pending.catch(() => undefined);
     try {
       await waitForLock(observer, writer.pid, revoker.pid);
@@ -406,6 +449,7 @@ test('PostgreSQL: sessão que expira na fila do canal não autoriza a escrita', 
       await revoker.query('COMMIT');
     }
     assert.equal(await pending, false);
+    assert.equal(await directCount(setup, f), '0');
     assert.equal(await openStream(observer, {} as ServerResponse, f.token, f.workspace, f.channel, f.parent), false);
     assert.equal(await count(setup, 'SELECT count(*)::text AS total FROM message WHERE author_id=$1', [f.member]), '0');
   });

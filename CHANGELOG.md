@@ -1,5 +1,9 @@
 # Alterações
 
+## Em revisão — Autorização em conversas diretas
+
+- Abertura e envio de mensagens diretas validam a sessão do autor, travam associações por ordem de conta e conferem validade na escrita. O envio trava também a conversa.
+
 ## Em revisão — Sessão na escrita de canal
 
 - Mensagens de canal e respostas travam a sessão do autor antes da associação e conferem a validade no INSERT após as esperas.

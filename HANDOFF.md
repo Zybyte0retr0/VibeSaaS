@@ -26,6 +26,8 @@ CRITICAL-14 verificada em `69c4624`. O único workflow (`quality.yml`) já limit
 
 **Sessão na escrita de canal** em `critical-10/channel-session`. Mensagens de canal e respostas travam a sessão do autor antes da associação e conferem a validade no INSERT após as esperas.
 
+**Autorização em conversas diretas** em `critical-02/direct-session`. Abertura e envio de mensagens diretas validam a sessão do autor, travam associações por ordem de conta e conferem validade na escrita. O envio trava também a conversa.
+
 ## 3. Decisões de Arquitetura
 
 Atualize backend e Bridge juntos. Preserve aprovação local explícita e escopo por proprietário, workspace, sessão, dispositivo autenticado, operação e modelo. A concessão vale até cinco segundos e somente seu hash é persistido. Não repita despacho após perda de resposta. Reinício interrompe sessões ativas. Metadados de sessões finalizadas têm retenção de sete dias. Prompts e respostas são voláteis. O Bridge continua sem ferramentas nem acesso aos projetos. Preserve controles nativos dos provedores e configurações privadas. Consulte o [contrato](docs/REMOTE_PROTOCOL.md).
@@ -42,4 +44,4 @@ As alterações de instalação `56761d2`, threads `86f595d`, PWA `f3f2924`, Pro
 
 **Prompt de retomada**
 
-> Parta de critical-10/channel-session. Proteja abertura e envio de conversas diretas contra logout, expiração e revogação de qualquer participante. Depois verifique criação de canais e privilégios. Execute os testes em PostgreSQL descartável e preserve PGlite. Ollama real e Windows nativo ficam para Claude Code Desktop.
+> Parta de critical-02/direct-session. Proteja a criação de canais contra revogação de administrador, rebaixamento e logout. Confira as outras escritas de gestão na sequência. Execute os testes em PostgreSQL descartável e preserve PGlite. Ollama real e Windows nativo ficam para Claude Code Desktop.

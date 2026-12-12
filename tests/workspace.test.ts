@@ -1,3 +1,4 @@
+import { sendDirect, startDirect } from '../apps/web/src/direct.ts';
 import { getViewer } from '../apps/web/src/auth.ts';
 import { sendChannelMessage } from '../apps/web/src/messages.ts';
 import { localModel } from './ollama-fixture.ts';
@@ -289,6 +290,10 @@ test('mensagens diretas são privadas, paginadas e encerram o SSE após revogaç
     assert.equal(starts[1].headers.get('location'), location);
     const conversation = new URL(location, app.origin).searchParams.get('conversation');
     assert(conversation);
+    const wrongSession = admin.split('=')[1];
+    assert.equal(await startDirect(db, workspace, memberId, wrongSession, ownerId), undefined);
+    assert.equal(await sendDirect(db, workspace, memberId, wrongSession, conversation, 'blocked'), false);
+    assert.deepEqual((await db.query('SELECT id FROM direct_message')).rows, []);
     const events = `/direct/events${scope}&conversation=${conversation}`;
     assert.equal((await app.get(location, admin)).status, 404);
     assert.equal((await app.get(events, admin)).status, 404);

@@ -1,3 +1,4 @@
+import { lockSession, accessLockError, denyConflict } from './access-lock.ts';
 import type { ServerResponse } from 'node:http';
 import { hashToken } from './auth.ts';
 import type { Database, Queryable } from './database.ts';
@@ -31,12 +32,14 @@ function lockParticipants(tx: Queryable, workspace: string, account: string, pee
   return tx.query(`
     SELECT account_id FROM membership
     WHERE workspace_id = $1 AND account_id IN ($2, $3) ORDER BY account_id FOR SHARE
-  `, [workspace, account, peer]);
+  `, [workspace, account, peer]).catch(accessLockError);
 }
 
-export async function startDirect(db: Database, workspace: string, account: string, peer: string) {
+export async function startDirect(db: Database, workspace: string, account: string, token: string, peer: string) {
+  const tokenHash = hashToken(token);
   if (account === peer) return;
   return db.transaction(async tx => {
+    if (!await lockSession(tx, account, tokenHash)) return;
     await lockParticipants(tx, workspace, account, peer);
     await tx.query(`
       INSERT INTO direct_conversation (workspace_id, first_id, second_id)
@@ -44,13 +47,15 @@ export async function startDirect(db: Database, workspace: string, account: stri
       FROM workspace_access self JOIN workspace_access peer ON peer.workspace_id = self.workspace_id
       WHERE self.workspace_id = $1 AND self.account_id = $2 AND peer.account_id = $3
         AND self.account_id <> peer.account_id AND self.role <> 'guest' AND peer.role <> 'guest'
+        AND EXISTS (SELECT 1 FROM session WHERE account_id=$2 AND token_hash=$4 AND expires_at > clock_timestamp())
       ON CONFLICT (workspace_id, first_id, second_id) DO NOTHING
-    `, [workspace, account, peer]);
+    `, [workspace, account, peer, tokenHash]);
     const { rows: [conversation] } = await tx.query<{ id: string }>(`
       SELECT id FROM direct_access WHERE workspace_id = $1 AND account_id = $2 AND peer_id = $3
-    `, [workspace, account, peer]);
+        AND EXISTS (SELECT 1 FROM session WHERE account_id=$2 AND token_hash=$4 AND expires_at > clock_timestamp())
+    `, [workspace, account, peer, tokenHash]);
     return conversation?.id;
-  });
+  }).catch(denyConflict(undefined));
 }
 
 export async function readDirect(db: Database, workspace: string, account: string, conversation: string, before: string | null) {
@@ -72,24 +77,28 @@ export async function readDirect(db: Database, workspace: string, account: strin
   return { peer: rows[0].peer, older: rows.length > 50 ? messages.at(-1)?.id : undefined, messages: messages.reverse() };
 }
 
-export async function sendDirect(db: Database, workspace: string, account: string, conversation: string, body: string) {
+export async function sendDirect(db: Database, workspace: string, account: string, token: string, conversation: string, body: string) {
+  const tokenHash = hashToken(token);
   return db.transaction(async tx => {
+    if (!await lockSession(tx, account, tokenHash)) return false;
     const { rows: [access] } = await tx.query<{ peer_id: string }>(`
       SELECT peer_id FROM direct_access WHERE workspace_id = $1 AND account_id = $2 AND id = $3
     `, [workspace, account, conversation]);
     if (!access) return false;
     await lockParticipants(tx, workspace, account, access.peer_id);
     // Serialize writes to this conversation so the cursor cannot skip a late commit.
-    await tx.query(`
+    const { rows: [locked] } = await tx.query(`
       SELECT c.id FROM direct_conversation c JOIN direct_access access ON access.id = c.id
       WHERE c.workspace_id = $1 AND access.account_id = $2 AND c.id = $3 FOR UPDATE OF c
     `, [workspace, account, conversation]);
+    if (!locked) return false;
     const result = await tx.query(`
       INSERT INTO direct_message (conversation_id, author_id, body)
       SELECT id, $2, $4 FROM direct_access WHERE workspace_id = $1 AND account_id = $2 AND id = $3
-    `, [workspace, account, conversation, body]);
+        AND EXISTS (SELECT 1 FROM session WHERE account_id=$2 AND token_hash=$5 AND expires_at > clock_timestamp())
+    `, [workspace, account, conversation, body, tokenHash]);
     return Boolean(result.affectedRows);
-  });
+  }).catch(denyConflict(false));
 }
 
 export function streamDirect(

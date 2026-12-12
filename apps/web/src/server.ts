@@ -602,7 +602,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
         }
         if (method === 'POST' && path === '/direct/start') {
           const peer = (await form(req)).get('peer') ?? '';
-          const id = uuid.test(peer) && await startDirect(db, workspaceId, accountId, peer);
+          const id = uuid.test(peer) && await startDirect(db, workspaceId, accountId, token, peer);
           if (!id) throw new HttpError(404, 'Conversa indisponível.');
           return redirect(res, `${directUrl}&conversation=${id}`);
         }
@@ -611,7 +611,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
           const id = fields.get('conversation') ?? '';
           const body = (fields.get('body') ?? '').trim();
           if (!body || body.length > 2000 || body.includes('\0')) throw new HttpError(400, 'Mensagem inválida.');
-          if (!uuid.test(id) || !await sendDirect(db, workspaceId, accountId, id, body)) {
+          if (!uuid.test(id) || !await sendDirect(db, workspaceId, accountId, token, id, body)) {
             throw new HttpError(404, 'Conversa indisponível.');
           }
           return redirect(res, `${directUrl}&conversation=${id}#composer`);

@@ -16,6 +16,8 @@ O pool PostgreSQL opcional é local e de processo único. Veja [configuração e
 
 Mensagens de canal e respostas travam a sessão do autor antes da associação e conferem a validade no INSERT após as esperas.
 
+Abertura e envio de mensagens diretas validam a sessão do autor, travam associações por ordem de conta e conferem validade na escrita. O envio trava também a conversa.
+
 ## Instalar e verificar
 
 Com Git e Node.js 24 instalados, execute na raiz do clone ou da pasta extraída, um comando por vez.

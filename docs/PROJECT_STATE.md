@@ -149,3 +149,9 @@ A confirmou 55025 mensagens e registrou zero sessões em 2.6 ms. B confirmou 547
 A versão anterior não esperava o logout concorrente. O teste exige espera real nas duas ordens, recusa da sessão de outra conta e zero gravações quando o prazo vence na fila do canal. Um SSE aberto com a sessão vencida também é recusado. A autorização temporal é avaliada na inserção, sem garantia de que o relógio permaneça dentro do prazo até o commit.
 
 Lint, análise de tipos, build e 47 testes padrão aprovados. Os nove testes de concorrência PostgreSQL passaram sem skips. O fluxo HTTP com sessão trocada e encerrada passou também com o pool em PostgreSQL 17.6 descartável.
+
+### Autorização em conversas diretas
+
+`critical-02/direct-session`. Abertura e envio de mensagens diretas validam a sessão do autor, travam associações por ordem de conta e conferem validade na escrita. O envio trava também a conversa.
+
+Sobre #29. Dez testes PostgreSQL 17.6 passaram, incluindo a disputa entre abertura, envio, logout e mudança de papel nos dois níveis de isolamento, o envio a destinatário removido e o vencimento enquanto a conversa estava travada. O ensaio HTTP pelo pool confirmou isolamento, paginação e encerramento do SSE após revogação.
