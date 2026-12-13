@@ -18,7 +18,7 @@ Cada etapa da seção 8 traz arquivos, dados, telas, testes e critério de pront
 | B · Identidade | **Feita.** Nome de usuário único, apelido com filtro, código de 11 caracteres, busca privada, migrações 1006 e 1007 | PR #48 (`0b33429`) |
 | C · Workspaces | **Em andamento.** Dados (migração 1008) e acesso (papéis, convites, revogação e fechamento de SSE) prontos. Falta a interface | PR #49 (`deaf531`, `5fbc2cc`) |
 | D, E, F, G | Não iniciadas | — |
-| Temas e design system | **Temas 1 feito.** Paleta preta com ações e foco amarelos, detalhes vermelhos e texto branco, em variáveis por função, com teste de contraste. Falta salvar a escolha por conta e criar os outros temas | PR #49 (`f1b74c2`) |
+| Temas e design system | **Sete temas implementados.** Configurações salva a escolha por conta (`account.theme`, migração 1009) e oferece miniaturas e “Seguir o sistema”. Falta “Só neste aparelho”. | PR #49 (`d7dda3b`, `367c939`, `ee28534`) |
 
 Todos os 49 PRs estão em rascunho e empilhados. Nada foi para a `main`. Ver a decisão D1 na seção 10.
 
@@ -599,20 +599,9 @@ O Codex pode adiantar partes da etapa 10 no PR #49, como já fez com o Temas 1. 
 
 ### Etapa 10 · Temas 2 e design system
 
-**Já feito no PR #49 (Temas 1, `f1b74c2`).** Paleta preta com ações e foco amarelos, detalhes vermelhos e texto branco, variáveis por função, página offline e teste de contraste.
+**Feito no [PR #49](https://github.com/Zybyte0retr0/VibeSaaS/pull/49).** A migração 1009 criou `account.theme` para salvar a escolha por conta (`d7dda3b`). A 1010 completou sete paletas com testes de contraste (`367c939`). A 1011 acrescentou “Seguir o sistema” e o seletor em Configurações → Aparência ganhou miniaturas (`ee28534`). Reutilizar a coluna existente.
 
-**Objetivo.** Salvar a escolha de tema por conta, criar os outros cinco temas, a tela de Aparência e padronizar os componentes (seção 7).
-
-**Arquivos.** `apps/web/public/style.css` (dividir em `tokens.css`, `themes.css` e `components.css` se ficar grande), `views.ts`, `server.ts`, `apps/web/public/manifest.webmanifest`, `apps/web/public/pwa/offline.css`, novo `apps/web/public/appearance.js`, `CLAUDE.md`.
-
-**Dados (1018).**
-- `account_preference (account_id PRIMARY KEY, theme, font_scale, density, reduce_motion, updated_at)`, com `CHECK` nos valores aceitos.
-
-**Telas.** Configurações → Aparência com miniaturas dos temas, "Seguir o sistema", "só neste aparelho", tamanho de fonte, densidade e reduzir animações.
-
-**Testes.** Estender o teste de contraste do #49 para todos os pares da tabela 7.3 e falha abaixo de 4,5:1 (texto) ou 3:1 (bordas). Teste de navegador trocando de tema sem piscar ao recarregar. Varredura do CSS garantindo que nenhuma cor fixa ficou fora dos blocos de tema. Teclado, zoom de 200% e 390 px em todos os temas.
-
-**Pronto quando.** Os seis temas funcionam em todas as telas, a escolha vale entre aparelhos, e nenhum par de cores fica abaixo do mínimo.
+**Ainda falta** “Só neste aparelho”, tamanho de fonte, densidade, redução de animações e padronização dos componentes. Terminal, previsto na seção 7.3, segue pendente. Validar isolamento entre aparelhos, teclado, zoom de 200%, largura de 390 px e cores da PWA instalada. Manter os mínimos de 4,5:1 para texto normal e 3:1 para controles.
 
 ---
 
