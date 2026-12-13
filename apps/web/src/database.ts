@@ -13,6 +13,7 @@ export interface Queryable {
   exec(sql: string): Promise<unknown>;
 }
 export interface Database extends Queryable {
+  watchAccess?(receive: (version: string) => void): Promise<void>;
   transaction<T>(operation: (tx: Queryable) => Promise<T>): Promise<T>;
   close(): Promise<void>;
 }
@@ -37,10 +38,11 @@ export async function openDatabase(path = 'memory://'): Promise<Database> {
     db = new PGlite(path);
     await migrate(db);
     await interruptAgentJobs(db);
-    if (!release) return db;
+
     const client = db;
     let closing: Promise<void> | undefined;
     return {
+      async watchAccess(receive) { await client.listen('talkbyte_access', receive); },
       query: client.query.bind(client),
       exec: client.exec.bind(client),
       transaction: client.transaction.bind(client),

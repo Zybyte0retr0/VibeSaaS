@@ -1,4 +1,4 @@
-import { Pool, type PoolClient } from 'pg';
+import { Client, Pool, type PoolClient } from 'pg';
 import { DatabaseUnavailable, migrate, type Database, type Queryable } from './database.ts';
 import { interruptAgentJobs } from './agent-sessions.ts';
 
@@ -57,6 +57,32 @@ export async function openPostgres(socket: string, database: string, user: strin
     };
   }
 
+  // LISTEN requires a dedicated connection and must not occupy a worker slot.
+  let listener: Client | undefined;
+  let retry: NodeJS.Timeout | undefined;
+  let closing = false;
+  const observers = new Set<(version: string) => void>();
+  async function listen() {
+    const client = listener = new Client({ host: socket, port: 5432, database, user, ssl: false,
+      application_name: 'talkbyte-access', connectionTimeoutMillis: acquireMs });
+    const lost = () => {
+      if (closing || listener !== client) return;
+      listener = undefined;
+      for (const receive of observers) receive('');
+      void client.end().catch(() => {});
+      retry = setTimeout(() => void listen(), 1000);
+    };
+    client.on('error', lost);
+    client.on('end', lost);
+    client.on('notification', ({ channel, payload }) => {
+      if (channel === 'talkbyte_access' && payload) for (const receive of observers) receive(payload);
+    });
+    try {
+      await client.connect();
+      await client.query('LISTEN talkbyte_access');
+    } catch { lost(); }
+  }
+
   const db: Database & { stats(): { peak: number; waiting: number; maxWaitMs: number } } = {
     stats: () => ({ peak, waiting: pool.waitingCount, maxWaitMs }),
     query: <T>(sql: string, params?: unknown[]) => use(client => connection(client).query<T>(sql, params)),
@@ -68,7 +94,16 @@ export async function openPostgres(socket: string, database: string, user: strin
       if (commit.command !== 'COMMIT') throw new DatabaseUnavailable();
       return result;
     }),
-    close: () => pool.end()
+    async watchAccess(receive) {
+      observers.add(receive);
+      if (!listener && !retry) await listen();
+    },
+    async close() {
+      closing = true;
+      clearTimeout(retry);
+      await listener?.end();
+      await pool.end();
+    }
   };
   try {
     await migrate(db);

@@ -132,3 +132,33 @@ test('PostgreSQL isolado: saturação, recuperação e carga em dois canais', {
   }
   t.diagnostic(JSON.stringify({ drainMs: performance.now() - end, confirmed: rows.length }));
 });
+
+test('PostgreSQL: mudança de papel invalida o stream em outra instância após commit', { skip: !socket }, async t => {
+  assert.match(socket!, /^\/tmp\/talkbyte-pg\.[a-zA-Z0-9]{8}$/);
+  const { changeMember } = await import('../apps/web/src/collaboration.ts');
+  const { insertWorkspace } = await import('../apps/web/src/workspaces.ts');
+  const { getViewer } = await import('../apps/web/src/auth.ts');
+  const { workspaceEvents } = await import('../apps/web/src/workspace-events.ts');
+  const { ServerResponse, IncomingMessage } = await import('node:http');
+  const { Socket } = await import('node:net');
+  const first = await openPostgres(socket!, 'pool_test', 'postgres');
+  t.after(() => first.close());
+  const second = await openPostgres(socket!, 'pool_test', 'postgres');
+  t.after(() => second.close());
+  const { rows: [owner, member] } = await first.query<{id:string}>(`
+    INSERT INTO account(name,email,password) VALUES ('O','o@example.test','fixture'),('M','m@example.test','fixture') RETURNING id`);
+  const space = await first.transaction(tx => insertWorkspace(tx, owner.id, 'Equipe'));
+  await first.query("INSERT INTO membership VALUES ($1,$2,'member')", [space,member.id]);
+  await first.query('UPDATE account SET preferred_workspace=$1 WHERE id=$2', [space,member.id]);
+  const token = await createSession(first, member.id);
+  const ownerToken = await createSession(first, owner.id);
+  const viewer = await getViewer(second, token);
+  assert(viewer?.active);
+  const response = new ServerResponse(new IncomingMessage(new Socket()));
+  const bind = workspaceEvents(second);
+  assert(await bind(response, viewer, viewer.active, token));
+  response.writeHead(200);
+  assert(await changeMember(first, space, owner.id, ownerToken, member.id, 'guest'));
+  for (let i = 0; i < 100 && !response.writableEnded; i++) await delay(10);
+  assert(response.writableEnded);
+});

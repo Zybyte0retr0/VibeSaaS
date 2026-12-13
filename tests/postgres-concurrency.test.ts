@@ -572,3 +572,20 @@ test('PostgreSQL: convite vencido na fila desfaz a associação e convite revoga
     assert(await revokeAccess(writer, f.workspace, f.owner, f.ownerToken, 'member', f.member));
   });
 });
+
+test('PostgreSQL: dois participantes disputam o mesmo convite de uso único', { skip }, async () => {
+  await withConnections(async ({ setup, writer, revoker, f }) => {
+    const invite = await createInvite(setup, f.workspace, f.owner, f.ownerToken, 'member');
+    assert(invite);
+    const otherToken = randomBytes(32).toString('base64url');
+    await setup.query('INSERT INTO session(token_hash,account_id) VALUES ($1,$2),($3,$4)',
+      [hashToken(f.token), f.member, hashToken(otherToken), f.outsider]);
+    const results = await Promise.all([
+      acceptInvite(writer, f.member, f.token, invite),
+      acceptInvite(revoker, f.outsider, otherToken, invite)
+    ]);
+    assert.deepEqual(results.filter(Boolean), [f.workspace]);
+    assert.equal(await count(setup, 'SELECT count(*) AS total FROM membership WHERE workspace_id=$1 AND account_id IN ($2,$3)',
+      [f.workspace, f.member, f.outsider]), '1');
+  });
+});

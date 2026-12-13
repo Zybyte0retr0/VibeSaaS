@@ -1,3 +1,4 @@
+import { invalidate } from './workspace-events.ts';
 import { hashToken } from './auth.ts';
 import type { Database, Queryable } from './database.ts';
 import { accessLockError, denyConflict } from './access-lock.ts';
@@ -15,8 +16,8 @@ export type Selection = { create: string } | { select: string };
 export function selectWorkspace(db: Database, account: string, token: string, choice: Selection) {
   const hash = hashToken(token);
   return db.transaction(async tx => {
-    const session = await tx.query(
-      'SELECT account_id FROM session WHERE account_id=$1 AND token_hash=$2 AND expires_at>clock_timestamp() FOR UPDATE',
+    const session = await tx.query<{scope_version: string}>(
+      'SELECT scope_version FROM session WHERE account_id=$1 AND token_hash=$2 AND expires_at>clock_timestamp() FOR UPDATE',
       [account, hash]).catch(accessLockError);
     if (!session.rows.length) return;
     let id: string;
@@ -35,6 +36,7 @@ export function selectWorkspace(db: Database, account: string, token: string, ch
     const saved = await tx.query(`UPDATE session SET active_workspace=$2,scope_version=gen_random_uuid()
       WHERE token_hash=$1 AND expires_at>clock_timestamp()`, [hash, id]);
     if (!saved.affectedRows) throw new ExpiredSelection();
+    await invalidate(tx, session.rows[0].scope_version);
     return id;
   }).catch(error => error instanceof ExpiredSelection ? undefined : denyConflict(undefined)(error));
 }

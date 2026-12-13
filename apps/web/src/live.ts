@@ -1,3 +1,4 @@
+import { currentStream } from './workspace-events.ts';
 import type { ServerResponse } from 'node:http';
 import { hashToken } from './auth.ts';
 import type { Database } from './database.ts';
@@ -40,7 +41,7 @@ export async function streamMessages(
   response: ServerResponse, cursor: string, read: (after: string) => Promise<{ rows: (Message | { id: null })[] }>
 ) {
   const initial = await read(cursor);
-  if (!initial.rows.length) return false;
+  if (!initial.rows.length || !await currentStream(response)) return false;
   if (response.destroyed) return true;
   response.writeHead(200, {
     'Content-Type': 'text/event-stream; charset=utf-8',
@@ -73,7 +74,8 @@ export async function streamMessages(
     }
     timer = setTimeout(async () => {
       try {
-        pump((await read(cursor)).rows);
+        const batch = await read(cursor);
+        pump(await currentStream(response) ? batch.rows : []);
       } catch {
         response.end();
       }

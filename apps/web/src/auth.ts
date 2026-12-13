@@ -39,13 +39,13 @@ export type Access = { workspace_id: string; workspace_name: string; role: Role;
 export type Viewer = { id: string; name: string; access: Access[]; active: Access | undefined; scope: string };
 
 const permissions = {
-  owner: ['read', 'write', 'channels', 'manage'],
-  administrator: ['read', 'write', 'channels'],
+  owner: ['read', 'write', 'channels', 'members', 'manage'],
+  administrator: ['read', 'write', 'channels', 'members'],
   member: ['read', 'write'],
   guest: ['read']
 } as const satisfies Record<Role, readonly string[]>;
 
-export function permits(role: Role, action: 'read' | 'write' | 'channels' | 'manage') {
+export function permits(role: Role, action: 'read' | 'write' | 'channels' | 'members' | 'manage') {
   return (permissions[role] as readonly string[]).includes(action);
 }
 

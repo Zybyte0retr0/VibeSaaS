@@ -54,7 +54,7 @@ export async function sendChannelReply(
 ) {
   const tokenHash = hashToken(token);
   return db.transaction(async tx => {
-    if (!await lockSession(tx, account, tokenHash)) return false;
+    if (!await lockSession(tx, account, tokenHash, workspace)) return false;
 
     // Membership revocation and this reply write must serialize.
     await tx.query('SELECT account_id FROM membership WHERE workspace_id = $1 AND account_id = $2 FOR SHARE',

@@ -41,7 +41,7 @@ export async function startDirect(db: Database, workspace: string, account: stri
   const tokenHash = hashToken(token);
   if (account === peer) return;
   return db.transaction(async tx => {
-    if (!await lockSession(tx, account, tokenHash)) return;
+    if (!await lockSession(tx, account, tokenHash, workspace)) return;
     await lockParticipants(tx, workspace, account, peer);
     await tx.query(`
       INSERT INTO direct_conversation (workspace_id, first_id, second_id)
@@ -82,7 +82,7 @@ export async function readDirect(db: Database, workspace: string, account: strin
 export async function sendDirect(db: Database, workspace: string, account: string, token: string, conversation: string, body: string) {
   const tokenHash = hashToken(token);
   return db.transaction(async tx => {
-    if (!await lockSession(tx, account, tokenHash)) return false;
+    if (!await lockSession(tx, account, tokenHash, workspace)) return false;
     const { rows: [access] } = await tx.query<{ peer_id: string }>(`
       SELECT peer_id FROM direct_access WHERE workspace_id = $1 AND account_id = $2 AND id = $3
     `, [workspace, account, conversation]);

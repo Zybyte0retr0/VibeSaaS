@@ -1204,3 +1204,52 @@ test('cadastros simultâneos com o mesmo usuário normalizado criam uma só cont
     await db.close();
   }
 });
+
+test('admin limitado, troca de papel, saída e readmissão invalidam os contextos anteriores', async () => {
+  const db = await openDatabase();
+  const app = await start(db);
+  try {
+    const owner = session(await app.post('/register', account));
+    const admin = session(await app.post('/register', { ...account, email: 'admin@example.test' }));
+    const member = session(await app.post('/register', { ...account, email: 'member@example.test' }));
+    const current = async (cookie: string) => (await getViewer(db, cookie.split('=')[1]))!;
+    const space = (await current(owner)).active!.workspace_id;
+    const scope = '?workspace=' + space;
+    const invite = async (who: string, role: string) => {
+      const response = await app.post('/access/invites' + scope, { role }, who);
+      assert.equal(response.status, 201);
+      return (await response.text()).match(/name="invite-code" readonly value="([\w-]+)"/)![1];
+    };
+    const accept = (who: string, code: string) => app.post('/invites/accept', { code }, who);
+    assert.equal((await accept(admin, await invite(owner, 'administrator'))).status, 303);
+    assert.equal((await app.post('/access/invites' + scope, { role: 'administrator' }, admin)).status, 404);
+    assert.equal((await app.get('/devices' + scope, admin)).status, 404);
+    assert.equal((await accept(member, await invite(admin, 'member'))).status, 303);
+    const target = (await current(member)).id;
+    const change = (actor: string, id: string, role: string) => app.post('/access/role' + scope, { id, role }, actor);
+    assert.equal((await change(admin, target, 'administrator')).status, 404);
+    const { rows: [channel] } = await db.query<{id:string}>('SELECT id FROM channel WHERE workspace_id=$1', [space]);
+    const actor = await current(member);
+    const revision = hashToken(actor.scope + ':' + actor.active!.access_version);
+    const old = '/events' + scope + '&channel=' + channel.id + '&v=' + revision;
+    const response = await fetch(app.origin + old, { headers: { Cookie: member }, signal: AbortSignal.timeout(5000) });
+    assert.equal(response.status, 200);
+    assert.equal((await change(admin, target, 'guest')).status, 303);
+    assert.match(await response.text(), /event: revoked/);
+    assert.equal((await app.get(old, member)).status, 404);
+    assert.equal((await app.post('/messages' + scope, {channel:channel.id,body:'recusada'}, member)).status, 403);
+    const pending = await invite(admin, 'guest');
+    assert.equal((await change(owner, (await current(admin)).id, 'member')).status, 303);
+    assert.equal((await app.post('/workspaces/leave' + scope, {}, member)).status, 303);
+    assert.equal((await accept(member, pending)).status, 404);
+    assert.equal((await accept(member, await invite(owner, 'member'))).status, 303);
+    assert.equal((await app.get(old, member)).status, 404);
+    assert.equal((await app.post('/workspaces/leave' + scope, {}, owner)).status, 403);
+    assert.equal((await app.post('/workspaces/create', { name: 'Outro' }, owner)).status, 303);
+    assert.equal((await app.get('/' + scope, owner)).status, 404);
+    assert.equal((await app.post('/messages' + scope, {channel:channel.id,body:'antiga'}, owner)).status, 404);
+  } finally {
+    await app.close();
+    await db.close();
+  }
+});

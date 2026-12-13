@@ -5,7 +5,7 @@ import type { Database, Queryable } from './database.ts';
 export async function sendChannelMessage(db: Database, workspace: string, account: string, token: string, channel: string, body: string) {
   const tokenHash = hashToken(token);
   return db.transaction(async tx => {
-    if (!await lockSession(tx, account, tokenHash)) return false;
+    if (!await lockSession(tx, account, tokenHash, workspace)) return false;
     await lockMembership(tx, workspace, account);
     // Allocate IDs only after earlier writers in this channel commit or roll back.
     const { rows: [allowed] } = await tx.query(`
@@ -34,7 +34,7 @@ function lockMembership(tx: Queryable, workspace: string, account: string) {
 export async function createChannel(db: Database, workspace: string, account: string, token: string, name: string) {
   const tokenHash = hashToken(token);
   return db.transaction(async tx => {
-    if (!await lockSession(tx, account, tokenHash)) return;
+    if (!await lockSession(tx, account, tokenHash, workspace)) return;
     await lockMembership(tx, workspace, account);
     const { rows: [channel] } = await tx.query<{ id: string }>(`
       INSERT INTO channel (workspace_id, name)
