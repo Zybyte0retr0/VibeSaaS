@@ -156,7 +156,12 @@ test('aprovação simultânea, entrega única e recusa de replay, expiração e 
   const request=await askPermission(db,target,'one','read','fixture');
   assert(request);
   assert.equal(await jobs.apply(id,device,'completed',1,'',connection),false);
-  assert.equal((await pendingCards(db,phone)).length,1);
+  const cards = await pendingCards(db,phone);
+  assert.equal(cards.length,1);
+  assert(cards[0].chat);
+  assert.deepEqual(await pendingCards(db,phone,randomUUID(),id),[]);
+  assert.deepEqual(await pendingCards(db,phone,cards[0].chat,randomUUID()),[]);
+  assert.deepEqual(await pendingCards(db,desktop,cards[0].chat,id),cards);
   assert.equal(await decidePermission(db,phone,request,randomUUID(),'allow'),undefined);
   assert.equal(await decidePermission(db,phone,request,id,'allow',randomUUID()),undefined);
   const decisions=await Promise.all([decidePermission(db,desktop,request,id,'allow'),

@@ -43,6 +43,7 @@ const assets = new Map([
   ['/panels.js', ['panels.js', 'text/javascript']],
   ['/live.js', ['live.js', 'text/javascript']],
   ['/limits.js', ['limits.js', 'text/javascript']],
+  ['/agent-approvals.js', ['agent-approvals.js','text/javascript']],
   ['/mobile.js', ['mobile.js','text/javascript']],
   ['/agent.js', ['agent.js', 'text/javascript']],
   ['/remote.js', ['remote.js', 'text/javascript']]
@@ -509,7 +510,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         const principal = {owner:accountId,workspace:workspaceId,hash:hashToken(token)};
         const location = '/mobile?workspace='+workspaceId;
         if (method==='GET' && path==='/mobile/approvals') {
-          res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(await pendingCards(db,principal)));
+          res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(await pendingCards(db,principal,url.searchParams.get('chat'),url.searchParams.get('attempt'))));
           return;
         }
         const render = async (code?:{code:string;expires:number}) => html(res,mobilePage(location, origin,

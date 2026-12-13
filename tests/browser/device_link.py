@@ -89,18 +89,24 @@ def verify():
                 grant = send("agent/grant", **target, operation=job["operation"], model="small")
                 send("agent/dispatch", **target, operation=job["operation"], model="small", token=grant["token"])
                 if cancel:
-                    phone.get_by_text("Cancelar", exact=True).click()
+                    phone.get_by_text("Parar", exact=True).click()
                     expect(phone.get_by_text("Pedido de parada enviado")).to_be_visible()
                     send("agent/event", **target, action="cancelled_unconfirmed", sequence="1")
                     expect(phone.get_by_text("Interrupção do transporte", exact=False)).to_be_visible()
                 else:
                     approval = send("agent/approval", **target, ref="fixture", kind="read", scope="demo")
+                    desk.goto(origin + "/agent" + scope + "&session=" + job["id"])
                     for page in [phone, desk]:
                         expect(page.get_by_text("Permitir", exact=True)).to_be_visible()
                     assert phone.evaluate("document.documentElement.scrollWidth <= innerWidth")
                     phone.get_by_text("Permitir", exact=True).click()
                     expect(phone.get_by_text("Permitido", exact=True)).to_be_visible()
+                    losing = desk.request.post(mobile.replace("/mobile?", "/mobile/decide?"),
+                                               headers={"Origin": origin},
+                                               form={"id": approval["approval"], "attempt": job["id"], "choice": "deny"})
+                    assert losing.status == 409 and losing.json()["decision"] == "allow"
                     assert send("agent/decision", **target, **approval)["decision"] == "allow"
+                    expect(desk.get_by_text("Permitir", exact=True)).to_have_count(0)
                     send("agent/event", **target, action="text", sequence="1", text="OK")
                     send("agent/event", **target, action="completed", sequence="2")
                     expect(phone.locator(".agent-output")).to_have_text("OK")

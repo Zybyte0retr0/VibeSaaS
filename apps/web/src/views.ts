@@ -477,6 +477,12 @@ const agentStateLabels: Record<string, string> = {
   failed: 'Falhou', revoked: 'Revogada', expired: 'Expirada', interrupted: 'Resultado desconhecido'
 };
 
+function approvalPanel(scope:string, chat?:string|null, attempt?:string) {
+  const query = scope + (chat ? '&amp;chat='+chat : '') + (attempt ? '&amp;attempt='+attempt : '');
+  return `<section data-approvals="${query}" aria-label="Permissões da IA"></section>
+    <p role="status" data-decision></p><script src="/agent-approvals.js" defer></script>`;
+}
+
 export function agentPage(location: string, devices: { id: string; connection:string|null; chat?:string; state?:string; name: string; model: string }[],
   history: { id: string; device_id: string; connection_id:string|null; adapter:string; model: string; state: string; created_at: Date }[],
   alerts: import('./agent-notices.ts').Notice[], selected: string | null, session?: {id:string;chat:string|null;sent?:string}) {
@@ -517,8 +523,9 @@ export function agentPage(location: string, devices: { id: string; connection:st
     ${session ? `<section data-agent-events="/agent/events${scope}&amp;session=${session.id}&amp;resume=1${session.chat ? '&amp;chat='+session.chat : ''}">
       <h3>Resposta</h3><p role="status"></p><pre class="agent-output"></pre>
       <form action="/agent/cancel${scope}" method="post">
-        <input type="hidden" name="id" value="${session.id}">${session.chat ? `<input type="hidden" name="chat" value="${session.chat}">` : ''}<button>Cancelar</button>
+        <input type="hidden" name="id" value="${session.id}">${session.chat ? `<input type="hidden" name="chat" value="${session.chat}">` : ''}<button>Parar</button>
       </form></section><script src="/agent.js" defer></script>` : ''}
+    ${target?.chat ? approvalPanel(scope,target.chat,session?.id) : ''}
     <h3>Sessões recentes</h3><p>Solicitações independentes. O texto é temporário.</p>
     <ul>${recent.map(job => `<li><a href="${location}&amp;session=${job.id}">${dateFormatter.format(job.created_at)}</a>
       · ${escapeHtml(agentStateLabels[job.state] ?? 'Indisponível')}</li>`).join('')}</ul>`}
@@ -635,8 +642,7 @@ export function mobilePage(location:string, origin:string,
         <label>Apelido do celular<input name="label" required maxlength="40" placeholder="Celular"></label>
         <button>Solicitar vínculo</button>
       </form></details>`}
-    <section data-approvals="${scope}" aria-label="Permissões da IA"></section>
-    <p role="status" data-decision></p>
+    ${approvalPanel(scope, session?.chat ?? available.find(c=>c.chat_id===activeChat)?.chat_id, session?.id)}
     <p><a href="${location}">Atualizar vínculos</a></p>
     ${available.length ? `<nav class="agent-list" aria-label="IAs">${available.map(c=>`
       <a href="${location}&amp;chat=${c.chat_id}" ${activeChat===c.chat_id?'aria-current="page"':''}>
@@ -646,7 +652,7 @@ export function mobilePage(location:string, origin:string,
     ${session ? `<section data-agent-events="/agent/events${scope}&amp;session=${session.id}&amp;resume=1${session.chat ? '&amp;chat='+session.chat : ''}" class="ai-chat">
       <h2>Resposta</h2><p role="status"></p><pre class="agent-output"></pre>
       <form action="/mobile/cancel${scope}" method="post">
-        <input type="hidden" name="id" value="${session.id}">${session.chat ? `<input type="hidden" name="chat" value="${session.chat}">` : ''}<button>Cancelar</button>
+        <input type="hidden" name="id" value="${session.id}">${session.chat ? `<input type="hidden" name="chat" value="${session.chat}">` : ''}<button>Parar</button>
       </form></section><script src="/agent.js" defer></script>` : ''}
     ${links.map(l => `<article class="ai-chat">
       <h2>${escapeHtml(l.name)} · ${escapeHtml(l.label)}</h2>
