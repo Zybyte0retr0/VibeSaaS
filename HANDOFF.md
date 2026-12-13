@@ -117,6 +117,10 @@ A [Preview 6](https://github.com/Zybyte0retr0/VibeSaaS/pull/46#issuecomment-7661
 
 ## 5. Próximo Passo Exato
 
+**PR #49 · product/workspaces-c** — Dados (`deaf531`) e acesso (`5fbc2cc`) enviados. Interface dos workspaces pausada por orientação do dono. O tema padrão usa preto, texto branco, detalhes amarelos e vermelhos. Próximo passo é oferecer o tema claro e duas paletas adicionais nas configurações, salvar por conta e verificar isolamento após reinício. Depois retomar a etapa 3 de [Workspaces](docs/WORKSPACES_PLAN.md). Sem instaladores ou publicação.
+
+### Referência da Parte B
+
 **Parte B · product/identity-b** — Revise o [PR #48](https://github.com/Zybyte0retr0/VibeSaaS/pull/48) sobre `desktop/preview-6` (`1ae95fa`) com `gh pr checks 48` e `gh pr diff 48`. Dados em `c0ee92b`, telas em `5d50190` e regressões no topo do PR. A versão final da 1007 também impede uma terceira grafia entre homônimos visuais antigos. Para reproduzir, use um banco descartável novo ou da 1006. Um banco de teste que já aplicou a 1007 intermediária não reaplica a função sozinho.
 
 Rode `npm ci`, `npm run lint`, `npm run typecheck` e `npm test`. Depois, com Chromium e Playwright, execute `python3 -B tests/browser/auth_forms.py` e `python3 -B tests/browser/identity.py`. Para PostgreSQL isolado use `bash scripts/test-postgres-pool.sh` com a imagem local `postgres:17.6-bookworm`. Revise a política de nomes e o filtro local antes de integrar. Não gere instaladores nesta etapa.

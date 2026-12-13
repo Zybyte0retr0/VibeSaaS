@@ -1144,15 +1144,7 @@ Não conceda automaticamente acesso ao computador pela simples criação de uma 
 
 Preserve a identidade visual do >_TalkByte.
 
-Paleta:
-
-- #090B0A.
-- #101311.
-- #141715.
-- #232824.
-- #39E580.
-- #15803D.
-- #E8EDE9.
+Use a [paleta padrão](PRODUCT_SPEC.md#experiência-visual-e-revisão) em preto e branco, com amarelo e vermelho nos destaques. As cores dos componentes vêm dos tokens em `apps/web/public/style.css`.
 
 Desenvolva componentes reutilizáveis.
 

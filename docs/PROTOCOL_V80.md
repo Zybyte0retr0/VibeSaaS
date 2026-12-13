@@ -387,7 +387,7 @@ Transfira as funcionalidades convencionais ainda pendentes:
 
 Resolva apenas os fundamentos críticos dessas funcionalidades quando necessário.
 
-Preserve a identidade visual preta, cinza e verde do TalkByte.
+Diretriz visual atualizada pelo dono em 13/12/2026. Preserve o fundo preto e o texto branco com detalhes amarelos e vermelhos no tema padrão.
 
 Preserve os requisitos de baixo consumo de recursos para computadores modestos.
 

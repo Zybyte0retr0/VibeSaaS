@@ -1159,15 +1159,14 @@ Não armazene credenciais, respostas privadas ou páginas autenticadas indiscrim
 
 Preserve a identidade do >_TalkByte.
 
-Paleta principal:
+Paleta padrão atualizada pelo dono em 13/12/2026
 
-- #090B0A — preto profundo.
-- #101311 — fundo secundário.
-- #141715 — superfícies.
-- #232824 — divisórias e componentes.
-- #39E580 — verde principal.
-- #15803D — verde secundário.
-- #E8EDE9 — texto principal.
+- #09090B — fundo preto.
+- #141416 e #1D1D20 — superfícies.
+- #FFFFFF — texto.
+- #FFD54A — ações, foco e destaques.
+- #FF454F — detalhes da marca e indicadores.
+- #FF969B — texto de erro.
 
 Não utilize ciano como cor dominante.
 

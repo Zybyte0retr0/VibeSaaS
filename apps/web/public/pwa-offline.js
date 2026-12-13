@@ -1,4 +1,4 @@
-const cacheName = 'talkbyte-public-offline-v1';
+const cacheName = 'talkbyte-public-offline-v2';
 const fallback = '/pwa/offline.html';
 const stylesheet = '/pwa/offline.css';
 
