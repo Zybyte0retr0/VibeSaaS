@@ -361,7 +361,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         const stopped = await db.transaction(async tx => {
           const hash=hashToken(token);
           await tx.query('SELECT token_hash FROM session WHERE token_hash=$1 FOR UPDATE',[hash]);
-          const ids=await retireLinks(tx,hash,null);
+          const ids=await retireLinks(tx,{sessionHash:hash});
           await tx.query("DELETE FROM session WHERE token_hash=$1 RETURNING pg_notify('talkbyte_access',scope_version::text)", [hash]);
           return ids;
         });

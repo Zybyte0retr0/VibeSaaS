@@ -51,7 +51,7 @@ export async function revokeDevice(db: Database, workspace: string, owner: strin
         AND device.id = $3 AND revoked_at IS NULL
     `, [workspace, owner, device]);
     if (!result.affectedRows) return;
-    const linked = await retireLinks(tx,null,device);
+    const linked = await retireLinks(tx,{device});
     const { rows } = await tx.query<{ session_id: string }>(`
       WITH changed AS (
         UPDATE agent_job SET state = 'revoked', sequence = sequence + 1, finished_at = now(),

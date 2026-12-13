@@ -37,7 +37,7 @@ export function selectWorkspace(db: Database, account: string, token: string, ch
     const saved = await tx.query(`UPDATE session SET active_workspace=$2,scope_version=gen_random_uuid()
       WHERE token_hash=$1 AND expires_at>clock_timestamp()`, [hash, id]);
     if (!saved.affectedRows) throw new ExpiredSelection();
-    await retireLinks(tx,hash,null);
+    await retireLinks(tx,{sessionHash:hash});
     await invalidate(tx, session.rows[0].scope_version);
     return id;
   }).catch(error => error instanceof ExpiredSelection ? undefined : denyConflict(undefined)(error));

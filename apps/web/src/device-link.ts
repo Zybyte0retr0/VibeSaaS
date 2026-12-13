@@ -114,11 +114,15 @@ async function stopLinkedJobs(tx:Queryable,id:string) {
   return rows.map(row=>row.session_id);
 }
 
-export async function retireLinks(tx:Queryable,hash:string|null,device:string|null) {
-  const {rows} = await tx.query<{id:string}>(`
-    UPDATE device_link SET revoked_at=clock_timestamp() WHERE revoked_at IS NULL AND
-      (desktop_device_id=$1 OR mobile_session_family=(SELECT family_id FROM session WHERE token_hash=$2))
-    RETURNING id`,[device,hash]);
+export async function retireLinks(tx:Queryable, target:{sessionHash:string}|{device:string}) {
+  const {rows} = 'device' in target
+    ? await tx.query<{id:string}>(`
+        UPDATE device_link SET revoked_at=clock_timestamp()
+        WHERE revoked_at IS NULL AND desktop_device_id=$1 RETURNING id`,[target.device])
+    : await tx.query<{id:string}>(`
+        UPDATE device_link SET revoked_at=clock_timestamp() WHERE revoked_at IS NULL
+          AND mobile_session_family=(SELECT family_id FROM session WHERE token_hash=$1)
+        RETURNING id`,[target.sessionHash]);
   const stopped:string[]=[];
   for (const row of rows) stopped.push(...await stopLinkedJobs(tx,row.id));
   return stopped;
