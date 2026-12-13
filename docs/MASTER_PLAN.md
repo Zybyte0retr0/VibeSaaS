@@ -409,7 +409,7 @@ Do mais difícil para o mais fácil. Cada etapa tem uma migração própria quan
 | 7 | G · Feed do X | Etapa 6 | 1015 | Alta (depende de custo) |
 | 8 | E · Feed próprio do TalkByte | Etapa 7 | 1016 | Média |
 | 9 | F · Repertório de skills | Etapa 8 | 1017 | Média |
-| 10 | Temas 2: escolha por conta e outros temas (Temas 1 feito no #49) | Etapa 9 | 1018 | Média e baixa |
+| 10 | Nos temas, falta apenas a opção “Só neste aparelho” | Etapa 9 | A migração 1018 não é mais necessária para o tema | Média e baixa |
 | 11 | Adaptadores extras (Cursor, v0) | Etapa 10 | — | Média |
 | 12 | Auditoria final e release 1.0 | Etapa 11 | — | Alta |
 | — | B · Identidade | PR #48 | 1006, 1007 | **Feita** |
