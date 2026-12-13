@@ -231,6 +231,7 @@ test('PostgreSQL: contas anteriores à 1006 recebem identidade privada e preserv
           ($1,'one@concurrency.test','Mesmo nome','fixture'),
           (gen_random_uuid(),'two@concurrency.test','Mesmo nome','fixture')`, [owner]);
         await db.query("INSERT INTO workspace(owner_id,name) VALUES ($1,'Fixture')", [owner]);
+        await db.query("INSERT INTO session(token_hash,account_id) VALUES ('fixture',$1)", [owner]);
       }
       await db.exec(sql);
       await db.query('INSERT INTO talkbyte_migration(version) VALUES ($1)', [version]);
@@ -247,6 +248,11 @@ test('PostgreSQL: contas anteriores à 1006 recebem identidade privada e preserv
     }
     assert.notEqual(rows[0].username, rows[1].username);
     assert.notEqual(rows[0].public_code, rows[1].public_code);
+    assert.equal(await count(db, `SELECT count(*) AS total FROM session s JOIN workspace w
+      ON w.id=s.active_workspace WHERE w.owner_id=$1 AND s.account_id=$1`, [owner]), '1');
+    await db.query("INSERT INTO workspace(owner_id,name) VALUES ($1,'Second')", [owner]);
+    assert.equal(await count(db, "SELECT count(*) AS total FROM workspace_access WHERE account_id=$1 AND role='owner'", [owner]), '2');
+    assert.equal(await count(db, 'SELECT count(*) AS total FROM talkbyte_migration WHERE version=1008', []), '1');
   } finally {
     // Closing this connection rolls back all DDL and the synthetic accounts.
     await db.close();

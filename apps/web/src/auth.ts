@@ -23,7 +23,10 @@ export async function verifyPassword(password: string, encoded: string) {
 
 export async function createSession(db: Database, accountId: string) {
   const token = randomBytes(32).toString('base64url');
-  await db.query('INSERT INTO session (token_hash, account_id) VALUES ($1, $2)', [
+  await db.query(`INSERT INTO session (token_hash, account_id, active_workspace)
+    SELECT $1, id, COALESCE(preferred_workspace,
+      (SELECT w.id FROM workspace w WHERE w.owner_id=account.id ORDER BY w.name,w.id LIMIT 1))
+    FROM account WHERE id=$2`, [
     hashToken(token), accountId
   ]);
   return token;
@@ -32,8 +35,8 @@ export async function createSession(db: Database, accountId: string) {
 export const roles = ['administrator', 'member', 'guest'] as const;
 export type InviteRole = typeof roles[number];
 export type Role = 'owner' | InviteRole;
-export type Access = { workspace_id: string; workspace_name: string; role: Role };
-export type Viewer = { id: string; name: string; access: Access[] };
+export type Access = { workspace_id: string; workspace_name: string; role: Role; access_version: string };
+export type Viewer = { id: string; name: string; access: Access[]; active: Access | undefined; scope: string };
 
 const permissions = {
   owner: ['read', 'write', 'channels', 'manage'],
@@ -48,9 +51,9 @@ export function permits(role: Role, action: 'read' | 'write' | 'channels' | 'man
 
 export async function getViewer(db: Database, token: string): Promise<Viewer | undefined> {
   if (!token) return undefined;
-  const { rows } = await db.query<{ id: string; name: string } & Access>(`
+  const { rows } = await db.query<{ id: string; name: string; active_workspace: string | null; scope_version: string } & Access>(`
     SELECT account.id, account.name, workspace.id AS workspace_id,
-      workspace.name AS workspace_name, access.role
+      workspace.name AS workspace_name, access.role, access.access_version, session.active_workspace, session.scope_version
     FROM session
     JOIN account ON account.id = session.account_id
     JOIN workspace_access access ON access.account_id = account.id
@@ -59,8 +62,9 @@ export async function getViewer(db: Database, token: string): Promise<Viewer | u
     ORDER BY (access.role = 'owner') DESC, workspace.name, workspace.id
   `, [hashToken(token)]);
   const first = rows[0];
-  return first && {
-    id: first.id, name: first.name,
-    access: rows.map(({ workspace_id, workspace_name, role }) => ({ workspace_id, workspace_name, role }))
-  };
+  if (!first) return;
+  const access = rows.map(({ workspace_id, workspace_name, role, access_version }) =>
+    ({ workspace_id, workspace_name, role, access_version }));
+  const active = first.active_workspace === null ? access[0] : access.find(item => item.workspace_id === first.active_workspace);
+  return { id: first.id, name: first.name, access, active, scope: first.scope_version };
 }

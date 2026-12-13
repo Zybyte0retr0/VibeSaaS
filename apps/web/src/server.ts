@@ -1,3 +1,4 @@
+import { insertWorkspace } from './workspaces.ts';
 import { findProfile, editProfile, insertAccount, normalizeUsername, PublicCodeExhausted, validNickname, type Profile } from './identity.ts';
 import { profilePage } from './views.ts';
 import { AgentNotices } from './agent-notices.ts';
@@ -279,12 +280,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             try {
               accountId = await db.transaction(async tx => {
                 const id = await insertAccount(tx, email, name, passwordHash, username, fields.has('visible'));
-                const workspace = await tx.query<{ id: string }>(
-                  'INSERT INTO workspace (owner_id, name) VALUES ($1, $2) RETURNING id',
-                  [id, `Workspace de ${name}`]
-                );
-                await tx.query("INSERT INTO organization (workspace_id) VALUES ($1)", [workspace.rows[0].id]);
-                await tx.query("INSERT INTO channel (workspace_id, name) VALUES ($1, 'geral')", [workspace.rows[0].id]);
+                await insertWorkspace(tx, id, `Workspace de ${name}`);
                 return id;
               });
             } catch (error) {
