@@ -407,7 +407,7 @@ A próxima entrega é a parte 2 da A3. A migração 1014 já está aplicada no e
 | 2 | A1 · Gateway e adaptadores **feitos no #51** | #50 | 1012 | Muito alta |
 | 3 | A2 · Vínculo e controle local **feitos no #52** | #51 | 1013 | Muito alta |
 | 4 | A3 · Chat por IA **1/4 no #53**. Faltam SSE, tela e histórico opcional | #52 | 1014 | Alta |
-| 5 | A4 · Avisos de limite e notificações | Etapa 4 | A definir | Alta |
+| 5 | [A4 · Avisos de limite e notificações](LIMIT_NOTICES_PLAN.md) | Etapa 4 | 1015 (prevista) | Alta |
 | 6 | D · Comunidades e Dev com SI | Etapa 5 | A definir | Alta |
 | 7 | G · Feed do X | Etapa 6 | A definir | Alta (depende de custo) |
 | 8 | E · Feed próprio do TalkByte | Etapa 7 | A definir | Média |
