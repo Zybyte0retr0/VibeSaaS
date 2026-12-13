@@ -1,3 +1,4 @@
+import qrcode from 'qrcode-generator';
 import { authorGroup } from './live.ts';
 import type { FeedFilter, listFeed } from './feed.ts';
 import type { RemoteSession, RemoteState } from './remote-sessions.ts';
@@ -150,6 +151,7 @@ export function workspacePage(viewer: Viewer, access: Access, channels: Channel[
         ${permits(access.role, 'write') ? `<a data-switch href="/direct?workspace=${access.workspace_id}">${icon('chat')}Mensagens diretas</a>` : ''}
         <a href="/feed">${icon('feed')}Feed</a>
         ${permits(access.role, 'manage') ? `<a href="/devices?workspace=${access.workspace_id}">${icon('screen')}Dispositivos</a>
+        <a href="/mobile?workspace=${access.workspace_id}">Meus computadores</a>
         <a href="/remote?workspace=${access.workspace_id}">${icon('terminal')}Remote Control</a>
         <a href="/access?workspace=${access.workspace_id}">${icon('people')}Gerenciar acesso</a>` : ''}
       </nav>
@@ -350,7 +352,9 @@ export function devicesPage(access: Access, devices: Device[], requests: BridgeR
     ${devices.length ? '' : '<p>Nenhum dispositivo vinculado.</p>'}
     <ul>${devices.map(device => `<li>${icon('screen')}<div class="device-name"><strong>${escapeHtml(device.name)}</strong>
       <small>${device.revoked_at ? 'Revogado' : 'Vinculado'} · Último contato ${dateFormatter.format(device.last_seen_at)}</small></div>
-      ${device.revoked_at ? '' : `<form action="/devices/status${query}" method="post">
+      ${device.revoked_at ? '' : `${desktop ? '' : `<form action="/mobile/code${query}" method="post">
+        <input type="hidden" name="id" value="${device.id}"><button>Vincular celular</button></form>`}
+      <form action="/devices/status${query}" method="post">
         <input type="hidden" name="id" value="${device.id}"><button>Solicitar confirmação</button>
       </form><form action="/devices/revoke${query}" method="post" data-confirm="Revogar o acesso deste dispositivo e interromper as sessões?">
         <input type="hidden" name="id" value="${device.id}"><button class="secondary">Revogar dispositivo</button>
@@ -602,4 +606,34 @@ export function integrationsPage(workspace:string, devices:Device[], connections
       }).join('') || '<p>Nenhum anúncio recebido. Execute o comando gateway no Bridge e atualize o estado.</p>'}
     </section>`).join('') || '<p>Nenhum computador pareado neste workspace.</p>'}
   </main>`);
+}
+
+export function mobilePage(location:string, origin:string,
+  links:Awaited<ReturnType<typeof import('./device-link.ts').linkedDevices>>, issued?:{code:string;expires:number}) {
+  const scope = location.slice('/mobile'.length);
+  const qr = qrcode(0,'M');
+  if (issued) {
+    qr.addData(origin+location+'#'+issued.code);
+    qr.make();
+  }
+  return page('Meus computadores',`<main id="main-content" class="access-panel mobile" tabindex="-1">
+    <header>${brand}<a href="/">Workspace</a></header><h1>Meus computadores</h1>
+    ${issued ? `<section data-code-expiry="${issued.expires}" class="ai-chat">
+      <h2>Vincular celular</h2><p>No celular, entre na mesma conta e workspace antes de ler o QR ou digitar o código.</p>
+      ${qr.createSvgTag(4,16)}<p><code>${issued.code}</code></p><time></time>
+      <p>Após o envio, execute <code>talkbyte-bridge review-link</code> neste computador. Compare o identificador antes de permitir.</p>
+    </section>` : `<details id="redeem"><summary>Vincular com código</summary>
+      <form method="post" action="/mobile/redeem${scope}">
+        <label>Código do computador<input name="code" autocomplete="off" maxlength="32" required></label>
+        <label>Apelido do celular<input name="label" required maxlength="40" placeholder="Celular"></label>
+        <button>Solicitar vínculo</button>
+      </form></details>`}
+    <p><a href="${location}">Atualizar vínculos</a></p>
+    ${links.map(l => `<article class="ai-chat">
+      <h2>${escapeHtml(l.name)} · ${escapeHtml(l.label)}</h2>
+      <p>${l.active ? 'Vínculo ativo' : 'Aguardando confirmação no computador'} · ${l.id.slice(0,8)}</p>
+      <form method="post" action="/mobile/revoke${scope}" data-confirm="Revogar este vínculo?">
+        <input type="hidden" name="id" value="${l.id}"><button class="secondary">Revogar vínculo</button>
+      </form></article>`).join('') || '<p>Nenhum vínculo ativo.</p>'}
+    <script src="/mobile.js" defer></script></main>`);
 }

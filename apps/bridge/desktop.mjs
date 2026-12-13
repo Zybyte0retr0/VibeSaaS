@@ -48,6 +48,7 @@ const help = `TalkByte Bridge
   gateway IA MODELO     Anuncia claude-code, codex ou ollama para uma sessão de texto.
   start [MODELO]        Sem modelo, envia heartbeat. Com modelo, espera sessão no Ollama.
   start --once          Envia um heartbeat e retorna.
+  review-link           Confirma ou recusa o vínculo de um celular.
   review-status         Revisa uma solicitação de status.
   review-session        Revisa uma sessão de diagnóstico.
 
@@ -94,7 +95,7 @@ async function main([command, ...args]) {
   else if (command === 'start' && args.length <= 1) {
     const [model] = args;
     process.exitCode = await bridge(model && model !== '--once' ? ['agent-remote', model] : ['connect', ...args]);
-  } else if (['review-status', 'review-session'].includes(command) && !args.length) {
+  } else if (['review-status', 'review-session', 'review-link'].includes(command) && !args.length) {
     process.exitCode = await bridge([command]);
   } else throw new Error('Comando ou argumentos inválidos. Use --help.');
 }

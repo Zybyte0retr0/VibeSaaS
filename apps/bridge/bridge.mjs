@@ -53,6 +53,24 @@ async function reviewStatus() {
   console.log(decision === 'approved' ? 'Atividade confirmada.' : 'Solicitação recusada.');
 }
 
+async function reviewLink() {
+  if (!stdin.isTTY) throw new Error('Confirme no terminal do computador.');
+  const {origin,token} = await readDevice();
+  const headers = { Authorization: 'Bearer ' + token };
+  const response = await request(origin,'link/next',{method:'POST',headers});
+  if (response.status===204) return console.log('Nenhum vínculo pendente.');
+  if (!response.ok) throw new Error('Consulta recusada.');
+  const {id,label} = await response.json();
+  if (!/^[a-f0-9-]{36}$/.test(id) || !/^[\p{L}\p{N} ._-]{1,40}$/u.test(label)) throw new Error('Pedido inválido.');
+  const terminal = createInterface({input:stdin,output:stderr});
+  const answer = await terminal.question(`Permitir que ${JSON.stringify(label)} (${id.slice(0,8)}) controle este computador? Compare o identificador no celular. [s/N] `)
+    .finally(() => terminal.close());
+  const decision = answer.trim().toLowerCase()==='s' ? 'allow' : 'deny';
+  const result = await request(origin,'link/decide',{method:'POST',headers,body:new URLSearchParams({id,decision})});
+  if (result.status!==204) throw new Error('Vínculo indisponível.');
+  console.log(decision==='allow' ? 'Vínculo confirmado.' : 'Vínculo recusado.');
+}
+
 async function reviewSession() {
   const { origin, token } = await readDevice();
   const headers = { Authorization: `Bearer ${token}` };
@@ -201,6 +219,7 @@ try {
   const [, , command, origin, name] = process.argv;
   if (command === 'pair') await pair(origin, name);
   else if (command === 'connect') await connect(origin === '--once');
+  else if (command === 'review-link') await reviewLink();
   else if (command === 'review-status') await reviewStatus();
   else if (command === 'review-session') await reviewSession();
   else if (command === 'agent-detect') console.log(JSON.stringify(await createOllamaAdapter().detect()));

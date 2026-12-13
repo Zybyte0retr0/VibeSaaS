@@ -1,3 +1,5 @@
+import { issueLink, redeemLink, linkedDevices, revokeLink, pendingLink, confirmLink } from './device-link.ts';
+import { mobilePage } from './views.ts';
 import { announce, listConnections, manageConnection } from './agent-connections.ts';
 import { workspaceEvents, currentStream } from './workspace-events.ts';
 import { insertWorkspace, selectWorkspace } from './workspaces.ts';
@@ -40,6 +42,7 @@ const assets = new Map([
   ['/panels.js', ['panels.js', 'text/javascript']],
   ['/live.js', ['live.js', 'text/javascript']],
   ['/limits.js', ['limits.js', 'text/javascript']],
+  ['/mobile.js', ['mobile.js','text/javascript']],
   ['/agent.js', ['agent.js', 'text/javascript']],
   ['/remote.js', ['remote.js', 'text/javascript']]
 ]);
@@ -123,6 +126,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       const method = req.method;
       const secure = origin.startsWith('https://');
       const bridgeApi = [
+        '/api/bridge/v1/link/next','/api/bridge/v1/link/decide',
         '/api/bridge/v1/pair', '/api/bridge/v1/heartbeat',
         '/api/bridge/v1/requests/next', '/api/bridge/v1/requests/decide',
         '/api/bridge/v1/sessions/next', '/api/bridge/v1/sessions/transition'
@@ -221,6 +225,23 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         }
         const credential = req.headers.authorization?.match(/^Bearer ([\w-]{43})$/)?.[1];
         if (!credential || !await heartbeat(db, credential)) throw new HttpError(401, 'Dispositivo indisponível.');
+        if (path.startsWith('/api/bridge/v1/link/')) {
+          const device = await getBridgeIdentity(db,credential);
+          if (!device) throw new HttpError(401,'Dispositivo indisponível.');
+          if (path.endsWith('/next')) {
+            const pending = await pendingLink(db,device.id);
+            if (pending) res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(pending));
+            else res.writeHead(204).end();
+          } else {
+            const f = await form(req);
+            const id = f.get('id') ?? '';
+            const choice = f.get('decision');
+            if (!uuid.test(id) || (choice!=='allow' && choice!=='deny') ||
+              !await confirmLink(db,device.id,id,choice==='allow')) throw new HttpError(409,'Pedido indisponível.');
+            res.writeHead(204).end();
+          }
+          return;
+        }
         if (path === '/api/bridge/v1/sessions/next') {
           const active = await remoteDeviceSession(db, credential);
           if (active) res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(active));
@@ -450,6 +471,39 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           throw new HttpError(403, 'Não foi possível sair.');
         }
         return redirect(res, '/');
+      }
+
+      if (viewer.mobile && /^\/(agent|integrations|devices|remote)(\/|$)/.test(path)) {
+        throw new HttpError(403,'Use Meus computadores.');
+      }
+      if (path === '/mobile' || path.startsWith('/mobile/')) {
+        if (desktopKey || access.role!=='owner' || (!secure && !['localhost','127.0.0.1','[::1]'].includes(url.hostname))) {
+          throw new HttpError(403,'Use o servidor web privado com HTTPS.');
+        }
+        const principal = {owner:accountId,workspace:workspaceId,hash:hashToken(token)};
+        const location = '/mobile?workspace='+workspaceId;
+        const render = async (code?:{code:string;expires:number}) => html(res,mobilePage(location, origin,
+          await linkedDevices(db,principal),code));
+        if (method==='GET' && path==='/mobile') return await render();
+        if (method==='POST') {
+          const f = await form(req);
+          const id = f.get('id') ?? '';
+          if (path==='/mobile/code' && uuid.test(id)) {
+            limitAuth('code:'+accountId);
+            const code = await issueLink(db,principal,id);
+            if (!code) throw new HttpError(404,'Computador indisponível.');
+            return await render(code);
+          }
+          if (path==='/mobile/redeem') {
+            limitAuth('link:'+accountId);
+            if (!await redeemLink(db,principal,f.get('code') ?? '',f.get('label') ?? '')) {
+              throw new HttpError(409,'Código inválido, usado ou expirado.');
+            }
+            return redirect(res,location);
+          }
+          if (path==='/mobile/revoke' && uuid.test(id) && await revokeLink(db,principal,id)) return redirect(res,location);
+          throw new HttpError(404,'Vínculo indisponível.');
+        }
       }
 
       if (path === '/integrations') {
