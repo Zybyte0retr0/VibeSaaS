@@ -16,3 +16,18 @@
 | `account_block` | Par único de contas, quem bloqueou e quem foi bloqueado. Impedir autobloqueio. O efeito desta etapa se limita às comunidades. |
 
 Criar comunidade, associação ativa do dono e `#geral` na mesma transação. Se uma inserção falhar, desfazer as três. A primeira comunidade, **Dev com SI**, será criada pelo dono do servidor pela tela, sem carga inicial na migração.
+
+## 2. Papéis e moderação
+
+Proposta para `apps/web/src/communities.ts`. A visibilidade controla a entrada. O catálogo mostra só metadados públicos. O histórico, os participantes e o fluxo de eventos (SSE) exigem associação ativa.
+
+| Quem | Permissões |
+| --- | --- |
+| Conta sem acesso | Entrar diretamente na pública ou solicitar entrada na restrita. Um pedido pendente pode ser cancelado. A expulsão impede nova entrada até o dono removê-la. |
+| Membro | Ler, postar se não estiver silenciado, denunciar, bloquear e sair. O silêncio mantém a leitura e termina pelo relógio do banco. |
+| Moderador | Também aceitar ou recusar pedidos, tratar denúncias, apagar mensagens, silenciar por prazo definido e expulsar membros. Sem poder sobre outros moderadores ou o dono. |
+| Dono | Também gerenciar salas e visibilidade, nomear ou destituir moderadores e rever sanções. Impedir saída sem sucessor. Manter `#geral` e o limite de 20 salas. |
+
+**Disputas.** Derivar o ator da sessão. Para escrita e moderação, seguir a ordem das mensagens de canal. Travar sessão, associações afetadas em ordem estável de conta e, no envio, sala antes de atribuir o ID. Revalidar escopo, papel, estado e prazo após a espera. Uma aprovação só pode consumir um pedido pendente da versão esperada. Uma expulsão que vencer a disputa impede a gravação. Uma escrita já autorizada pode terminar antes da expulsão.
+
+**Corte imediato.** Alterar a versão de acesso ao sair, trocar papel ou aplicar sanção. Após o commit, invalidar assinaturas em todas as instâncias. Em `live.ts`, verificar sessão, versão e sala ao abrir, retomar e antes de cada lote. Encerrar o fluxo antigo mesmo se a pessoa voltar. A remoção de mensagem apaga o corpo, mantém o ID e envia a remoção às telas abertas. Histórico, busca e reconexão não podem devolver o texto removido.
