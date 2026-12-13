@@ -29,7 +29,9 @@ Em `views.ts` e `style.css`, criar a seção **IAs** na lateral com ícone, comp
 
 ## 5. Quatro commits incrementais
 
-1. Migração aditiva e criação idempotente dos chats, sem alterar a tela atual.
-2. Roteamento e retomada SSE por tentativa, com isolamento e histórico desligado.
-3. Lateral e conversa no desktop e no celular, com aprovações e parada.
-4. Histórico opcional, exclusão e retenção. Cada commit inclui seus testes e funciona sem o seguinte.
+- [x] **1. Dados** (`fdb4a48`). A migração 1014 criou um chat por conexão v3 existente. Novos anúncios criam ou reutilizam o chat do dono. Novas tentativas v3 recebem o ID do chat na transação autorizada. Tentativas antigas e v2 continuam sem vínculo obrigatório. A tela permanece igual e o histórico está desligado. A tabela de mensagens existe, sem gravação de texto pelo aplicativo.
+- [ ] **2. Próximo passo — streaming.** Isolar o SSE por chat e tentativa, retomar pelo último evento aplicado e testar duplicatas, lacunas e revogação durante a transmissão. Manter o texto em memória.
+- [ ] **3. Interface.** Lateral e conversa no desktop e no celular, com aprovações e parada.
+- [ ] **4. Histórico opcional.** Consentimento por chat, gravação, exclusão e retenção de 7, 30 ou 90 dias.
+
+Na etapa 1 passaram 14 testes direcionados, incluindo a atualização de 1013 para 1014 no PGlite com a mesma IA em dois computadores. O cenário de gateway com duas conexões e reabertura do banco passou também no PostgreSQL 17.6 descartável. Cada etapa seguinte exige testes próprios e deve funcionar isoladamente.
