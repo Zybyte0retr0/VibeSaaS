@@ -16,14 +16,14 @@ Cada etapa da seção 8 traz arquivos, dados, telas, testes e critério de pront
 | Desktop Windows e Linux (Electron, NSIS, DEB, AppImage) | Preview 7 em rascunho. Instalação nativa no Windows ainda não testada | PR #46 |
 | A1 · Gateway | **Feita.** Conexões v3 e adaptadores experimentais de texto para Claude Code e Codex. Testes sintéticos | PR #51 |
 | A2 · Vínculo desktop–celular | **Feita em rede local.** Código ou QR, confirmação no Bridge e revogação. Celular emulado a 390 px. Aprovação remota testada só com adaptador sintético | PR #52 |
-| A3 · Chat por IA | **1 de 4.** Um chat por conexão, sem histórico por padrão. Próximo passo é retomar o SSE sem duplicar respostas | [Plano A3](AGENT_CHATS_PLAN.md) · PR #53 |
-| A4 · Avisos de limite | **Pendente.** Os avisos em memória somem ao reiniciar | `agent-notices.ts` |
+| A3 · Chat por IA | **Concluída.** Chat por conexão, retomada do SSE por tentativa, aprovações e histórico opcional desligado por padrão | [Plano A3](AGENT_CHATS_PLAN.md) · PR #53 |
+| A4 · Avisos de limite | **3 de 8.** Esquema, confirmações persistentes e sala privada. A seguir, lembretes estimados | [Plano A4](LIMIT_NOTICES_PLAN.md) · PR #54 |
 | B · Identidade | **Feita.** Nome de usuário único, apelido com filtro, código de 11 caracteres, busca privada, migrações 1006 e 1007 | PR #48 (`0b33429`) |
 | C · Workspaces | **Feita.** Dados, papéis, convites, revogação de acesso e interface de criação, troca e gestão | PR #49 |
 | D, E, F, G | Não iniciadas | — |
 | Temas e design system | **Sete temas implementados.** A tela de configurações salva a escolha por conta (`account.theme`, migração 1009) e oferece miniaturas e “Seguir o sistema”. Falta “Só neste aparelho”. | PR #49 (`d7dda3b`, `367c939`, `ee28534`) |
 
-**Depende do dono.** Aprovar a integração na `main` (D1), escolher onde o servidor ficará acessível aos dois aparelhos (D2), executar as [sondas reais de Claude Code e Codex](BRIDGE_LOCAL_TESTING.md) no computador e validar o [vínculo em celular físico](DEVICE_LINK_PLAN.md). Os PRs #46 a #53 seguem em rascunho. O #47 é um backup separado.
+**Depende do dono.** Aprovar a integração na `main` (D1), escolher onde o servidor ficará acessível aos dois aparelhos (D2), executar as [sondas reais de Claude Code e Codex](BRIDGE_LOCAL_TESTING.md) no computador e validar o [vínculo em celular físico](DEVICE_LINK_PLAN.md). Os PRs #46 a #54 seguem em rascunho. O #47 é um backup separado.
 
 ---
 
@@ -226,7 +226,7 @@ Dois tipos de chat, **sempre separados**, no código, no banco e na tela.
 - Formato: "Limite do Codex voltou · PC de casa · 14:05". Sem saldo inventado.
 - Contador de não lidos, marcar como lido, e notificação no desktop e no celular, com consentimento.
 - Lembrete estimado (opcional): quando a própria ferramenta informar o horário de reset, o dono pode pedir um lembrete. Ele aparece com o rótulo "Estimado", diferente de "Confirmado", e nunca diz que o limite voltou.
-- Hoje os avisos vivem em memória (`agent-notices.ts`). A etapa 5 passa para o banco.
+- A sala já lê do banco e preserva os avisos ao reiniciar. Só fontes sintéticas foram validadas. Os lembretes e as notificações por aparelho ainda estão pendentes.
 
 ### 4.3 Notificações
 
@@ -399,15 +399,15 @@ Descrição de cada tema:
 
 ## 8. Ordem das etapas
 
-A próxima entrega é a parte 2 da A3. A migração 1014 já está aplicada no esquema da A3. A próxima versão livre é 1015. Conferir a pilha antes de reservar outra versão.
+A próxima entrega é o passo 4/8 da A4 no PR #54. As migrações 1014 e 1015 já estão em uso. O passo 4 usa a 1015 existente. Reconfira a pilha antes de reservar a 1016.
 
 | # | Etapa | Base | Migração | Dificuldade |
 | --- | --- | --- | --- | --- |
 | 1 | C · Workspaces e interface **feitos no #49** | #48 | 1008 | Alta |
 | 2 | A1 · Gateway e adaptadores **feitos no #51** | #50 | 1012 | Muito alta |
 | 3 | A2 · Vínculo e controle local **feitos no #52** | #51 | 1013 | Muito alta |
-| 4 | A3 · Chat por IA **1/4 no #53**. Faltam SSE, tela e histórico opcional | #52 | 1014 | Alta |
-| 5 | [A4 · Avisos de limite e notificações](LIMIT_NOTICES_PLAN.md) | Etapa 4 | 1015 (prevista) | Alta |
+| 4 | [A3 · Chat por IA](AGENT_CHATS_PLAN.md) **concluída no #53** | #52 | 1014 | Alta |
+| 5 | [A4 · Avisos de limite e notificações](LIMIT_NOTICES_PLAN.md) **3/8 no #54** | #53 | 1015 | Alta |
 | 6 | D · Comunidades e Dev com SI | Etapa 5 | A definir | Alta |
 | 7 | G · Feed do X | Etapa 6 | A definir | Alta (depende de custo) |
 | 8 | E · Feed próprio do TalkByte | Etapa 7 | A definir | Média |
@@ -483,6 +483,8 @@ Antes de começar uma etapa, conferir no GitHub o que já foi feito e marcar aqu
 
 ### Etapa 4 · A3 · Chat individual por IA
 
+**Concluída no PR #53** (`5ec8bbe`). O [plano A3](AGENT_CHATS_PLAN.md) registra os testes com adaptadores sintéticos.
+
 **Objetivo.** Seção "IAs" na lateral com um chat por conexão (seção 4.1).
 
 **Arquivos.** Novo `apps/web/src/agent-chats.ts`, `agent-sessions.ts`, `views.ts`, `apps/web/public/agent.js`, `live.ts`, `style.css`.
@@ -501,15 +503,18 @@ Antes de começar uma etapa, conferir no GitHub o que já foi feito e marcar aqu
 
 ### Etapa 5 · A4 · Avisos de limite e notificações
 
+**PR #54 · 3/8.** Esquema (`91533f5`), confirmação por ciclo (`a2a8bad`) e sala privada com leitura por conta (`9d0a438`). O [passo 4](LIMIT_NOTICES_PLAN.md) trata dos lembretes estimados.
+
 **Objetivo.** Chat "Avisos das IAs" persistente e notificações no desktop, navegador e celular (seções 4.2 e 4.3).
 
 **Arquivos.** `apps/web/src/agent-notices.ts` (passa a usar o banco), novo `apps/web/src/notifications.ts`, novo `apps/web/src/web-push.ts`, `apps/web/public/limits.js`, `apps/web/public/pwa-client.js`, service worker da PWA, `scripts/desktop/main.mjs`, `scripts/setup/private-setup.mjs` (gera as chaves de push localmente).
 
-**Dados (versão a definir).**
+**Dados (1015).**
 - `limit_meter (connection_id, model, cycle, state, observed_at)`, chave `(connection_id, model)`.
 - `limit_notice (id, owner_id, connection_id, model, cycle, kind CHECK (kind IN ('confirmed','estimated')), created_at, read_at)`, único por `(connection_id, model, cycle, kind)`.
 - `notification_pref (account_id, limit_notices, agent_done, mentions, feeds)`.
-- `push_subscription (id, account_id, endpoint_hash, endpoint, keys, created_at, revoked_at)`.
+- `push_subscription (id, account_id, installation_id, session_family, endpoint_hash, encrypted_subscription, created_at, revoked_at)`.
+- `notification_delivery` reserva uma entrega por aviso e inscrição da mesma conta, sem texto de chat.
 
 **Telas.** Chat de avisos fixo no topo da seção IAs, com não lidos. Configurações → Notificações com os quatro interruptores e o botão "Ativar notificações neste aparelho".
 
@@ -648,13 +653,10 @@ Cada prompt abaixo é para colar numa sessão nova do Codex ou do Claude Code no
 
 > Leia antes: HANDOFF.md, CLAUDE.md e a etapa correspondente em docs/MASTER_PLAN.md. Um passo por vez. Depois de cada sub-etapa, rode npm run lint, npm run typecheck e npm test, mais os testes de navegador e PostgreSQL da etapa, e Gitleaks antes do commit. Commit e push na hora, PR em rascunho empilhado sobre o anterior. Atualize HANDOFF.md (Próximo Passo Exato), CLAUDE.md, docs/PROJECT_STATE.md, docs/CLAUDE_ROADMAP.md, CHANGELOG.md e marque a etapa como feita no MASTER_PLAN. Sem merge, sem force push, sem release, sem instaladores, sem .env, chaves ou dados pessoais. Use só dados fictícios. Se o limite estiver perto do fim, faça commit e push do que estiver pronto e escreva onde parou no HANDOFF. No fim, responda em português e curto: PR, branch, commits, testes, o que ficou pronto e o que falta.
 
-**Etapas 1 a 3 concluídas.** Consultar os PRs #49, #51 e #52 para conferir a implementação antes de retomar a A3.
-
-**Etapa 4 · Chat por IA**
-> Retome a etapa 4 na branch product/agent-chats-a3 (PR #53). A migração 1014 e o vínculo das tentativas estão prontos. Siga docs/AGENT_CHATS_PLAN.md a partir da parte 2, com adaptadores sintéticos. Valide a reconexão do SSE por tentativa, sem misturar chats nem duplicar respostas. Depois vêm a interface e o histórico opcional.
+**Etapas 1 a 4 concluídas.** Consulte os PRs #49, #51, #52 e #53.
 
 **Etapa 5 · Avisos e notificações**
-> Faça a etapa 5 do docs/MASTER_PLAN.md numa branch nova product/limit-notices. Passe os avisos de limite para o banco, com um aviso por retorno confirmado, rótulo diferente para lembrete estimado, notificação nativa no Electron, Notificações do navegador por consentimento e Web Push na PWA com chaves geradas localmente fora do Git. Notificação nunca leva texto de chat.
+> Retome o PR #54 na branch product/limit-notices-a4 pelo passo 4 de docs/LIMIT_NOTICES_PLAN.md. Comece pelo teste de concorrência entre vencimento e confirmação, com relógio controlado. Reuse a migração 1015. O lembrete estimado depende de solicitação do dono e nunca confirma retorno. Nos passos 5 a 8, trate de preferências, navegador, desktop e Web Push. Nenhuma notificação pode levar texto de chat.
 
 **Etapa 6 · Comunidades**
 > Faça a etapa 6 do docs/MASTER_PLAN.md numa branch nova product/communities. Comunidades com tema, linguagem e idioma, catálogo, salas, papéis dono, moderador e membro, denúncia, bloqueio e antispam. A "Dev com SI" (SI = superinteligência) deve poder ser criada pela tela, não por migração.
