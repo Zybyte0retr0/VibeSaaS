@@ -5,17 +5,17 @@ Execute `node apps/bridge/providers.mjs` no computador do operador. O catálogo 
 | Provedor | Evidência no catálogo | Operações habilitadas pelo cliente |
 | --- | --- | --- |
 | Ollama | Endpoint de versão e lista de modelos locais | Geração de texto com modelo selecionado e aprovação local. Eventos de texto e conclusão. Cancelamento cobre o transporte |
-| Codex local | CLI instalada e versão reconhecida. Autenticação sem verificação | Contrato experimental de inicialização. Geração e ferramentas pendentes |
-| Claude Code | CLI instalada e versão reconhecida, quando disponível. Autenticação sem verificação | Contrato experimental de leitura de eventos do Agent SDK. Geração e ferramentas pendentes |
+| Codex local | CLI instalada e versão reconhecida. Autenticação sem verificação | Texto experimental no gateway v3 via App Server. Sem aprovação de ferramentas |
+| Claude Code | CLI instalada e versão reconhecida, quando disponível. Autenticação sem verificação | Texto experimental no gateway v3 via CLI com stream JSON e ferramentas desabilitadas |
 | Codex Cloud | Integração pendente | Nenhuma |
 
 Ollama só anuncia uma operação de texto no catálogo após listar pelo menos um modelo local. O fluxo remoto continua anunciando ao servidor apenas o modelo escolhido explicitamente pelo operador. A presença em catálogo no dispositivo não equivale a autorização para executar.
 
 ## Contratos experimentais
 
-O Codex App Server examinado reportou `0.172.0-alpha.2`. O módulo monta somente `initialize` e valida a resposta correlacionada antes de produzir a notificação `initialized`. A negociação mantém API experimental desativada. O parser limita tamanho, recusa métodos inesperados, não aceita repetição da resposta e não repassa os campos privados do servidor. O módulo não inicia o App Server.
+O Codex App Server examinado reportou `0.172.0-alpha.2`. O módulo de negociação monta somente `initialize` e valida a resposta correlacionada antes de produzir a notificação `initialized`. A negociação mantém API experimental desativada. O parser limita tamanho, recusa métodos inesperados, não aceita repetição da resposta e não repassa os campos privados do servidor. O adaptador separado codex.mjs inicia o App Server apenas no fluxo gateway.
 
-O contrato Claude lê o formato `SDKPartialAssistantMessage` e `SDKResultMessage` das declarações publicadas do Agent SDK `0.3.337`. Vincula os frames a uma sessão, descarta repetições e conteúdo de ferramentas, limita o número de frames a 512 e o texto a 64 KiB. Códigos de término não carregam mensagens privadas de erro. O módulo não inicia a CLI nem carrega o SDK.
+O contrato Claude lê o formato `SDKPartialAssistantMessage` e `SDKResultMessage` das declarações publicadas do Agent SDK `0.3.337`. Vincula os frames a uma sessão, descarta repetições e conteúdo de ferramentas, limita o número de frames a 512 e o texto a 64 KiB. Códigos de término não carregam mensagens privadas de erro. O adaptador separado claude-code.mjs usa o decodificador com a saída da CLI.
 
 Os testes exercitam frames sintéticos de contrato. Para verificar os artefatos publicados, consulte [Integrações de IA](AI_INTEGRATIONS.md). Versão detectada, contrato estático, uso autorizado e inferência real são evidências distintas.
 
@@ -34,3 +34,7 @@ Os testes exercitam frames sintéticos de contrato. Para verificar os artefatos 
 | Cancelamento e recuperação | Registrar a solicitação, a confirmação do Bridge, o resultado observado no transporte e a capacidade de atestar o estado do provedor. | Cancelamento anterior ao despacho recebe motivo próprio. Reiniciar o backend interrompe a sessão. Retomada exige suporte oficial e nova validação do escopo. |
 
 A interface futura deve listar apenas operações anunciadas pelo dispositivo e aceitas pelo adaptador. Com capacidade, autenticação ou versão desconhecida, o gateway limita a integração ao diagnóstico. CLI, SDK e Remote Control nativo têm contratos e permissões distintos.
+
+## Gateway A1 · Validação pendente no computador do dono
+
+O catálogo local continua separado da execução. O comando explícito `gateway` verifica versão, opções e estado local pelo código de saída. O operador escolhe o modelo. Claude Code e Codex não anunciam listagem de modelos, retomada, cota, aprovação remota de ferramentas ou confirmação de parada. O cancelamento se limita ao transporte. Veja as [sondas individuais](BRIDGE_LOCAL_TESTING.md). Testes sintéticos não comprovam login, disponibilidade do modelo nem resposta real.

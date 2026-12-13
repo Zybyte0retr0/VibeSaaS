@@ -401,9 +401,9 @@ Do mais difícil para o mais fácil. Cada etapa tem uma migração própria quan
 | # | Etapa | Base | Migração | Dificuldade |
 | --- | --- | --- | --- | --- |
 | 1 | C · Workspaces: interface (dados e acesso já feitos) | PR #49 | — | Alta |
-| 2 | A1 · Gateway de IAs e adaptadores Claude e Codex | Etapa 1 | 1010 | Muito alta |
-| 3 | A2 · Vínculo desktop–celular e controle remoto | Etapa 2 | 1011 | Muito alta |
-| 4 | A3 · Chat individual por IA | Etapa 3 | 1012 | Alta |
+| 2 | A1 · Gateway de IAs e adaptadores Claude e Codex | Etapa 1 | 1012 | Muito alta |
+| 3 | A2 · Vínculo desktop–celular e controle remoto | Etapa 2 | A reservar | Muito alta |
+| 4 | A3 · Chat individual por IA | Etapa 3 | A reservar | Alta |
 | 5 | A4 · Avisos de limite e notificações | Etapa 4 | 1013 | Alta |
 | 6 | D · Comunidades e Dev com SI | Etapa 5 | 1014 | Alta |
 | 7 | G · Feed do X | Etapa 6 | 1015 | Alta (depende de custo) |
@@ -445,9 +445,9 @@ O Codex pode adiantar partes da etapa 10 no PR #49, como já fez com o Temas 1. 
 
 **Arquivos.** `apps/bridge/adapters/contract.mjs` (novo, com tipos em JSDoc ou `.d.ts`), `registry.mjs`, `claude-contract.mjs` → `claude-code.mjs`, `codex-contract.mjs` → `codex.mjs`, `ollama.mjs` (adaptar ao contrato), `apps/bridge/bridge.mjs`, `apps/bridge/providers.mjs`, `apps/web/src/bridge.ts`, `agent-sessions.ts`, `remote-sessions.ts`, novo `apps/web/src/agent-connections.ts`, `docs/PROVIDER_CAPABILITIES.md`, `docs/REMOTE_PROTOCOL.md` (protocolo v3).
 
-**Dados (1010).**
+**Dados (1012).**
 - `agent_connection (id uuid, owner_id, device_id, adapter_id, instance_label, contract_version, capabilities jsonb, auth_state, last_seen_at, revoked_at)`, único por `(device_id, adapter_id, instance_label)`.
-- `agent_attempt` ganha `connection_id` e passa a aceitar qualquer adaptador, não só Ollama. A concessão de uso único da 1005 continua igual.
+- `agent_job` ganha `connection_id` e passa a aceitar qualquer adaptador, não só Ollama. A concessão de uso único da 1005 continua igual.
 
 **Telas.** Integrações: lista de IAs detectadas em cada computador, com versão, login (ok, ausente, desconhecido) e capacidades. Botões conectar, diagnosticar, desconectar e revogar.
 
@@ -463,7 +463,7 @@ O Codex pode adiantar partes da etapa 10 no PR #49, como já fez com o Temas 1. 
 
 **Arquivos.** Novo `apps/web/src/device-link.ts`, `server.ts`, `views.ts`, `apps/web/public/remote.js`, `apps/web/public/pwa-client.js`, `apps/bridge/desktop.mjs`, `scripts/desktop/main.mjs`, `docs/REMOTE_PROTOCOL.md`, `docs/THREAT_MODEL.md`.
 
-**Dados (1011).**
+**Dados (versão a reservar).**
 - `device_link_code (hash, owner_id, desktop_device_id, expires_at, used_at)`.
 - `device_link (id, owner_id, desktop_device_id, mobile_session_family, approved_at, last_used_at, revoked_at)`.
 - `approval_request (id, attempt_id, kind, summary, scope, created_at, decided_at, decided_by_link, decision)`, com uma decisão só por pedido.
@@ -484,7 +484,7 @@ O Codex pode adiantar partes da etapa 10 no PR #49, como já fez com o Temas 1. 
 
 **Arquivos.** Novo `apps/web/src/agent-chats.ts`, `agent-sessions.ts`, `views.ts`, `apps/web/public/agent.js`, `live.ts`, `style.css`.
 
-**Dados (1012).**
+**Dados (versão a reservar).**
 - `agent_chat (id, owner_id, connection_id, keep_history boolean DEFAULT false, retention_days, created_at)`, único por `(owner_id, connection_id)`.
 - `agent_chat_message (id, chat_id, role, body, created_at)`, só usada quando `keep_history` está ligado. Limpeza diária pela retenção.
 
@@ -649,13 +649,13 @@ Cada prompt abaixo é para colar numa sessão nova do Codex ou do Claude Code no
 > Termine a Parte C do TalkByte na branch product/workspaces-c (PR #49). Dados (1008) e acesso já estão prontos, não refaça. Faça a etapa 1 do docs/MASTER_PLAN.md e a etapa 3 (interface) do docs/WORKSPACES_PLAN.md: criar workspace com organização e #geral juntos, seletor com papel no trilho, painel de membros e convites com troca de papel e remoção com confirmação, e sair do workspace. Use só as variáveis de cor do style.css. Inclua o teste de navegador em 390 px, teclado e troca de workspace com SSE aberto.
 
 **Etapa 2 · Gateway de IAs**
-> Faça a etapa 2 do docs/MASTER_PLAN.md numa branch nova product/ai-gateway a partir da etapa anterior. Crie o contrato único de adaptador da seção 3.1, adapte o Ollama a ele e implemente a execução de texto do Claude Code e do Codex pelas interfaces oficiais (Claude Agent SDK ou CLI com saída JSON, e Codex App Server), com concessão de uso único, aprovação local, eventos com seq e cancelamento com estado. Migração 1010 com agent_connection. Não use endpoint não documentado, cookie ou token copiado. Testes reais de claude e codex ficam documentados para o computador do dono.
+> Faça a etapa 2 do docs/MASTER_PLAN.md numa branch nova product/ai-gateway a partir da etapa anterior. Crie o contrato único de adaptador da seção 3.1, adapte o Ollama a ele e implemente a execução de texto do Claude Code e do Codex pelas interfaces oficiais (Claude Agent SDK ou CLI com saída JSON, e Codex App Server), com concessão de uso único, aprovação local, eventos com seq e cancelamento com estado. Migração 1012 com agent_connection. Não use endpoint não documentado, cookie ou token copiado. Testes reais de claude e codex ficam documentados para o computador do dono.
 
 **Etapa 3 · Desktop e celular**
-> Faça a etapa 3 do docs/MASTER_PLAN.md numa branch nova product/mobile-link. Vínculo do celular por código de uso único de 5 minutos com sim no desktop, tarefas e aprovações pelo celular presas à tentativa, revogação que corta streams na hora e computador sem porta aberta para a internet. Migração 1011. Teste em rede local e com navegador móvel emulado.
+> Faça a etapa 3 do docs/MASTER_PLAN.md numa branch nova product/mobile-link. Vínculo do celular por código de uso único de 5 minutos com sim no desktop, tarefas e aprovações pelo celular presas à tentativa, revogação que corta streams na hora e computador sem porta aberta para a internet. Migração a reservar. Teste em rede local e com navegador móvel emulado.
 
 **Etapa 4 · Chat por IA**
-> Faça a etapa 4 do docs/MASTER_PLAN.md numa branch nova product/agent-chats. Seção IAs na lateral com um chat por conexão, streaming, cartões de aprovação, botão de parar e histórico opcional com retenção. Migração 1012. Prove que duas IAs ao mesmo tempo nunca misturam respostas e que, com histórico desligado, nada vai para o banco.
+> Faça a etapa 4 do docs/MASTER_PLAN.md numa branch nova product/agent-chats. Seção IAs na lateral com um chat por conexão, streaming, cartões de aprovação, botão de parar e histórico opcional com retenção. Migração a reservar. Prove que duas IAs ao mesmo tempo nunca misturam respostas e que, com histórico desligado, nada vai para o banco.
 
 **Etapa 5 · Avisos e notificações**
 > Faça a etapa 5 do docs/MASTER_PLAN.md numa branch nova product/limit-notices. Passe os avisos de limite para o banco (migração 1013), com um aviso por retorno confirmado, rótulo diferente para lembrete estimado, notificação nativa no Electron, Notificações do navegador por consentimento e Web Push na PWA com chaves geradas localmente fora do Git. Notificação nunca leva texto de chat.

@@ -1,8 +1,12 @@
+import { createClaudeAdapter } from './claude-code.mjs';
+import { createCodexAdapter } from './codex.mjs';
+import { describe, ollamaGateway } from './contract.mjs';
 import { createOllamaAdapter } from './ollama.mjs';
 
 // Only factories explicitly installed by trusted Bridge code can be selected.
 // A discovery or quota adapter never receives an execution grant.
-export function createRegistry(entries = [{ id: 'ollama', create: createOllamaAdapter }]) {
+export function createRegistry(entries = [{ id: 'ollama', create: createOllamaAdapter },
+  { id: 'codex', create: createCodexAdapter }, { id: 'claude-code', create: createClaudeAdapter }]) {
   const providers = new Map();
   for (const { id, create } of entries) {
     if (typeof id !== 'string' || !/^[a-z][a-z0-9-]{0,31}$/.test(id) || providers.has(id) || typeof create !== 'function') {
@@ -11,11 +15,18 @@ export function createRegistry(entries = [{ id: 'ollama', create: createOllamaAd
     providers.set(id, create);
   }
   return {
+    async gateway(id, model) {
+      const factory = providers.get(id);
+      if (!factory) throw new Error("Provedor não registrado.");
+      const adapter = id === "ollama" ? ollamaGateway(factory()) : factory();
+      const announcement = await describe(adapter, id, model);
+      return { announcement, execution: announcement.capabilities.includes("chat.text") ? adapter : undefined };
+    },
     async connect(id, model) {
       const factory = providers.get(id);
       if (!factory) throw new Error('Provedor não registrado.');
       const adapter = factory();
-      if (!(await adapter.models()).includes(model)) throw new Error('Modelo indisponível.');
+      if (!adapter.models || !(await adapter.models()).includes(model)) throw new Error('Modelo indisponível.');
       return {
         provider: id, model,
         // Protocol v2 only authorizes Ollama. Never route another tool as Ollama.
