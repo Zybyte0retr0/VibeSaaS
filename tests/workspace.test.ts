@@ -628,7 +628,7 @@ test('migração registra o esquema legado sem perder o workspace existente', as
       assert.equal(legacyAccount.discoverable, false);
       const { rows: versions } = await updated.query<{ version: number }>('SELECT version FROM talkbyte_migration');
       assert.deepEqual(versions.map(item => item.version).sort((a, b) => a - b),
-        [...migrations.map((_, index) => index + 1), 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1012, 1013, 1014]);
+        [...migrations.map((_, index) => index + 1), 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1012, 1013, 1014, 1015]);
     } finally {
       await updated.close();
     }

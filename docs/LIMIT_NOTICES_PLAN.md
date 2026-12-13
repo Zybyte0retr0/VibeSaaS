@@ -4,7 +4,7 @@
 
 ## 1. Dados e origem dos avisos
 
-**Migração aditiva 1015**, prevista para PGlite e PostgreSQL. Reconfirmar a versão livre na pilha antes de implementar. Não alterar a 1014 nem reconstruir eventos passados a partir de conversas. Começar com estado desconhecido.
+**Migração aditiva 1015** implementada para PGlite e PostgreSQL. O primeiro commit prepara somente o esquema. O fluxo de avisos continua em memória até a etapa 2. Não alterar a 1014 nem reconstruir eventos passados a partir de conversas. Começar com estado desconhecido.
 
 | Estrutura | Campos e garantias |
 | --- | --- |
@@ -46,7 +46,7 @@ Cada commit deve funcionar sem o seguinte. Preservar o caminho atual até o subs
 
 | Commit | Arquivos e escopo | Teste e critério de pronto |
 | --- | --- | --- |
-| 1 · Esquema | Em `apps/web/src/`, registrar a 1015 em `migration-plan.ts` com migração própria. | Em `tests/checkpoint-migrations.test.ts`, migrar da 1014, reabrir e conferir chats, tentativas e preferências preservados. Recusar associação entre donos distintos. |
+| 1 · Esquema concluído | `apps/web/src/limit-notices-migration.ts` registrada em `migration-plan.ts`. Reproduzir nos dois bancos com `node --experimental-transform-types --test --test-name-pattern=1015 tests/checkpoint-migrations.test.ts` e `bash scripts/test-postgres-pool.sh`. | Em `tests/checkpoint-migrations.test.ts`, migrar da 1014, reabrir e conferir chats, tentativas e preferências preservados. Recusar associação entre donos distintos. |
 | 2 · Confirmações | Em `agent-notices.ts`, substituir o medidor volátil e validar a origem no ingresso do Bridge. | Em `tests/agent-notices.test.ts`, repetir sinais em duas conexões ao banco, atrasar e reiniciar. Exigir um confirmado por retorno e zero para desconhecido, sinal sem autorização ou ciclo velho. |
 | 3 · Sala | Em `server.ts`, `views.ts`, `apps/web/public/limits.js` e `style.css`, ligar lista, contador e leitura. | Em `tests/workspace.test.ts` e navegador a 390 px, conferir paginação, duas abas, leitura concorrente e outra conta no mesmo workspace. Nenhuma mensagem da A3 ou caixa de envio na sala. |
 | 4 · Lembretes | Em `agent-notices.ts`, `server.ts` e `limits.js`, agendar, cancelar e recuperar lembretes. | Com relógio controlado, disputar vencimento e confirmação. No máximo um estimado por ciclo, sempre rotulado, sem suprimir o confirmado. |

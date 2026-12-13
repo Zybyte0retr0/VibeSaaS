@@ -1,3 +1,4 @@
+import { limitNoticesMigration } from './limit-notices-migration.ts';
 import { agentChatMigration } from './agent-chats.ts';
 import { deviceLinkMigration } from './device-link-migration.ts';
 import { workspaceMigration } from './workspace-migration.ts';
@@ -12,7 +13,7 @@ import { projectMigration } from './project-migration.ts';
 // Installed versions are a set: v70-core can already have 1005 without 1003/1004.
 export const orderedMigrations = [
   ...migrations.map((sql, index) => ({ version: index + 1, sql })),
-  agentAuditMigration, dmMigration, threadMigration, projectMigration, dispatchGrantMigration, identityMigration, identityGuardMigration, workspaceMigration, gatewayMigration, deviceLinkMigration, agentChatMigration
+  agentAuditMigration, dmMigration, threadMigration, projectMigration, dispatchGrantMigration, identityMigration, identityGuardMigration, workspaceMigration, gatewayMigration, deviceLinkMigration, agentChatMigration, limitNoticesMigration
 ];
 if (new Set(orderedMigrations.map(item => item.version)).size !== orderedMigrations.length) {
   throw new Error('Identificadores de migração duplicados.');
