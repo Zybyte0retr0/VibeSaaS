@@ -1296,6 +1296,22 @@ test('Integrações v3: conexão do dono, roteamento por sala, SSE e revogação
     } };
     assert.equal(await executeRemoteAgent({request,model:offer.model,adapter,connection:id,approve:async()=>true}),'completed');
     const stream = '/agent/events'+scope+'&session='+job;
+    const {connection:second} = await (await request('announce',{...offer, instance:'second'})).json();
+    assert.equal((await app.post(url,{id:second,action:'connect'},owner)).status,303);
+    const otherJob = await app.post('/agent/start'+scope,{selection:[device,offer.model,second].join('|'),prompt:'Other'},owner);
+    const attempt = new URL(otherJob.headers.get('location')!,app.origin).searchParams.get('session');
+    assert(attempt);
+    const chatFor = async (sessionId:string) => (await db.query<{chat_id:string}>(
+      'SELECT chat_id FROM agent_job WHERE id=$1',[sessionId])).rows[0].chat_id;
+    const firstChat=await chatFor(job);
+    const secondChat=await chatFor(attempt);
+    assert(firstChat && secondChat && firstChat!==secondChat);
+    const crossed = await app.get(stream+'&chat='+secondChat,owner);
+    assert.equal(crossed.status,404);
+    assert.doesNotMatch(await crossed.text(),/fixture-answer|event: output/);
+    assert.match(await (await app.get(stream+'&chat='+firstChat,owner)).text(),/fixture-answer/);
+    assert.equal((await app.post('/agent/cancel'+scope,{id:attempt,chat:firstChat},owner)).status,404);
+    assert.equal((await app.post('/agent/cancel'+scope,{id:attempt,chat:secondChat},owner)).status,303);
     assert.match(await (await app.get(stream,owner)).text(),/fixture-answer/);
     assert.equal((await app.get(stream,other)).status,404);
     assert.equal((await app.post(url,{id,action:'disconnect'},owner)).status,303);

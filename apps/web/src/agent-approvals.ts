@@ -46,14 +46,15 @@ export async function pendingCards(db:Database,p:Principal) {
     ORDER BY r.created_at LIMIT 32`,[p.hash,p.owner,p.workspace])).rows;
 }
 
-export async function decidePermission(db:Database,p:Principal,id:string,attempt:string,choice:string) {
+export async function decidePermission(db:Database,p:Principal,id:string,attempt:string,choice:string,chat:string|null=null) {
   if (!['allow','deny'].includes(choice)) return;
   return db.transaction(async tx=>{
     const user=await lockOwner(tx,p);
     if (!user) return;
     const {rows:[target]}=await tx.query<Target>(`
       SELECT device_id AS device,connection_id AS connection,id AS attempt FROM agent_job
-      WHERE id=$1 AND workspace_id=$2 AND owner_id=$3 AND device_link_id IS NOT NULL`,[attempt,p.workspace,p.owner]);
+      WHERE id=$1 AND workspace_id=$2 AND owner_id=$3 AND device_link_id IS NOT NULL
+        AND ($4::text IS NULL OR chat_id::text=$4)`,[attempt,p.workspace,p.owner,chat]);
     if (!target) return;
     const link=await running(tx,target);
     if (!link || (user.mobile && user.family_id!==link.mobile_session_family)) return;

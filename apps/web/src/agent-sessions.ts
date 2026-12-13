@@ -14,7 +14,7 @@ export function validLocalModel(model: string) {
 
 type State = 'pending' | 'running' | 'cancelling' | 'completed' | 'cancelled' | 'denied' | 'failed' | 'revoked' | 'expired' | 'interrupted';
 type AgentEvent = { sequence: number; state: State; kind: 'state' | 'text'; reason: string | null; text?: string };
-type Session = { id: string; device: string; connection: string | null; model: string; state: State; events: AgentEvent[] };
+type Session = { id: string; chat:string|null; device: string; connection: string | null; model: string; state: State; events: AgentEvent[] };
 type Payload = { link:string|null; prompt: string; until: number; text: Map<number, string> };
 
 const transitions = {
@@ -88,7 +88,7 @@ export class AgentSessions {
     return this.workers.get(device)?.model;
   }
 
-  async create(owner: string, workspace: string, device: string, model: string, prompt: string, connection: string | null = null, sessionHash?:string, link:string|null=null) {
+  async create(owner: string, workspace: string, device: string, model: string, prompt: string, connection: string | null = null, sessionHash?:string, link:string|null=null, expectedChat:string|null=null) {
     if ((!connection && this.model(device) !== model) || this.payloads.size >= 128) return;
     let reserved: string | undefined;
     try {
@@ -122,13 +122,13 @@ export class AgentSessions {
             FROM permitted p
             LEFT JOIN agent_connection c ON c.id=$5 AND c.device_id=p.id AND c.owner_id=$1
             LEFT JOIN agent_chat chat ON chat.connection_id=c.id AND chat.owner_id=c.owner_id
-            WHERE $5::uuid IS NULL OR chat.id IS NOT NULL
+            WHERE ($5::uuid IS NULL OR chat.id IS NOT NULL) AND ($7::text IS NULL OR chat.id::text=$7)
             ON CONFLICT DO NOTHING
             RETURNING id, sequence, state
           )
           INSERT INTO agent_job_event (session_id, sequence, state, kind)
           SELECT id, sequence, state, 'state' FROM new_job RETURNING session_id
-        `, [owner, workspace, device, model, connection, link]);
+        `, [owner, workspace, device, model, connection, link, expectedChat]);
         if (!job) return;
         reserved = job.session_id;
         this.payloads.set(reserved, { link, prompt, until: Date.now() + 390_000, text: new Map() });
@@ -160,17 +160,29 @@ export class AgentSessions {
     };
   }
 
-  async forOwner(id: string, owner: string, workspace: string): Promise<Session | undefined> {
+  async forOwner(id: string, owner: string, workspace: string, hash:string, chat:string|null=null): Promise<Session | undefined> {
     // Text and stage metadata are read together. A revoked or interrupted session never replays output.
-    const { rows } = await this.db.query<AgentEvent & { job_state: State; device_id: string; connection_id: string | null; adapter:string; model: string }>(`
-      SELECT j.device_id, j.connection_id, j.adapter, j.model, j.state AS job_state, e.sequence, e.state, e.kind, e.reason
+    const { rows } = await this.db.query<AgentEvent & { chat_id:string|null; job_state: State; device_id: string; connection_id: string | null; adapter:string; model: string }>(`
+      SELECT j.chat_id, j.device_id, j.connection_id, j.adapter, j.model, j.state AS job_state, e.sequence, e.state, e.kind, e.reason
       FROM agent_job j JOIN agent_job_event e ON e.session_id = j.id
-      WHERE j.id::text = $1 AND j.owner_id = $2 AND j.workspace_id = $3 ORDER BY e.sequence
-    `, [id, owner, workspace]);
+      JOIN session s ON s.account_id=j.owner_id AND s.active_workspace=j.workspace_id
+      LEFT JOIN active_device_link l ON l.id=j.device_link_id
+      WHERE j.id::text=$1 AND j.owner_id=$2 AND j.workspace_id=$3
+        AND s.token_hash=$4 AND s.expires_at>clock_timestamp()
+        AND ($5::text IS NULL OR j.chat_id::text=$5)
+        AND (j.device_link_id IS NULL OR l.id IS NOT NULL)
+        AND (NOT s.mobile OR l.mobile_session_family=s.family_id)
+        AND (j.connection_id IS NULL OR EXISTS (
+          SELECT FROM agent_connection c JOIN device d ON d.id=c.device_id
+          JOIN workspace w ON w.id=d.workspace_id
+          WHERE c.id=j.connection_id AND c.enabled AND c.revoked_at IS NULL
+            AND d.revoked_at IS NULL AND w.id=j.workspace_id AND w.owner_id=j.owner_id))
+      ORDER BY e.sequence
+    `, [id, owner, workspace, hash, chat]);
     if (!rows.length) return;
     const state = rows[0].job_state;
     const text = state === 'revoked' || state === 'interrupted' ? undefined : this.payloads.get(id)?.text;
-    return { id, device: rows[0].device_id, connection: rows[0].connection_id, model: rows[0].model, state, events: rows.map(({ sequence, state, kind, reason }) => ({
+    return { id, chat:rows[0].chat_id, device: rows[0].device_id, connection: rows[0].connection_id, model: rows[0].model, state, events: rows.map(({ sequence, state, kind, reason }) => ({
       sequence, state, kind, reason, ...(kind === 'text' && text?.has(sequence) ? { text: text.get(sequence) } : {})
     })) };
   }
@@ -290,8 +302,10 @@ export class AgentSessions {
     }
   }
 
-  async cancel(id: string, owner: string, workspace: string, mobileHash:string|null=null) {
-    const result = await this.db.query(`
+  async cancel(id: string, owner: string, workspace: string, hash:string, chat:string|null=null) {
+    const result = await this.db.transaction(async tx => {
+      if (!await lockSession(tx,owner,hash,workspace)) return;
+      return tx.query(`
       WITH changed AS (
         UPDATE agent_job SET state = CASE WHEN state = 'pending' THEN 'cancelled' ELSE 'cancelling' END,
           sequence = sequence + 1,
@@ -299,15 +313,19 @@ export class AgentSessions {
           finished_at = CASE WHEN state = 'pending' THEN now() ELSE NULL END
         WHERE id::text = $1 AND owner_id = $2 AND workspace_id = $3
           AND state IN ('pending', 'running') AND expires_at > now()
-          AND ($4::text IS NULL OR EXISTS (SELECT FROM active_device_link l JOIN session s
-            ON l.mobile_session_family=s.family_id WHERE l.id=agent_job.device_link_id AND s.token_hash=$4))
+          AND ($5::text IS NULL OR chat_id::text=$5)
+          AND EXISTS (SELECT FROM session s LEFT JOIN active_device_link l ON l.id=agent_job.device_link_id
+            WHERE s.token_hash=$4 AND s.account_id=$2 AND s.active_workspace=$3 AND s.expires_at>clock_timestamp()
+              AND (agent_job.device_link_id IS NULL OR l.id IS NOT NULL)
+              AND (NOT s.mobile OR l.mobile_session_family=s.family_id))
         RETURNING id, sequence, state, end_reason
       )
       INSERT INTO agent_job_event (session_id, sequence, state, kind, reason)
       SELECT id, sequence, state, 'state', COALESCE(end_reason, 'cancel_requested') FROM changed
-    `, [id, owner, workspace, mobileHash]);
-    if (result.affectedRows) this.clearPrompt(id);
-    return Boolean(result.affectedRows);
+      `, [id, owner, workspace, hash, chat]);
+    }).catch(denyConflict(undefined));
+    if (result?.affectedRows) this.clearPrompt(id);
+    return Boolean(result?.affectedRows);
   }
 
   forgetLink(link:string) {
@@ -332,7 +350,7 @@ export function streamAgentSession(
   let timer: NodeJS.Timeout;
   function send(job: Session | undefined) {
     if (res.destroyed || res.writableEnded) return;
-    if (!job) return res.end('event: closed\ndata: {}\n\n');
+    if (!job) return res.end('event: revoked\ndata: {}\n\n');
     for (const event of job.events) {
       if (event.sequence <= cursor) continue;
       cursor = event.sequence;

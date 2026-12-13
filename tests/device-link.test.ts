@@ -125,6 +125,7 @@ test('corte seletivo de SSE entre instâncias, tentativa e reconexão',async t=>
   const first=await subscribe(phone.token,id);
   assert(first);
   const other=await session();
+  assert.equal(await jobs.forOwner(id,desktop.owner,desktop.workspace,phone.hash,randomUUID()),undefined);
   const issued=await issueLink(db,desktop,device);
   assert(issued);
   const otherLink=await redeemLink(db,other,issued.code,'Other');
@@ -157,6 +158,7 @@ test('aprovação simultânea, entrega única e recusa de replay, expiração e 
   assert.equal(await jobs.apply(id,device,'completed',1,'',connection),false);
   assert.equal((await pendingCards(db,phone)).length,1);
   assert.equal(await decidePermission(db,phone,request,randomUUID(),'allow'),undefined);
+  assert.equal(await decidePermission(db,phone,request,id,'allow',randomUUID()),undefined);
   const decisions=await Promise.all([decidePermission(db,desktop,request,id,'allow'),
     decidePermission(second,phone,request,id,'deny')]);
   assert.equal(decisions.filter(d=>d?.accepted).length,1);

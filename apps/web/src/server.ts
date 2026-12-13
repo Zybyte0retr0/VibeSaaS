@@ -523,7 +523,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           if (path==='/mobile/decide') {
             const attempt=f.get('attempt')??'';
             const choice=f.get('choice')??'';
-            const result=uuid.test(id) && uuid.test(attempt) && await decidePermission(db,principal,id,attempt,choice);
+            const result=uuid.test(id) && uuid.test(attempt) && await decidePermission(db,principal,id,attempt,choice,f.get('chat'));
             if (!result) throw new HttpError(409,'Pedido indisponível.');
             res.writeHead(result.accepted?200:409,{'Content-Type':'application/json'}).end(JSON.stringify(result));
             return;
@@ -552,11 +552,11 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             const prompt=(f.get('prompt') ?? '').trim();
             const target=(await listConnections(db,accountId,workspaceId)).find(c=>c.id===f.get('connection') && c.ready);
             if (!target || !prompt || Buffer.byteLength(prompt)>4096) throw new HttpError(409,'IA indisponível ou texto inválido.');
-            const job=await agents.create(accountId,workspaceId,target.device_id,target.model,prompt,target.id,principal.hash,id);
+            const job=await agents.create(accountId,workspaceId,target.device_id,target.model,prompt,target.id,principal.hash,id,f.get('chat'));
             if (!job) throw new HttpError(409,'Vínculo ou sessão indisponível.');
             return redirect(res,location+'&session='+job);
           }
-          if (path==='/mobile/cancel' && viewer.mobile && uuid.test(id) && await agents.cancel(id,accountId,workspaceId,principal.hash)) {
+          if (path==='/mobile/cancel' && viewer.mobile && uuid.test(id) && await agents.cancel(id,accountId,workspaceId,principal.hash,f.get('chat'))) {
             return redirect(res,location+'&session='+id);
           }
           throw new HttpError(404,'Vínculo indisponível.');
@@ -585,6 +585,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
 
       if (path === '/agent' || path.startsWith('/agent/')) {
         if (!permits(access.role, 'manage')) throw new HttpError(404, 'Página indisponível.');
+        const readJob = (id:string) => agents.forOwner(id, accountId, workspaceId, hashToken(token), url.searchParams.get('chat'));
         const location = `/agent?workspace=${workspaceId}`;
         if (path === '/agent/limits' || path === '/agent/read' || (method === 'GET' && path === '/agent')) {
           const paired = (await listDevices(db, workspaceId, accountId)).filter(device => !device.revoked_at);
@@ -607,7 +608,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             }));
             return model ? [...targets, { id:device.id, connection:null, name:device.name, model }] : targets;
           });
-          const job = await agents.forOwner(url.searchParams.get('session') ?? '', accountId, workspaceId);
+          const job = await readJob(url.searchParams.get('session') ?? '');
           const selected = job ? job.device + '|' + job.model + (job.connection ? '|' + job.connection : '') : url.searchParams.get('room');
           return html(res, agentPage(location, devices, await agents.history(accountId, workspaceId), alerts, selected, job?.id));
         }
@@ -620,19 +621,20 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
               !(await listDevices(db, workspaceId, accountId)).some(device => device.id === id && !device.revoked_at)) {
             throw new HttpError(400, 'Dispositivo, modelo ou solicitação indisponível.');
           }
-          const job = await agents.create(accountId, workspaceId, id, model, prompt, connection ?? null, hashToken(token));
+          const job = await agents.create(accountId, workspaceId, id, model, prompt, connection ?? null, hashToken(token), null, fields.get('chat'));
           if (!job) throw new HttpError(409, 'Limite de sessões atingido ou dispositivo indisponível.');
           return redirect(res, `${location}&session=${job}`);
         }
         if (method === 'POST' && path === '/agent/cancel') {
-          const id = (await form(req)).get('id') ?? '';
-          if (!await agents.cancel(id, accountId, workspaceId)) throw new HttpError(404, 'Sessão indisponível.');
+          const fields = await form(req);
+          const id = fields.get('id') ?? '';
+          if (!await agents.cancel(id, accountId, workspaceId, hashToken(token), fields.get('chat'))) throw new HttpError(404, 'Sessão indisponível.');
           return redirect(res, `${location}&session=${id}`);
         }
         if (method === 'GET' && path === '/agent/events') {
           const id = url.searchParams.get('session') ?? '';
           const cursor = req.headers['last-event-id'] ?? '0';
-          const job = await agents.forOwner(id, accountId, workspaceId);
+          const job = await readJob(id);
           if (!job || typeof cursor !== 'string' || !/^\d{1,4}$/.test(cursor)) {
             throw new HttpError(404, 'Sessão indisponível.');
           }
@@ -648,7 +650,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           streamAgentSession(res, job, Number(cursor), async () => {
             const viewer = await getViewer(db, token);
             if (viewer?.id !== accountId || !viewer.access.some(item => item.workspace_id === workspaceId && permits(item.role, 'manage'))) return;
-            const currentJob = await agents.forOwner(id, accountId, workspaceId);
+            const currentJob = await readJob(id);
             return await currentStream(res) ? currentJob : undefined;
           });
           return;

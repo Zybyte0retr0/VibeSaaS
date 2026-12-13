@@ -16,7 +16,7 @@ A **migração 1014** já foi implementada na parte 1 para PGlite e PostgreSQL. 
 
 **Arquivos.** Em `apps/web/src/`, revisar as rotas em `server.ts`, a autorização em `agent-chats.ts` e `device-link.ts` e os eventos em `agent-sessions.ts`. Aplicar o cursor no cliente em `apps/web/public/agent.js`.
 
-**2a · Autorização.** Primeiro, reproduzir em `tests/workspace.test.ts` a troca do ID da tentativa entre dois chats do mesmo dono. Exigir recusa sem entregar nenhum evento da outra tentativa. Conferir a associação inteira no servidor, derivando dono e workspace da sessão e computador da conexão. Reutilizar essa verificação nas operações v3 de leitura, envio, parada e aprovação, dentro da transação nas escritas. No celular exigir também o vínculo ativo da família da sessão. Revalidar antes de cada lote SSE e reconexão. Revogar deve fechar o fluxo inclusive quando ocioso. Preservar v2 e não atribuir tentativas antigas sem chat por aproximação.
+**2a · Autorização (implementada).** Primeiro, reproduzir em `tests/workspace.test.ts` a troca do ID da tentativa entre dois chats do mesmo dono. Exigir recusa sem entregar nenhum evento da outra tentativa. Conferir a associação inteira no servidor, derivando dono e workspace da sessão e computador da conexão. Reutilizar essa verificação nas operações v3 de leitura, envio, parada e aprovação, dentro da transação nas escritas. No celular exigir também o vínculo ativo da família da sessão. Revalidar antes de cada lote SSE e reconexão. Revogar deve fechar o fluxo inclusive quando ocioso. Preservar v2 e não atribuir tentativas antigas sem chat por aproximação.
 
 **2b · Retomada no servidor.** Manter o fluxo atual até o cliente optar pela retomada. Vincular o cursor à tentativa e a `agent_job_event.sequence`, incluindo eventos de estado. Manter `provider_seq` separado. Validar `Last-Event-ID` ou o cursor explícito após autorizar. Recusar valores conflitantes, malformados, futuros ou de outra tentativa. Entregar em ordem somente os eventos posteriores ao cursor. Evitar lacuna entre recuperação e eventos ao vivo consultando sempre a partir da última sequência enviada, inclusive após assinar o fluxo.
 
@@ -51,6 +51,8 @@ Manter texto somente em memória, com prazo e limites de bytes por tentativa e n
 **Pronto quando** o modo padrão não persistir texto e a ativação só valer para novas tentativas. Com consentimento válido, guardar uma mensagem por papel e tentativa, sem fragmentos. Desligar apaga apenas aquele histórico e impede gravações tardias mesmo após reativação. Mensagens ainda válidas sobrevivem à limpeza da auditoria. As vencidas somem da leitura imediatamente e do banco na limpeza diária.
 
 ## 5. Ordem de entrega
+
+- [x] 2a · Autorização por tentativa e chat.
 
 Cada subparte é um commit funcional, com os testes correspondentes. Seguir 2a → 2b → 2c → 3a → 3b → 4a → 4b → 4c. Usar somente adaptadores sintéticos e dados fictícios. Rodar lint, tipos, build, Semgrep e Gitleaks. Registrar os resultados antes de avançar.
 
