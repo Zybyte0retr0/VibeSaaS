@@ -20,7 +20,7 @@ import { readChannelThread, sendChannelReply, streamChannelThread } from './thre
 import { createChannel, sendChannelMessage } from './messages.ts';
 import { createSession, getViewer, hashPassword, hashToken, verifyPassword, permits, roles, type InviteRole } from './auth.ts';
 import type { Database } from './database.ts';
-import { AgentSessions, streamAgentSession, validLocalModel } from './agent-sessions.ts';
+import { AgentSessions, agentCursor, streamAgentSession, validLocalModel } from './agent-sessions.ts';
 import { getBridgeIdentity, heartbeat, listDevices, newPairing, pairDevice, revokeDevice } from './bridge.ts';
 import { openStream, validCursor } from './live.ts';
 import { acceptInvite, changeMember, createInvite, listCollaboration, revokeAccess } from "./collaboration.ts";
@@ -633,21 +633,13 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         }
         if (method === 'GET' && path === '/agent/events') {
           const id = url.searchParams.get('session') ?? '';
-          const cursor = req.headers['last-event-id'] ?? '0';
           const job = await readJob(id);
-          if (!job || typeof cursor !== 'string' || !/^\d{1,4}$/.test(cursor)) {
-            throw new HttpError(404, 'Sessão indisponível.');
-          }
-          const current = streams.get(accountId) ?? 0;
-          if (current >= 4) throw new HttpError(429, 'Limite de conexões atingido.');
-          streams.set(accountId, current + 1);
-          res.once('close', () => {
-            const remaining = (streams.get(accountId) ?? 1) - 1;
-            if (remaining) streams.set(accountId, remaining);
-            else streams.delete(accountId);
-          });
+          const header = req.headers['last-event-id'];
+          const cursor = job && !Array.isArray(header) && agentCursor(job,url.searchParams,header);
+          if (!job || !cursor) throw new HttpError(404, 'Sessão indisponível.');
+          reserveMessageStream(accountId, res);
           if (!await currentStream(res)) throw new HttpError(404, 'Sessão indisponível.');
-          streamAgentSession(res, job, Number(cursor), async () => {
+          streamAgentSession(res, job, cursor, async () => {
             const viewer = await getViewer(db, token);
             if (viewer?.id !== accountId || !viewer.access.some(item => item.workspace_id === workspaceId && permits(item.role, 'manage'))) return;
             const currentJob = await readJob(id);

@@ -1310,6 +1310,26 @@ test('Integrações v3: conexão do dono, roteamento por sala, SSE e revogação
     assert.equal(crossed.status,404);
     assert.doesNotMatch(await crossed.text(),/fixture-answer|event: output/);
     assert.match(await (await app.get(stream+'&chat='+firstChat,owner)).text(),/fixture-answer/);
+    const resume = stream+'&chat='+firstChat+'&resume=1';
+    const replay = (after:string, header?:string) => fetch(app.origin+resume+after, {
+      headers: { Cookie:owner, ...(header ? {'Last-Event-ID':header} : {}) }
+    });
+    for (const invalid of [attempt+':2',job+':999',job+':-1','2',job+':02']) {
+      assert.equal((await replay('&after='+invalid)).status,404);
+    }
+    assert.equal((await replay('&after='+job+':1',job+':2')).status,404);
+    const tail = await (await replay('',job+':2')).text();
+    assert.match(tail,/fixture-answer/);
+    assert.deepEqual([...tail.matchAll(/^id: (.+)$/gm)].map(m=>m[1]),[job+':3',job+':4']);
+    const end = await (await replay('&after='+job+':3')).text();
+    assert.doesNotMatch(end,/fixture-answer/);
+    assert.match(end,/event: closed/);
+    const restarted = await start(db);
+    try {
+      const lost = await (await restarted.get(resume,owner)).text();
+      assert.match(lost,/event: unavailable/);
+      assert.doesNotMatch(lost,/fixture-answer/);
+    } finally { await restarted.close(); }
     assert.equal((await app.post('/agent/cancel'+scope,{id:attempt,chat:firstChat},owner)).status,404);
     assert.equal((await app.post('/agent/cancel'+scope,{id:attempt,chat:secondChat},owner)).status,303);
     assert.match(await (await app.get(stream,owner)).text(),/fixture-answer/);

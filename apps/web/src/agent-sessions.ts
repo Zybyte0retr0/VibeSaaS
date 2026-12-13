@@ -181,6 +181,7 @@ export class AgentSessions {
     `, [id, owner, workspace, hash, chat]);
     if (!rows.length) return;
     const state = rows[0].job_state;
+    this.pruneMemory();
     const text = state === 'revoked' || state === 'interrupted' ? undefined : this.payloads.get(id)?.text;
     return { id, chat:rows[0].chat_id, device: rows[0].device_id, connection: rows[0].connection_id, model: rows[0].model, state, events: rows.map(({ sequence, state, kind, reason }) => ({
       sequence, state, kind, reason, ...(kind === 'text' && text?.has(sequence) ? { text: text.get(sequence) } : {})
@@ -342,8 +343,27 @@ export class AgentSessions {
   }
 }
 
+// New clients scope every cursor to one attempt. Existing numeric streams stay compatible.
+export function agentCursor(job: Session, params: URLSearchParams, header?: string) {
+  const scoped = params.get('resume') === '1';
+  const after = params.get('after');
+  if (['after','resume','session','chat'].some(k => params.getAll(k).length > 1)) return;
+  if (scoped && job.chat !== params.get('chat')) return;
+  if (!scoped && (after !== null || params.has('resume'))) return;
+  if (header !== undefined && after !== null && header !== after) return;
+  const raw = header ?? after;
+  const prefix = scoped ? job.id + ':' : '';
+  if (raw === undefined || raw === null) return {cursor:0, prefix};
+  if (!raw.startsWith(prefix)) return;
+  const value = raw.slice(prefix.length);
+  if (!/^(0|[1-9][0-9]{0,3})$/.test(value)) return;
+  const cursor = Number(value);
+  if (cursor > (job.events.at(-1)?.sequence ?? 0)) return;
+  return {cursor, prefix};
+}
+
 export function streamAgentSession(
-  res: ServerResponse, initial: Session, cursor: number, authorize: () => Promise<Session | undefined>
+  res: ServerResponse, initial: Session, {cursor, prefix}: {cursor:number; prefix:string}, authorize: () => Promise<Session | undefined>
 ) {
   res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'X-Accel-Buffering': 'no' });
   res.write('retry: 1000\n\n');
@@ -353,8 +373,11 @@ export function streamAgentSession(
     if (!job) return res.end('event: revoked\ndata: {}\n\n');
     for (const event of job.events) {
       if (event.sequence <= cursor) continue;
+      if (prefix && (event.sequence !== cursor+1 || (event.kind==='text' && !event.text))) {
+        return res.end('event: unavailable\ndata: {}\n\n');
+      }
       cursor = event.sequence;
-      if (!res.write(`id: ${cursor}\nevent: output\ndata: ${JSON.stringify(event)}\n\n`)) return res.end();
+      if (!res.write(`id: ${prefix}${cursor}\nevent: output\ndata: ${JSON.stringify(event)}\n\n`)) return res.end();
     }
     if (!active.has(job.state)) return res.end('event: closed\ndata: {}\n\n');
     timer = setTimeout(() => { void authorize().then(send).catch(() => res.end()); }, 250);
