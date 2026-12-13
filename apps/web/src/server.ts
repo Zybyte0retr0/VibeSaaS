@@ -137,7 +137,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       ].includes(path);
       const agentApi = ['/api/bridge/v1/agent/approval','/api/bridge/v1/agent/decision','/api/bridge/v1/agent/announce', '/api/bridge/v1/agent/limit', '/api/bridge/v1/agent/next', '/api/bridge/v1/agent/state', '/api/bridge/v1/agent/event',
         '/api/bridge/v1/agent/grant', '/api/bridge/v1/agent/dispatch'].includes(path);
-      if (method === 'POST' && !bridgeApi && !agentApi && req.headers.origin !== origin) {
+      if ((method === 'PUT' || (method === 'POST' && !bridgeApi && !agentApi)) && req.headers.origin !== origin) {
         throw new HttpError(403, 'Origem do formulário inválida.');
       }
       const asset = assets.get(path);
@@ -364,6 +364,13 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         const inbox=await notices.page(viewer.id,url.searchParams.get('before'));
         if (path==='/notices') return html(res,noticesPage(inbox));
         res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(inbox));
+        return;
+      }
+      if (method==='PUT' && path==='/api/limit-reminders') {
+        if (!await notices.remind(viewer.id,hashToken(token),await form(req))) {
+          throw new HttpError(404,'Estimativa indisponível.');
+        }
+        res.writeHead(204).end();
         return;
       }
       if (method==='POST' && path==='/api/limit-notices/read') {
@@ -971,6 +978,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
     sweeping = true;
     try {
       await agents.sweep();
+      await notices.sweep();
       if (Date.now() >= nextPurge) {
         nextPurge = Date.now() + 60_000;
         const count = await purgeChatBatch(db);

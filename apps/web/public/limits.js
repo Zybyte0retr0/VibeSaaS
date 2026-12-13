@@ -28,6 +28,28 @@ async function refresh() {
     inbox.textContent = 'Não foi possível atualizar os avisos.';
   }
 }
+for (const button of document.querySelectorAll('[data-reminder]')) {
+  const { reminder: connection, model, cycle, reset: resetAt } = button.dataset;
+  button.previousElementSibling.textContent = new Date(Number(resetAt)).toLocaleString('pt-BR');
+  button.addEventListener('click', async () => {
+    const requested = button.dataset.requested !== 'true';
+    button.disabled = true;
+    try {
+      const response = await fetch('/api/limit-reminders', {
+        method: 'PUT', redirect: 'error', signal: AbortSignal.timeout(4000),
+        body: new URLSearchParams({ connection, model, cycle, resetAt, enabled: String(requested) })
+      });
+      if (!response.ok) throw new Error();
+      button.dataset.requested = String(requested);
+      button.textContent = requested ? 'Cancelar lembrete' : 'Lembrar no horário estimado';
+      inbox.textContent = requested ? 'Lembrete estimado agendado.' : 'Lembrete cancelado.';
+    } catch {
+      inbox.textContent = 'Não foi possível confirmar a alteração. Atualize a sala e confira a estimativa.';
+    } finally {
+      button.disabled = false;
+    }
+  });
+}
 for (const button of document.querySelectorAll('[data-read]')) {
   button.addEventListener('click', async () => {
     button.disabled = true;

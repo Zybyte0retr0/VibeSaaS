@@ -68,6 +68,7 @@ export async function manageConnection(db: Database, owner: string, workspace: s
     [id,action==='connect',action==='revoke']);
     if (!updated.affectedRows) return;
     if (action==='connect') return [];
+    await tx.query('UPDATE limit_meter SET reminder_requested=false WHERE connection_id=$1 AND reminder_requested',[id]);
     const result = await tx.query<{session_id:string}>(`
       WITH stopped AS (
         UPDATE agent_job SET state='revoked', sequence=sequence+1, dispatch_hash=NULL,

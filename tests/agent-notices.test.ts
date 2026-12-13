@@ -131,3 +131,73 @@ test('a paginação desempata por ID e duas leituras preservam o aviso concorren
   assert(!first.items.some(item=>item.id===last.items[0].id));
   assert(!await inbox.read(a.owner,last.items[0].id,'invalid'));
 });
+
+test('lembrete só por solicitação, sobrevive ao reinício e não confirma nem duplica a cota',async t=>{
+  const folder=await mkdtemp(join(tmpdir(),'talkbyte-reminder-'));
+  t.after(()=>rm(folder,{recursive:true,force:true}));
+  let db=await open(folder);
+  t.after(()=>db.close());
+  const a=await setup(db);
+  const b=await setup(db);
+  const hash=hashToken(await createSession(db,a.owner));
+  const otherHash=hashToken(await createSession(db,b.owner));
+  let inbox=new AgentNotices(db,sources);
+  const now=Date.now();
+  const request=(cycle:number,enabled=true,reset=now+cycle*1000)=>new URLSearchParams({
+    connection:a.connection,model:'small',cycle:String(cycle),enabled:String(enabled),resetAt:String(reset)
+  });
+  async function limit(cycle:number) {
+    const fields=sample(a.connection,'limited',cycle,now+cycle*1000-500);
+    fields.set('resetAt',String(now+cycle*1000));
+    assert(await inbox.report(a.device,fields,now+cycle*1000-500));
+  }
+  const set=(cycle:number,enabled=true)=>inbox.remind(a.owner,hash,request(cycle,enabled),now+cycle*1000-400);
+  const ready=(cycle:number)=>inbox.report(a.device,sample(a.connection,'available',cycle,now+cycle*1000),now+cycle*1000);
+  await limit(1);
+  assert(!await inbox.remind(b.owner,otherHash,request(1),now));
+  assert(!await inbox.remind(a.owner,hash,request(1,true,now+42),now));
+  assert(!await inbox.remind(a.owner,'invalid',request(1),now));
+  assert(!await set(2));
+  await inbox.sweep(now+1000);
+  assert.deepEqual(await inbox.list(a.owner),[]);
+  await limit(2);
+  assert(await set(2));
+  assert(await set(2,false));
+  await inbox.sweep(now+2000);
+  assert.deepEqual(await inbox.list(a.owner),[]);
+  await limit(3);
+  assert(await set(3));
+  await limit(4);
+  await inbox.sweep(now+3000);
+  assert.deepEqual(await inbox.list(a.owner),[]);
+  assert(await set(4));
+  await db.close();
+  db=await open(folder);
+  inbox=new AgentNotices(db,sources);
+  const second=socket ? await open() : db;
+  if (socket) t.after(()=>second.close());
+  const worker=new AgentNotices(second,sources);
+  await inbox.sweep(now+3999);
+  assert.deepEqual(await inbox.list(a.owner),[]);
+  await Promise.all([inbox.sweep(now+4000),worker.sweep(now+4000)]);
+  assert.deepEqual((await inbox.list(a.owner)).map(n=>n.kind),['estimated']);
+  assert(await ready(4));
+  await limit(5);
+  assert(await set(5));
+  assert(await ready(5));
+  await inbox.sweep(now+5000);
+  assert.deepEqual((await inbox.list(a.owner)).map(n=>n.kind).sort(),['confirmed','confirmed','estimated']);
+  await limit(6);
+  assert(await set(6));
+  const [,confirmed]=await Promise.all([worker.sweep(now+6000),ready(6)]);
+  assert(confirmed);
+  const notices=await inbox.list(a.owner);
+  assert.equal(notices.filter(n=>n.kind==='confirmed').length,3);
+  assert([4,5].includes(notices.length));
+  await limit(7);
+  assert(await set(7));
+  await db.query('UPDATE agent_connection SET revoked_at=now() WHERE id=$1',[a.connection]);
+  await worker.sweep(now+7000);
+  const {rows}=await db.query('SELECT id FROM limit_notice WHERE connection_id=$1 AND cycle=7',[a.connection]);
+  assert.equal(rows.length,0);
+});

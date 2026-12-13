@@ -15,10 +15,15 @@ await db.exec(`
   INSERT INTO agent_connection(owner_id,device_id,adapter_id,instance_label,model,version,contract_version,capabilities,auth_state,enabled)
     SELECT w.owner_id,d.id,'codex','fixture','small','fixture',3,'["limit.read"]','ok',true
     FROM device d JOIN workspace w ON w.id=d.workspace_id;
+  INSERT INTO limit_meter(connection_id,owner_id,model,cycle,state,observation_seq,observed_at,reset_at)
+    SELECT id,owner_id,model,22,'limited',1,now(),date_trunc('second',now())+interval '1 hour' FROM agent_connection;
   INSERT INTO limit_notice(owner_id,connection_id,model,cycle,kind)
     SELECT owner_id,id,model,n,'confirmed' FROM agent_connection,generate_series(1,21) n;
 `);
 const app =""")
+
+
+fixture = fixture.replace("createTalkByteServer(db)", "createTalkByteServer(db,undefined,undefined,undefined,new Set(['codex@fixture']))")
 
 
 def verify():
@@ -39,6 +44,15 @@ def verify():
                 expect(tab.locator(".notice-list li")).to_have_count(20)
                 expect(tab.locator("textarea, [data-agent-events], [name=prompt]")).to_have_count(0)
                 assert tab.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            assert first.request.put(origin + "/api/limit-reminders", headers={"Origin": "https://other.invalid"},
+                                     form={"enabled": "true"}).status == 403
+            first.get_by_text("Lembrar no horário estimado", exact=True).click()
+            expect(first.locator("[data-reminder]")).to_have_text("Cancelar lembrete")
+            second.reload()
+            second.get_by_text("Cancelar lembrete", exact=True).click()
+            expect(second.locator("[data-reminder]")).to_have_text("Lembrar no horário estimado")
+            first.reload()
+            expect(first.locator("[data-reminder]")).to_have_text("Lembrar no horário estimado")
             for tab in [first, second]:
                 tab.locator("[data-read]").first.click()
                 expect(tab.locator("[data-unread]")).to_have_text("20")
@@ -49,7 +63,7 @@ def verify():
             first.reload()
             expect(first.locator("[data-unread]")).to_have_text("19")
             browser.close()
-            print("Chromium 390 px: paginação, leitura em duas abas e isolamento da sala OK.")
+            print("Chromium 390 px: lembrete, cancelamento, paginação, leitura em duas abas e isolamento da sala OK.")
         finally:
             app.terminate()
             app.wait(timeout=10)

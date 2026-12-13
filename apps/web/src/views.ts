@@ -504,6 +504,14 @@ function noticeRoom(inbox:Inbox) {
   return `<h2>Avisos das IAs</h2>
     <p>Sala privada e somente leitura. Sem sinal da ferramenta, o estado da cota é desconhecido.</p>
     <button type="button" data-notify>Ativar notificações nesta aba</button>
+    ${inbox.reminders.length ? `<section aria-label="Lembretes estimados">
+      <h3>Lembretes estimados</h3><p>O horário vem da ferramenta. Só um aviso confirmado indica que a cota voltou.</p>
+      ${inbox.reminders.map(r=>`<p>${escapeHtml(r.provider)} · ${escapeHtml(r.device)} · ${escapeHtml(r.model)}
+        <time datetime="${new Date(r.resetAt).toISOString()}">${dateFormatter.format(new Date(r.resetAt))}</time>
+        <button type="button" data-reminder="${r.connection}" data-model="${escapeHtml(r.model)}"
+          data-cycle="${r.cycle}" data-reset="${r.resetAt}" data-requested="${r.requested}">
+          ${r.requested ? 'Cancelar lembrete' : 'Lembrar no horário estimado'}</button></p>`).join('')}
+      </section>` : ''}
     <ul class="notice-list">${inbox.items.map(a => `<li>
       <strong>${a.kind==='confirmed' ? 'Confirmado · limite restabelecido' : 'Estimado · confira a cota'}</strong>
       <span>${escapeHtml(a.provider)} · ${escapeHtml(a.device)} · ${escapeHtml(a.model)}</span>

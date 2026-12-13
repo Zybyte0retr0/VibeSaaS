@@ -119,6 +119,8 @@ A [Preview 6](https://github.com/Zybyte0retr0/VibeSaaS/pull/46#issuecomment-7661
 
 ## 5. Próximo Passo Exato
 
+**WIP A4 4/8 em `wip/limit-notices-a4` sobre `d5e8b00`.** Agendamento, cancelamento e recuperação implementados. Teste dirigido em PGlite, Chromium de avisos, lint, tipos e Semgrep passaram. Confirmar suíte completa, demais navegadores e PostgreSQL descartável antes de levar ao PR #54.
+
 **Retomar a A4 pelo commit 4/8, lembretes estimados**, em `product/limit-notices-a4`, [PR #54](https://github.com/Zybyte0retr0/VibeSaaS/pull/54) sobre o #53. Confira `git status -sb`, `git log -5 --oneline`, `gh pr view 54 --json baseRefName,headRefName,headRefOid,isDraft` e `gh pr checks 54`.
 
 A [A3](docs/AGENT_CHATS_PLAN.md) terminou em `5ec8bbe` com SSE por tentativa, aprovação vinculada ao chat e histórico opcional desligado por padrão. A [A4](docs/LIMIT_NOTICES_PLAN.md) chegou a **3/8**. A migração 1015 (`91533f5`) já inclui os campos para lembretes. `a2a8bad` persiste confirmações por ciclo e `9d0a438` entrega a sala privada paginada. Fontes reais continuam desabilitadas até validação. A próxima migração livre nesta pilha é 1016, a reconferir antes de reservar.
