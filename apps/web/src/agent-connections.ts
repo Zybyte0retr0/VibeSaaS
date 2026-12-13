@@ -1,3 +1,4 @@
+import { lockSession, denyConflict } from './access-lock.ts';
 import type { Database, Queryable } from './database.ts';
 
 export const readyConnection = `c.enabled AND c.revoked_at IS NULL
@@ -52,15 +53,17 @@ export async function authorizeConnection(tx: Queryable, device: string, connect
   return Boolean(allowed.rows.length);
 }
 
-export async function manageConnection(db: Database, owner: string, workspace: string, id: string, action: string) {
+export async function manageConnection(db: Database, owner: string, workspace: string, id: string, action: string, sessionHash:string) {
   if (!['connect','disconnect','revoke'].includes(action)) return;
   return db.transaction(async tx => {
+    if (!await lockSession(tx,owner,sessionHash,workspace)) return;
     const device = await tx.query(`SELECT d.id FROM device d JOIN workspace w ON w.id=d.workspace_id
       JOIN agent_connection c ON c.device_id=d.id WHERE c.id=$1 AND c.owner_id=$2 AND w.owner_id=$2
       AND w.id=$3 AND d.revoked_at IS NULL FOR UPDATE OF d`, [id,owner,workspace]);
-    if (!device.rows.length) return;
+    if (!device.rows.length || !await lockSession(tx,owner,sessionHash,workspace)) return;
     const updated = await tx.query(`UPDATE agent_connection SET enabled=$2,
-      revoked_at=CASE WHEN $3 THEN clock_timestamp() END WHERE id=$1 AND revoked_at IS NULL`,
+      revoked_at=CASE WHEN $3 THEN clock_timestamp() END WHERE id=$1 AND revoked_at IS NULL
+      AND (NOT $2 OR (last_seen_at > clock_timestamp()-interval '10 seconds' AND capabilities ? 'chat.text'))`,
     [id,action==='connect',action==='revoke']);
     if (!updated.affectedRows) return;
     if (action==='connect') return [];
@@ -72,5 +75,21 @@ export async function manageConnection(db: Database, owner: string, workspace: s
       ) INSERT INTO agent_job_event(session_id,sequence,state,kind,reason)
         SELECT id,sequence,'revoked','state','connection_revoked' FROM stopped RETURNING session_id`, [id]);
     return result.rows.map(row => row.session_id);
-  });
+  }).catch(denyConflict(undefined));
+}
+
+export type Connection = {
+  id:string; device_id:string; adapter_id:string; model:string; version:string; instance_label:string;
+  auth_state:'ok'|'missing'|'unknown'; capabilities:string[]; enabled:boolean; revoked_at:Date|null;
+  ready:boolean; online:boolean;
+};
+
+export async function listConnections(db:Database, owner:string, workspace:string) {
+  const { rows } = await db.query<Connection>(`
+    SELECT c.*, (${readyConnection}) AS ready,
+      c.last_seen_at > clock_timestamp() - interval '10 seconds' AS online
+    FROM agent_connection c JOIN device d ON d.id=c.device_id JOIN workspace w ON w.id=d.workspace_id
+    WHERE w.owner_id=$1 AND c.owner_id=$1 AND w.id=$2 AND d.revoked_at IS NULL
+    ORDER BY c.adapter_id, c.instance_label`, [owner,workspace]);
+  return rows;
 }

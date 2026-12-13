@@ -1,3 +1,4 @@
+import { createSession, hashToken } from '../apps/web/src/auth.ts';
 import assert from 'node:assert/strict';
 import { announce, manageConnection } from '../apps/web/src/agent-connections.ts';
 import { AgentSessions } from '../apps/web/src/agent-sessions.ts';
@@ -15,14 +16,16 @@ export async function exerciseGateway(db: Database) {
   }));
   assert.equal(await offer('codex','detect,cancel.confirm'),undefined);
   assert.equal(await offer('codex','detect,chat.text'),undefined);
-  const a = await offer('codex','detect');
+  const a = await offer('codex');
   const b = await offer('claude-code');
   assert(a && b);
+  const sessionHash = hashToken(await createSession(db,owner));
   const jobs = new AgentSessions(db);
-  const create = (id:string) => jobs.create(owner,space,device,'small',id,id);
+  const create = (id:string) => jobs.create(owner,space,device,'small',id,id,sessionHash);
   assert.equal(await create(b),undefined);
-  assert.equal(await manageConnection(db,device,space,a,'connect'),undefined);
-  for (const id of [a,b]) await manageConnection(db,owner,space,id,'connect');
+  assert.equal(await manageConnection(db,device,space,a,'connect',sessionHash),undefined);
+  for (const id of [a,b]) await manageConnection(db,owner,space,id,'connect',sessionHash);
+  await offer('codex','detect');
   assert.equal(await create(a),undefined);
   assert.equal(await offer('codex'),a);
   await db.query("UPDATE agent_connection SET last_seen_at=now()-interval '11 seconds' WHERE id=$1",[a]);
@@ -49,7 +52,7 @@ export async function exerciseGateway(db: Database) {
   assert.equal(await send(2),false);
   assert.equal(await send(1),true);
   assert.equal(await send(1),false);
-  assert.deepEqual(await manageConnection(db,owner,space,a,'revoke'),[first]);
+  assert.deepEqual(await manageConnection(db,owner,space,a,'revoke',sessionHash),[first]);
   assert.equal(await send(2),false);
   assert.equal(await offer('codex'),undefined);
   assert.equal(await jobs.state(second,device,b),'pending');

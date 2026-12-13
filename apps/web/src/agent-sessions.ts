@@ -1,3 +1,4 @@
+import { lockSession, denyConflict } from './access-lock.ts';
 import { authorizeConnection, readyConnection } from './agent-connections.ts';
 import { randomBytes } from 'node:crypto';
 import { hashToken } from './auth.ts';
@@ -12,7 +13,7 @@ export function validLocalModel(model: string) {
 
 type State = 'pending' | 'running' | 'cancelling' | 'completed' | 'cancelled' | 'denied' | 'failed' | 'revoked' | 'expired' | 'interrupted';
 type AgentEvent = { sequence: number; state: State; kind: 'state' | 'text'; reason: string | null; text?: string };
-type Session = { id: string; device: string; model: string; state: State; events: AgentEvent[] };
+type Session = { id: string; device: string; connection: string | null; model: string; state: State; events: AgentEvent[] };
 type Payload = { prompt: string; until: number; text: Map<number, string> };
 
 const transitions = {
@@ -86,13 +87,15 @@ export class AgentSessions {
     return this.workers.get(device)?.model;
   }
 
-  async create(owner: string, workspace: string, device: string, model: string, prompt: string, connection: string | null = null) {
+  async create(owner: string, workspace: string, device: string, model: string, prompt: string, connection: string | null = null, sessionHash?:string) {
     if ((!connection && this.model(device) !== model) || this.payloads.size >= 128) return;
     let reserved: string | undefined;
     try {
       return await this.db.transaction(async tx => {
         if ((!connection && this.model(device) !== model) || this.payloads.size >= 128) return;
+        if (connection && (!sessionHash || !await lockSession(tx,owner,sessionHash,workspace))) return;
         if (!await authorizeConnection(tx, device, connection, model)) return;
+        if (connection && !await lockSession(tx,owner,sessionHash!,workspace)) return;
         const { rows: [job] } = await tx.query<{ session_id: string }>(`
           WITH permitted AS MATERIALIZED (
             SELECT device.id FROM device JOIN workspace ON workspace.id = device.workspace_id
@@ -111,7 +114,7 @@ export class AgentSessions {
         reserved = job.session_id;
         this.payloads.set(reserved, { prompt, until: Date.now() + 390_000, text: new Map() });
         return reserved;
-      });
+      }).catch(denyConflict(undefined));
     } catch (error) {
       if (reserved) this.payloads.delete(reserved);
       throw error;
@@ -136,22 +139,22 @@ export class AgentSessions {
 
   async forOwner(id: string, owner: string, workspace: string): Promise<Session | undefined> {
     // Text and stage metadata are read together. A revoked or interrupted session never replays output.
-    const { rows } = await this.db.query<AgentEvent & { job_state: State; device_id: string; model: string }>(`
-      SELECT j.device_id, j.model, j.state AS job_state, e.sequence, e.state, e.kind, e.reason
+    const { rows } = await this.db.query<AgentEvent & { job_state: State; device_id: string; connection_id: string | null; adapter:string; model: string }>(`
+      SELECT j.device_id, j.connection_id, j.adapter, j.model, j.state AS job_state, e.sequence, e.state, e.kind, e.reason
       FROM agent_job j JOIN agent_job_event e ON e.session_id = j.id
       WHERE j.id::text = $1 AND j.owner_id = $2 AND j.workspace_id = $3 ORDER BY e.sequence
     `, [id, owner, workspace]);
     if (!rows.length) return;
     const state = rows[0].job_state;
     const text = state === 'revoked' || state === 'interrupted' ? undefined : this.payloads.get(id)?.text;
-    return { id, device: rows[0].device_id, model: rows[0].model, state, events: rows.map(({ sequence, state, kind, reason }) => ({
+    return { id, device: rows[0].device_id, connection: rows[0].connection_id, model: rows[0].model, state, events: rows.map(({ sequence, state, kind, reason }) => ({
       sequence, state, kind, reason, ...(kind === 'text' && text?.has(sequence) ? { text: text.get(sequence) } : {})
     })) };
   }
 
   async history(owner: string, workspace: string) {
-    const { rows } = await this.db.query<{ id: string; device_id: string; model: string; state: State; created_at: Date }>(`
-      SELECT id, device_id, model, state, created_at FROM agent_job
+    const { rows } = await this.db.query<{ id: string; device_id: string; connection_id: string | null; adapter:string; model: string; state: State; created_at: Date }>(`
+      SELECT id, device_id, connection_id, adapter, model, state, created_at FROM agent_job
       WHERE owner_id = $1 AND workspace_id = $2
       ORDER BY created_at DESC, id DESC LIMIT 20
     `, [owner, workspace]);

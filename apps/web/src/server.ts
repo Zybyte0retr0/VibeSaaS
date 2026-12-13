@@ -1,4 +1,4 @@
-import { announce } from './agent-connections.ts';
+import { announce, listConnections, manageConnection } from './agent-connections.ts';
 import { workspaceEvents, currentStream } from './workspace-events.ts';
 import { insertWorkspace, selectWorkspace } from './workspaces.ts';
 import { findProfile, editProfile, insertAccount, normalizeUsername, PublicCodeExhausted, validNickname, type Profile } from './identity.ts';
@@ -21,7 +21,7 @@ import { AgentSessions, streamAgentSession, validLocalModel } from './agent-sess
 import { getBridgeIdentity, heartbeat, listDevices, newPairing, pairDevice, revokeDevice } from './bridge.ts';
 import { openStream, validCursor } from './live.ts';
 import { acceptInvite, changeMember, createInvite, listCollaboration, revokeAccess } from "./collaboration.ts";
-import { agentPage, accessPage, authPage, devicesPage, feedPage, remotePage, workspacePage, type Channel, type Message } from './views.ts';
+import { integrationsPage, agentPage, accessPage, authPage, devicesPage, feedPage, remotePage, workspacePage, type Channel, type Message } from './views.ts';
 
 const publicDirectory = new URL(
   import.meta.url.endsWith('.ts') ? '../public/' : '../../../../apps/web/public/',
@@ -452,6 +452,26 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         return redirect(res, '/');
       }
 
+      if (path === '/integrations') {
+        if (!permits(access.role, 'manage')) throw new HttpError(404, 'Página indisponível.');
+        if (method === 'GET') {
+          return html(res, integrationsPage(workspaceId, await listDevices(db, workspaceId, accountId),
+            await listConnections(db, accountId, workspaceId)));
+        }
+        if (method === 'POST') {
+          const fields = await form(req);
+          const id = fields.get('id') ?? '';
+          const action = fields.get('action') ?? '';
+          if (!uuid.test(id) || (action === 'revoke' && fields.get('confirm') !== 'yes')) {
+            throw new HttpError(400, 'Confirme a operação.');
+          }
+          const stopped = await manageConnection(db,accountId,workspaceId,id,action,hashToken(token));
+          if (!stopped) throw new HttpError(404, 'Conexão indisponível.');
+          agents.forgetSessions(stopped);
+          return redirect(res, '/integrations?workspace=' + workspaceId);
+        }
+      }
+
       if (path === '/agent' || path.startsWith('/agent/')) {
         if (!permits(access.role, 'manage')) throw new HttpError(404, 'Página indisponível.');
         const location = `/agent?workspace=${workspaceId}`;
@@ -468,24 +488,28 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             return;
           }
           if (path !== '/agent') throw new HttpError(404, 'Página indisponível.');
+          const connections = await listConnections(db, accountId, workspaceId);
           const devices = paired.flatMap(device => {
             const model = agents.model(device.id);
-            return model ? [{ id: device.id, name: device.name, model }] : [];
+            const targets = connections.filter(c => c.device_id === device.id && c.ready).map(c => ({
+              id: device.id, connection: c.id, name: device.name + ' · ' + c.adapter_id + ' · ' + c.instance_label, model:c.model
+            }));
+            return model ? [...targets, { id:device.id, connection:null, name:device.name, model }] : targets;
           });
           const job = await agents.forOwner(url.searchParams.get('session') ?? '', accountId, workspaceId);
-          const selected = job ? job.device + '|' + job.model : url.searchParams.get('room');
+          const selected = job ? job.device + '|' + job.model + (job.connection ? '|' + job.connection : '') : url.searchParams.get('room');
           return html(res, agentPage(location, devices, await agents.history(accountId, workspaceId), alerts, selected, job?.id));
         }
         if (method === 'POST' && path === '/agent/start') {
           const fields = await form(req);
-          const [id, model, extra] = (fields.get('selection') ?? '').split('|');
+          const [id, model, connection, extra] = (fields.get('selection') ?? '').split('|');
           const prompt = (fields.get('prompt') ?? '').trim();
-          if (extra !== undefined || !uuid.test(id) || !model || !validLocalModel(model) ||
+          if (extra !== undefined || (connection !== undefined && !uuid.test(connection)) || !uuid.test(id) || !model || !validLocalModel(model) ||
               !prompt || Buffer.byteLength(prompt) > 4096 ||
               !(await listDevices(db, workspaceId, accountId)).some(device => device.id === id && !device.revoked_at)) {
             throw new HttpError(400, 'Dispositivo, modelo ou solicitação indisponível.');
           }
-          const job = await agents.create(accountId, workspaceId, id, model, prompt);
+          const job = await agents.create(accountId, workspaceId, id, model, prompt, connection ?? null, hashToken(token));
           if (!job) throw new HttpError(409, 'Limite de sessões atingido ou dispositivo indisponível.');
           return redirect(res, `${location}&session=${job}`);
         }

@@ -338,3 +338,13 @@ button:disabled { cursor: default; background: var(--raised); color: var(--muted
 .profile-code input { font: 600 1rem/1.5 monospace; letter-spacing: .08em; flex: 1 0 11rem; }
 .profile-result { padding-top: 1rem; margin-top: 1rem; border-top: 1px solid var(--border); }
 .profile-result strong { color: var(--text); }
+
+.integrations { overflow-wrap: anywhere; }
+.integrations header { flex-wrap: wrap; gap: .75rem; }
+.integrations header h2 { margin: 0; }
+.integrations article, .integrations article form, .integrations details { margin-block: 1rem; }
+.integrations article p, .integrations small { color: var(--muted); }
+.integrations summary { color: var(--danger); cursor: pointer; }
+.integrations details label { display: flex; align-items: center; }
+.integrations input[type="checkbox"] { width: 1.25rem; height: 1.25rem; }
+.integrations button:disabled { background: var(--raised); color: var(--muted); cursor: not-allowed; }

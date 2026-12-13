@@ -382,7 +382,7 @@ export function remotePage(access: Access, devices: Device[], sessions: RemoteSe
     ${brand}
     <p><a href="/${scope}">Voltar ao workspace</a></p>
     <h1>Remote Control</h1>
-    <p><a href="/agent${scope}">Conversas de IA e limites</a></p>
+    <p><a href="/integrations${scope}">Integrações de IA</a> · <a href="/agent${scope}">Conversas de IA e limites</a></p>
     <p>Solicite um diagnóstico de um dispositivo pareado. A operação depende da aprovação no Bridge.</p>
     <h2>Dispositivos</h2>
     <ul>${devices.filter(device => !device.revoked_at).map(device => `<li>${escapeHtml(device.name)}
@@ -473,17 +473,17 @@ const agentStateLabels: Record<string, string> = {
   failed: 'Falhou', revoked: 'Revogada', expired: 'Expirada', interrupted: 'Resultado desconhecido'
 };
 
-export function agentPage(location: string, devices: { id: string; name: string; model: string }[],
-  history: { id: string; device_id: string; model: string; state: string; created_at: Date }[],
+export function agentPage(location: string, devices: { id: string; connection:string|null; name: string; model: string }[],
+  history: { id: string; device_id: string; connection_id:string|null; adapter:string; model: string; state: string; created_at: Date }[],
   alerts: import('./agent-notices.ts').Notice[], selected: string | null, session?: string) {
   const scope = location.slice('/agent'.length);
   const rooms = new Map<string, string>();
-  for (const job of history) rooms.set(job.device_id + '|' + job.model, job.model + ' · ' + job.device_id.slice(0, 8));
-  for (const d of devices) rooms.set(d.id + '|' + d.model, d.model + ' · ' + d.name);
+  for (const job of history) rooms.set(job.device_id + '|' + job.model + (job.connection_id ? '|' + job.connection_id : ''), job.adapter + ' · ' + job.model + ' · ' + job.device_id.slice(0, 8));
+  for (const d of devices) rooms.set(d.id + '|' + d.model + (d.connection ? '|' + d.connection : ''), d.model + ' · ' + d.name);
   const active = selected ?? rooms.keys().next().value;
-  const online = devices.some(d => d.id + '|' + d.model === active);
+  const online = devices.some(d => d.id + '|' + d.model + (d.connection ? '|' + d.connection : '') === active);
   const unread = alerts.filter(a => a.unread);
-  const recent = history.filter(job => job.device_id + '|' + job.model === active);
+  const recent = history.filter(job => job.device_id + '|' + job.model + (job.connection_id ? '|' + job.connection_id : '') === active);
   const limits = active === 'limits';
   return page('Conversas de IA', `<main id="main-content" tabindex="-1" class="access-panel ai-hub">
     ${brand}<p><a href="/remote${scope}">Remote Control</a> / Conversas de IA</p>
@@ -492,6 +492,7 @@ export function agentPage(location: string, devices: { id: string; name: string;
       <a href="${location}&amp;room=limits" ${limits ? 'aria-current="page"' : ''}>Avisos de limites <b data-unread>${unread.length}</b></a>
       <h2>Chats privados</h2>
       ${Array.from(rooms, ([key, label]) => `<a href="${location}&amp;room=${encodeURIComponent(key)}" ${key === active ? 'aria-current="page"' : ''}>${escapeHtml(label)}</a>`).join('')}
+      <a href="/integrations${scope}">Integrações de IA</a>
       <a href="/devices${scope}">Gerenciar dispositivos</a>
     </nav><section class="ai-chat">
     ${limits ? `<h2>Avisos de limites</h2>
@@ -500,11 +501,11 @@ export function agentPage(location: string, devices: { id: string; name: string;
       <ul>${alerts.map(a => `<li>${escapeHtml(a.provider)} · ${escapeHtml(a.model)} · limite restabelecido · ${dateFormatter.format(new Date(a.at))}
       ${a.unread ? `<form action="/agent/read${scope}" method="post"><input type="hidden" name="id" value="${a.id}"><button>Marcar como lido</button></form>` : 'Lido'}</li>`).join('') || '<li>Nenhum retorno de limite informado.</li>'}</ul>`
     : `<h2>${escapeHtml(rooms.get(active ?? '') ?? 'Conecte uma IA')}</h2>
-    ${online ? `<p>Ollama local · aprovação no computador a cada mensagem</p>
+    ${online ? `<p>Aprovação no computador a cada mensagem. Claude Code e Codex podem enviar o texto ao provedor externo.</p>
       <form action="/agent/start${scope}" method="post">
       <input type="hidden" name="selection" value="${escapeHtml(active!)}">
       <label>Nova mensagem<textarea name="prompt" maxlength="4096" rows="4" required></textarea></label>
-      <button>Solicitar aprovação</button></form>` : '<p>IA offline. Inicie o Bridge com um modelo local autorizado.</p>'}
+      <button>Solicitar aprovação</button></form>` : '<p>IA offline. Confira o Bridge e as integrações.</p>'}
     ${session ? `<section data-agent-events="/agent/events${scope}&amp;session=${session}">
       <h3>Resposta</h3><p role="status"></p><pre class="agent-output"></pre>
       <form action="/agent/cancel${scope}" method="post">
@@ -555,5 +556,50 @@ export function profilePage(me: Profile, found?: Pick<Profile, 'name' | 'usernam
         </section>
       </div>
     </div>
+  </main>`);
+}
+
+export function integrationsPage(workspace:string, devices:Device[], connections:import('./agent-connections.ts').Connection[]) {
+  const scope = `?workspace=${workspace}`;
+  const paired = devices.filter(d => !d.revoked_at);
+  const login = { ok:'confirmado', missing:'ausente', unknown:'desconhecido' };
+  const capabilities = new Map([['detect','Detecção'],['auth.status','Estado do login'],['models.list','Modelos'],
+    ['chat.text','Texto'],['cancel','Cancelar transporte']]);
+  return page('Integrações de IA', `<main class="access-panel integrations" id="main-content" tabindex="-1">
+    <header>${brand}<a href="/agent${scope}">Conversas de IA</a></header>
+    <h1>Integrações de IA</h1>
+    <p>Inicie o Bridge no computador pareado. Conecte a IA aqui e aprove cada mensagem no terminal.</p>
+    <p><a href="/devices${scope}">Parear computador</a> · <a href="/integrations${scope}">Atualizar estado</a></p>
+    ${paired.map(device => `<section>
+      <header><h2>${escapeHtml(device.name)}</h2>
+        <form method="post" action="/remote/start${scope}">
+          <input type="hidden" name="id" value="${device.id}"><button class="secondary">Diagnosticar</button>
+        </form></header>
+      ${connections.filter(c => c.device_id === device.id).map(c => {
+        const status = c.revoked_at ? 'Revogada' : !c.online ? 'Offline' : !c.enabled ? 'Desconectada' :
+          c.ready ? 'Disponível' : 'Texto indisponível';
+        const room = encodeURIComponent([device.id,c.model,c.id].join('|'));
+        return `<article class="ai-chat">
+          <strong>${escapeHtml(c.adapter_id)} · ${escapeHtml(c.model)}</strong>
+          <p>${status} · ${escapeHtml(c.instance_label)} · v${escapeHtml(c.version)} · Login ${login[c.auth_state]}</p>
+          <small>${c.capabilities.map(key => capabilities.get(key)).filter(Boolean).join(' · ')}</small>
+          ${c.auth_state !== 'ok' && c.adapter_id !== 'ollama' ? '<p>Faça login localmente no aplicativo oficial e reinicie o Bridge.</p>' : ''}
+          ${c.revoked_at ? '' : `<form method="post" action="/integrations${scope}">
+            <input type="hidden" name="id" value="${c.id}">
+            ${c.ready ? `<a href="/agent${scope}&amp;room=${room}">Abrir conversa</a>` : ''}
+            ${c.enabled ? '<button class="secondary" name="action" value="disconnect">Desconectar</button>'
+              : `<button name="action" value="connect" ${!c.online || !c.capabilities.includes('chat.text') ? 'disabled' : ''}>Conectar</button>`}
+          </form>
+          <details><summary>Revogar acesso</summary>
+            <p>Encerra a sessão desta instância e impede sua reconexão. A parada no provedor pode não ser confirmada.</p>
+            <form method="post" action="/integrations${scope}">
+              <input type="hidden" name="id" value="${c.id}">
+              <label><input type="checkbox" name="confirm" value="yes" required>Confirmo a revogação</label>
+              <button name="action" value="revoke">Revogar</button>
+            </form>
+          </details>`}
+        </article>`;
+      }).join('') || '<p>Nenhum anúncio recebido. Execute o comando gateway no Bridge e atualize o estado.</p>'}
+    </section>`).join('') || '<p>Nenhum computador pareado neste workspace.</p>'}
   </main>`);
 }

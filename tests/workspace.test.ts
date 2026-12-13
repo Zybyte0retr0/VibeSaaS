@@ -1253,3 +1253,59 @@ test('admin limitado, troca de papel, saída e readmissão invalidam os contexto
     await db.close();
   }
 });
+
+test('Integrações v3: conexão do dono, roteamento por sala, SSE e revogação', async () => {
+  const { executeRemoteAgent } = await import(new URL('../apps/bridge/adapters/remote-agent.mjs',import.meta.url).href);
+  const db = await openDatabase();
+  const app = await start(db);
+  try {
+    const owner = session(await app.post('/register',account));
+    const other = session(await app.post('/register',{...account,email:'other@example.test'}));
+    const workspace = (await (await app.get('/',owner)).text()).match(/\/devices\?workspace=([\w-]+)/)?.[1];
+    assert(workspace);
+    const scope = '?workspace='+workspace;
+    const url = '/integrations'+scope;
+    const pair = await app.post('/devices/pair'+scope,{},owner);
+    const code = (await pair.text()).match(/name="pairing-code" readonly value="([\w-]+)"/)?.[1];
+    assert(code);
+    const {id:device,token} = await (await app.api('/api/bridge/v1/pair',{code,name:'Fixture'})).json();
+    const request = (route:string,fields:Record<string,string>) =>
+      app.api('/api/bridge/v1/agent/'+route,fields,'Bearer '+token);
+    const offer = {adapter:'codex',version:'1.2.3',model:'small',auth:'ok',instance:'fixture',contractVersion:'3',
+      capabilities:'detect,chat.text,cancel,auth.status'};
+    assert.equal((await app.api('/api/bridge/v1/agent/announce',offer)).status,401);
+    const {connection:id} = await (await request('announce',offer)).json();
+    assert(id);
+    assert.equal((await app.get(url,other)).status,404);
+    assert.equal((await app.post('/integrations',{id,action:'connect'},other)).status,404);
+    assert.match(await (await app.get(url,owner)).text(),/Conectar/);
+    const selection = [device,offer.model,id].join('|');
+    const submit = () => app.post('/agent/start'+scope,{selection,prompt:'Synthetic'},owner);
+    assert.equal((await submit()).status,409);
+    assert.equal((await app.post(url,{id,action:'connect'},owner)).status,303);
+    assert.match(await (await app.get(url,owner)).text(),/Abrir conversa/);
+    const page = await (await app.get('/agent'+scope+'&room='+encodeURIComponent(selection),owner)).text();
+    assert(page.includes('value="'+selection+'"'));
+    const startJob = await submit();
+    assert.equal(startJob.status,303);
+    const job = new URL(startJob.headers.get('location')!,app.origin).searchParams.get('session');
+    assert(job);
+    const adapter = { id:'codex', async *start({beforeSend}:{beforeSend:()=>Promise<void>}) {
+      await beforeSend();
+      yield 'fixture-answer';
+    } };
+    assert.equal(await executeRemoteAgent({request,model:offer.model,adapter,connection:id,approve:async()=>true}),'completed');
+    const stream = '/agent/events'+scope+'&session='+job;
+    assert.match(await (await app.get(stream,owner)).text(),/fixture-answer/);
+    assert.equal((await app.get(stream,other)).status,404);
+    assert.equal((await app.post(url,{id,action:'disconnect'},owner)).status,303);
+    assert.equal((await submit()).status,409);
+    assert.equal((await app.post(url,{id,action:'revoke'},owner)).status,400);
+    assert.equal((await app.post(url,{id,action:'revoke',confirm:'yes'},owner)).status,303);
+    assert.equal((await request('announce',offer)).status,409);
+    assert.match(await (await app.get(url,owner)).text(),/Revogada/);
+  } finally {
+    await app.close();
+    await db.close();
+  }
+});
