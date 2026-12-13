@@ -58,3 +58,88 @@ test('histórico privado desativado por padrão, expiração e exclusão seletiv
   assert.equal(await setRetention(db,b,b.chat,7),false);
   assert(await setRetention(db,b,b.chat,null));
 });
+
+import { AgentSessions } from '../apps/web/src/agent-sessions.ts';
+
+async function generate(db:Database, p:Awaited<ReturnType<typeof setup>>) {
+  const {owner,workspace,device,connection,hash,chat} = p;
+  const jobs = new AgentSessions(db);
+  const id = await jobs.create(owner,workspace,device,'small','synthetic-input',connection,hash,null,chat);
+  assert(id);
+  const op = 'agent.text.generate';
+  const grant = await jobs.issueDispatchGrant(id,device,op,'small',connection);
+  assert(grant && await jobs.consumeDispatchGrant(id,device,op,'small',grant.token,connection));
+  assert(await jobs.apply(id,device,'text',1,'synthetic-',connection));
+  jobs.closeChat(id);
+  assert(await jobs.apply(id,device,'text',2,'answer',connection));
+  return {id, finish:()=>jobs.apply(id,device,'completed',3,'',connection)};
+}
+
+test('consentimento sem retroatividade, conclusão única e retenção independente da auditoria',async t=>{
+  const db = await open();
+  t.after(()=>db.close());
+  const p = await setup(db);
+  const policy = (days:number|null)=>setRetention(db,p,p.chat,days);
+  const read = async ()=>(await readChat(db,p,p.chat))!.messages;
+  const off = await generate(db,p);
+  assert(await policy(7));
+  assert(await off.finish());
+  assert.deepEqual(await read(),[]);
+  const removed = await generate(db,p);
+  assert(await policy(null));
+  assert(await policy(30));
+  assert(await removed.finish());
+  assert.deepEqual(await read(),[]);
+  for (const days of [7,30,90]) {
+    assert(await policy(days));
+    const run = await generate(db,p);
+    assert.deepEqual((await read()).map(m=>m.body),['synthetic-input']);
+    assert(await run.finish());
+    assert.equal(await run.finish(),false);
+    await db.query('DELETE FROM agent_job WHERE id=$1',[run.id]);
+    const messages = await read();
+    assert.deepEqual(messages.map(m=>m.body),['synthetic-input','synthetic-answer']);
+    for (const m of messages) assert.equal(m.expires_at.getTime()-messages[0].created_at.getTime(),days*86400000);
+    assert(await policy(null));
+  }
+});
+
+// Pause the first transaction after its writes and before COMMIT, while the second starts.
+test('duas ordens de commit entre exclusão e conclusão',async t=>{
+  const db = await open();
+  const second = socket ? await open() : db;
+  t.after(async()=>{ if (socket) await second.close(); await db.close(); });
+  const p = await setup(db);
+  for (const eraseFirst of [true,false]) {
+    assert(await setRetention(db,p,p.chat,7));
+    let pause = false;
+    const ready = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    const held:Database = {...db,transaction:fn=>db.transaction(async tx=>{
+      const result = await fn(tx);
+      if (pause) { ready.resolve(); await resume.promise; }
+      return result;
+    })};
+    const run = await generate(eraseFirst ? second : held,p);
+    const erase = ()=>setRetention(eraseFirst ? held : second,p,p.chat,null);
+    pause = true;
+    const first = eraseFirst ? erase() : run.finish();
+    await Promise.race([ready.promise,first.then(()=>assert.fail('transação não foi suspensa'))]);
+    const last = eraseFirst ? run.finish() : erase();
+    let waited = false;
+    try {
+      if (socket) {
+        for (let i=0;i<80 && !waited;i++) {
+          waited = (await db.query(`
+            SELECT pid FROM pg_stat_activity
+            WHERE datname=current_database() AND cardinality(pg_blocking_pids(pid))>0
+          `)).rows.length > 0;
+          if (!waited) await new Promise(resolve=>setTimeout(resolve,10));
+        }
+      }
+    } finally { resume.resolve(); }
+    assert.deepEqual(await Promise.all([first,last]),[true,true]);
+    if (socket) assert(waited,'a segunda conexão deve aguardar a primeira');
+    assert.deepEqual((await db.query('SELECT body FROM agent_chat_message WHERE chat_id=$1',[p.chat])).rows,[]);
+  }
+});

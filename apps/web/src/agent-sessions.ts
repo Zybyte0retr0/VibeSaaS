@@ -1,3 +1,4 @@
+import { storeSend, storeResponse } from './agent-chats.ts';
 import { validJobLink } from './device-link.ts';
 import { lockSession, denyConflict } from './access-lock.ts';
 import { authorizeConnection } from './agent-connections.ts';
@@ -15,7 +16,7 @@ export function validLocalModel(model: string) {
 type State = 'pending' | 'running' | 'cancelling' | 'completed' | 'cancelled' | 'denied' | 'failed' | 'revoked' | 'expired' | 'interrupted';
 type AgentEvent = { sequence: number; state: State; kind: 'state' | 'text'; reason: string | null; text?: string };
 type Session = { id: string; chat:string|null; sent?:string; device: string; connection: string | null; model: string; state: State; events: AgentEvent[] };
-type Payload = { closed?:boolean; sent?:string; link:string|null; prompt: string; until: number; text: Map<number, string> };
+type Payload = { consentScope?:string; closed?:boolean; sent?:string; link:string|null; prompt: string; until: number; text: Map<number, string> };
 
 const transitions = {
   deny: ['pending', 'denied', 'local_denial'],
@@ -131,7 +132,8 @@ export class AgentSessions {
         `, [owner, workspace, device, model, connection, link, expectedChat]);
         if (!job) return;
         reserved = job.session_id;
-        this.payloads.set(reserved, { link, prompt, sent: connection ? prompt : undefined, until: Date.now() + 390_000, text: new Map() });
+        const consentScope = connection && sessionHash ? await storeSend(tx,reserved,prompt,sessionHash) : undefined;
+        this.payloads.set(reserved, { consentScope, link, prompt, sent: connection ? prompt : undefined, until: Date.now() + 390_000, text: new Map() });
         return reserved;
       }).catch(denyConflict(undefined));
     } catch (error) {
@@ -182,7 +184,7 @@ export class AgentSessions {
     if (!rows.length) return;
     const state = rows[0].job_state;
     this.pruneMemory();
-    const text = state === 'revoked' || state === 'interrupted' ? undefined : this.payloads.get(id)?.text;
+    const text = state === 'revoked' || state === 'interrupted' || this.payloads.get(id)?.closed ? undefined : this.payloads.get(id)?.text;
     return { id, chat:rows[0].chat_id, sent:text ? this.payloads.get(id)?.sent : undefined, device: rows[0].device_id, connection: rows[0].connection_id, model: rows[0].model, state, events: rows.map(({ sequence, state, kind, reason }) => ({
       sequence, state, kind, reason, ...(kind === 'text' && text?.has(sequence) ? { text: text.get(sequence) } : {})
     })) };
@@ -266,6 +268,10 @@ export class AgentSessions {
     let cachedSequence: number | undefined;
     try {
       const changed = await this.db.transaction(async tx => {
+        const payload = this.payloads.get(id);
+        const scope = action === 'completed' && payload?.consentScope;
+        const authorized = scope && (await tx.query(
+          'SELECT 1 FROM session WHERE scope_version=$1 AND expires_at>clock_timestamp() FOR SHARE',[scope])).rows.length;
         if (!await authorizeConnection(tx, device, connection) || !await validJobLink(tx,id)) return false;
         const { rows: [job] } = await tx.query<{ sequence: number }>(`
           WITH permitted AS MATERIALIZED (
@@ -291,12 +297,20 @@ export class AgentSessions {
         if (!job) return false;
         if (isText) {
           cachedSequence = job.sequence;
-          const payload = this.payloads.get(id);
-          if (payload && !payload.closed) payload.text.set(job.sequence, text);
+          if (payload && (!payload.closed || payload.consentScope)) payload.text.set(job.sequence, text);
+        } else if (scope && authorized && payload) {
+          await storeResponse(tx,id,scope,[...payload.text.values()].join(''));
         }
         return true;
       });
-      if (changed && !isText) this.clearPrompt(id);
+      if (changed && !isText) {
+        this.clearPrompt(id);
+        const payload = this.payloads.get(id);
+        if (payload) {
+          payload.consentScope = undefined;
+          if (payload.closed) payload.text.clear();
+        }
+      }
       return changed;
     } catch (error) {
       if (cachedSequence !== undefined) this.payloads.get(id)?.text.delete(cachedSequence);
@@ -335,7 +349,7 @@ export class AgentSessions {
     if (!payload) return;
     payload.closed = true;
     payload.sent = undefined;
-    payload.text.clear();
+    if (!payload.consentScope) payload.text.clear();
   }
 
   forgetLink(link:string) {

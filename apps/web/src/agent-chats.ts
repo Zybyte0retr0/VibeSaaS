@@ -110,3 +110,39 @@ export async function purgeChatBatch(db:Queryable) {
     )`);
   return result.affectedRows ?? 0;
 }
+
+// Called only inside the transaction that created the attempt, never on replay.
+export async function storeSend(tx:Queryable, attempt:string, prompt:string, hash:string) {
+  const {rows:[policy]} = await tx.query<{id:string; retention_days:number|null; scope_version:string}>(`
+    SELECT h.id,h.retention_days,s.scope_version FROM agent_job j
+    JOIN agent_chat h ON h.id=j.chat_id
+    JOIN session s ON s.account_id=j.owner_id AND s.active_workspace=j.workspace_id
+    WHERE j.id=$1 AND s.token_hash=$2 AND s.expires_at>clock_timestamp()
+    FOR UPDATE OF h`,[attempt,hash]);
+  if (!policy?.retention_days) return;
+  await tx.query(`
+    INSERT INTO agent_chat_message(chat_id,attempt_id,role,body,expires_at)
+    VALUES ($1,$2,'user',$3,now()+$4::int*interval '1 day')
+  `,[policy.id,attempt,prompt,policy.retention_days]);
+  return policy.scope_version;
+}
+
+// Lock first, then read consent in a fresh statement after any concurrent erase.
+export async function storeResponse(tx:Queryable, attempt:string, scope:string, body:string) {
+  if (!body) return;
+  await tx.query(`
+    SELECT h.id FROM agent_chat h JOIN agent_job j ON h.id=j.chat_id
+    WHERE j.id=$1 FOR UPDATE OF h`,[attempt]);
+  await tx.query(`
+    INSERT INTO agent_chat_message(chat_id,attempt_id,role,body,expires_at)
+    SELECT h.id,j.id,'assistant',$3,m.expires_at FROM agent_job j
+    JOIN agent_chat h ON h.id=j.chat_id AND h.keep_history
+    JOIN agent_chat_message m ON m.chat_id=h.id AND m.attempt_id=j.id AND m.role='user'
+    JOIN session s ON s.account_id=j.owner_id AND s.active_workspace=j.workspace_id
+    WHERE j.id=$1 AND j.state='completed' AND j.output_bytes=octet_length($3::text)
+      AND s.scope_version=$2 AND s.expires_at>clock_timestamp() AND m.expires_at>clock_timestamp()
+      AND (NOT s.mobile OR EXISTS (SELECT FROM active_device_link
+        WHERE id=j.device_link_id AND mobile_session_family=s.family_id))
+    ON CONFLICT (chat_id,attempt_id,role) DO NOTHING
+  `,[attempt,scope,body]);
+}
