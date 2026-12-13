@@ -32,9 +32,9 @@ export async function askPermission(db:Database,t:Target,ref:string,kind:string,
   });
 }
 
-export async function pendingCards(db:Database,p:Principal) {
-  return (await db.query<{id:string;attempt:string;summary:string;scope:string;adapter:string;model:string;name:string}>(`
-    SELECT r.id,j.id AS attempt,r.summary,r.scope,j.adapter,j.model,d.name
+export async function pendingCards(db:Database,p:Principal,chat:string|null=null,attempt:string|null=null) {
+  return (await db.query<{id:string;attempt:string;chat:string|null;summary:string;scope:string;adapter:string;model:string;name:string}>(`
+    SELECT r.id,j.id AS attempt,j.chat_id AS chat,r.summary,r.scope,j.adapter,j.model,d.name
     FROM approval_request r JOIN agent_job j ON j.id=r.attempt_id
     JOIN active_device_link l ON l.id=j.device_link_id JOIN device d ON d.id=j.device_id
     JOIN agent_connection c ON c.id=j.connection_id JOIN session s ON s.account_id=j.owner_id
@@ -42,18 +42,20 @@ export async function pendingCards(db:Database,p:Principal) {
       AND s.expires_at>clock_timestamp() AND (NOT s.mobile OR s.family_id=l.mobile_session_family)
       AND c.enabled AND c.revoked_at IS NULL AND c.capabilities ? 'approval.relay'
       AND c.last_seen_at>clock_timestamp()-interval '10 seconds'
-      AND j.state='running' AND r.decision IS NULL AND r.expires_at>clock_timestamp()
-    ORDER BY r.created_at LIMIT 32`,[p.hash,p.owner,p.workspace])).rows;
+      AND ($4::text IS NULL OR j.chat_id::text=$4) AND ($5::text IS NULL OR j.id::text=$5)
+      AND j.state='running' AND j.expires_at>clock_timestamp() AND r.decision IS NULL AND r.expires_at>clock_timestamp()
+    ORDER BY r.created_at LIMIT 32`,[p.hash,p.owner,p.workspace,chat,attempt])).rows;
 }
 
-export async function decidePermission(db:Database,p:Principal,id:string,attempt:string,choice:string) {
+export async function decidePermission(db:Database,p:Principal,id:string,attempt:string,choice:string,chat:string|null=null) {
   if (!['allow','deny'].includes(choice)) return;
   return db.transaction(async tx=>{
     const user=await lockOwner(tx,p);
     if (!user) return;
     const {rows:[target]}=await tx.query<Target>(`
       SELECT device_id AS device,connection_id AS connection,id AS attempt FROM agent_job
-      WHERE id=$1 AND workspace_id=$2 AND owner_id=$3 AND device_link_id IS NOT NULL`,[attempt,p.workspace,p.owner]);
+      WHERE id=$1 AND workspace_id=$2 AND owner_id=$3 AND device_link_id IS NOT NULL
+        AND ($4::text IS NULL OR chat_id::text=$4)`,[attempt,p.workspace,p.owner,chat]);
     if (!target) return;
     const link=await running(tx,target);
     if (!link || (user.mobile && user.family_id!==link.mobile_session_family)) return;

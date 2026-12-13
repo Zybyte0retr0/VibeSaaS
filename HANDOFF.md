@@ -1,5 +1,7 @@
 # Handoff do TalkByte
 
+**Retomada atual · PR #53.** Comece pelo [Próximo Passo Exato](#5-próximo-passo-exato). A tabela antiga de próximas partes é histórica. A ordem atual está no [plano mestre](docs/MASTER_PLAN.md).
+
 ## 1. Resumo do App
 
 O TalkByte integra comunicação empresarial, Feed privado e controle autorizado de agentes. O backend Node.js 24 e TypeScript entrega HTML e eventos SSE. Usa PGlite com um processo por banco e Bridge local com conexões de saída. A correção de cursor está em `critical-10/channel-sse` sobre o PR #21 (`70923be`). A base da CRITICAL-10 está em `critical-10/postgres-concurrency`, criada a partir de `f256c23` com PR em rascunho sobre `integration/v70-checkpoints`. A branch `integration/v70-checkpoints` parte de `f39c201` em `v70-core`, PR #19 em rascunho sobre `release-platforms-v66` (#18, `a60fe77`), com a main `08e21cf` reconciliada. Confira o HEAD antes de editar. Leia [CLAUDE.md](CLAUDE.md) e consulte somente os documentos do incremento.
@@ -117,7 +119,28 @@ A [Preview 6](https://github.com/Zybyte0retr0/VibeSaaS/pull/46#issuecomment-7661
 
 ## 5. Próximo Passo Exato
 
-**PR #49 · product/workspaces-c** — Dados (`deaf531`) e acesso (`5fbc2cc`) enviados. Interface dos workspaces pausada por orientação do dono. O tema padrão usa preto, texto branco, detalhes amarelos e vermelhos. Próximo passo é oferecer o tema claro e duas paletas adicionais nas configurações, salvar por conta e verificar isolamento após reinício. Depois retomar a etapa 3 de [Workspaces](docs/WORKSPACES_PLAN.md). Sem instaladores ou publicação.
+**Continuar a A3 pela parte 2 no [PR #53](https://github.com/Zybyte0retr0/VibeSaaS/pull/53), branch `product/agent-chats-a3`.** Confira `git status -sb`, `git log -1 --oneline` e `gh pr view 53 --json baseRefName,headRefName,headRefOid,isDraft`. A parte 1 está em `fdb4a48`. A migração 1014 já cria um chat por conexão v3 e as novas tentativas recebem o vínculo. O histórico permanece desligado. **1015 é a próxima versão livre** nesta pilha. Reconfira antes de reservar uma migração. A retomada do SSE usa o esquema existente.
+
+Siga o [plano A3](docs/AGENT_CHATS_PLAN.md) em três entregas independentes, com testes sintéticos, Semgrep, Gitleaks, commit e push por parte.
+
+2. **SSE.** Isolar cada tentativa por dono, conexão e chat. Revalidar o acesso na reconexão e por lote. Testar duas IAs simultâneas, a mesma IA em dois computadores, lacunas, duplicatas e revogação. Retomar do último evento aplicado sem repetir a geração nem gravar texto.
+3. **Interface.** Lateral e conversa no desktop e celular, com estado, aprovações e parada. Testar troca de chat durante a resposta.
+4. **Histórico opcional.** Consentimento por chat, sem retroatividade. Testar exclusão, gravações tardias e vencimento em 7, 30 e 90 dias, independentemente da limpeza da auditoria.
+
+### Pilha de rascunhos #46 a #53
+
+| PR | Branch | Base | Entrega |
+| --- | --- | --- | --- |
+| #46 | `desktop/preview-6` | #45 | Desktop, inicialização e Feed |
+| #47 | `backup/codex-ambiente` | #46 | Backup paralelo, fora da sequência de produto |
+| #48 | `product/identity-b` | #46 | B · Identidade |
+| #49 | `product/workspaces-c` | #48 | C · Workspaces e temas |
+| #50 | `docs/master-plan` | #49 | Plano mestre |
+| #51 | `product/ai-gateway-a1` | #50 | A1 · Gateway e adaptadores |
+| #52 | `product/device-link-a2` | #51 | A2 · Vínculo local e controle remoto |
+| #53 | `product/agent-chats-a3` | #52 | A3 · Dados, parte 1 de 4 |
+
+Reservar ao dono as decisões D1 (integração) e D2 (servidor), as sondas reais de Claude Code e Codex e o teste com celular físico. O ensaio móvel da A2 usou Chromium emulado a 390 px.
 
 ### Referência da Parte B
 

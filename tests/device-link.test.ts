@@ -125,6 +125,7 @@ test('corte seletivo de SSE entre instâncias, tentativa e reconexão',async t=>
   const first=await subscribe(phone.token,id);
   assert(first);
   const other=await session();
+  assert.equal(await jobs.forOwner(id,desktop.owner,desktop.workspace,phone.hash,randomUUID()),undefined);
   const issued=await issueLink(db,desktop,device);
   assert(issued);
   const otherLink=await redeemLink(db,other,issued.code,'Other');
@@ -155,8 +156,14 @@ test('aprovação simultânea, entrega única e recusa de replay, expiração e 
   const request=await askPermission(db,target,'one','read','fixture');
   assert(request);
   assert.equal(await jobs.apply(id,device,'completed',1,'',connection),false);
-  assert.equal((await pendingCards(db,phone)).length,1);
+  const cards = await pendingCards(db,phone);
+  assert.equal(cards.length,1);
+  assert(cards[0].chat);
+  assert.deepEqual(await pendingCards(db,phone,randomUUID(),id),[]);
+  assert.deepEqual(await pendingCards(db,phone,cards[0].chat,randomUUID()),[]);
+  assert.deepEqual(await pendingCards(db,desktop,cards[0].chat,id),cards);
   assert.equal(await decidePermission(db,phone,request,randomUUID(),'allow'),undefined);
+  assert.equal(await decidePermission(db,phone,request,id,'allow',randomUUID()),undefined);
   const decisions=await Promise.all([decidePermission(db,desktop,request,id,'allow'),
     decidePermission(second,phone,request,id,'deny')]);
   assert.equal(decisions.filter(d=>d?.accepted).length,1);

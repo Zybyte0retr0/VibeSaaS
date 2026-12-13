@@ -1,3 +1,4 @@
+import { ensureAgentChat } from './agent-chats.ts';
 import { lockSession, denyConflict } from './access-lock.ts';
 import type { Database, Queryable } from './database.ts';
 
@@ -32,6 +33,7 @@ export async function announce(db: Database, device: string, fields: URLSearchPa
       WHERE agent_connection.model=excluded.model AND agent_connection.owner_id=excluded.owner_id
         AND agent_connection.revoked_at IS NULL RETURNING id`,
     [owner.owner_id,device,adapter,label,model,get('version'),JSON.stringify(capabilities),auth]);
+    if (row) await ensureAgentChat(tx, owner.owner_id, row.id);
     return row?.id;
   });
 }
@@ -80,17 +82,20 @@ export async function manageConnection(db: Database, owner: string, workspace: s
 export type Connection = {
   id:string; device_id:string; adapter_id:string; model:string; version:string; instance_label:string;
   auth_state:'ok'|'missing'|'unknown'; capabilities:string[]; enabled:boolean; revoked_at:Date|null;
-  ready:boolean; online:boolean;
+  ready:boolean; online:boolean; chat_id:string; busy:boolean;
 };
 
 export async function listConnections(db:Database, owner:string, workspace:string) {
   const { rows } = await db.query<Connection>(`
-    SELECT c.*, (c.enabled AND c.revoked_at IS NULL
+    SELECT c.*, chat.id AS chat_id, EXISTS (
+      SELECT FROM agent_job j WHERE j.connection_id=c.id AND j.state IN ('pending','running','cancelling')
+    ) AS busy, (c.enabled AND c.revoked_at IS NULL
       AND c.last_seen_at > clock_timestamp() - interval '10 seconds'
       AND c.capabilities ? 'chat.text'
       AND (c.adapter_id = 'ollama' OR (c.auth_state = 'ok' AND c.capabilities ? 'auth.status'))) AS ready,
       c.last_seen_at > clock_timestamp() - interval '10 seconds' AS online
     FROM agent_connection c JOIN device d ON d.id=c.device_id JOIN workspace w ON w.id=d.workspace_id
+    JOIN agent_chat chat ON chat.connection_id=c.id AND chat.owner_id=c.owner_id
     WHERE w.owner_id=$1 AND c.owner_id=$1 AND w.id=$2 AND d.revoked_at IS NULL
     ORDER BY c.adapter_id, c.instance_label`, [owner,workspace]);
   return rows;

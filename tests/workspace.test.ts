@@ -628,7 +628,7 @@ test('migração registra o esquema legado sem perder o workspace existente', as
       assert.equal(legacyAccount.discoverable, false);
       const { rows: versions } = await updated.query<{ version: number }>('SELECT version FROM talkbyte_migration');
       assert.deepEqual(versions.map(item => item.version).sort((a, b) => a - b),
-        [...migrations.map((_, index) => index + 1), 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1012, 1013]);
+        [...migrations.map((_, index) => index + 1), 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1012, 1013, 1014]);
     } finally {
       await updated.close();
     }
@@ -1296,6 +1296,48 @@ test('Integrações v3: conexão do dono, roteamento por sala, SSE e revogação
     } };
     assert.equal(await executeRemoteAgent({request,model:offer.model,adapter,connection:id,approve:async()=>true}),'completed');
     const stream = '/agent/events'+scope+'&session='+job;
+    const {connection:second} = await (await request('announce',{...offer, instance:'second'})).json();
+    assert.equal((await app.post(url,{id:second,action:'connect'},owner)).status,303);
+    const otherJob = await app.post('/agent/start'+scope,{selection:[device,offer.model,second].join('|'),prompt:'Other'},owner);
+    const attempt = new URL(otherJob.headers.get('location')!,app.origin).searchParams.get('session');
+    assert(attempt);
+    const chatFor = async (sessionId:string) => (await db.query<{chat_id:string}>(
+      'SELECT chat_id FROM agent_job WHERE id=$1',[sessionId])).rows[0].chat_id;
+    const firstChat=await chatFor(job);
+    const secondChat=await chatFor(attempt);
+    assert(firstChat && secondChat && firstChat!==secondChat);
+    const settings = '/agent/history'+scope+'&chat='+firstChat;
+    assert.equal((await app.get(settings,other)).status,404);
+    assert.equal((await app.post(settings,{days:'30'},owner,'https://example.invalid')).status,403);
+    assert.equal((await app.post(settings,{days:'off'},owner)).status,400);
+    assert.equal((await app.post(settings,{days:'8'},owner)).status,400);
+    assert.deepEqual((await (await app.get(settings,owner)).json()).messages,[]);
+    const crossed = await app.get(stream+'&chat='+secondChat,owner);
+    assert.equal(crossed.status,404);
+    assert.doesNotMatch(await crossed.text(),/fixture-answer|event: output/);
+    assert.match(await (await app.get(stream+'&chat='+firstChat,owner)).text(),/fixture-answer/);
+    const resume = stream+'&chat='+firstChat+'&resume=1';
+    const replay = (after:string, header?:string) => fetch(app.origin+resume+after, {
+      headers: { Cookie:owner, ...(header ? {'Last-Event-ID':header} : {}) }
+    });
+    for (const invalid of [attempt+':2',job+':999',job+':-1','2',job+':02']) {
+      assert.equal((await replay('&after='+invalid)).status,404);
+    }
+    assert.equal((await replay('&after='+job+':1',job+':2')).status,404);
+    const tail = await (await replay('',job+':2')).text();
+    assert.match(tail,/fixture-answer/);
+    assert.deepEqual([...tail.matchAll(/^id: (.+)$/gm)].map(m=>m[1]),[job+':3',job+':4']);
+    const end = await (await replay('&after='+job+':3')).text();
+    assert.doesNotMatch(end,/fixture-answer/);
+    assert.match(end,/event: closed/);
+    const restarted = await start(db);
+    try {
+      const lost = await (await restarted.get(resume,owner)).text();
+      assert.match(lost,/event: unavailable/);
+      assert.doesNotMatch(lost,/fixture-answer/);
+    } finally { await restarted.close(); }
+    assert.equal((await app.post('/agent/cancel'+scope,{id:attempt,chat:firstChat},owner)).status,404);
+    assert.equal((await app.post('/agent/cancel'+scope,{id:attempt,chat:secondChat},owner)).status,303);
     assert.match(await (await app.get(stream,owner)).text(),/fixture-answer/);
     assert.equal((await app.get(stream,other)).status,404);
     assert.equal((await app.post(url,{id,action:'disconnect'},owner)).status,303);

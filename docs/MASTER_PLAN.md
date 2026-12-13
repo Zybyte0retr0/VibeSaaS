@@ -4,7 +4,7 @@ Versão 1 · 13/12/2026 · rascunho para aprovação do dono
 
 Este é o plano de tudo o que falta para o TalkByte ficar pronto. Ele substitui a tabela "Próximas partes" do HANDOFF.md como fonte de verdade da ordem de trabalho. O [PRODUCT_SPEC](PRODUCT_SPEC.md) continua valendo para os critérios de produto, e o [WORKSPACES_PLAN](WORKSPACES_PLAN.md) continua valendo para os detalhes da Parte C. Onde este plano e um documento antigo discordarem, vale este plano. Onde o código e qualquer documento discordarem, vale o código.
 
-Cada etapa da seção 8 traz arquivos, dados, telas, testes e critério de pronto. A seção 9 traz um prompt pronto para cada etapa, para o Codex ou o Claude Code.
+Cada etapa da seção 8 traz arquivos, dados, telas, testes e critério de pronto. A seção 9 traz um prompt para cada etapa pendente, para o Codex ou o Claude Code.
 
 ---
 
@@ -14,13 +14,16 @@ Cada etapa da seção 8 traz arquivos, dados, telas, testes e critério de pront
 | --- | --- | --- |
 | Base (canais, convites, mensagens diretas, threads, Feed RSS/Atom, Bridge, Remote Control com Ollama) | Pronta e testada, com correções de concorrência CRITICAL-01, 09, 10, 13 e 14 | PRs #19 a #46 |
 | Desktop Windows e Linux (Electron, NSIS, DEB, AppImage) | Preview 7 em rascunho. Instalação nativa no Windows ainda não testada | PR #46 |
-| A · IAs e avisos | **Parcial.** Registro de adaptadores existe, mas só o Ollama executa. Claude e Codex têm apenas contratos experimentais. A sala de avisos guarda tudo em memória e some ao reiniciar | `apps/bridge/adapters`, `agent-notices.ts` |
+| A1 · Gateway | **Feita.** Conexões v3 e adaptadores experimentais de texto para Claude Code e Codex. Testes sintéticos | PR #51 |
+| A2 · Vínculo desktop–celular | **Feita em rede local.** Código ou QR, confirmação no Bridge e revogação. Celular emulado a 390 px. Aprovação remota testada só com adaptador sintético | PR #52 |
+| A3 · Chat por IA | **1 de 4.** Um chat por conexão, sem histórico por padrão. Próximo passo é retomar o SSE sem duplicar respostas | [Plano A3](AGENT_CHATS_PLAN.md) · PR #53 |
+| A4 · Avisos de limite | **Pendente.** Os avisos em memória somem ao reiniciar | `agent-notices.ts` |
 | B · Identidade | **Feita.** Nome de usuário único, apelido com filtro, código de 11 caracteres, busca privada, migrações 1006 e 1007 | PR #48 (`0b33429`) |
-| C · Workspaces | **Em andamento.** Dados (migração 1008) e acesso (papéis, convites, revogação e fechamento de SSE) prontos. Falta a interface | PR #49 (`deaf531`, `5fbc2cc`) |
+| C · Workspaces | **Feita.** Dados, papéis, convites, revogação de acesso e interface de criação, troca e gestão | PR #49 |
 | D, E, F, G | Não iniciadas | — |
-| Temas e design system | **Sete temas implementados.** Configurações salva a escolha por conta (`account.theme`, migração 1009) e oferece miniaturas e “Seguir o sistema”. Falta “Só neste aparelho”. | PR #49 (`d7dda3b`, `367c939`, `ee28534`) |
+| Temas e design system | **Sete temas implementados.** A tela de configurações salva a escolha por conta (`account.theme`, migração 1009) e oferece miniaturas e “Seguir o sistema”. Falta “Só neste aparelho”. | PR #49 (`d7dda3b`, `367c939`, `ee28534`) |
 
-Todos os 49 PRs estão em rascunho e empilhados. Nada foi para a `main`. Ver a decisão D1 na seção 10.
+**Depende do dono.** Aprovar a integração na `main` (D1), escolher onde o servidor ficará acessível aos dois aparelhos (D2), executar as [sondas reais de Claude Code e Codex](BRIDGE_LOCAL_TESTING.md) no computador e validar o [vínculo em celular físico](DEVICE_LINK_PLAN.md). Os PRs #46 a #53 seguem em rascunho. O #47 é um backup separado.
 
 ---
 
@@ -396,20 +399,20 @@ Descrição de cada tema:
 
 ## 8. Ordem das etapas
 
-Do mais difícil para o mais fácil. Cada etapa tem uma migração própria quando mexe no banco. Os números de migração são propostas e devem seguir a sequência real no momento.
+A próxima entrega é a parte 2 da A3. A migração 1014 já está aplicada no esquema da A3. A próxima versão livre é 1015. Conferir a pilha antes de reservar outra versão.
 
 | # | Etapa | Base | Migração | Dificuldade |
 | --- | --- | --- | --- | --- |
-| 1 | C · Workspaces: interface (dados e acesso já feitos) | PR #49 | — | Alta |
-| 2 | A1 · Gateway de IAs e adaptadores Claude e Codex | Etapa 1 | 1012 | Muito alta |
-| 3 | A2 · Vínculo desktop–celular e controle remoto | Etapa 2 | A reservar | Muito alta |
-| 4 | A3 · Chat individual por IA | Etapa 3 | A reservar | Alta |
-| 5 | A4 · Avisos de limite e notificações | Etapa 4 | 1013 | Alta |
-| 6 | D · Comunidades e Dev com SI | Etapa 5 | 1014 | Alta |
-| 7 | G · Feed do X | Etapa 6 | 1015 | Alta (depende de custo) |
-| 8 | E · Feed próprio do TalkByte | Etapa 7 | 1016 | Média |
-| 9 | F · Repertório de skills | Etapa 8 | 1017 | Média |
-| 10 | Nos temas, falta apenas a opção “Só neste aparelho” | Etapa 9 | A migração 1018 não é mais necessária para o tema | Média e baixa |
+| 1 | C · Workspaces e interface **feitos no #49** | #48 | 1008 | Alta |
+| 2 | A1 · Gateway e adaptadores **feitos no #51** | #50 | 1012 | Muito alta |
+| 3 | A2 · Vínculo e controle local **feitos no #52** | #51 | 1013 | Muito alta |
+| 4 | A3 · Chat por IA **1/4 no #53**. Faltam SSE, tela e histórico opcional | #52 | 1014 | Alta |
+| 5 | [A4 · Avisos de limite e notificações](LIMIT_NOTICES_PLAN.md) | Etapa 4 | 1015 (prevista) | Alta |
+| 6 | D · Comunidades e Dev com SI | Etapa 5 | A definir | Alta |
+| 7 | G · Feed do X | Etapa 6 | A definir | Alta (depende de custo) |
+| 8 | E · Feed próprio do TalkByte | Etapa 7 | A definir | Média |
+| 9 | F · Repertório de skills | Etapa 8 | A definir | Média |
+| 10 | Temas **feitos no #49**. Falta “Só neste aparelho” | Etapa 9 | 1009–1011, sem necessidade da 1018 | Média e baixa |
 | 11 | Adaptadores extras (Cursor, v0) | Etapa 10 | — | Média |
 | 12 | Auditoria final e release 1.0 | Etapa 11 | — | Alta |
 | — | B · Identidade | PR #48 | 1006, 1007 | **Feita** |
@@ -417,7 +420,7 @@ Do mais difícil para o mais fácil. Cada etapa tem uma migração própria quan
 
 Regra para telas novas antes da etapa 10: usar as variáveis por função que já existem no `style.css` (seção 7.2) e nunca cor fixa, para a troca de tema depois ser só trocar valores.
 
-O Codex pode adiantar partes da etapa 10 no PR #49, como já fez com o Temas 1. Antes de começar uma etapa, conferir no GitHub o que já foi feito e marcar aqui.
+Antes de começar uma etapa, conferir no GitHub o que já foi feito e marcar aqui.
 
 ---
 
@@ -425,7 +428,7 @@ O Codex pode adiantar partes da etapa 10 no PR #49, como já fez com o Temas 1. 
 
 **Já feito no PR #49.** Dados (1008, `deaf531`) e acesso (`5fbc2cc`): papéis, aceite único, saída, troca de papel, revogação de convites e fechamento de SSE por versão com NOTIFY depois do commit, com 15 testes de concorrência PostgreSQL.
 
-**Objetivo.** Terminar a Parte C com as telas do WORKSPACES_PLAN, sem refazer dados e acesso. Os itens de dados e testes abaixo servem de conferência do que já entrou.
+**Interface concluída no PR #49.** Usar o [plano de Workspaces](WORKSPACES_PLAN.md) e os critérios abaixo para conferir regressões.
 
 **Arquivos.** `apps/web/src/auth.ts`, `collaboration.ts`, `workspaces.ts`, `live.ts`, `server.ts`, `views.ts`, novo `apps/web/src/access-events.ts`, `apps/web/public/live.js`, `apps/web/public/style.css`, `tests/workspaces.test.ts`, `tests/postgres-concurrency.test.ts`, novo `tests/browser/workspaces.py`.
 
@@ -463,7 +466,7 @@ O Codex pode adiantar partes da etapa 10 no PR #49, como já fez com o Temas 1. 
 
 **Arquivos.** Novo `apps/web/src/device-link.ts`, `server.ts`, `views.ts`, `apps/web/public/remote.js`, `apps/web/public/pwa-client.js`, `apps/bridge/desktop.mjs`, `scripts/desktop/main.mjs`, `docs/REMOTE_PROTOCOL.md`, `docs/THREAT_MODEL.md`.
 
-**Dados (versão a reservar).**
+**Dados (1013).**
 - `device_link_code (hash, owner_id, desktop_device_id, expires_at, used_at)`.
 - `device_link (id, owner_id, desktop_device_id, mobile_session_family, approved_at, last_used_at, revoked_at)`.
 - `approval_request (id, attempt_id, kind, summary, scope, created_at, decided_at, decided_by_link, decision)`, com uma decisão só por pedido.
@@ -484,9 +487,9 @@ O Codex pode adiantar partes da etapa 10 no PR #49, como já fez com o Temas 1. 
 
 **Arquivos.** Novo `apps/web/src/agent-chats.ts`, `agent-sessions.ts`, `views.ts`, `apps/web/public/agent.js`, `live.ts`, `style.css`.
 
-**Dados (versão a reservar).**
+**Dados (1014).**
 - `agent_chat (id, owner_id, connection_id, keep_history boolean DEFAULT false, retention_days, created_at)`, único por `(owner_id, connection_id)`.
-- `agent_chat_message (id, chat_id, role, body, created_at)`, só usada quando `keep_history` está ligado. Limpeza diária pela retenção.
+- `agent_chat_message (id, chat_id, attempt_id, role, body, created_at, expires_at)`, só usada quando `keep_history` está ligado. Limpeza diária pela retenção.
 
 **Telas.** Lista na lateral com ícone, computador e estado. Chat com streaming, cartões de aprovação, estado da tentativa e botão de parar. Opção "guardar histórico" com retenção.
 
@@ -502,7 +505,7 @@ O Codex pode adiantar partes da etapa 10 no PR #49, como já fez com o Temas 1. 
 
 **Arquivos.** `apps/web/src/agent-notices.ts` (passa a usar o banco), novo `apps/web/src/notifications.ts`, novo `apps/web/src/web-push.ts`, `apps/web/public/limits.js`, `apps/web/public/pwa-client.js`, service worker da PWA, `scripts/desktop/main.mjs`, `scripts/setup/private-setup.mjs` (gera as chaves de push localmente).
 
-**Dados (1013).**
+**Dados (versão a definir).**
 - `limit_meter (connection_id, model, cycle, state, observed_at)`, chave `(connection_id, model)`.
 - `limit_notice (id, owner_id, connection_id, model, cycle, kind CHECK (kind IN ('confirmed','estimated')), created_at, read_at)`, único por `(connection_id, model, cycle, kind)`.
 - `notification_pref (account_id, limit_notices, agent_done, mentions, feeds)`.
@@ -522,7 +525,7 @@ O Codex pode adiantar partes da etapa 10 no PR #49, como já fez com o Temas 1. 
 
 **Arquivos.** Novo `apps/web/src/communities.ts`, `server.ts`, `views.ts`, `live.ts`, `style.css`, novo `tests/communities.test.ts`, novo `tests/browser/communities.py`.
 
-**Dados (1014).**
+**Dados (versão a definir).**
 - `community (id, slug UNIQUE, name, description, topic, language, locale, visibility, owner_id, created_at)`.
 - `community_member (community_id, account_id, role, joined_at, muted_until, banned_at)`.
 - `community_room (id, community_id, name)` e `community_message (id, room_id, author_id, body, created_at, deleted_at)`.
@@ -544,7 +547,7 @@ O Codex pode adiantar partes da etapa 10 no PR #49, como já fez com o Temas 1. 
 
 **Arquivos.** Novo `apps/web/src/x-feed.ts`, `server.ts`, `views.ts`, `scripts/setup/private-setup.mjs`, `docs/PRIVATE_SETUP.md`, `docs/FEED_INTEGRATIONS.md`.
 
-**Dados (1015).**
+**Dados (versão a definir).**
 - `external_account (id, account_id, provider 'x', external_id_hash, secret_ref, scopes, connected_at, expires_at, revoked_at)`.
 - `x_item (id, external_account_id, x_id, author_handle, text, created_at, fetched_at)` com retenção curta (7 dias).
 
@@ -562,7 +565,7 @@ O Codex pode adiantar partes da etapa 10 no PR #49, como já fez com o Temas 1. 
 
 **Arquivos.** Novo `apps/web/src/social.ts`, `server.ts`, `views.ts`, `style.css`, novo `tests/social.test.ts`, novo `tests/browser/social.py`. O Feed RSS/Atom atual (`feed.ts`) não muda.
 
-**Dados (1016).**
+**Dados (versão a definir).**
 - `post (id, author_id, topic, body, created_at, edited_at, deleted_at, hidden_at)`.
 - `post_comment (id, post_id, author_id, body, created_at, deleted_at)`.
 - `post_like (post_id, account_id)`, `post_save (post_id, account_id)`, `follow (follower_id, followed_id)`.
@@ -584,7 +587,7 @@ O Codex pode adiantar partes da etapa 10 no PR #49, como já fez com o Temas 1. 
 
 **Arquivos.** Novo `apps/web/src/skills.ts`, `server.ts`, `views.ts`, novo `tests/skills.test.ts`. Atualizar `docs/SKILLS_INVENTORY.md`.
 
-**Dados (1017).**
+**Dados (versão a definir).**
 - `skill (id, owner_id, slug, name, description, license, targets text[], visibility, created_at)`.
 - `skill_version (id, skill_id, version, content, sha256, created_at)`, único por `(skill_id, version)`.
 - `skill_share (skill_id, workspace_id NULL, community_id NULL, account_id NULL)`.
@@ -645,32 +648,25 @@ Cada prompt abaixo é para colar numa sessão nova do Codex ou do Claude Code no
 
 > Leia antes: HANDOFF.md, CLAUDE.md e a etapa correspondente em docs/MASTER_PLAN.md. Um passo por vez. Depois de cada sub-etapa, rode npm run lint, npm run typecheck e npm test, mais os testes de navegador e PostgreSQL da etapa, e Gitleaks antes do commit. Commit e push na hora, PR em rascunho empilhado sobre o anterior. Atualize HANDOFF.md (Próximo Passo Exato), CLAUDE.md, docs/PROJECT_STATE.md, docs/CLAUDE_ROADMAP.md, CHANGELOG.md e marque a etapa como feita no MASTER_PLAN. Sem merge, sem force push, sem release, sem instaladores, sem .env, chaves ou dados pessoais. Use só dados fictícios. Se o limite estiver perto do fim, faça commit e push do que estiver pronto e escreva onde parou no HANDOFF. No fim, responda em português e curto: PR, branch, commits, testes, o que ficou pronto e o que falta.
 
-**Etapa 1 · Workspaces**
-> Termine a Parte C do TalkByte na branch product/workspaces-c (PR #49). Dados (1008) e acesso já estão prontos, não refaça. Faça a etapa 1 do docs/MASTER_PLAN.md e a etapa 3 (interface) do docs/WORKSPACES_PLAN.md: criar workspace com organização e #geral juntos, seletor com papel no trilho, painel de membros e convites com troca de papel e remoção com confirmação, e sair do workspace. Use só as variáveis de cor do style.css. Inclua o teste de navegador em 390 px, teclado e troca de workspace com SSE aberto.
-
-**Etapa 2 · Gateway de IAs**
-> Faça a etapa 2 do docs/MASTER_PLAN.md numa branch nova product/ai-gateway a partir da etapa anterior. Crie o contrato único de adaptador da seção 3.1, adapte o Ollama a ele e implemente a execução de texto do Claude Code e do Codex pelas interfaces oficiais (Claude Agent SDK ou CLI com saída JSON, e Codex App Server), com concessão de uso único, aprovação local, eventos com seq e cancelamento com estado. Migração 1012 com agent_connection. Não use endpoint não documentado, cookie ou token copiado. Testes reais de claude e codex ficam documentados para o computador do dono.
-
-**Etapa 3 · Desktop e celular**
-> Faça a etapa 3 do docs/MASTER_PLAN.md numa branch nova product/mobile-link. Vínculo do celular por código de uso único de 5 minutos com sim no desktop, tarefas e aprovações pelo celular presas à tentativa, revogação que corta streams na hora e computador sem porta aberta para a internet. Migração a reservar. Teste em rede local e com navegador móvel emulado.
+**Etapas 1 a 3 concluídas.** Consultar os PRs #49, #51 e #52 para conferir a implementação antes de retomar a A3.
 
 **Etapa 4 · Chat por IA**
-> Faça a etapa 4 do docs/MASTER_PLAN.md numa branch nova product/agent-chats. Seção IAs na lateral com um chat por conexão, streaming, cartões de aprovação, botão de parar e histórico opcional com retenção. Migração a reservar. Prove que duas IAs ao mesmo tempo nunca misturam respostas e que, com histórico desligado, nada vai para o banco.
+> Retome a etapa 4 na branch product/agent-chats-a3 (PR #53). A migração 1014 e o vínculo das tentativas estão prontos. Siga docs/AGENT_CHATS_PLAN.md a partir da parte 2, com adaptadores sintéticos. Valide a reconexão do SSE por tentativa, sem misturar chats nem duplicar respostas. Depois vêm a interface e o histórico opcional.
 
 **Etapa 5 · Avisos e notificações**
-> Faça a etapa 5 do docs/MASTER_PLAN.md numa branch nova product/limit-notices. Passe os avisos de limite para o banco (migração 1013), com um aviso por retorno confirmado, rótulo diferente para lembrete estimado, notificação nativa no Electron, Notificações do navegador por consentimento e Web Push na PWA com chaves geradas localmente fora do Git. Notificação nunca leva texto de chat.
+> Faça a etapa 5 do docs/MASTER_PLAN.md numa branch nova product/limit-notices. Passe os avisos de limite para o banco, com um aviso por retorno confirmado, rótulo diferente para lembrete estimado, notificação nativa no Electron, Notificações do navegador por consentimento e Web Push na PWA com chaves geradas localmente fora do Git. Notificação nunca leva texto de chat.
 
 **Etapa 6 · Comunidades**
-> Faça a etapa 6 do docs/MASTER_PLAN.md numa branch nova product/communities. Comunidades com tema, linguagem e idioma, catálogo, salas, papéis dono, moderador e membro, denúncia, bloqueio e antispam. Migração 1014. A "Dev com SI" (SI = superinteligência) deve poder ser criada pela tela, não por migração.
+> Faça a etapa 6 do docs/MASTER_PLAN.md numa branch nova product/communities. Comunidades com tema, linguagem e idioma, catálogo, salas, papéis dono, moderador e membro, denúncia, bloqueio e antispam. A "Dev com SI" (SI = superinteligência) deve poder ser criada pela tela, não por migração.
 
 **Etapa 7 · Feed do X**
-> Faça a etapa 7 do docs/MASTER_PLAN.md numa branch nova product/x-feed. Primeiro confirme na documentação oficial do X os escopos, limites e custo de ler a timeline, e registre em docs/FEED_INTEGRATIONS.md. Se ler a timeline tiver custo, pare e me avise antes de qualquer código. Sem custo, implemente OAuth 2.0 com PKCE usando o app do próprio usuário configurado localmente, token no cofre do sistema, aba X separada e desligada por padrão. Migração 1015.
+> Faça a etapa 7 do docs/MASTER_PLAN.md numa branch nova product/x-feed. Primeiro confirme na documentação oficial do X os escopos, limites e custo de ler a timeline, e registre em docs/FEED_INTEGRATIONS.md. Se ler a timeline tiver custo, pare e me avise antes de qualquer código. Sem custo, implemente OAuth 2.0 com PKCE usando o app do próprio usuário configurado localmente, token no cofre do sistema, aba X separada e desligada por padrão.
 
 **Etapa 8 · Feed próprio**
-> Faça a etapa 8 do docs/MASTER_PLAN.md numa branch nova product/social-feed. Feed para devs com publicações, blocos de código, tópicos, curtidas, comentários, seguir, salvar, denúncia e moderação, paginação por cursor e limite por hora. Migração 1016. Não mexa no Feed RSS/Atom.
+> Faça a etapa 8 do docs/MASTER_PLAN.md numa branch nova product/social-feed. Feed para devs com publicações, blocos de código, tópicos, curtidas, comentários, seguir, salvar, denúncia e moderação, paginação por cursor e limite por hora. Não mexa no Feed RSS/Atom.
 
 **Etapa 9 · Skills**
-> Faça a etapa 9 do docs/MASTER_PLAN.md numa branch nova product/skills. Primeiro confirme na documentação oficial o formato de skill do Claude Code e do Codex. Catálogo com versões, licença obrigatória, hash SHA-256, compartilhamento e exportação para cada ferramenta. Migração 1017. Nada é executado.
+> Faça a etapa 9 do docs/MASTER_PLAN.md numa branch nova product/skills. Primeiro confirme na documentação oficial o formato de skill do Claude Code e do Codex. Catálogo com versões, licença obrigatória, hash SHA-256, compartilhamento e exportação para cada ferramenta. Nada é executado.
 
 **Etapa 10 · Temas**
 > Faça a etapa 10 do docs/MASTER_PLAN.md (Temas 2). O Temas 1 do PR #49 já aplicou a paleta padrão. Crie os outros cinco temas da tabela 7.3 com as mesmas variáveis da seção 7.2, a tela Configurações → Aparência com Seguir o sistema e "só neste aparelho", a preferência na conta (próxima migração livre) e data-theme no HTML para não piscar. Estenda o teste de contraste do #49 para todos os temas. Se o Codex já tiver feito parte disso no #49, continue de onde parou.
@@ -687,7 +683,7 @@ Cada prompt abaixo é para colar numa sessão nova do Codex ou do Claude Code no
 
 | # | Decisão | Por que importa | Sugestão |
 | --- | --- | --- | --- |
-| D1 | Juntar a pilha de 49 PRs na `main` | Cada etapa nova empilha mais um rascunho, e o risco de conflito cresce. O plano de integração está em docs/PR_INTEGRATION_PLAN.md | Juntar até o #48 antes da etapa 2 |
+| D1 | Aprovar a ordem e o momento de integrar a pilha na `main` | As bases dos PRs determinam a ordem de revisão | Revisar [o plano de integração](PR_INTEGRATION_PLAN.md) e tratar o backup #47 separadamente |
 | D2 | Onde fica o servidor que o celular e o desktop alcançam | Sem ele, o celular só controla o computador na mesma rede | Começar com uma rede privada entre os seus aparelhos e decidir a nuvem depois, conferindo o custo antes |
 | D3 | Guardar ou não o histórico dos chats de IA por padrão | Privacidade contra conveniência | Desligado por padrão, como está no plano |
 | D4 | Pagar ou não a API do X | Ler a timeline pode exigir plano pago | Não pagar no 1.0 e deixar a aba desligada |

@@ -33,6 +33,16 @@ export async function exerciseGateway(db: Database) {
   await offer('codex');
   const [first,second] = await Promise.all([create(a),create(b)]);
   assert(first && second);
+  const chats = await db.query<{id:string; job:string; keep_history:boolean; retention_days:number|null}>(`
+    SELECT c.id, j.id AS job, c.keep_history, c.retention_days FROM agent_chat c
+    LEFT JOIN agent_job j ON j.chat_id=c.id AND j.connection_id=c.connection_id
+    WHERE c.owner_id=$1`, [owner]);
+  assert.equal(chats.rows.length, 2);
+  assert.equal(new Set(chats.rows.map(c => c.id)).size, 2);
+  assert.deepEqual(chats.rows.map(c => c.job).sort(), [first, second].sort());
+  assert(chats.rows.every(c => c.keep_history === false && c.retention_days === null));
+  await assert.rejects(db.query('UPDATE agent_job SET chat_id=$1 WHERE id=$2',
+    [chats.rows[0].id, chats.rows[1].job]), {code:'23503'});
   assert.equal(await create(a),undefined);
   assert.equal(await jobs.next(device,'small'),undefined);
   for (const id of [a,b]) assert.equal((await jobs.next(device,'small',id))?.prompt,id);
@@ -51,6 +61,7 @@ export async function exerciseGateway(db: Database) {
   const send = (seq:number) => jobs.apply(first,device,'text',seq,'synthetic',a);
   assert.equal(await send(2),false);
   assert.equal(await send(1),true);
+  assert.deepEqual((await db.query('SELECT id FROM agent_chat_message')).rows, []);
   assert.equal(await send(1),false);
   assert.deepEqual(await manageConnection(db,owner,space,a,'revoke',sessionHash),[first]);
   assert.equal(await send(2),false);
