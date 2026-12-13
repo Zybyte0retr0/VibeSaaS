@@ -20,7 +20,17 @@ export function createRegistry(entries = [{ id: 'ollama', create: createOllamaAd
       if (!factory) throw new Error("Provedor não registrado.");
       const adapter = id === "ollama" ? ollamaGateway(factory()) : factory();
       const announcement = await describe(adapter, id, model);
-      return { announcement, execution: announcement.capabilities.includes("chat.text") ? adapter : undefined };
+      return { announcement, execution: announcement.capabilities.includes("chat.text") ? adapter : undefined,
+        async reportLimit(request, connection) {
+          if (!connection || !announcement.capabilities.includes('limit.read')) return false;
+          const sample = await adapter.readLimit(model);
+          if (!sample || !['limited','available'].includes(sample.state) ||
+              ![sample.cycle,sample.observedAt,sample.sequence].every(Number.isSafeInteger)) return false;
+          const {state,cycle,observedAt,sequence,resetAt} = sample;
+          return (await request('limit',{connection,state,cycle,observedAt,sequence,
+            ...(Number.isSafeInteger(resetAt) ? {resetAt} : {})})).status === 204;
+        }
+      };
     },
     async connect(id, model) {
       const factory = providers.get(id);

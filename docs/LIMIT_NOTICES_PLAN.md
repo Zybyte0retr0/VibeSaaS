@@ -1,10 +1,10 @@
 # A4 · Avisos de limite e notificações
 
-[Etapa 5, seções 4.2 e 4.3](MASTER_PLAN.md). **Avisos das IAs** é uma sala privada por conta, somente leitura, compartilhada pelas IAs do dono. Fica fixa acima dos [chats individuais](AGENT_CHATS_PLAN.md). Hoje os avisos são voláteis. As rotas e estruturas abaixo são propostas para depois da A3.
+[Etapa 5, seções 4.2 e 4.3](MASTER_PLAN.md). **Avisos das IAs** é uma sala privada por conta, somente leitura, compartilhada pelas IAs do dono. Fica fixa acima dos [chats individuais](AGENT_CHATS_PLAN.md). Medidores e avisos são persistentes. As rotas e estruturas abaixo são propostas para depois da A3.
 
 ## 1. Dados e origem dos avisos
 
-**Migração aditiva 1015** implementada para PGlite e PostgreSQL. O primeiro commit prepara somente o esquema. O fluxo de avisos continua em memória até a etapa 2. Não alterar a 1014 nem reconstruir eventos passados a partir de conversas. Começar com estado desconhecido.
+**Migração aditiva 1015** implementada para PGlite e PostgreSQL. O primeiro commit prepara somente o esquema. Desde a etapa 2, o Bridge v3 envia apenas conexão, ciclo, sequência, estado e horários. A lista de fontes confiáveis começa vazia e os testes injetam uma fonte sintética. Nenhuma cota real foi validada. Não alterar a 1014 nem reconstruir eventos passados a partir de conversas. Começar com estado desconhecido.
 
 | Estrutura | Campos e garantias |
 | --- | --- |
@@ -47,7 +47,7 @@ Cada commit deve funcionar sem o seguinte. Preservar o caminho atual até o subs
 | Commit | Arquivos e escopo | Teste e critério de pronto |
 | --- | --- | --- |
 | 1 · Esquema concluído | `apps/web/src/limit-notices-migration.ts` registrada em `migration-plan.ts`. Reproduzir nos dois bancos com `node --experimental-transform-types --test --test-name-pattern=1015 tests/checkpoint-migrations.test.ts` e `bash scripts/test-postgres-pool.sh`. | Em `tests/checkpoint-migrations.test.ts`, migrar da 1014, reabrir e conferir chats, tentativas e preferências preservados. Recusar associação entre donos distintos. |
-| 2 · Confirmações | Em `agent-notices.ts`, substituir o medidor volátil e validar a origem no ingresso do Bridge. | Em `tests/agent-notices.test.ts`, repetir sinais em duas conexões ao banco, atrasar e reiniciar. Exigir um confirmado por retorno e zero para desconhecido, sinal sem autorização ou ciclo velho. |
+| 2 · Confirmações concluídas | Em `agent-notices.ts`, substituir o medidor volátil e validar a origem no ingresso do Bridge. | Em `tests/agent-notices.test.ts`, repetir sinais em duas conexões ao banco, atrasar e reiniciar. Exigir um confirmado por retorno e zero para desconhecido, sinal sem autorização ou ciclo velho. |
 | 3 · Sala | Em `server.ts`, `views.ts`, `apps/web/public/limits.js` e `style.css`, ligar lista, contador e leitura. | Em `tests/workspace.test.ts` e navegador a 390 px, conferir paginação, duas abas, leitura concorrente e outra conta no mesmo workspace. Nenhuma mensagem da A3 ou caixa de envio na sala. |
 | 4 · Lembretes | Em `agent-notices.ts`, `server.ts` e `limits.js`, agendar, cancelar e recuperar lembretes. | Com relógio controlado, disputar vencimento e confirmação. No máximo um estimado por ciclo, sempre rotulado, sem suprimir o confirmado. |
 | 5 · Preferências e navegador | Em `notifications.ts`, `server.ts`, `views.ts` e `limits.js`, salvar preferências e adaptar a permissão existente. | Em `tests/notifications.test.ts` e navegador, negar, conceder, desativar e trocar de conta. Nenhum pedido automático ou alerta com texto privado. |

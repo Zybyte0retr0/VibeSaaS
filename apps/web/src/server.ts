@@ -86,9 +86,9 @@ function isUniqueViolation(error: unknown) {
   return typeof error === 'object' && error !== null && 'code' in error && error.code === '23505';
 }
 
-export function createTalkByteServer(db: Database, publicOrigin?: string, desktopKey?: string, verifiedRelays:ReadonlySet<string>=new Set()) {
+export function createTalkByteServer(db: Database, publicOrigin?: string, desktopKey?: string, verifiedRelays:ReadonlySet<string>=new Set(), verifiedMeters:ReadonlySet<string>=new Set()) {
   const agents = new AgentSessions(db);
-  const notices = new AgentNotices();
+  const notices = new AgentNotices(db,verifiedMeters);
   const bindStream = workspaceEvents(db, id=>agents.forgetLink(id));
   const streams = new Map<string, number>();
   const attempts = new Map<string, { count: number; until: number }>();
@@ -159,7 +159,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         const device = credential && await getBridgeIdentity(db, credential);
         if (!device) throw new HttpError(401, 'Dispositivo indisponível.');
         if (path.endsWith('/limit')) {
-          if (!notices.report(device.id, fields)) throw new HttpError(400, 'Observação de limite recusada.');
+          if (!await notices.report(device.id, fields)) throw new HttpError(400, 'Observação de limite recusada.');
           res.writeHead(204).end();
           return;
         }
@@ -624,12 +624,11 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         }
         if (path === '/agent/limits' || path === '/agent/read' || (method === 'GET' && path === '/agent')) {
           const paired = (await listDevices(db, workspaceId, accountId)).filter(device => !device.revoked_at);
-          const visible = new Set(paired.map(device => device.id));
           if (method === 'POST' && path === '/agent/read') {
-            if (!notices.read(visible, (await form(req)).get('id') ?? '')) throw new HttpError(404, 'Aviso indisponível.');
+            if (!await notices.read(accountId, (await form(req)).get('id') ?? '')) throw new HttpError(404, 'Aviso indisponível.');
             return redirect(res, location + '&room=limits');
           }
-          const alerts = notices.list(visible);
+          const alerts = await notices.list(accountId);
           if (method === 'GET' && path === '/agent/limits') {
             res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(alerts.map(({ id, unread }) => ({ id, unread }))));
             return;
@@ -762,7 +761,6 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           if (!revokedJobs) {
             throw new HttpError(404, 'Dispositivo indisponível.');
           }
-          notices.forget(id);
           agents.forgetDevice(id, revokedJobs);
           return redirect(res, `/devices?workspace=${workspaceId}`);
         }

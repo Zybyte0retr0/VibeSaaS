@@ -12,8 +12,8 @@ import { test } from 'node:test';
 import { openDatabase } from '../apps/web/src/database.ts';
 import { createTalkByteServer } from '../apps/web/src/server.ts';
 
-async function start(db: Awaited<ReturnType<typeof openDatabase>>) {
-  const server = createTalkByteServer(db);
+async function start(db: Awaited<ReturnType<typeof openDatabase>>, meters?:ReadonlySet<string>) {
+  const server = createTalkByteServer(db,undefined,undefined,undefined,meters);
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const address = server.address();
@@ -693,7 +693,7 @@ test('geração remota transmite, cancela e revoga com o adaptador em transporte
   const { executeRemoteAgent } = await import(module('remote-agent.mjs'));
   const { createOllamaAdapter } = await import(module('ollama.mjs'));
   const db = await openDatabase();
-  const app = await start(db);
+  const app = await start(db,new Set(['codex@fixture']));
   try {
     const owner = session(await app.post('/register', account));
     const other = session(await app.post('/register', { ...account, email: 'independent@example.test' }));
@@ -719,11 +719,15 @@ test('geração remota transmite, cancela e revoga com o adaptador em transporte
         assert.match(privateRoom, /fixture-local/);
         assert.match(privateRoom, /name="prompt"/);
         const notices = '/agent/limits' + scope;
-        const sample = { provider: 'fixture', model, cycle: '1', state: 'limited', observedAt: String(Date.now() - 500) };
+        const {connection} = await (await request('announce',{adapter:'codex',model,auth:'ok',contractVersion:'3',
+          version:'fixture',instance:'fixture',capabilities:'detect,auth.status,chat.text,limit.read'})).json();
+        assert.equal((await app.post('/integrations'+scope,{id:connection,action:'connect'},owner)).status,303);
+        const sample = { connection, sequence:'1', cycle: '1', state: 'limited', observedAt: String(Date.now() - 500) };
+        assert.equal((await request('limit',{...sample,provider:'spoofed'})).status,400);
         assert.equal((await app.api('/api/bridge/v1/agent/limit', sample)).status, 401);
         assert.equal((await request('limit', sample)).status, 204);
         assert.deepEqual(await (await app.get(notices, owner)).json(), []);
-        const ready = { ...sample, state: 'available', observedAt: String(Date.now()) };
+        const ready = { ...sample, sequence:'2', state: 'available', observedAt: String(Date.now()) };
         assert.equal((await request('limit', ready)).status, 204);
         assert.equal((await request('limit', ready)).status, 400);
         const inbox = await (await app.get(notices, owner)).json();
