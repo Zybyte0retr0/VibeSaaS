@@ -1,5 +1,11 @@
 # Alterações
 
+## Ainda sem versão · Avisos das IAs e chats individuais
+
+- **Avisos das IAs** · [PR #54](https://github.com/Zybyte0retr0/VibeSaaS/pull/54), passos 1 a 3 de 8. A sala privada mantém avisos e leituras após reiniciar. A lista é paginada e marcar um aviso em duas abas não apaga o contador de outro que acaba de chegar. Só uma transição confirmada por fonte autorizada pode gerar o aviso de retorno. A migração 1015 preserva os chats existentes.
+- **Chat por IA** · [PR #53](https://github.com/Zybyte0retr0/VibeSaaS/pull/53), concluído. Cada conexão tem sua conversa. A retomada da resposta usa a tentativa correta e ignora duplicatas. Aprovações, parada e histórico pertencem ao chat. O histórico começa desligado e pode ser ativado sem retroatividade por 7, 30 ou 90 dias.
+- **Validação** · Testes sintéticos em PGlite, PostgreSQL descartável e Chromium, incluindo duas abas a 390 px. Ainda faltam os lembretes estimados, as preferências e a entrega por aparelho. Nenhuma fonte real de cota foi habilitada.
+
 ## Ainda sem versão · Identidade
 
 O [PR #48](https://github.com/Zybyte0retr0/VibeSaaS/pull/48) acrescenta a reserva de nomes semelhantes e preserva as contas antigas. Cadastro e perfil explicam o apelido, o usuário e o código copiável. A busca respeita a visibilidade escolhida pela pessoa. Novos testes cobrem concorrência, colisões, privacidade e migração nos dois bancos.
