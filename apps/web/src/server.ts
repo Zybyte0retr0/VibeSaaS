@@ -515,7 +515,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         const render = async (code?:{code:string;expires:number}) => html(res,mobilePage(location, origin,
           await linkedDevices(db,principal),code,
           viewer.mobile ? await listConnections(db,accountId,workspaceId) : [],
-          viewer.mobile && uuid.test(url.searchParams.get('session') ?? '') ? url.searchParams.get('session') : null));
+          viewer.mobile ? await agents.forOwner(url.searchParams.get('session') ?? '',accountId,workspaceId,principal.hash,url.searchParams.get('chat')) : undefined));
         if (method==='GET' && path==='/mobile') return await render();
         if (method==='POST') {
           const f = await form(req);
@@ -610,7 +610,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           });
           const job = await readJob(url.searchParams.get('session') ?? '');
           const selected = job ? job.device + '|' + job.model + (job.connection ? '|' + job.connection : '') : url.searchParams.get('room');
-          return html(res, agentPage(location, devices, await agents.history(accountId, workspaceId), alerts, selected, job?.id));
+          return html(res, agentPage(location, devices, await agents.history(accountId, workspaceId), alerts, selected, job));
         }
         if (method === 'POST' && path === '/agent/start') {
           const fields = await form(req);

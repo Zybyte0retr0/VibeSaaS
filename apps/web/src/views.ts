@@ -479,7 +479,7 @@ const agentStateLabels: Record<string, string> = {
 
 export function agentPage(location: string, devices: { id: string; connection:string|null; name: string; model: string }[],
   history: { id: string; device_id: string; connection_id:string|null; adapter:string; model: string; state: string; created_at: Date }[],
-  alerts: import('./agent-notices.ts').Notice[], selected: string | null, session?: string) {
+  alerts: import('./agent-notices.ts').Notice[], selected: string | null, session?: {id:string;chat:string|null}) {
   const scope = location.slice('/agent'.length);
   const rooms = new Map<string, string>();
   for (const job of history) rooms.set(job.device_id + '|' + job.model + (job.connection_id ? '|' + job.connection_id : ''), job.adapter + ' · ' + job.model + ' · ' + job.device_id.slice(0, 8));
@@ -510,10 +510,10 @@ export function agentPage(location: string, devices: { id: string; connection:st
       <input type="hidden" name="selection" value="${escapeHtml(active!)}">
       <label>Nova mensagem<textarea name="prompt" maxlength="4096" rows="4" required></textarea></label>
       <button>Solicitar aprovação</button></form>` : '<p>IA offline. Confira o Bridge e as integrações.</p>'}
-    ${session ? `<section data-agent-events="/agent/events${scope}&amp;session=${session}">
+    ${session ? `<section data-agent-events="/agent/events${scope}&amp;session=${session.id}&amp;resume=1${session.chat ? '&amp;chat='+session.chat : ''}">
       <h3>Resposta</h3><p role="status"></p><pre class="agent-output"></pre>
       <form action="/agent/cancel${scope}" method="post">
-        <input type="hidden" name="id" value="${session}"><button>Cancelar</button>
+        <input type="hidden" name="id" value="${session.id}">${session.chat ? `<input type="hidden" name="chat" value="${session.chat}">` : ''}<button>Cancelar</button>
       </form></section><script src="/agent.js" defer></script>` : ''}
     <h3>Sessões recentes</h3><p>Solicitações independentes. O texto é temporário.</p>
     <ul>${recent.map(job => `<li><a href="${location}&amp;session=${job.id}">${dateFormatter.format(job.created_at)}</a>
@@ -610,7 +610,7 @@ export function integrationsPage(workspace:string, devices:Device[], connections
 
 export function mobilePage(location:string, origin:string,
   links:Awaited<ReturnType<typeof import('./device-link.ts').linkedDevices>>, issued?:{code:string;expires:number},
-  connections:import('./agent-connections.ts').Connection[]=[], session:string|null=null) {
+  connections:import('./agent-connections.ts').Connection[]=[], session?:{id:string;chat:string|null}) {
   const scope = location.slice('/mobile'.length);
   const qr = qrcode(0,'M');
   if (issued) {
@@ -632,10 +632,10 @@ export function mobilePage(location:string, origin:string,
     <section data-approvals="${scope}" aria-label="Permissões da IA"></section>
     <p role="status" data-decision></p>
     <p><a href="${location}">Atualizar vínculos</a></p>
-    ${session ? `<section data-agent-events="/agent/events${scope}&amp;session=${session}" class="ai-chat">
+    ${session ? `<section data-agent-events="/agent/events${scope}&amp;session=${session.id}&amp;resume=1${session.chat ? '&amp;chat='+session.chat : ''}" class="ai-chat">
       <h2>Resposta</h2><p role="status"></p><pre class="agent-output"></pre>
       <form action="/mobile/cancel${scope}" method="post">
-        <input type="hidden" name="id" value="${session}"><button>Cancelar</button>
+        <input type="hidden" name="id" value="${session.id}">${session.chat ? `<input type="hidden" name="chat" value="${session.chat}">` : ''}<button>Cancelar</button>
       </form></section><script src="/agent.js" defer></script>` : ''}
     ${links.map(l => `<article class="ai-chat">
       <h2>${escapeHtml(l.name)} · ${escapeHtml(l.label)}</h2>

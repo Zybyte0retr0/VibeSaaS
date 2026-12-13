@@ -53,12 +53,13 @@ Manter texto somente em memória, com prazo e limites de bytes por tentativa e n
 ## 5. Ordem de entrega
 
 - [x] 2a · Autorização por tentativa e chat.
-- [x] 2b · Implementada e testada.
+- [x] 2b · Retomada no servidor.
+- [x] 2c · Retomada no cliente.
 
 Cada subparte é um commit funcional, com os testes correspondentes. Seguir 2a → 2b → 2c → 3a → 3b → 4a → 4b → 4c. Usar somente adaptadores sintéticos e dados fictícios. Rodar lint, tipos, build, Semgrep e Gitleaks. Registrar os resultados antes de avançar.
 
 - [x] **1. Dados** (`fdb4a48`). A migração 1014 criou um chat por conexão v3 existente. Novos anúncios criam ou reutilizam o chat do dono. Novas tentativas v3 recebem o ID do chat na transação autorizada. Tentativas antigas e v2 continuam sem vínculo obrigatório. A tela permanece igual e o histórico está desligado. A tabela de mensagens existe, sem gravação de texto pelo aplicativo.
-- [ ] **2. Próximo passo — streaming.** Isolar o SSE por chat e tentativa, retomar pelo último evento aplicado e testar duplicatas, lacunas e revogação durante a transmissão. Manter o texto em memória.
+- [x] **2. Streaming.** Isolar o SSE por chat e tentativa, retomar pelo último evento aplicado e testar duplicatas, lacunas e revogação durante a transmissão. Manter o texto em memória.
 - [ ] **3. Interface.** Lateral e conversa no desktop e no celular, com aprovações e parada.
 - [ ] **4. Histórico opcional.** Consentimento por chat, gravação, exclusão e retenção de 7, 30 ou 90 dias.
 
