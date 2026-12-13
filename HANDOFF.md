@@ -1,6 +1,6 @@
 # Handoff do TalkByte
 
-**Retomada atual · PR #53.** Comece pelo [Próximo Passo Exato](#5-próximo-passo-exato). A tabela antiga de próximas partes é histórica. A ordem atual está no [plano mestre](docs/MASTER_PLAN.md).
+**Retomada atual · PR #54.** Comece pelo [Próximo Passo Exato](#5-próximo-passo-exato). A tabela antiga de próximas partes é histórica. A ordem atual está no [plano mestre](docs/MASTER_PLAN.md).
 
 ## 1. Resumo do App
 
@@ -119,15 +119,15 @@ A [Preview 6](https://github.com/Zybyte0retr0/VibeSaaS/pull/46#issuecomment-7661
 
 ## 5. Próximo Passo Exato
 
-**Continuar a A3 pela parte 2 no [PR #53](https://github.com/Zybyte0retr0/VibeSaaS/pull/53), branch `product/agent-chats-a3`.** Confira `git status -sb`, `git log -1 --oneline` e `gh pr view 53 --json baseRefName,headRefName,headRefOid,isDraft`. A parte 1 está em `fdb4a48`. A migração 1014 já cria um chat por conexão v3 e as novas tentativas recebem o vínculo. O histórico permanece desligado. **1015 é a próxima versão livre** nesta pilha. Reconfira antes de reservar uma migração. A retomada do SSE usa o esquema existente.
+**Retomar a A4 pelo commit 4/8, lembretes estimados**, em `product/limit-notices-a4`, [PR #54](https://github.com/Zybyte0retr0/VibeSaaS/pull/54) sobre o #53. Confira `git status -sb`, `git log -5 --oneline`, `gh pr view 54 --json baseRefName,headRefName,headRefOid,isDraft` e `gh pr checks 54`.
 
-Siga o [plano A3](docs/AGENT_CHATS_PLAN.md) em três entregas independentes, com testes sintéticos, Semgrep, Gitleaks, commit e push por parte.
+A [A3](docs/AGENT_CHATS_PLAN.md) terminou em `5ec8bbe` com SSE por tentativa, aprovação vinculada ao chat e histórico opcional desligado por padrão. A [A4](docs/LIMIT_NOTICES_PLAN.md) chegou a **3/8**. A migração 1015 (`91533f5`) já inclui os campos para lembretes. `a2a8bad` persiste confirmações por ciclo e `9d0a438` entrega a sala privada paginada. Fontes reais continuam desabilitadas até validação. A próxima migração livre nesta pilha é 1016, a reconferir antes de reservar.
 
-2. **SSE.** Isolar cada tentativa por dono, conexão e chat. Revalidar o acesso na reconexão e por lote. Testar duas IAs simultâneas, a mesma IA em dois computadores, lacunas, duplicatas e revogação. Retomar do último evento aplicado sem repetir a geração nem gravar texto.
-3. **Interface.** Lateral e conversa no desktop e celular, com estado, aprovações e parada. Testar troca de chat durante a resposta.
-4. **Histórico opcional.** Consentimento por chat, sem retroatividade. Testar exclusão, gravações tardias e vencimento em 7, 30 e 90 dias, independentemente da limpeza da auditoria.
+1. Comece em `tests/agent-notices.test.ts` com relógio controlado. Dispute vencimento e confirmação em duas conexões. Teste também reinício, troca de ciclo, revogação, cancelamento e tentativa de outra conta.
+2. Em `agent-notices.ts` e `server.ts`, implemente `PUT /api/limit-reminders` com sessão, origem e dono verificados. Use somente o horário fornecido pela ferramenta. Revalide o ciclo sob trava antes de inserir um único aviso **Estimado**. Preserve o estado do medidor e o aviso **Confirmado** posterior. Ligue o controle à sala em `views.ts` e `limits.js`.
+3. Rode lint, tipos, build, suíte padrão, Chromium (`python3 -B tests/browser/limit_notices.py`), PostgreSQL descartável e scanners. Execute as suítes de avisos e de vínculo em bancos vazios separados. Use só fontes sintéticas. Salve o passo antes das partes 5–8 (preferências, desktop, inscrição e entrega Web Push).
 
-### Pilha de rascunhos #46 a #53
+### Pilha de rascunhos #46 a #54
 
 | PR | Branch | Base | Entrega |
 | --- | --- | --- | --- |
@@ -138,7 +138,8 @@ Siga o [plano A3](docs/AGENT_CHATS_PLAN.md) em três entregas independentes, com
 | #50 | `docs/master-plan` | #49 | Plano mestre |
 | #51 | `product/ai-gateway-a1` | #50 | A1 · Gateway e adaptadores |
 | #52 | `product/device-link-a2` | #51 | A2 · Vínculo local e controle remoto |
-| #53 | `product/agent-chats-a3` | #52 | A3 · Dados, parte 1 de 4 |
+| #53 | `product/agent-chats-a3` | #52 | A3 · Chat por IA concluído |
+| #54 | `product/limit-notices-a4` | #53 | A4 · Esquema, confirmações e sala privada (3/8) |
 
 Reservar ao dono as decisões D1 (integração) e D2 (servidor), as sondas reais de Claude Code e Codex e o teste com celular físico. O ensaio móvel da A2 usou Chromium emulado a 390 px.
 
