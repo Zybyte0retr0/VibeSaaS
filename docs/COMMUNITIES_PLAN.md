@@ -41,3 +41,18 @@ Proposta para `apps/web/src/communities.ts`. A visibilidade controla a entrada. 
 **Bloquear.** A ação é pessoal, unilateral, reversível e idempotente. Ocultar a pessoa de quem a bloqueou em listas, histórico, buscas, citações e novos eventos de todas as comunidades. Limpar itens já exibidos e invalidar as assinaturas da conta nas outras abas. Filtrar no servidor antes de paginar. O bloqueio não expulsa ninguém nem muda o que terceiros veem.
 
 **Antispam.** Propor um limite configurável de mensagens por conta em 60 segundos, somando salas e comunidades. Serializar a contagem e a escrita pela conta após validar a sessão e antes de travar associações. Usar o relógio do banco, contar também mensagens removidas e retornar HTTP 429 com tempo de espera. Limitar denúncias e pedidos de entrada separadamente. Na primeira hora desde o cadastro, recusar links mesmo sem esquema, com caixa mista ou caracteres invisíveis. Testar a mesma normalização usada na renderização. Nunca buscar prévias, resolver endereços ou carregar imagens externas automaticamente.
+
+## 4. Rotas e telas
+
+Em `apps/web/src/server.ts`, autenticar a sessão, conferir a origem nas escritas e delegar a autorização a `communities.ts`. O servidor deve resolver o vínculo entre comunidade, sala e alvo. Tratar IDs alheios como indisponíveis. As rotas abaixo são propostas.
+
+| Tela | Rotas e comportamento |
+| --- | --- |
+| Catálogo | `GET /communities` com busca paginada por tema, linguagem e idioma. Mostrar descrição, visibilidade e ação adequada ao estado da pessoa. Prever lista vazia e pedido pendente. |
+| Criação | `POST /communities`. O dono do servidor cria **Dev com SI** com tema **SI e AGI**, linguagem **geral**, idioma **português** e visibilidade escolhida na tela. Explicar que SI significa superinteligência. Abrir `#geral` após salvar. |
+| Comunidade | `GET /communities/:id` e ações de entrada, cancelamento de pedido e saída por POST. Para membros, listar salas e mostrar a ação de criar sala apenas ao dono. |
+| Conversa | Sob `/communities/:id/rooms/:room`, ler e enviar em `/messages` e acompanhar `/events` por SSE. Exibir prazo do silêncio, espera por taxa e perda de acesso. Oferecer denúncia na mensagem e denúncia ou bloqueio no perfil. |
+| Moderação | Sob `/communities/:id`, enviar denúncias em `/reports`, consultar a fila em `/moderation` e decidir em `/reports/:report/decision`. Separar pedidos, denúncias e sanções. Confirmar expulsão e remoção antes do envio. |
+| Bloqueados | Adicionar e remover em `/community-blocks/:account` por PUT e DELETE. Permitir desbloqueio pela lista privada mesmo quando o perfil está oculto. |
+
+Em `apps/web/src/views.ts` e `apps/web/public/style.css`, reutilizar as cores por função de cada tema. No desktop, manter salas ao lado da conversa. A 390 px, alternar lista e sala com retorno de foco e sem rolagem horizontal. Anunciar erros e mudanças de acesso ao leitor de tela. Cancelar o SSE anterior e limpar a conversa ao trocar de sala.
