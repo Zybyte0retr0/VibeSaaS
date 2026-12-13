@@ -55,6 +55,7 @@ Manter texto somente em memória, com prazo e limites de bytes por tentativa e n
 - [x] 2a · Autorização por tentativa e chat.
 - [x] 2b · Retomada no servidor.
 - [x] 2c · Retomada no cliente.
+- [x] 3a · Lateral, navegação isolada e descarte do texto ao sair.
 
 Cada subparte é um commit funcional, com os testes correspondentes. Seguir 2a → 2b → 2c → 3a → 3b → 4a → 4b → 4c. Usar somente adaptadores sintéticos e dados fictícios. Rodar lint, tipos, build, Semgrep e Gitleaks. Registrar os resultados antes de avançar.
 

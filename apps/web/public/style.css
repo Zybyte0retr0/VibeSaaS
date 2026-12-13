@@ -357,3 +357,11 @@ button:disabled { cursor: default; background: var(--raised); color: var(--muted
 .mobile button { min-height: 44px; }
 .mobile button:disabled { background: var(--raised); color: var(--muted); cursor: not-allowed; }
 .mobile [data-approvals] button + button { margin-inline-start: .6rem; color: var(--text); background: var(--raised); }
+
+.ai-grid nav a, .agent-list a, [data-sent] { overflow-wrap: anywhere; }
+.ai-grid nav small, .agent-list small { display: block; color: var(--muted); }
+.agent-list { display: grid; gap: .4rem; margin-block: .8rem; }
+.agent-list a { padding: .75rem; background: var(--panel); border-radius: .7rem; }
+.agent-list [aria-current], .ai-grid nav [aria-current] { box-shadow: inset 3px 0 var(--accent); }
+[data-sent] { white-space: pre-wrap; padding: .8rem; background: var(--raised); border-radius: .8rem; }
+[data-sent] strong { display: block; color: var(--link); }

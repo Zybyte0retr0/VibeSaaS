@@ -499,7 +499,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         return redirect(res, '/');
       }
 
-      if (viewer.mobile && path!=='/agent/events' && /^\/(agent|integrations|devices|remote)(\/|$)/.test(path)) {
+      if (viewer.mobile && path!=='/agent/events' && path!=='/agent/close' && /^\/(agent|integrations|devices|remote)(\/|$)/.test(path)) {
         throw new HttpError(403,'Use Meus computadores.');
       }
       if (path === '/mobile' || path.startsWith('/mobile/')) {
@@ -515,7 +515,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         const render = async (code?:{code:string;expires:number}) => html(res,mobilePage(location, origin,
           await linkedDevices(db,principal),code,
           viewer.mobile ? await listConnections(db,accountId,workspaceId) : [],
-          viewer.mobile ? await agents.forOwner(url.searchParams.get('session') ?? '',accountId,workspaceId,principal.hash,url.searchParams.get('chat')) : undefined));
+          viewer.mobile ? await agents.forOwner(url.searchParams.get('session') ?? '',accountId,workspaceId,principal.hash,url.searchParams.get('chat')) : undefined, url.searchParams.get('chat')));
         if (method==='GET' && path==='/mobile') return await render();
         if (method==='POST') {
           const f = await form(req);
@@ -587,6 +587,17 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         if (!permits(access.role, 'manage')) throw new HttpError(404, 'Página indisponível.');
         const readJob = (id:string) => agents.forOwner(id, accountId, workspaceId, hashToken(token), url.searchParams.get('chat'));
         const location = `/agent?workspace=${workspaceId}`;
+        if (method === 'POST' && path === '/agent/close') {
+          const fields = await form(req);
+          const id = fields.get('id') ?? '';
+          const chat = fields.get('chat');
+          if (!chat || !(await agents.forOwner(id,accountId,workspaceId,hashToken(token),chat))) {
+            throw new HttpError(404,'Conversa indisponível.');
+          }
+          agents.closeChat(id);
+          res.writeHead(204).end();
+          return;
+        }
         if (path === '/agent/limits' || path === '/agent/read' || (method === 'GET' && path === '/agent')) {
           const paired = (await listDevices(db, workspaceId, accountId)).filter(device => !device.revoked_at);
           const visible = new Set(paired.map(device => device.id));
@@ -603,8 +614,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           const connections = await listConnections(db, accountId, workspaceId);
           const devices = paired.flatMap(device => {
             const model = agents.model(device.id);
-            const targets = connections.filter(c => c.device_id === device.id && c.ready).map(c => ({
-              id: device.id, connection: c.id, name: device.name + ' · ' + c.adapter_id + ' · ' + c.instance_label, model:c.model
+            const targets = connections.filter(c => c.device_id === device.id && c.enabled && !c.revoked_at).map(c => ({
+              id: device.id, connection: c.id, chat:c.chat_id, state:c.busy ? 'Ocupado' : c.ready ? 'Online' : 'Offline', name: device.name + ' · ' + c.adapter_id + ' · ' + c.instance_label, model:c.model
             }));
             return model ? [...targets, { id:device.id, connection:null, name:device.name, model }] : targets;
           });

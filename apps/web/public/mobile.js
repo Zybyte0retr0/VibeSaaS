@@ -90,3 +90,8 @@ async function refresh() {
 }
 void refresh();
 }
+
+window.addEventListener('pagehide', () => {
+  for (const field of document.querySelectorAll('textarea[name="prompt"]')) field.value = '';
+  document.querySelector('[data-approvals]')?.replaceChildren();
+});

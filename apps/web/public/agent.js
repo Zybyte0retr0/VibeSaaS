@@ -27,6 +27,7 @@ function stop(message) {
   stream = null;
   panel.querySelector('form')?.remove();
   if (message) {
+    document.querySelector("[data-sent]")?.remove();
     result.replaceChildren();
     status.textContent = message;
   }
@@ -72,5 +73,29 @@ function connect() {
     source.addEventListener(type, () => { if (source === stream) stop(message); });
   }
 }
-window.addEventListener('pagehide', () => stop('Conversa fechada.'));
 connect();
+
+let closing = false;
+async function leave() {
+  stop('Conversa fechada.');
+  const chat = endpoint.searchParams.get('chat');
+  if (!chat || closing) return;
+  closing = true;
+  try {
+    const response = await fetch('/agent/close?workspace=' + endpoint.searchParams.get('workspace'), {
+      method:'POST', body:new URLSearchParams({ id:attempt, chat }), keepalive:true,
+      redirect:'error', signal:AbortSignal.timeout(2000)
+    });
+    closing = response.ok;
+  } catch { closing = false; } // The server also bounds the lifetime of volatile text.
+}
+document.addEventListener('click', async event => {
+  const link = event.target.closest('a[href]');
+  if (!link || event.defaultPrevented || event.button || event.ctrlKey || event.metaKey ||
+      event.shiftKey || event.altKey || link.target || link.origin !== location.origin ||
+      link.hash || !link.closest('main')) return;
+  event.preventDefault();
+  await leave();
+  location.assign(link.href);
+});
+window.addEventListener('pagehide', leave);

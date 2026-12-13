@@ -14,8 +14,8 @@ export function validLocalModel(model: string) {
 
 type State = 'pending' | 'running' | 'cancelling' | 'completed' | 'cancelled' | 'denied' | 'failed' | 'revoked' | 'expired' | 'interrupted';
 type AgentEvent = { sequence: number; state: State; kind: 'state' | 'text'; reason: string | null; text?: string };
-type Session = { id: string; chat:string|null; device: string; connection: string | null; model: string; state: State; events: AgentEvent[] };
-type Payload = { link:string|null; prompt: string; until: number; text: Map<number, string> };
+type Session = { id: string; chat:string|null; sent?:string; device: string; connection: string | null; model: string; state: State; events: AgentEvent[] };
+type Payload = { closed?:boolean; sent?:string; link:string|null; prompt: string; until: number; text: Map<number, string> };
 
 const transitions = {
   deny: ['pending', 'denied', 'local_denial'],
@@ -131,7 +131,7 @@ export class AgentSessions {
         `, [owner, workspace, device, model, connection, link, expectedChat]);
         if (!job) return;
         reserved = job.session_id;
-        this.payloads.set(reserved, { link, prompt, until: Date.now() + 390_000, text: new Map() });
+        this.payloads.set(reserved, { link, prompt, sent: connection ? prompt : undefined, until: Date.now() + 390_000, text: new Map() });
         return reserved;
       }).catch(denyConflict(undefined));
     } catch (error) {
@@ -183,7 +183,7 @@ export class AgentSessions {
     const state = rows[0].job_state;
     this.pruneMemory();
     const text = state === 'revoked' || state === 'interrupted' ? undefined : this.payloads.get(id)?.text;
-    return { id, chat:rows[0].chat_id, device: rows[0].device_id, connection: rows[0].connection_id, model: rows[0].model, state, events: rows.map(({ sequence, state, kind, reason }) => ({
+    return { id, chat:rows[0].chat_id, sent:text ? this.payloads.get(id)?.sent : undefined, device: rows[0].device_id, connection: rows[0].connection_id, model: rows[0].model, state, events: rows.map(({ sequence, state, kind, reason }) => ({
       sequence, state, kind, reason, ...(kind === 'text' && text?.has(sequence) ? { text: text.get(sequence) } : {})
     })) };
   }
@@ -291,7 +291,8 @@ export class AgentSessions {
         if (!job) return false;
         if (isText) {
           cachedSequence = job.sequence;
-          this.payloads.get(id)?.text.set(job.sequence, text);
+          const payload = this.payloads.get(id);
+          if (payload && !payload.closed) payload.text.set(job.sequence, text);
         }
         return true;
       });
@@ -327,6 +328,14 @@ export class AgentSessions {
     }).catch(denyConflict(undefined));
     if (result?.affectedRows) this.clearPrompt(id);
     return Boolean(result?.affectedRows);
+  }
+
+  closeChat(id:string) {
+    const payload = this.payloads.get(id);
+    if (!payload) return;
+    payload.closed = true;
+    payload.sent = undefined;
+    payload.text.clear();
   }
 
   forgetLink(link:string) {
