@@ -1,3 +1,4 @@
+import { purgeChatBatch } from './agent-chats.ts';
 import { askPermission, takePermission, pendingCards, decidePermission } from './agent-approvals.ts';
 import { retireLinks, issueLink, redeemLink, linkedDevices, revokeLink, pendingLink, confirmLink } from './device-link.ts';
 import { mobilePage } from './views.ts';
@@ -931,10 +932,18 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
     }
   });
   let sweeping = false;
+  let nextPurge = 0;
   const cleanup = setInterval(async () => {
     if (sweeping) return;
     sweeping = true;
-    try { await agents.sweep(); } catch { console.error('Falha ao expirar sessões de agente.'); }
+    try {
+      await agents.sweep();
+      if (Date.now() >= nextPurge) {
+        nextPurge = Date.now() + 60_000;
+        const count = await purgeChatBatch(db);
+        nextPurge = Date.now() + (count === 500 ? 1000 : 86_400_000);
+      }
+    } catch { console.error('Falha ao expirar sessões de agente.'); }
     finally { sweeping = false; }
   }, 1000).unref();
   server.once('close', () => clearInterval(cleanup));
