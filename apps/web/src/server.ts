@@ -2,7 +2,7 @@ import { isTheme, saveTheme } from './themes.ts';
 import { workspaceEvents, currentStream } from './workspace-events.ts';
 import { insertWorkspace, selectWorkspace } from './workspaces.ts';
 import { findProfile, editProfile, insertAccount, normalizeUsername, PublicCodeExhausted, validNickname, type Profile } from './identity.ts';
-import { profilePage, settingsPage } from './views.ts';
+import { profilePage, settingsPage, workspacesPage } from './views.ts';
 import { AgentNotices } from './agent-notices.ts';
 import { DatabaseUnavailable } from './database.ts';
 import { createFeedSource, exportFeedFavorites, importFeed, InvalidFeed, listFeed, parseAtom, parseRss, removeFeedSource, setFeedFavorite } from './feed.ts';
@@ -428,7 +428,9 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         return redirect(res, '/?workspace=' + target);
       }
       const access = viewer.active;
-      if (!access && method === 'GET' && path === '/' && !selectedWorkspace) return html(() => 'Selecione um workspace.');
+      if (method === 'GET' && (path === '/workspaces' || (!access && path === '/' && !selectedWorkspace))) {
+        return html(workspacesPage(viewer));
+      }
       if (!access || (selectedWorkspace !== null && selectedWorkspace !== access.workspace_id)) {
         throw new HttpError(404, 'Workspace indisponível.');
       }
@@ -476,7 +478,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           });
           const job = await agents.forOwner(url.searchParams.get('session') ?? '', accountId, workspaceId);
           const selected = job ? job.device + '|' + job.model : url.searchParams.get('room');
-          return html(agentPage(location, devices, await agents.history(accountId, workspaceId), alerts, selected, job?.id));
+          return html(agentPage(location, devices, await agents.history(accountId, workspaceId), alerts, selected, revision, job?.id));
         }
         if (method === 'POST' && path === '/agent/start') {
           const fields = await form(req);
@@ -527,7 +529,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         const location = `/remote?workspace=${workspaceId}`;
         if (method === 'GET' && path === '/remote') {
           return html(remotePage(access, await listDevices(db, workspaceId, accountId),
-            await listRemoteSessions(db, workspaceId, accountId), url.searchParams.get('session')));
+            await listRemoteSessions(db, workspaceId, accountId), url.searchParams.get('session'), revision));
         }
         if (method === 'POST' && path === '/remote/start') {
           const id = (await form(req)).get('id') ?? '';
@@ -618,14 +620,14 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           return redirect(res, accessLocation);
         }
         if (method === 'GET' && path === '/access') {
-          return html(accessPage(access, await listCollaboration(db, workspaceId, accountId)));
+          return html(accessPage(access, revision, await listCollaboration(db, workspaceId, accountId)));
         }
         if (method === 'POST' && path === '/access/invites') {
           const role = (await form(req)).get('role') as InviteRole;
           if (!roles.includes(role)) throw new HttpError(400, 'Papel inválido.');
           const code = await createInvite(db, workspaceId, accountId, token, role);
           if (!code) throw new HttpError(404, 'Workspace indisponível.');
-          return html(accessPage(access, await listCollaboration(db, workspaceId, accountId), code), 201);
+          return html(accessPage(access, revision, await listCollaboration(db, workspaceId, accountId), code), 201);
         }
         if (method === 'POST' && (path === '/access/revoke-invite' || path === '/access/revoke-member')) {
           const id = (await form(req)).get('id') ?? '';
@@ -657,7 +659,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             WHERE channel_id = $1 AND account_id = $2 ORDER BY message.id DESC LIMIT 100) AS recent
           JOIN account ON account.id = recent.author_id ORDER BY recent.id
         `, [active.id, accountId]);
-        html(workspacePage(signedInViewer, access!, channels, active, messages, error, hashToken('panels:' + token)), status);
+        html(workspacePage(signedInViewer, access!, channels, active, messages, error, revision), status);
       }
 
       if (path === '/threads' || path.startsWith('/threads/')) {
@@ -670,7 +672,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           if (before !== null && !validCursor(before)) throw new HttpError(400, 'Cursor inválido.');
           const thread = await readChannelThread(db, workspaceId, accountId, channel, parent, before);
           if (!thread) throw new HttpError(404, 'Thread indisponível.');
-          return html(threadPage(access, thread, before !== null));
+          return html(threadPage(access, thread, before !== null, revision));
         }
         if (method === 'POST' && path === '/threads/reply') {
           if (!permits(access.role, 'write')) throw new HttpError(403, 'Sem permissão para responder.');
@@ -705,7 +707,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             ? await readDirect(db, workspaceId, accountId, conversation, before) : undefined;
           if (conversation !== null && (!selectedWorkspace || !thread)) throw new HttpError(404, 'Conversa indisponível.');
           const { contacts, conversations } = await listDirect(db, workspaceId, accountId, filter);
-          return html(directPage(access, contacts, conversations, filter, hashToken('panels:' + token),
+          return html(directPage(access, contacts, conversations, filter, revision,
             thread && conversation ? { ...thread, id: conversation, archive: before !== null } : undefined));
         }
         if (method === 'POST' && path === '/direct/start') {

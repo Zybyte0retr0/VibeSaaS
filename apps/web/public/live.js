@@ -130,8 +130,16 @@ function listen() {
   history.addEventListener('scroll', markRead);
   document.addEventListener('visibilitychange', markRead);
   stream.addEventListener('open', () => { connected.hidden = false; status.textContent = ''; });
-  stream.addEventListener('error', () => { connected.hidden = true; status.textContent = 'Reconectando…'; });
-  stream.addEventListener('revoked', () => {
+  let stopped = false;
+  stream.addEventListener('error', () => {
+    if (stream.readyState === EventSource.CLOSED) return revoke();
+    connected.hidden = true;
+    status.textContent = 'Reconectando…';
+  });
+  stream.addEventListener('revoked', revoke);
+  function revoke() {
+    if (stopped) return;
+    stopped = true;
     stream.close();
     drafts.clear();
     read.clear();
@@ -140,8 +148,12 @@ function listen() {
     history.replaceChildren();
     document.querySelector('#composer')?.remove();
     status.textContent = 'O acesso a esta conversa terminou.';
-  });
+    const back = element('a', 'Escolher workspace');
+    back.href = '/workspaces';
+    status.append(' ', back);
+  }
   stream.addEventListener('message', event => {
+    if (stopped || !history.isConnected) return;
     const id = BigInt(event.lastEventId);
     if (id <= lastId) return;
     const message = JSON.parse(event.data);
@@ -181,6 +193,7 @@ function listen() {
     }
   });
   return () => {
+    stopped = true;
     document.removeEventListener('visibilitychange', markRead);
     stream.close();
     if (active && field?.isConnected) {
@@ -239,6 +252,20 @@ if (document.querySelector('.workspace')) {
     if (event.key === 'Escape') document.querySelector('aside.expanded .drawer-close')?.click();
   });
   let pending;
+  function resetScope() {
+    pending?.abort();
+    unmount();
+    drafts.clear();
+    read.clear();
+    document.querySelector('.conversation')?.replaceChildren();
+  }
+  document.addEventListener('submit', event => {
+    if (!event.defaultPrevented && event.target.matches('form[action="/workspaces/select"], form[action="/invites/accept"]')) {
+      // Keep the submitting form connected until the browser has sent the native POST.
+      resetScope();
+    }
+  });
+  window.addEventListener('pagehide', resetScope);
   async function navigate(url, push) {
     pending?.abort();
     const controller = pending = new AbortController();
@@ -252,7 +279,8 @@ if (document.querySelector('.workspace')) {
       const page = new DOMParser().parseFromString(await response.text(), 'text/html');
       const next = page.querySelector('.workspace');
       if (controller.signal.aborted) return;
-      if (!next?.dataset.scope || current.dataset.scope !== next.dataset.scope) {
+      if (!next?.dataset.scope || current.dataset.scope !== next.dataset.scope ||
+          page.documentElement.dataset.theme !== document.documentElement.dataset.theme) {
         location.replace(url);
         return;
       }
@@ -284,3 +312,8 @@ if (document.querySelector('.workspace')) {
     if (document.querySelector('.workspace').dataset.scope) void navigate(location.href, false);
   });
 }
+
+// Never restore a private panel or stale cursor from the back/forward cache.
+window.addEventListener('pageshow', event => {
+  if (event.persisted) location.reload();
+});

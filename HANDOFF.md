@@ -117,7 +117,7 @@ A [Preview 6](https://github.com/Zybyte0retr0/VibeSaaS/pull/46#issuecomment-7661
 
 ## 5. Próximo Passo Exato
 
-**PR #49 · product/workspaces-c** — Dados (`deaf531`) e acesso (`5fbc2cc`) enviados. Tema padrão em `f1b74c2` e [quatro temas por conta](docs/THEMES.md) na migração 1009. Verifique com `npm test` e `python3 -B tests/browser/themes.py`. Retomar a etapa 3 de [Workspaces](docs/WORKSPACES_PLAN.md) com seletor, gestão de membros e isolamento da interface. Sem instaladores ou publicação.
+**PR #49 · product/workspaces-c** — Dados (`deaf531`) e acesso (`5fbc2cc`) enviados. Tema padrão em `f1b74c2` e [quatro temas por conta](docs/THEMES.md) na migração 1009 (`d7dda3b`). Verifique com `npm test` e `python3 -B tests/browser/themes.py`. A etapa 3 de [Workspaces](docs/WORKSPACES_PLAN.md) inclui seletor, gestão de membros e isolamento da interface. Próximo passo é conferir `gh pr checks 49` e revisar o diff sobre #48. Para repetir, execute `python3 -B tests/browser/workspaces.py`, `python3 -B tests/browser/workspace_layout.py` e `bash scripts/test-postgres-pool.sh` em banco descartável. Sem instaladores ou publicação.
 
 ### Referência da Parte B
 

@@ -6,7 +6,7 @@ import type { BridgeRequest } from './bridge-requests.ts';
 import type { Device } from './bridge.ts';
 import type { DirectContact } from './direct.ts';
 import type { ChannelThread } from './threads.ts';
-import { permits, type Access, type Role, type Viewer } from './auth.ts';
+import { hashToken, permits, type Access, type Role, type Viewer } from './auth.ts';
 import type { Invite, Member } from './collaboration.ts';
 import type { Profile } from './identity.ts';
 
@@ -134,26 +134,31 @@ function channelGroups(channels: Channel[], active: Channel, channelQuery: strin
 }
 
 export function workspacePage(viewer: Viewer, access: Access, channels: Channel[], active: Channel, messages: Message[], error = '', scope = '') {
-  const selection = access.workspace_id === viewer.access[0].workspace_id ? '' : `workspace=${access.workspace_id}`;
-  const actionQuery = selection ? `?${selection}` : '';
-  const channelQuery = selection ? `&${selection}` : '';
+  const actionQuery = `?workspace=${access.workspace_id}&amp;v=${scope}`;
+  const channelQuery = `&amp;workspace=${access.workspace_id}`;
   const threadBase = `/threads?workspace=${access.workspace_id}&amp;channel=${active.id}`;
   return page(active.name, `<div class="workspace" data-scope="${scope}">
     <aside id="sidebar" aria-label="Navegação">
       <nav class="rail" tabindex="0" aria-label="Workspaces">
-        ${viewer.access.map(item => `<a href="/?workspace=${item.workspace_id}" title="${escapeHtml(item.workspace_name)}" aria-label="${escapeHtml(item.workspace_name)}" ${item.workspace_id === access.workspace_id ? 'aria-current="page"' : ''}>${escapeHtml(Array.from(item.workspace_name.replace(/^Workspace de /, '')).slice(0, 2).join('').toUpperCase())}</a>`).join('')}
+        ${viewer.access.map(item => `<form method="post" action="/workspaces/select">
+          <button name="workspace" value="${item.workspace_id}" title="${escapeHtml(item.workspace_name)} · ${roleLabels[item.role]}"
+            aria-label="Abrir ${escapeHtml(item.workspace_name)}" ${item.workspace_id === access.workspace_id ? 'aria-current="page"' : ''}>
+            ${escapeHtml(Array.from(item.workspace_name.replace(/^Workspace de /, '') || item.workspace_name).slice(0, 2).join('').toUpperCase())}
+          </button></form>`).join('')}
+        <a href="/workspaces" aria-label="Criar ou alternar workspace" title="Criar ou alternar workspace">+</a>
       </nav>
       <div class="side-title">${brand}${closeMenu}</div>
       <div class="options" tabindex="0" role="region" aria-label="Opções do workspace">
       ${jump}
-      <div class="workspace-label">${escapeHtml(access.workspace_name)}</div>
+      <div class="workspace-label">${escapeHtml(access.workspace_name)} · ${roleLabels[access.role]}</div>
       <nav aria-label="Atalhos">
         ${permits(access.role, 'write') ? `<a data-switch href="/direct?workspace=${access.workspace_id}">${icon('chat')}Mensagens diretas</a>` : ''}
+        <a href="/workspaces">${icon('people')}Workspaces</a>
         <a href="/settings">${icon('screen')}Configurações</a>
         <a href="/feed">${icon('feed')}Feed</a>
         ${permits(access.role, 'manage') ? `<a href="/devices?workspace=${access.workspace_id}">${icon('screen')}Dispositivos</a>
-        <a href="/remote?workspace=${access.workspace_id}">${icon('terminal')}Remote Control</a>
-        <a href="/access?workspace=${access.workspace_id}">${icon('people')}Gerenciar acesso</a>` : ''}
+        <a href="/remote?workspace=${access.workspace_id}">${icon('terminal')}Remote Control</a>` : ''}
+        ${permits(access.role, 'members') ? `<a href="/access?workspace=${access.workspace_id}">${icon('people')}Gerenciar acesso</a>` : ''}
       </nav>
       <details><summary>Aceitar convite</summary>
         <form method="post" action="/invites/accept">
@@ -179,7 +184,7 @@ export function workspacePage(viewer: Viewer, access: Access, channels: Channel[
       ${error ? `<p class="error" role="alert">${escapeHtml(error)}</p>` : ''}
       <div class="live-status" role="status"></div>
       <section tabindex="0" class="history" aria-label="Últimas mensagens" aria-live="polite"
-        data-events="/events?channel=${active.id}${channelQuery}&amp;after=${messages.at(-1)?.id ?? '0'}"
+        data-events="/events?channel=${active.id}${channelQuery}&amp;v=${scope}&amp;after=${messages.at(-1)?.id ?? '0'}"
         data-thread-base="${threadBase}">
         ${messages.length ? messages.map(message => messageArticle(message, `${threadBase}&amp;message=${message.id}`)).join('') : '<div class="empty"><span aria-hidden="true">#</span><h2>Comece a conversa</h2><p>Envie a primeira mensagem neste canal.</p></div>'}
       </section>
@@ -204,9 +209,9 @@ function messageArticle(message: Message, threadLink?: string) {
   </article>`;
 }
 
-export function threadPage(access: Access, thread: ChannelThread, archive: boolean) {
+export function threadPage(access: Access, thread: ChannelThread, archive: boolean, revision: string) {
   const scope = `?workspace=${access.workspace_id}&amp;channel=${thread.channel.id}&amp;message=${thread.parent.id}`;
-  const live = archive ? '' : `aria-live="polite" data-events="/threads/events${scope}&amp;after=${thread.replies.at(-1)?.id ?? '0'}"`;
+  const live = archive ? '' : `aria-live="polite" data-events="/threads/events${scope}&amp;v=${revision}&amp;after=${thread.replies.at(-1)?.id ?? '0'}"`;
   return page(`Thread em #${thread.channel.name}`, `<div class="workspace">
     <aside id="sidebar" aria-label="Navegação">
       <div class="side-title">${brand}${closeMenu}</div>
@@ -226,7 +231,7 @@ export function threadPage(access: Access, thread: ChannelThread, archive: boole
         ${thread.replies.length ? thread.replies.map(message => messageArticle(message)).join('') :
           '<p class="empty">Nenhuma resposta nesta página.</p>'}
       </section>
-      ${archive ? '' : `${permits(access.role, 'write') ? `<form class="composer" id="composer" method="post" action="/threads/reply${scope}">
+      ${archive ? '' : `${permits(access.role, 'write') ? `<form class="composer" id="composer" method="post" action="/threads/reply${scope}&amp;v=${revision}">
         <label>Resposta<textarea name="body" required maxlength="2000" rows="1" placeholder="Escreva uma mensagem"></textarea></label>
         <button>Responder</button>
       </form>` : '<p class="read-only">Seu papel permite ler respostas.</p>'}
@@ -258,7 +263,7 @@ export function directPage(
         <label>Buscar membro<input name="q" maxlength="80" value="${escapeHtml(filter)}"></label>
         <button>Buscar</button>
       </form>
-      ${contacts.length ? `<form action="/direct/start${query}" method="post">
+      ${contacts.length ? `<form action="/direct/start${query}&amp;v=${scope}" method="post">
         <label>Membro<select name="peer" required>${contacts.map(contact =>
           `<option value="${contact.id}">${escapeHtml(contact.name)}</option>`).join('')}</select></label>
         <button>Abrir conversa</button>
@@ -271,12 +276,12 @@ export function directPage(
       ${thread ? `
         ${thread.archive ? `<p><a href="${selected}">Voltar às mensagens recentes</a></p>` : '<div class="live-status" role="status"></div>'}
         <section tabindex="0" class="history" aria-label="Histórico de mensagens" ${thread.archive ? '' :
-          `aria-live="polite" data-events="/direct/events${query}&amp;conversation=${thread.id}&amp;after=${thread.messages.at(-1)?.id ?? '0'}"`}>
+          `aria-live="polite" data-events="/direct/events${query}&amp;v=${scope}&amp;conversation=${thread.id}&amp;after=${thread.messages.at(-1)?.id ?? '0'}"`}>
           ${thread.older ? `<a href="${selected}&amp;before=${thread.older}">Mensagens anteriores</a>` : ''}
           ${thread.messages.length ? thread.messages.map(message => messageArticle(message)).join('') :
             '<p class="empty">Nenhuma mensagem nesta página.</p>'}
         </section>
-        ${thread.archive ? '' : `<form class="composer" id="composer" method="post" action="/direct/send${query}">
+        ${thread.archive ? '' : `<form class="composer" id="composer" method="post" action="/direct/send${query}&amp;v=${scope}">
           <input name="conversation" type="hidden" value="${thread.id}">
           <label>Mensagem<textarea name="body" required maxlength="2000" rows="1" placeholder="Escreva uma mensagem"></textarea></label>
           <button>${icon('send')}Enviar</button>
@@ -293,17 +298,48 @@ const stateLabels: Record<Invite['state'], string> = {
   active: 'Ativo', expired: 'Expirado', revoked: 'Revogado', used: 'Usado'
 };
 
-export function accessPage(access: Access, data: { invites: Invite[]; members: Member[] }, code?: string) {
+export function workspacesPage(viewer: Viewer) {
+  const active = viewer.active;
+  return page('Workspaces', `<main id="main-content" class="access-panel spaces" tabindex="-1">
+    <header>${brand}<a href="/settings">Configurações</a></header>
+    <h1>Workspaces</h1>
+    <p>${active ? 'Troque de espaço nesta sessão. Os outros dispositivos continuam onde estão.'
+      : 'O acesso anterior terminou. Selecione um workspace para continuar.'}</p>
+    <ul>${viewer.access.map(item => {
+      const current = item.workspace_id === active?.workspace_id;
+      return `<li><div><strong>${escapeHtml(item.workspace_name)}</strong>
+        <small>${roleLabels[item.role]}${current ? ' · Atual' : ''}</small></div>
+        ${current ? `<a href="/?workspace=${item.workspace_id}">Continuar</a>`
+          : `<form method="post" action="/workspaces/select">
+            <button name="workspace" value="${item.workspace_id}">Abrir</button></form>`}
+      </li>`;
+    }).join('')}</ul>
+    ${active && permits(active.role, 'members') ? `<a href="/access?workspace=${active.workspace_id}">Gerenciar acesso</a>` : ''}
+    ${active && active.role !== 'owner' ? `<form action="/workspaces/leave?workspace=${active.workspace_id}&amp;v=${hashToken(viewer.scope + ':' + active.access_version)}"
+      method="post" data-confirm="Sair deste workspace? Você precisará de outro convite para voltar.">
+      <button class="secondary">Sair deste workspace</button></form>` : ''}
+    <h2>Novo workspace</h2>
+    <form method="post" action="/workspaces/create">
+      <label>Nome do workspace<input name="name" maxlength="80" required></label>
+      <button>Criar workspace</button>
+    </form>
+  </main>`);
+}
+
+export function accessPage(access: Access, revision: string, data: { invites: Invite[]; members: Member[] }, code?: string) {
   const query = `?workspace=${access.workspace_id}`;
+  const action = query + '&amp;v=' + revision;
+  const options = ['member','guest',...(access.role === 'owner' ? ['administrator'] : [])] as Role[];
+  const choices = (except?: Role) => options.filter(role => role !== except)
+    .map(role => `<option value="${role}">${roleLabels[role]}</option>`).join('');
   return page('Gerenciar acesso', `<main id="main-content" tabindex="-1" class="access-panel">
     ${brand}
     <p><a href="/${query}">Voltar ao workspace</a></p>
     <h1>Gerenciar acesso</h1>
     <p>${escapeHtml(access.workspace_name)}</p>
-    <form action="/access/invites${query}" method="post">
+    <form action="/access/invites${action}" method="post">
       <label>Papel<select name="role">
-        <option value="member">Membro</option><option value="guest">Convidado</option>
-        <option value="administrator">Administrador</option>
+        ${choices()}
       </select></label>
       <button>Criar convite</button>
     </form>
@@ -311,15 +347,20 @@ export function accessPage(access: Access, data: { invites: Invite[]; members: M
       <label>Código do convite<input name="invite-code" readonly value="${code}"></label>` : ''}
     <h2>Convites</h2>
     <ul>${data.invites.map(invite => `<li>${roleLabels[invite.role]} · ${stateLabels[invite.state]} · ${dateFormatter.format(invite.expires_at)}
-      ${invite.state === 'active' ? revoke('invite', invite.id, query) : ''}</li>`).join('')}</ul>
+      ${invite.state === 'active' ? revoke('invite', invite.id, action) : ''}</li>`).join('')}</ul>
     <h2>Membros</h2>
-    <ul>${data.members.map(member => `<li>${escapeHtml(member.name)} · ${roleLabels[member.role]}
-      ${revoke('member', member.id, query)}</li>`).join('')}</ul>
+    <ul>${data.members.map(member => `<li><div><strong>${escapeHtml(member.name)}</strong> · @${escapeHtml(member.username)} · ${roleLabels[member.role]}</div>
+      <form action="/access/role${action}" method="post" data-confirm="Alterar o papel e encerrar os acessos anteriores?">
+        <input type="hidden" name="id" value="${member.id}">
+        <label>Novo papel<select name="role">${choices(member.role)}</select></label>
+        <button>Alterar papel</button>
+      </form>
+      ${revoke('member', member.id, action)}</li>`).join('')}</ul>
   </main>`);
 }
 
 function revoke(kind: 'invite' | 'member', id: string, query: string) {
-  return `<form action="/access/revoke-${kind}${query}" method="post">
+  return `<form action="/access/revoke-${kind}${query}" method="post" data-confirm="${kind === 'invite' ? 'Revogar este convite?' : 'Remover esta pessoa do workspace?'}">
     <input type="hidden" name="id" value="${id}">
     <button>${kind === 'invite' ? 'Revogar convite' : 'Revogar acesso'}</button>
   </form>`;
@@ -377,7 +418,7 @@ const remoteLabels: Record<RemoteState, string> = {
   denied: 'Recusado', cancelled: 'Cancelado', expired: 'Expirado', revoked: 'Dispositivo revogado'
 };
 
-export function remotePage(access: Access, devices: Device[], sessions: RemoteSession[], selected: string | null) {
+export function remotePage(access: Access, devices: Device[], sessions: RemoteSession[], selected: string | null, revision: string) {
   const scope = `?workspace=${access.workspace_id}`;
   const active = sessions.find(session => session.id === selected);
   return page('Remote Control', `<main id="main-content" tabindex="-1" class="access-panel">
@@ -397,7 +438,7 @@ export function remotePage(access: Access, devices: Device[], sessions: RemoteSe
       ${['pending', 'running'].includes(session.state) ? `<form action="/remote/cancel${scope}" method="post">
         <input type="hidden" name="id" value="${session.id}"><button>Cancelar sessão</button>
       </form>` : ''}</li>`).join('')}</ul>
-    ${active ? `<section data-remote-events="/remote/events${scope}&amp;session=${active.id}">
+    ${active ? `<section data-remote-events="/remote/events${scope}&amp;v=${revision}&amp;session=${active.id}">
       <h2>Eventos da sessão</h2><p id="remote-connection" role="status"></p><ol aria-live="polite"></ol>
     </section><script src="/remote.js" defer></script>` : ''}
   </main>`);
@@ -477,7 +518,7 @@ const agentStateLabels: Record<string, string> = {
 
 export function agentPage(location: string, devices: { id: string; name: string; model: string }[],
   history: { id: string; device_id: string; model: string; state: string; created_at: Date }[],
-  alerts: import('./agent-notices.ts').Notice[], selected: string | null, session?: string) {
+  alerts: import('./agent-notices.ts').Notice[], selected: string | null, revision: string, session?: string) {
   const scope = location.slice('/agent'.length);
   const rooms = new Map<string, string>();
   for (const job of history) rooms.set(job.device_id + '|' + job.model, job.model + ' · ' + job.device_id.slice(0, 8));
@@ -507,7 +548,7 @@ export function agentPage(location: string, devices: { id: string; name: string;
       <input type="hidden" name="selection" value="${escapeHtml(active!)}">
       <label>Nova mensagem<textarea name="prompt" maxlength="4096" rows="4" required></textarea></label>
       <button>Solicitar aprovação</button></form>` : '<p>IA offline. Inicie o Bridge com um modelo local autorizado.</p>'}
-    ${session ? `<section data-agent-events="/agent/events${scope}&amp;session=${session}">
+    ${session ? `<section data-agent-events="/agent/events${scope}&amp;v=${revision}&amp;session=${session}">
       <h3>Resposta</h3><p role="status"></p><pre class="agent-output"></pre>
       <form action="/agent/cancel${scope}" method="post">
         <input type="hidden" name="id" value="${session}"><button>Cancelar</button>
@@ -515,7 +556,7 @@ export function agentPage(location: string, devices: { id: string; name: string;
     <h3>Sessões recentes</h3><p>Solicitações independentes. O texto é temporário.</p>
     <ul>${recent.map(job => `<li><a href="${location}&amp;session=${job.id}">${dateFormatter.format(job.created_at)}</a>
       · ${escapeHtml(agentStateLabels[job.state] ?? 'Indisponível')}</li>`).join('')}</ul>`}
-    <p role="status" data-alerts="/agent/limits${scope}" data-latest="${alerts[0]?.id ?? ''}"></p>
+    <p role="status" data-alerts="/agent/limits${scope}&amp;v=${revision}" data-latest="${alerts[0]?.id ?? ''}"></p>
     </section></div><script src="/limits.js" defer></script>
   </main>`);
 }

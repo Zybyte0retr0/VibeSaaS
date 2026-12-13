@@ -32,3 +32,9 @@ stream.addEventListener('closed', () => {
   stream.close();
   panel.querySelector('form')?.remove();
 });
+
+stream.addEventListener('revoked', () => {
+  stream.close();
+  document.querySelector('main')?.replaceChildren();
+  location.replace('/workspaces');
+});

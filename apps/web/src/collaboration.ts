@@ -10,7 +10,7 @@ export type Invite = {
   expires_at: Date;
   state: 'active' | 'expired' | 'revoked' | 'used';
 };
-export type Member = { id: string; name: string; role: InviteRole };
+export type Member = { id: string; name: string; username: string; role: InviteRole };
 
 class ExpiredAccess extends Error {}
 
@@ -135,7 +135,7 @@ export async function listCollaboration(db: Database, workspace: string, actor: 
     ORDER BY created_at DESC
   `, [workspace, actor]);
   const { rows: members } = await db.query<Member>(`
-    SELECT account.id, account.name, membership.role FROM membership
+    SELECT account.id, account.name, account.username, membership.role FROM membership
     JOIN account ON account.id = membership.account_id
     JOIN workspace ON workspace.id = membership.workspace_id
     WHERE workspace.id = $1 AND (owner_id=$2 OR (membership.role<>'administrator' AND EXISTS

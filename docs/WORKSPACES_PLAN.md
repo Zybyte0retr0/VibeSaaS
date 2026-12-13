@@ -8,7 +8,7 @@ Uma conta pode ser dona de várias empresas, membro de outra e convidada em espa
 - Manter uma `organization` por workspace. A visão `workspace_access` combina o dono com `membership`, cuja chave é o par espaço/conta. Impedir associação duplicada do dono.
 - Guardar a preferência de espaço por conta, inicialmente vazia. Na entrada ou reinício, validar o acesso antes de restaurá-la. Se inválida, mostrar o seletor. Manter o espaço ativo por sessão para uma troca não deslocar outros dispositivos.
 
-## 2. Permissões propostas
+## 2. Permissões
 
 | Papel | Leitura e escrita no espaço ativo | Gestão |
 | --- | --- | --- |
@@ -41,3 +41,10 @@ Em `views.ts`, oferecer criação por nome, seletor com papel e painel de membro
 1. **Dados** — Migração 1008, criação transacional, preferência e testes de preservação.
 2. **Acesso** — Papéis, convites, revogação e encerramento de streams com testes concorrentes.
 3. **Interface** — Criação, seletor, gestão e testes de isolamento no navegador e após reinício.
+
+## Verificação no PR #49
+
+- Em **Workspaces**, crie um espaço e alterne pela barra lateral. O formulário usa POST. A preferência vale no próximo login e o espaço atual é separado por sessão. O aceite de convite abre o espaço na sessão atual. A saída e a perda do acesso levam ao seletor.
+- Use **Gerenciar acesso** para convidar, alterar papel e remover. Os controles administrativos de pessoas são separados dos dispositivos e das IAs do dono. O código de convite aparece uma vez.
+- Os streams da interface incluem a versão do acesso. Mudanças emitem uma notificação transacional com a versão descartada. No PostgreSQL há uma conexão de escuta dedicada além das quatro do pool. Se o aviso falhar, os streams revalidam o acesso antes do próximo lote. Dados já entregues ao cliente não podem ser recuperados.
+- Após `npm ci` e `npm test`, execute `python3 -B tests/browser/workspaces.py` e `python3 -B tests/browser/workspace_layout.py` com Chromium e Playwright. Para concorrência, carga e notificação entre instâncias, use `bash scripts/test-postgres-pool.sh` com a imagem local PostgreSQL 17.6 e sem rede.
