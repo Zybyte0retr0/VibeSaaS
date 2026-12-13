@@ -623,7 +623,7 @@ test('migração registra o esquema legado sem perder o workspace existente', as
       assert.equal((await updated.query('SELECT workspace_id FROM organization')).rows.length, 1);
       const { rows: versions } = await updated.query<{ version: number }>('SELECT version FROM talkbyte_migration');
       assert.deepEqual(versions.map(item => item.version).sort((a, b) => a - b),
-        [...migrations.map((_, index) => index + 1), 1001, 1002, 1003, 1004, 1005, 1006]);
+        [...migrations.map((_, index) => index + 1), 1001, 1002, 1003, 1004, 1005, 1006, 1007]);
     } finally {
       await updated.close();
     }

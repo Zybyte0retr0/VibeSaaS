@@ -1,4 +1,4 @@
-import { identityMigration } from './identity-migration.ts';
+import { identityGuardMigration, identityMigration } from './identity-migration.ts';
 import { migrations } from './migrations.ts';
 import { agentAuditMigration, dispatchGrantMigration } from './agent-migration.ts';
 import { dmMigration } from './dm-migration.ts';
@@ -9,7 +9,7 @@ import { projectMigration } from './project-migration.ts';
 // Installed versions are a set: v70-core can already have 1005 without 1003/1004.
 export const orderedMigrations = [
   ...migrations.map((sql, index) => ({ version: index + 1, sql })),
-  agentAuditMigration, dmMigration, threadMigration, projectMigration, dispatchGrantMigration, identityMigration
+  agentAuditMigration, dmMigration, threadMigration, projectMigration, dispatchGrantMigration, identityMigration, identityGuardMigration
 ];
 if (new Set(orderedMigrations.map(item => item.version)).size !== orderedMigrations.length) {
   throw new Error('Identificadores de migração duplicados.');

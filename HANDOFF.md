@@ -34,9 +34,9 @@ CRITICAL-14 verificada em `69c4624`. O único workflow (`quality.yml`) já limit
 
 **A · Conversas de IA e avisos** · `product/agent-connections`. Registro local de adaptadores e conversas privadas por dispositivo e modelo. A sala de limites recebe sinais do Bridge e notifica por consentimento na página. Sem cota real integrada, execução v2 apenas Ollama. O texto continua volátil.
 
-**B · Checkpoint de identidade** · `product/identity`. Migração 1006, apelido, usuário único e código público de 11 caracteres. Cadastro, edição e busca exata com descoberta opcional. Etapa B pausada por prioridade do instalador.
+**B · Checkpoint de identidade** · `product/identity`. Migração 1006, apelido, usuário único e código público de 11 caracteres. Cadastro, edição e busca exata com descoberta opcional. Checkpoint incorporado à base do #46.
 
-**Desktop · Primeira execução privada** · `desktop/local-runtime`. O servidor desktop usa o diretório TalkByte no perfil de dados do usuário, banco PGlite e porta dinâmica em loopback. Cada execução exige uma credencial efêmera injetada pelo processo da janela. B a G pausadas.
+**Desktop · Primeira execução privada** · `desktop/local-runtime`. O servidor desktop usa o diretório TalkByte no perfil de dados do usuário, banco PGlite e porta dinâmica em loopback. Cada execução exige uma credencial efêmera injetada pelo processo da janela. C a G pausadas.
 
 **Cadastro · Nome de exibição** · `desktop/registration-label`. Rótulo do apelido no cadastro restaurado como Nome de exibição (apelido), mantendo o nome acessível aos leitores de tela e a identificação do campo original.
 
@@ -117,9 +117,13 @@ A [Preview 6](https://github.com/Zybyte0retr0/VibeSaaS/pull/46#issuecomment-7661
 
 ## 5. Próximo Passo Exato
 
+**Parte B · product/identity-b** — Dados sobre o #46. A 1006 do #35 já está na base. A 1007 reserva nomes visualmente semelhantes sem renomear contas. Próximo passo é integrar cadastro, perfil e busca, depois executar os testes de identidade nos dois bancos e no Chromium.
+
+### Verificações de desktop independentes
+
 Confira `gh pr checks 46`, `gh pr view 46 --json headRefOid` e os hashes no comentário do #46. Repita o [teste offline](docs/TESTES_DESKTOP.md) com o DEB verificado. Em Windows x64 nativo, use o instalador da Preview 7 do rascunho privado se tiver acesso autorizado. Siga o roteiro abaixo, teste reinstalação, desinstalação e preservação do perfil. Verifique o menu com touchpad físico. O teste em Chromium não cobre esses cenários. Não abra o mesmo perfil com outra versão durante o ensaio.
 
-Mantenha as Previews 5, 6 e 7 em rascunho. A última publicada é a 4. A publicação de cada versão e o [plano de integração](docs/PR_INTEGRATION_PLAN.md) dependem de decisões explícitas separadas do dono. B a G pausadas.
+Mantenha as Previews 5, 6 e 7 em rascunho. A última publicada é a 4. A publicação de cada versão e o [plano de integração](docs/PR_INTEGRATION_PLAN.md) dependem de decisões explícitas separadas do dono. C a G pausadas.
 
 **Referência histórica da Preview 2.** A branch `docs/preview-2-validation` parte do [#40](https://github.com/Zybyte0retr0/VibeSaaS/pull/40) (`39263e0`). Em 12/12/2026, a [pilha #19 a #40](docs/PR_INTEGRATION_PLAN.md) tinha CI verde. Apenas documentos mudaram entre o #38 e o #40. O Cloud disponível é Linux x86_64. A instalação e todos os cenários interativos abaixo continuam pendentes.
 
@@ -136,4 +140,4 @@ O [pré-lançamento privado](https://github.com/Zybyte0retr0/VibeSaaS/releases/t
 
 Aprove somente se todos os resultados esperados ocorrerem sem travamento, acesso indevido ou perda de dados. Registre versão e arquitetura do Windows, perfil comum, ausência de Node, versão do pacote, resultado da integridade e, por etapa, esperado, observado e estado (passou, falhou ou bloqueado). Omita dados pessoais, convites, logs e conteúdo de mensagens.
 
-Depois, teste DEB e AppImage no Linux conforme o guia da versão no GitHub Releases. Não recrie a tag nem republique a prévia. B a G continuam pausadas.
+Depois, teste DEB e AppImage no Linux conforme o guia da versão no GitHub Releases. Não recrie a tag nem republique a prévia. C a G continuam pausadas.

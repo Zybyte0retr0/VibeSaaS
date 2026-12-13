@@ -1,4 +1,4 @@
-import { findProfile, editProfile, insertAccount, validUsername, validNickname, type Profile } from './identity.ts';
+import { findProfile, editProfile, insertAccount, normalizeUsername, PublicCodeExhausted, validNickname, type Profile } from './identity.ts';
 import { profilePage } from './views.ts';
 import { AgentNotices } from './agent-notices.ts';
 import { DatabaseUnavailable } from './database.ts';
@@ -271,8 +271,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           }
           let accountId: string;
           if (mode === 'register') {
-            const username = (fields.get('username') ?? '').trim().toLowerCase();
-            if ((username && !validUsername(username)) || !validNickname(name)) {
+            const username = (fields.get('username') ?? '').trim();
+            if ((username && !normalizeUsername(username)) || !validNickname(name)) {
               return html(res, authPage(mode, 'Revise o apelido ou o nome de usuário.'), 400);
             }
             const passwordHash = await hashPassword(password);
@@ -288,6 +288,9 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
                 return id;
               });
             } catch (error) {
+              if (error instanceof PublicCodeExhausted) {
+                return html(res, authPage(mode, 'Não foi possível criar a conta agora. Tente novamente.'), 503);
+              }
               if (!isUniqueViolation(error)) throw error;
               return html(res, authPage(mode, 'Não foi possível criar a conta com esses dados.'), 409);
             }
@@ -318,7 +321,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         if (method === 'POST') {
           const fields = await form(req);
           try {
-            if (!await editProfile(db, viewer.id, token, (fields.get('username') ?? '').trim().toLowerCase(),
+            if (!await editProfile(db, viewer.id, token, (fields.get('username') ?? '').trim(),
               (fields.get('name') ?? '').trim(), fields.has('visible'))) throw new HttpError(400, 'Revise o apelido, o usuário e a sessão.');
           } catch (error) {
             if (isUniqueViolation(error)) throw new HttpError(409, 'Usuário indisponível.');
