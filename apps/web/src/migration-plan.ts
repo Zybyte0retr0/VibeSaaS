@@ -21,6 +21,12 @@ export const orderedMigrations = [
     sql: `ALTER TABLE account DROP CONSTRAINT account_theme_check,
       ADD CONSTRAINT account_theme_check CHECK (theme IN
         ('classic','light','orbit','ocean','graphite','midnight','contrast'))`
+  },
+  {
+    version: 1011,
+    sql: `ALTER TABLE account DROP CONSTRAINT account_theme_check,
+      ADD CONSTRAINT account_theme_check CHECK (theme IN
+        ('classic','light','orbit','ocean','graphite','midnight','contrast','system'))`
   }
 ];
 if (new Set(orderedMigrations.map(item => item.version)).size !== orderedMigrations.length) {

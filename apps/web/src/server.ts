@@ -1,4 +1,4 @@
-import { isTheme, saveTheme } from './themes.ts';
+import { isTheme, saveTheme, themes } from './themes.ts';
 import { workspaceEvents, currentStream } from './workspace-events.ts';
 import { insertWorkspace, selectWorkspace } from './workspaces.ts';
 import { findProfile, editProfile, insertAccount, normalizeUsername, PublicCodeExhausted, validNickname, type Profile } from './identity.ts';
@@ -30,6 +30,7 @@ const publicDirectory = new URL(
 const assets = new Map([
   ['/style.css', ['style.css', 'text/css']],
   ['/manifest.webmanifest', ['manifest.webmanifest', 'application/manifest+json']],
+  ['/system-theme.js', ['system-theme.js', 'text/javascript']],
   ['/pwa-client.js', ['pwa-client.js', 'text/javascript']],
   ['/pwa-offline.js', ['pwa-offline.js', 'text/javascript']],
   ['/pwa/offline.html', ['pwa/offline.html', 'text/html']],
@@ -132,6 +133,14 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       if (method === 'GET' && asset) {
         const [file, contentType] = asset;
         const body = await readFile(new URL(file, publicDirectory));
+        if (path === '/manifest.webmanifest') {
+          const choice = url.searchParams.get('theme');
+          const canvas = themes[isTheme(choice) ? choice : 'classic'].canvas;
+          res.writeHead(200, { 'Content-Type': contentType }).end(JSON.stringify({
+            ...JSON.parse(body.toString()), theme_color: canvas, background_color: canvas
+          }));
+          return;
+        }
         res.writeHead(200, { 'Content-Type': contentType.startsWith('image/') ? contentType : contentType + '; charset=utf-8' }).end(body);
         return;
       }

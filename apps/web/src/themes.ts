@@ -8,7 +8,8 @@ export const themes = {
   ocean: { name: 'Atlântico', canvas: '#071625', detail: 'Azul profundo e turquesa' },
   graphite: { name: 'Grafite', canvas: '#17181B', detail: 'Cinza neutro e âmbar' },
   midnight: { name: 'Meia-noite', canvas: '#0B1020', detail: 'Azul-marinho e ciano' },
-  contrast: { name: 'Alto contraste', canvas: '#000000', detail: 'Preto puro, branco e amarelo forte' }
+  contrast: { name: 'Alto contraste', canvas: '#000000', detail: 'Preto puro, branco e amarelo forte' },
+  system: { name: 'Seguir o sistema', canvas: '#09090B', detail: 'Claro ou TalkByte, conforme o aparelho' }
 } as const;
 export type Theme = keyof typeof themes;
 

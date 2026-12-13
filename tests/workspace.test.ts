@@ -628,7 +628,7 @@ test('migração registra o esquema legado sem perder o workspace existente', as
       assert.equal(legacyAccount.discoverable, false);
       const { rows: versions } = await updated.query<{ version: number }>('SELECT version FROM talkbyte_migration');
       assert.deepEqual(versions.map(item => item.version).sort((a, b) => a - b),
-        [...migrations.map((_, index) => index + 1), 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010]);
+        [...migrations.map((_, index) => index + 1), 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011]);
     } finally {
       await updated.close();
     }
@@ -1279,6 +1279,13 @@ test('configurações: tema privado por conta persiste na reabertura e exige ses
     assert.match(await (await app.get('/login')).text(), /data-theme="classic"/);
     const fresh = session(await app.post('/login', account));
     assert.match(await (await app.get('/settings', fresh)).text(), /value="orbit" required checked/);
+    assert.equal((await app.post('/settings', { theme: 'system' }, fresh)).status, 303);
+    const settings = await (await app.get('/settings', fresh)).text();
+    assert.match(settings, /value="system" required checked/);
+    assert.match(settings, /system-theme\.js[\s\S]*style\.css/);
+    assert.doesNotMatch(await (await app.get('/settings', other)).text(), /system-theme\.js/);
+    const fallback = await app.get('/manifest.webmanifest?theme=__proto__');
+    assert.equal((await fallback.json()).theme_color, '#09090B');
   } finally {
     await app.close();
     await db.close();

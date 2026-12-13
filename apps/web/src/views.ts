@@ -28,7 +28,8 @@ function page(title: string, content: string) {
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <meta name="theme-color" content="${themes[theme].canvas}">
     <title>${escapeHtml(title)} · TalkByte</title>
-    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="manifest" href="/manifest.webmanifest?theme=${theme}">
+    ${theme === 'system' ? `<script src="/system-theme.js" data-light="${themes.light.canvas}" data-dark="${themes.classic.canvas}"></script>` : ''}
     <link rel="icon" href="/pwa/icon-192.png" type="image/png">
     <link rel="apple-touch-icon" href="/pwa/icon-180.png">
     <link rel="stylesheet" href="/style.css">
@@ -601,6 +602,13 @@ export function profilePage(me: Profile, found?: Pick<Profile, 'name' | 'usernam
   </main>`);
 }
 
+function miniature(id: string) {
+  return `<span class="sample" data-theme="${id}">
+    <span class="sample-nav"><b>&gt;_</b><i></i><i></i><i></i></span>
+    <span class="sample-chat"><b># geral</b><i></i><i></i><span></span></span>
+  </span>`;
+}
+
 export function settingsPage(selected: Theme, saved: boolean) {
   return page('Configurações', `<main id="main-content" class="access-panel settings" tabindex="-1">
     <header>${brand}<a href="/">Voltar ao workspace</a></header>
@@ -612,7 +620,9 @@ export function settingsPage(selected: Theme, saved: boolean) {
           <label class="theme-choice">
             <input type="radio" name="theme" value="${id}" required ${id === selected ? 'checked' : ''}>
             <strong>${theme.name}</strong>
-            <span aria-hidden="true" class="sample" data-theme="${id}"><i></i><i></i><i></i></span>
+            <span aria-hidden="true" class="theme-preview">
+              ${id === 'system' ? miniature('light') + miniature('classic') : miniature(id)}
+            </span>
             <small>${theme.detail}</small>
           </label>`).join('')}
         </div>
