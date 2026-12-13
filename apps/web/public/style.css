@@ -307,3 +307,23 @@ button, svg { flex-shrink: 0; }
 [data-filter-info] { color: var(--yellow); }
 [data-pair] time { color: var(--yellow); font-variant-numeric: tabular-nums; }
 button:disabled { cursor: default; background: var(--graphite); color: var(--muted); }
+
+/* Registration, profile and exact lookup */
+.identity-fields, .profile form { display: grid; gap: .75rem; }
+.identity-fields small { margin-top: -.45rem; }
+.identity-fields strong { color: var(--white); }
+.identity-fields .discovery { display: flex; gap: .6rem; align-items: start; cursor: pointer; }
+.discovery input[type=checkbox] { flex: none; margin: .1rem 0 0; }
+.profile { max-width: 60rem; }
+.profile-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: 1rem; }
+.profile-grid section {
+  padding: 1.25rem; border: 1px solid var(--border); border-radius: 1rem; background: var(--carbon);
+}
+.profile-grid > section { align-self: start; }
+.profile-grid section + section { margin-top: 1rem; }
+.profile h2, .profile-result { display: flex; align-items: center; gap: .7rem; margin-top: 0; }
+.profile h2 svg { color: #ff9399; }
+.profile-code { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; margin-top: .8rem; }
+.profile-code input { font: 600 1rem/1.5 monospace; letter-spacing: .08em; flex: 1 0 11rem; }
+.profile-result { padding-top: 1rem; margin-top: 1rem; border-top: 1px solid var(--border); }
+.profile-result strong { color: #ff9399; }

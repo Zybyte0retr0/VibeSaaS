@@ -7,6 +7,7 @@ import type { DirectContact } from './direct.ts';
 import type { ChannelThread } from './threads.ts';
 import { permits, type Access, type Role, type Viewer } from './auth.ts';
 import type { Invite, Member } from './collaboration.ts';
+import type { Profile } from './identity.ts';
 
 export type Channel = { id: string; name: string; latest?: string };
 export type Message = { id: string; author: string; author_id?: string; body: string; created_at: Date };
@@ -42,6 +43,25 @@ function page(title: string, content: string) {
   </html>`;
 }
 
+function identityFields(me?: Profile) {
+  return `<div class="identity-fields">
+    <label>Nome de exibição (apelido)
+      <input name="name" autocomplete="nickname" required maxlength="60" value="${escapeHtml(me?.name ?? '')}" aria-describedby="nickname-help">
+    </label>
+    <small id="nickname-help">Aparece nas conversas e pode se repetir. Evite palavrões e dados de contato.</small>
+    <label>Usuário${me ? '' : ' (opcional)'}
+      <input name="username" autocomplete="off" autocapitalize="none" spellcheck="false"
+        minlength="3" maxlength="30" aria-describedby="username-help"
+        ${me ? `value="${escapeHtml(me.username)}" required` : 'placeholder="Gerado se ficar em branco"'}>
+    </label>
+    <small id="username-help">Identificador único de 3 a 30 caracteres em minúsculas. Comece com uma letra. Use a–z, 0–9, hífen ou sublinhado. Para evitar confusão, tratamos o e 0 como iguais, assim como i, l e 1.</small>
+    ${me ? '' : '<small><strong>Código público</strong> · Geramos 11 letras e números ao criar sua conta. Copie o código no perfil.</small>'}
+    <label class="discovery"><input type="checkbox" name="visible" ${me?.discoverable ? 'checked' : ''}>
+      Permitir que outras contas encontrem meu perfil pelo usuário ou código
+    </label>
+  </div>`;
+}
+
 export function authPage(mode: 'login' | 'register', error = '') {
   const register = mode === 'register';
   const title = register ? 'Crie seu workspace' : 'Entre no seu workspace';
@@ -55,7 +75,7 @@ export function authPage(mode: 'login' | 'register', error = '') {
       <form method="post" action="/${mode}">
         <h2>${title}</h2>
         ${error ? `<p class="error" role="alert">${escapeHtml(error)}</p>` : ''}
-        ${register ? '<label>Nome de exibição (apelido)<input name="name" autocomplete="nickname" required maxlength="60"></label><label>Usuário (opcional)<input name="username" maxlength="30" placeholder="Gerado se vazio"></label><label><input type="checkbox" name="visible"> Permitir busca pelo meu usuário ou código</label><small>Código público de 11 caracteres disponível no perfil.</small>' : ''}
+        ${register ? identityFields() : ''}
         <label>E-mail<input name="email" type="email" autocomplete="email" required maxlength="254"></label>
         <label>Senha<input name="password" type="password" autocomplete="${register ? 'new-password' : 'current-password'}" required ${register ? 'minlength="12"' : ''} maxlength="128"></label>
         ${register ? '<small>Use pelo menos 12 caracteres.</small>' : ''}
@@ -498,23 +518,42 @@ export function agentPage(location: string, devices: { id: string; name: string;
   </main>`);
 }
 
-export function profilePage(me: import('./identity.ts').Profile,
-  found?: Pick<import('./identity.ts').Profile, 'name'|'username'|'public_code'> | null) {
-  return page('Perfil e pessoas', `<main id="main-content" class="access-panel" tabindex="-1">${brand}
-    <h1>Perfil e pessoas</h1><section class="ai-chat"><h2>@${escapeHtml(me.username)}</h2>
-    <label>Código público · 11 caracteres<input readonly value="${me.public_code}"></label>
-    <form method="post" action="/profile">
-      <label>Usuário<input name="username" value="${escapeHtml(me.username)}" minlength="3" maxlength="30" required></label>
-      <small>Comece com uma letra. Use letras de a a z, números, hífen ou sublinhado.</small>
-      <label>Apelido nas mensagens<input name="name" value="${escapeHtml(me.name)}" maxlength="60" required></label>
-      <label><input name="visible" type="checkbox" ${me.discoverable ? 'checked' : ''}> Permitir que outras contas encontrem meu perfil</label>
-      <button>Salvar perfil</button>
-    </form></section>
-    <h2>Encontrar pessoas</h2>
-    <form method="get" action="/profile">
-      <label>Buscar por<select name="by"><option value="name">Usuário</option><option value="code">Código</option></select></label>
-      <label>Valor exato<input name="q" maxlength="30" required></label><button>Buscar</button></form>
-    ${found === undefined ? '' : found ? `<p role="status">${escapeHtml(found.name)} · @${escapeHtml(found.username)} · ${found.public_code}</p>`
-      : '<p role="status">Nenhum perfil público encontrado.</p>'}
-    </main>`);
+export function profilePage(me: Profile, found?: Pick<Profile, 'name' | 'username' | 'public_code'> | null) {
+  return page('Perfil e pessoas', `<main id="main-content" class="access-panel profile" tabindex="-1">
+    <header class="feed-title">${brand}<a href="/">Voltar ao workspace</a></header>
+    <h1>Perfil e pessoas</h1>
+    <div class="profile-grid">
+      <section aria-labelledby="my-profile">
+        <h2 id="my-profile">${avatar(me.name)} @${escapeHtml(me.username)}</h2>
+        <form method="post" action="/profile">
+          ${identityFields(me)}
+          <button>Salvar perfil</button>
+        </form>
+      </section>
+      <div>
+        <section aria-labelledby="my-code">
+          <h2 id="my-code">Código público</h2>
+          <small id="code-help">Seu código é fixo, mesmo ao editar o nome de usuário. Use-o para ser encontrado, nunca como senha.</small>
+          <div class="profile-code">
+            <input id="public-code" aria-labelledby="my-code" aria-describedby="code-help" readonly value="${escapeHtml(me.public_code)}">
+            <button class="secondary" type="button" data-copy-profile hidden>Copiar código</button>
+          </div>
+          <small role="status" data-copy-status></small>
+        </section>
+        <section id="people" aria-labelledby="people-title">
+          <h2 id="people-title">${icon('people')} Encontrar pessoas</h2>
+          <form method="get" action="/profile#people">
+            <label>Buscar por<select name="by"><option value="name">Usuário</option><option value="code">Código público</option></select></label>
+            <label>Valor exato<input name="q" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="30" required aria-describedby="search-help"></label>
+            <small id="search-help">Use o usuário sem @ ou o código de 11 caracteres. Só aparecem perfis que permitem a busca.</small>
+            <button>Buscar</button>
+          </form>
+          ${found === undefined ? '' : found ? `<div role="status" class="profile-result">
+            ${avatar(found.name)}<div><strong>${escapeHtml(found.name)}</strong>
+            <div>@${escapeHtml(found.username)}</div><small>Código público · ${escapeHtml(found.public_code)}</small></div>
+          </div>` : '<p role="status">Nenhum perfil público encontrado.</p>'}
+        </section>
+      </div>
+    </div>
+  </main>`);
 }

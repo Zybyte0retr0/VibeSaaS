@@ -145,3 +145,20 @@ feed?.addEventListener('submit', async event => {
     button.disabled = false;
   }
 });
+
+const copyProfile = document.querySelector('[data-copy-profile]');
+if (copyProfile) {
+  const code = document.getElementById('public-code');
+  const status = document.querySelector('[data-copy-status]');
+  copyProfile.hidden = false;
+  copyProfile.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(code.value);
+      status.textContent = 'Código copiado.';
+    } catch {
+      code.focus();
+      code.select();
+      status.textContent = 'Código selecionado. Use o comando Copiar do dispositivo.';
+    }
+  });
+}

@@ -117,7 +117,7 @@ A [Preview 6](https://github.com/Zybyte0retr0/VibeSaaS/pull/46#issuecomment-7661
 
 ## 5. Próximo Passo Exato
 
-**Parte B · product/identity-b** — Dados sobre o #46. A 1006 do #35 já está na base. A 1007 reserva nomes visualmente semelhantes sem renomear contas. Próximo passo é integrar cadastro, perfil e busca, depois executar os testes de identidade nos dois bancos e no Chromium.
+**Parte B · product/identity-b** — PR #48 em rascunho sobre o #46. Dados, cadastro, perfil, cópia de código e busca opcional integrados. Próximo passo é cobrir migração e concorrência nos dois bancos, filtro, colisões e privacidade. Rode `npm test`, `bash scripts/test-postgres-pool.sh` e os testes de cadastro em Chromium.
 
 ### Verificações de desktop independentes
 
