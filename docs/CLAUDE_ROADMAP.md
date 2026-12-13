@@ -6,7 +6,7 @@ O [pré-lançamento privado](https://github.com/Zybyte0retr0/VibeSaaS/releases/t
 
 Baixe em uma pasta nova com `gh release download v0.1.0-preview.2 -R Zybyte0retr0/VibeSaaS --dir preview2`. No PowerShell, entre em `preview2` e compare `Get-FileHash .\*.exe -Algorithm SHA256` com as notas da versão. No Linux, entre na mesma pasta e rode `sha256sum -c SHA256SUMS.txt` com os quatro anexos presentes. Em caso de divergência, pare.
 
-No Desktop, instale primeiro no Windows como usuário comum sem Node pré-instalado. Em perfil de teste, confira cadastro, login, canal, mensagem direta e logout. Feche e reabra sem rede, com a porta 3000 ocupada. Confira o histórico e o banco em `%APPDATA%\TalkByte\postgres`. Repita no Linux com DEB e AppImage. Registre só resultados sanitizados. Não recrie a tag nem republique a prévia. B a G continuam pausadas.
+No Desktop, instale primeiro no Windows como usuário comum sem Node pré-instalado. Em perfil de teste, confira cadastro, login, canal, mensagem direta e logout. Feche e reabra sem rede, com a porta 3000 ocupada. Confira o histórico e o banco em `%APPDATA%\TalkByte\postgres`. Repita no Linux com DEB e AppImage. Registre só resultados sanitizados. Não recrie a tag nem republique a prévia. C a G continuam pausadas.
 
 ## Instaladores · Preview 2
 
@@ -21,21 +21,19 @@ Gerar instaladores de teste Windows e Linux no Actions. Não publicar artefatos 
 
 ## Desktop · Primeira execução privada
 
-O servidor desktop usa o diretório TalkByte no perfil de dados do usuário, banco PGlite e porta dinâmica em loopback. Cada execução exige uma credencial efêmera injetada pelo processo da janela. B a G pausadas.
+O servidor desktop usa o diretório TalkByte no perfil de dados do usuário, banco PGlite e porta dinâmica em loopback. Cada execução exige uma credencial efêmera injetada pelo processo da janela. C a G pausadas.
 
 Restaurar a identificação acessível do nome no cadastro e repetir os dois cenários Chromium antes de preparar os instaladores.
 
-## B · Checkpoint de identidade
+## B · Identidade
 
-Migração 1006, apelido, usuário único e código público de 11 caracteres. Cadastro, edição e busca exata com descoberta opcional. Etapa B pausada por prioridade do instalador.
-
-Validar a primeira execução do desktop, perfil do usuário e inicialização offline antes de empacotar Windows e Linux. Retomar B a G somente depois.
+Revisar o [PR #48](https://github.com/Zybyte0retr0/VibeSaaS/pull/48) sobre o #46. Conferir migração de contas privadas, disputa de nomes, filtro local e busca pelo código no [roteiro](../HANDOFF.md#5-próximo-passo-exato). Manter C a G em pausa até nova orientação.
 
 ## A · Conversas de IA e avisos
 
 Registro local de adaptadores e conversas privadas por dispositivo e modelo. A sala de limites recebe sinais do Bridge e notifica por consentimento na página. Sem cota real integrada, execução v2 apenas Ollama. O texto continua volátil.
 
-Prosseguir com B, identidade e busca. Manter provedores sem contrato verificado desativados.
+Manter provedores sem contrato verificado desativados.
 
 ## [Direção de produto](PRODUCT_SPEC.md)
 

@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { test, type TestContext } from 'node:test';
 import { hashToken } from '../apps/web/src/auth.ts';
+import { insertAccount } from '../apps/web/src/identity.ts';
 import { orderedMigrations, prepareMigration } from '../apps/web/src/migration-plan.ts';
 import { createChannel, sendChannelMessage } from '../apps/web/src/messages.ts';
 import { createProject, createProjectTask, updateProjectTask } from '../apps/web/src/projects.ts';
@@ -215,6 +216,62 @@ async function withConnections(run: (c: { setup: PsqlConnection; writer: PsqlCon
     for (const connection of [writer, revoker, observer, setup]) await connection.close();
   }
 }
+
+test('PostgreSQL: contas anteriores à 1006 recebem identidade privada e preservam vínculos', { skip }, async () => {
+  const db = await PsqlConnection.open(command!);
+  try {
+    await db.query('BEGIN');
+    // A transaction-local search path keeps the legacy schema independent of other tests.
+    await db.exec('CREATE SCHEMA talkbyte_identity_test; SET LOCAL search_path TO talkbyte_identity_test');
+    await db.exec(prepareMigration);
+    const owner = randomUUID();
+    for (const { version, sql } of orderedMigrations) {
+      if (version === 1006) {
+        await db.query(`INSERT INTO account(id,email,name,password) VALUES
+          ($1,'one@concurrency.test','Mesmo nome','fixture'),
+          (gen_random_uuid(),'two@concurrency.test','Mesmo nome','fixture')`, [owner]);
+        await db.query("INSERT INTO workspace(owner_id,name) VALUES ($1,'Fixture')", [owner]);
+      }
+      await db.exec(sql);
+      await db.query('INSERT INTO talkbyte_migration(version) VALUES ($1)', [version]);
+    }
+    assert.equal(await count(db, 'SELECT count(*) AS total FROM talkbyte_migration WHERE version=1007', []), '1');
+    assert.equal(await count(db, `SELECT count(*) AS total FROM workspace w JOIN account a ON a.id=w.owner_id
+      WHERE a.id=$1 AND a.email='one@concurrency.test' AND a.password='fixture'`, [owner]), '1');
+    const { rows } = await db.query<{ username: string; public_code: string }>(`
+      SELECT username, public_code FROM account WHERE NOT discoverable AND name='Mesmo nome'`);
+    assert.equal(rows.length, 2);
+    for (const row of rows) {
+      assert.match(row.username, /^[a-z][a-z0-9_-]{2,29}$/);
+      assert.match(row.public_code, /^[A-Z0-9]{11}$/);
+    }
+    assert.notEqual(rows[0].username, rows[1].username);
+    assert.notEqual(rows[0].public_code, rows[1].public_code);
+  } finally {
+    // Closing this connection rolls back all DDL and the synthetic accounts.
+    await db.close();
+  }
+});
+
+for (const [name, competing] of [['mesmonome', 'ＭＥＳＭＯＮＯＭＥ'], ['robo', 'r0bo']])
+test(`PostgreSQL: dois cadastros simultâneos disputam ${name} e ${competing}`, { skip }, async () => {
+  await withConnections(async ({ writer, revoker: contender, observer }) => {
+    await writer.query('BEGIN');
+    const winner = await insertAccount(writer, 'winner' + domain, 'Equipe', 'fixture', name, false);
+    const pending = contender.transaction(tx =>
+      insertAccount(tx, 'contender' + domain, 'Equipe', 'fixture', competing, false));
+    pending.catch(() => undefined);
+    try {
+      await waitForLock(observer, contender.pid, writer.pid);
+    } finally {
+      await writer.query('COMMIT');
+    }
+    await assert.rejects(pending, { code: '23505' });
+    const { rows } = await observer.query('SELECT id,username FROM account WHERE email IN ($1,$2)',
+      ['winner' + domain, 'contender' + domain]);
+    assert.deepEqual(rows, [{ id: winner, username: name }]);
+  });
+});
 
 for (const isolation of ['READ COMMITTED', 'REPEATABLE READ'])
 test(`PostgreSQL: revogação antes da escrita rejeita a gravação pendente em ${isolation}`, { skip }, async (t: TestContext) => {

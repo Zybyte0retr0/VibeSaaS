@@ -4,7 +4,7 @@
 
 Leia o [próximo passo](HANDOFF.md#5-próximo-passo-exato). O [PR #46](https://github.com/Zybyte0retr0/VibeSaaS/pull/46) reúne as alterações do desktop. As referências do [backup #47](https://github.com/Zybyte0retr0/VibeSaaS/pull/47) são apenas para recuperação. A Preview 4 é a última publicada. Use a Preview 7 para testes, pois a 6 falhou ao abrir o cadastro. Mantenha as Previews 5, 6 e 7 em rascunho até o sim explícito do dono neste chat para cada SHA validado, conforme [AGENTS.md](AGENTS.md).
 
-Repita os [testes do desktop](docs/TESTES_DESKTOP.md). Valide instalação e remoção em Windows x64 com perfil de teste. B a G seguem pausadas.
+Repita os [testes do desktop](docs/TESTES_DESKTOP.md). Valide instalação e remoção em Windows x64 com perfil de teste. C a G seguem pausadas.
 
 ## Como reproduzir o empacotamento histórico da Preview 2
 
@@ -22,11 +22,11 @@ Rótulo do apelido no cadastro restaurado como Nome de exibição (apelido), man
 
 ## Desktop · Primeira execução privada
 
-O servidor desktop usa o diretório TalkByte no perfil de dados do usuário, banco PGlite e porta dinâmica em loopback. Cada execução exige uma credencial efêmera injetada pelo processo da janela. B a G pausadas.
+O servidor desktop usa o diretório TalkByte no perfil de dados do usuário, banco PGlite e porta dinâmica em loopback. Cada execução exige uma credencial efêmera injetada pelo processo da janela. C a G pausadas.
 
-## B · Checkpoint de identidade
+## B · Identidade
 
-Migração 1006, apelido, usuário único e código público de 11 caracteres. Cadastro, edição e busca exata com descoberta opcional. Etapa B pausada por prioridade do instalador.
+Preserve a 1006 do #35 e a 1007 do [PR #48](https://github.com/Zybyte0retr0/VibeSaaS/pull/48). A busca exige autenticação, correspondência exata e consentimento do perfil. Consulte o [estado da identidade](docs/PROJECT_STATE.md#b--identidade) e siga o roteiro do HANDOFF para testar. Os instaladores anteriores não contêm o #48.
 
 ## A · Conversas de IA e avisos
 

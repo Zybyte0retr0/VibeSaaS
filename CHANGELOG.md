@@ -1,5 +1,9 @@
 # Alterações
 
+## Ainda sem versão · Identidade
+
+O [PR #48](https://github.com/Zybyte0retr0/VibeSaaS/pull/48) acrescenta a reserva de nomes semelhantes e preserva as contas antigas. Cadastro e perfil explicam o apelido, o usuário e o código copiável. A busca respeita a visibilidade escolhida pela pessoa. Novos testes cobrem concorrência, colisões, privacidade e migração nos dois bancos.
+
 ## 0.1.0-preview.7 · Rascunho
 
 O cadastro pode abrir enquanto a tela de login ainda carrega. A janela aguarda a nova página local dentro do mesmo prazo. O [teste offline](docs/TESTES_DESKTOP.md) atrasa o CSS, abre a conta e verifica a mensagem após reiniciar.

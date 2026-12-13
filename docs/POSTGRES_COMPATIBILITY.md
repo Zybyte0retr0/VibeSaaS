@@ -32,7 +32,11 @@ check_schema pristine
 wait "$first"
 ```
 
-Ambos os processos devem concluir com 11 versões. Para verificar atualização, gere o SQL de `f39c201` em checkout separado, aplique em outra base vazia e confirme nove versões. Execute `check_schema` duas vezes nessa base. Restaure `pg_dump` dela em uma terceira base vazia e repita a checagem. Confira 1–6 e 1001–1005. Use apenas dados sintéticos. O verificador também testa as relações de exclusão em cascata de respostas e tarefas.
+Ambos os processos devem concluir com 13 versões. Para verificar atualização, gere o SQL de `f39c201` em checkout separado, aplique em outra base vazia e confirme nove versões. Execute `check_schema` duas vezes nessa base. Restaure `pg_dump` dela em uma terceira base vazia e repita a checagem. Confira 1–6 e 1001–1007. Use apenas dados sintéticos. O verificador também testa as relações de exclusão em cascata de respostas e tarefas.
+
+## Identidade
+
+A suíte abaixo também cria um esquema temporário com contas anteriores à 1006. Valida a preservação dos vínculos, os nomes e códigos únicos e a descoberta desligada. Em conexões independentes, o segundo cadastro aguarda o primeiro e recebe `23505` para nomes equivalentes por NFKC ou pela reserva visual da 1007. O teste HTTP no PGlite exige uma única conta, um único workspace e respostas 303 e 409.
 
 ## Concorrência de autorização (CRITICAL-10)
 

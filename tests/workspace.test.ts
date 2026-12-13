@@ -621,6 +621,11 @@ test('migração registra o esquema legado sem perder o workspace existente', as
       assert.deepEqual((await updated.query('SELECT body FROM message')).rows, [{ body: 'Mensagem antiga' }]);
       assert.deepEqual((await updated.query('SELECT role FROM workspace_access')).rows, [{ role: 'owner' }]);
       assert.equal((await updated.query('SELECT workspace_id FROM organization')).rows.length, 1);
+      const { rows: [legacyAccount] } = await updated.query<{ username: string; public_code: string; discoverable: boolean }>(
+        "SELECT username,public_code,discoverable FROM account WHERE name='Legado' AND email='legacy@example.test'");
+      assert.match(legacyAccount.username, /^dev-[a-z0-9]{11}$/);
+      assert.match(legacyAccount.public_code, /^[A-Z0-9]{11}$/);
+      assert.equal(legacyAccount.discoverable, false);
       const { rows: versions } = await updated.query<{ version: number }>('SELECT version FROM talkbyte_migration');
       assert.deepEqual(versions.map(item => item.version).sort((a, b) => a - b),
         [...migrations.map((_, index) => index + 1), 1001, 1002, 1003, 1004, 1005, 1006, 1007]);
@@ -1146,16 +1151,54 @@ test('perfil tem código estável, nome único e busca optativa', async () => {
     const code = profile.match(/readonly value="([A-Z0-9]{11})"/)?.[1];
     assert(code);
     const search = async (q: string) => (await app.get('/profile?' + q, peer)).text();
+    assert.equal((await app.get('/profile?q=dev_test')).status, 401);
     assert.doesNotMatch(await search('q=dev_test'), /@dev_test/);
+    assert.doesNotMatch(await search('by=code&q=' + code), /@dev_test/);
     const fields = { name: account.name, username: 'DEV_TEST', visible: 'on' };
     assert.equal((await app.post('/profile', fields, peer)).status, 409);
     assert.equal((await app.post('/profile', { ...fields, name: 'p.0.r.r.a' }, owner)).status, 400);
     assert.equal((await app.post('/profile', fields, owner)).status, 303);
+    for (const q of ['q=dev', 'q=dev_tes%', 'by=code&q=' + code.slice(0, 10)]) {
+      assert.doesNotMatch(await search(q), /@dev_test/);
+    }
     for (const q of ['q=dev_test', 'by=code&q=' + code]) {
       const result = await search(q);
       assert.match(result, /@dev_test/);
       assert(!result.includes(account.email));
     }
+    assert.equal((await app.post('/profile', { name: 'Ana', username: 'dev_test' }, owner)).status, 303);
+    assert.doesNotMatch(await search('by=code&q=' + code), /@dev_test/);
+    for (let i = 8; i < 15; i++) assert.equal((await app.get('/profile?q=dev_test', peer)).status, 200);
+    assert.equal((await app.get('/profile?q=dev_test', peer)).status, 429);
+  } finally {
+    await app.close();
+    await db.close();
+  }
+});
+
+test('cadastros simultâneos com o mesmo usuário normalizado criam uma só conta e um workspace', async () => {
+  const db = await openDatabase();
+  const app = await start(db);
+  try {
+    const attempts = await Promise.all([
+      app.post('/register', { ...account, username: 'Ｄｅｖ_Ｔｅｓｔ' }),
+      app.post('/register', { ...account, username: 'Dev_Test', email: 'peer@example.test' })
+    ]);
+    assert.deepEqual(attempts.map(response => response.status).sort(), [303, 409]);
+    const winner = session(attempts.find(response => response.status === 303)!);
+    const lost = attempts.find(response => response.status === 409)!;
+    assert.equal(lost.headers.has('set-cookie'), false);
+    assert.deepEqual((await db.query('SELECT username,discoverable FROM account')).rows,
+      [{ username: 'dev_test', discoverable: false }]);
+    assert.deepEqual((await db.query('SELECT count(*)::int AS total FROM workspace')).rows, [{ total: 1 }]);
+    const peer = { ...account, email: 'third@example.test', username: 'r0bo' };
+    assert.equal((await app.post('/register', { ...peer, name: 'Sh!t' })).status, 400);
+    assert.equal((await app.post('/register', { ...peer, username: 'rоbo' })).status, 400); // Cyrillic о
+    session(await app.post('/register', peer));
+    assert.equal((await app.post('/profile', { name: 'Ana', username: 'ROBO' }, winner)).status, 409);
+    assert.equal((await app.post('/profile', { name: 'Ana', username: 'Ｎｏｖｏ' }, winner)).status, 303);
+    assert.deepEqual((await db.query('SELECT username FROM account ORDER BY username')).rows,
+      [{ username: 'novo' }, { username: 'r0bo' }]);
   } finally {
     await app.close();
     await db.close();

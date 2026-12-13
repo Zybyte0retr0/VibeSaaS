@@ -22,7 +22,7 @@ const maxWord = Math.max(...[...blockedWords].map(word => word.length));
 export function validNickname(name: string) {
   if (!name.trim() || name.length > 60 || /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/u.test(name)) return false;
   const text = name.normalize('NFKC');
-  if (/[^\s@]+@[^\s@]+\.[^\s@]+|(?:\d[ ().+-]*){8}|https?:\/\//iu.test(text)) return false;
+  if (/[^\s@]\s*@\s*[^\s@]+\s*\.\s*[^\s@]|(?:\p{Nd}[\s().+-]*){8}|https?:\/\//iu.test(text)) return false;
   const folded = text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
   const substitutions: Record<string, string> = {
     '0': 'o', '1': 'i', '3': 'e', '4': 'a', '5': 's', '7': 't', '@': 'a', '$': 's', '!': 'i'

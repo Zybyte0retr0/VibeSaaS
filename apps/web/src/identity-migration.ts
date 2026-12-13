@@ -55,7 +55,15 @@ export const identityGuardMigration = {
     BEGIN
       IF TG_OP <> 'INSERT' THEN previous_key := talkbyte_username_key(OLD.username); END IF;
       IF TG_OP <> 'DELETE' THEN next_key := talkbyte_username_key(NEW.username); END IF;
-      IF previous_key IS NOT DISTINCT FROM next_key THEN RETURN NULL; END IF;
+      IF previous_key = next_key THEN
+        -- A legacy collision allows keeping the exact handle, not taking a third spelling.
+        IF OLD.username <> NEW.username AND EXISTS (
+          SELECT 1 FROM account_username_guard WHERE visual_key = previous_key AND holders > 1
+        ) THEN
+          RAISE unique_violation USING MESSAGE = 'Username unavailable';
+        END IF;
+        RETURN NULL;
+      END IF;
 
       IF next_key IS NOT NULL THEN
         INSERT INTO account_username_guard (visual_key, holders) VALUES (next_key, 1);

@@ -34,7 +34,7 @@ CRITICAL-14 verificada em `69c4624`. O único workflow (`quality.yml`) já limit
 
 **A · Conversas de IA e avisos** · `product/agent-connections`. Registro local de adaptadores e conversas privadas por dispositivo e modelo. A sala de limites recebe sinais do Bridge e notifica por consentimento na página. Sem cota real integrada, execução v2 apenas Ollama. O texto continua volátil.
 
-**B · Checkpoint de identidade** · `product/identity`. Migração 1006, apelido, usuário único e código público de 11 caracteres. Cadastro, edição e busca exata com descoberta opcional. Checkpoint incorporado à base do #46.
+**B · Identidade** · [PR #48](https://github.com/Zybyte0retr0/VibeSaaS/pull/48) em `product/identity-b`. O checkpoint #35 já veio no #46. A 1006 preenche contas antigas e a 1007 protege grafias semelhantes. Perfis ficam ocultos por padrão.
 
 **Desktop · Primeira execução privada** · `desktop/local-runtime`. O servidor desktop usa o diretório TalkByte no perfil de dados do usuário, banco PGlite e porta dinâmica em loopback. Cada execução exige uma credencial efêmera injetada pelo processo da janela. C a G pausadas.
 
@@ -117,7 +117,9 @@ A [Preview 6](https://github.com/Zybyte0retr0/VibeSaaS/pull/46#issuecomment-7661
 
 ## 5. Próximo Passo Exato
 
-**Parte B · product/identity-b** — PR #48 em rascunho sobre o #46. Dados, cadastro, perfil, cópia de código e busca opcional integrados. Próximo passo é cobrir migração e concorrência nos dois bancos, filtro, colisões e privacidade. Rode `npm test`, `bash scripts/test-postgres-pool.sh` e os testes de cadastro em Chromium.
+**Parte B · product/identity-b** — Revise o [PR #48](https://github.com/Zybyte0retr0/VibeSaaS/pull/48) sobre `desktop/preview-6` (`1ae95fa`) com `gh pr checks 48` e `gh pr diff 48`. Dados em `c0ee92b`, telas em `5d50190` e regressões no topo do PR. A versão final da 1007 também impede uma terceira grafia entre homônimos visuais antigos. Para reproduzir, use um banco descartável novo ou da 1006. Um banco de teste que já aplicou a 1007 intermediária não reaplica a função sozinho.
+
+Rode `npm ci`, `npm run lint`, `npm run typecheck` e `npm test`. Depois, com Chromium e Playwright, execute `python3 -B tests/browser/auth_forms.py` e `python3 -B tests/browser/identity.py`. Para PostgreSQL isolado use `bash scripts/test-postgres-pool.sh` com a imagem local `postgres:17.6-bookworm`. Revise a política de nomes e o filtro local antes de integrar. Não gere instaladores nesta etapa.
 
 ### Verificações de desktop independentes
 

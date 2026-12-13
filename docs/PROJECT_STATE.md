@@ -36,15 +36,19 @@ Base #36. O formulário Chromium falhava ao localizar Nome. Após a correção, 
 
 ## Desktop · Primeira execução privada
 
-O servidor desktop usa o diretório TalkByte no perfil de dados do usuário, banco PGlite e porta dinâmica em loopback. Cada execução exige uma credencial efêmera injetada pelo processo da janela. B a G pausadas.
+O servidor desktop usa o diretório TalkByte no perfil de dados do usuário, banco PGlite e porta dinâmica em loopback. Cada execução exige uma credencial efêmera injetada pelo processo da janela. C a G pausadas.
 
 Base #35. Servidor compilado em Linux, sem rede externa, porta 3000 ocupada, diretório de instalação somente leitura e perfil temporário vazio. Cadastro, criação de canal, convite, mensagem pública no canal e direta, logout, reinício, novo login e histórico passaram. Acesso sem credencial recusado. Lint, tipos, build, 51 testes padrão e seis testes Python passaram. A regressão de rótulo no teste de formulário Chromium segue para PR separado. Não testado no Windows.
 
-## B · Checkpoint de identidade
+## B · Identidade
 
-Migração 1006, apelido, usuário único e código público de 11 caracteres. Cadastro, edição e busca exata com descoberta opcional. Etapa B pausada por prioridade do instalador.
+O [PR #48](https://github.com/Zybyte0retr0/VibeSaaS/pull/48) parte do #46, que já inclui a 1006 do #35. Nomes de usuário passam por NFKC, restrição ao alfabeto ASCII e minúsculas. O índice único cobre a forma canônica. A 1007 reserva também as equivalências `0/o` e `1/i/l` em cada gravação. Contas antigas mantêm seus vínculos e grafias. Se já havia variantes, a reserva permanece até a última sair. A regra não cobre toda semelhança possível entre fontes.
 
-Base #34. PostgreSQL 17.6 passou nos onze casos de concorrência. Faltam teste de colisão forçada, concorrência de cadastro e refinamento de moderação. B a G adiadas.
+O apelido pode se repetir e aparece no chat. A lista local em português e inglês verifica palavras e fragmentos, com limites para disfarces inéditos. O código público fixo tem 11 letras ou algarismos aleatórios. O cadastro tenta até cinco códigos em colisões, sem repetir outros erros de unicidade.
+
+A busca é exata, autenticada e limitada a 15 consultas por conta por minuto no processo. A descoberta começa desligada. A projeção pública contém somente usuário, apelido e código. A validação também omite apelidos legados com padrões de contato detectáveis.
+
+Em 13/12/2026, lint, tipos e build passaram. A suíte padrão teve 58 aprovações e 15 testes condicionais, executados separadamente em PostgreSQL 17.6 descartável. Os 14 testes de concorrência e migração e o teste do pool passaram. Chromium 156 confirmou cadastro e login, cópia de código, alteração de visibilidade, busca nos dois modos e apelido no chat. Os testes de layout e PWA também passaram.
 
 ## A · Conversas de IA e avisos
 
