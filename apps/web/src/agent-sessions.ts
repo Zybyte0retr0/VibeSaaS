@@ -117,9 +117,13 @@ export class AgentSessions {
             WHERE device.id = $3 AND workspace.id = $2 AND workspace.owner_id = $1 AND device.revoked_at IS NULL
             FOR UPDATE OF device
           ), new_job AS (
-            INSERT INTO agent_job (owner_id, workspace_id, device_id, model, connection_id, device_link_id, adapter)
-            SELECT $1, $2, id, $4, $5, $6, COALESCE((SELECT adapter_id FROM agent_connection WHERE id=$5),'ollama')
-            FROM permitted ON CONFLICT DO NOTHING
+            INSERT INTO agent_job (owner_id, workspace_id, device_id, model, connection_id, device_link_id, adapter, chat_id)
+            SELECT $1, $2, p.id, $4, $5, $6, COALESCE(c.adapter_id, 'ollama'), chat.id
+            FROM permitted p
+            LEFT JOIN agent_connection c ON c.id=$5 AND c.device_id=p.id AND c.owner_id=$1
+            LEFT JOIN agent_chat chat ON chat.connection_id=c.id AND chat.owner_id=c.owner_id
+            WHERE $5::uuid IS NULL OR chat.id IS NOT NULL
+            ON CONFLICT DO NOTHING
             RETURNING id, sequence, state
           )
           INSERT INTO agent_job_event (session_id, sequence, state, kind)

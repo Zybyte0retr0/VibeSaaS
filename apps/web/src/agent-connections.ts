@@ -1,3 +1,4 @@
+import { ensureAgentChat } from './agent-chats.ts';
 import { lockSession, denyConflict } from './access-lock.ts';
 import type { Database, Queryable } from './database.ts';
 
@@ -32,6 +33,7 @@ export async function announce(db: Database, device: string, fields: URLSearchPa
       WHERE agent_connection.model=excluded.model AND agent_connection.owner_id=excluded.owner_id
         AND agent_connection.revoked_at IS NULL RETURNING id`,
     [owner.owner_id,device,adapter,label,model,get('version'),JSON.stringify(capabilities),auth]);
+    if (row) await ensureAgentChat(tx, owner.owner_id, row.id);
     return row?.id;
   });
 }

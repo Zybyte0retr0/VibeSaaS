@@ -8,10 +8,10 @@ import { migrate, openDatabase } from '../apps/web/src/database.ts';
 import { orderedMigrations } from '../apps/web/src/migration-plan.ts';
 import { createProject, createProjectTask, listProjects, readProject, updateProjectTask } from '../apps/web/src/projects.ts';
 
-const versions = [1, 2, 3, 4, 5, 6, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1012, 1013];
+const versions = [1, 2, 3, 4, 5, 6, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1012, 1013, 1014];
 
-// Recreate the three distinct pre-integration schemas, without deleting any migration markers.
-for (const checkpoint of [1003, 1004, 1005]) {
+// Recreate isolated checkpoints and the last schema before private chats.
+for (const checkpoint of [1003, 1004, 1005, 1013]) {
   test(`upgrade from isolated migration ${checkpoint} fills gaps and preserves data`, async () => {
     const folder = await mkdtemp(join(tmpdir(), 'talkbyte-upgrade-'));
     try {
@@ -19,7 +19,7 @@ for (const checkpoint of [1003, 1004, 1005]) {
       try {
         await db.exec('CREATE TABLE talkbyte_migration (version integer PRIMARY KEY, applied_at timestamptz DEFAULT now() NOT NULL)');
         for (const { version, sql } of orderedMigrations) {
-          if (version > 1002 && version !== checkpoint) continue;
+          if (checkpoint === 1013 ? version > checkpoint : version > 1002 && version !== checkpoint) continue;
           await db.exec(sql);
           await db.query('INSERT INTO talkbyte_migration(version) VALUES ($1)', [version]);
         }
@@ -37,6 +37,13 @@ for (const checkpoint of [1003, 1004, 1005]) {
           INSERT INTO project(workspace_id, title) SELECT id, 'project' FROM workspace;
           INSERT INTO project_task(project_id, title) SELECT id, 'saved' FROM project;
         `);
+        if (checkpoint === 1013) await db.exec(`
+          INSERT INTO device(workspace_id,name,token_hash) SELECT id,'First','one' FROM workspace;
+          INSERT INTO device(workspace_id,name,token_hash) SELECT id,'Second','two' FROM workspace;
+          INSERT INTO agent_connection(owner_id,device_id,adapter_id,instance_label,model,version,contract_version,capabilities,auth_state)
+            SELECT w.owner_id,d.id,'codex','test','small','1',3,'[]','unknown'
+            FROM workspace w JOIN device d ON d.workspace_id=w.id;
+        `);
         if (checkpoint === 1005) await db.exec(`
           INSERT INTO device(workspace_id, name, token_hash) SELECT id, 'fixture', 'fixture' FROM workspace;
           INSERT INTO agent_job(owner_id, workspace_id, device_id, model, state, dispatched_at)
@@ -51,6 +58,12 @@ for (const checkpoint of [1003, 1004, 1005]) {
         await migrate(upgraded);
         const applied = await upgraded.query('SELECT version FROM talkbyte_migration ORDER BY version');
         assert.deepEqual(applied.rows.map(row => row.version), versions);
+        if (checkpoint === 1013) {
+          const chats = await upgraded.query('SELECT connection_id, keep_history FROM agent_chat');
+          assert.equal(new Set(chats.rows.map(c => c.connection_id)).size, 2);
+          assert(chats.rows.every(c => c.keep_history === false));
+          return;
+        }
         const data = await upgraded.query(`
           SELECT body AS value FROM channel_reply UNION ALL
           SELECT title FROM project_task UNION ALL
