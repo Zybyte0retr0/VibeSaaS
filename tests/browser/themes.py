@@ -17,7 +17,7 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT,
         submit(page, "Criar workspace", "/register", origin)
         page.get_by_role("link", name="Configurações", exact=True).click()
         page.set_viewport_size({"width": 360, "height": 720})
-        for theme in ("light", "ocean", "orbit", "classic"):
+        for theme in ("light", "ocean", "orbit", "graphite", "midnight", "contrast", "classic"):
             choice = page.locator(f'input[value="{theme}"]')
             choice.check()
             submit(page, "Salvar tema", "/settings", origin)
@@ -31,6 +31,6 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT,
                 canvas === document.querySelector('meta[name=theme-color]').content;
             }""")
         browser.close()
-        print("Chromium: quatro temas, seleção, confirmação e largura móvel OK")
+        print("Chromium: sete temas, seleção, confirmação e largura móvel OK")
     finally:
         app.terminate()

@@ -5,7 +5,10 @@ export const themes = {
   classic: { name: 'TalkByte', canvas: '#09090B', detail: 'Preto, amarelo e vermelho' },
   light: { name: 'Claro', canvas: '#FFFFFF', detail: 'Branco e preto' },
   orbit: { name: 'Órbita', canvas: '#110F21', detail: 'Violeta e lavanda' },
-  ocean: { name: 'Atlântico', canvas: '#071625', detail: 'Azul profundo e turquesa' }
+  ocean: { name: 'Atlântico', canvas: '#071625', detail: 'Azul profundo e turquesa' },
+  graphite: { name: 'Grafite', canvas: '#17181B', detail: 'Cinza neutro e âmbar' },
+  midnight: { name: 'Meia-noite', canvas: '#0B1020', detail: 'Azul-marinho e ciano' },
+  contrast: { name: 'Alto contraste', canvas: '#000000', detail: 'Preto puro, branco e amarelo forte' }
 } as const;
 export type Theme = keyof typeof themes;
 

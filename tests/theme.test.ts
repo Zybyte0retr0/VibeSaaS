@@ -16,6 +16,7 @@ function luminance(hex: string) {
 
 function checkPalette(tokens: string) {
   const colors = new Map(Array.from(tokens.matchAll(/--([\w-]+):\s*(#[a-f0-9]+);/gi), m => [m[1],m[2]]));
+  if (tokens.includes('--signal: var(--red)')) colors.set('signal', colors.get('red')!);
   function check(fg: string, bg: string, minimum = 4.5) {
     const a = luminance(colors.get(fg)!);
     const b = luminance(colors.get(bg)!);
@@ -23,11 +24,13 @@ function checkPalette(tokens: string) {
     assert(ratio >= minimum, fg + ' / ' + bg + ' = ' + ratio);
   }
   for (const bg of ['canvas', 'panel', 'surface', 'raised', 'selected', 'tint']) {
-    for (const fg of ['text','muted','link','danger','highlight']) check(fg, bg);
+    for (const fg of ['text','muted','link','danger','highlight','success']) check(fg, bg);
     check('control', bg, 3);
+    check('signal', bg, 3);
   }
   check('text','hover');
-  for (const bg of ['accent','accent-hover','highlight']) check('on-accent', bg);
+  check('canvas','highlight');
+  for (const bg of ['accent','accent-hover']) check('on-accent', bg);
 }
 
 test('tema padrão: contraste do texto, controles, avisos, ações e foco', () => {
@@ -36,7 +39,7 @@ test('tema padrão: contraste do texto, controles, avisos, ações e foco', () =
   assert.match(css, /:focus-visible \{ outline: 2px solid var\(--highlight\)/);
 });
 
-for (const theme of ['light', 'orbit', 'ocean']) {
+for (const theme of ['light', 'orbit', 'ocean', 'graphite', 'midnight', 'contrast']) {
   test('contraste do tema ' + theme, () => {
     const tokens = css.split('[data-theme="' + theme + '"] {')[1].split('}')[0];
     checkPalette(tokens);
