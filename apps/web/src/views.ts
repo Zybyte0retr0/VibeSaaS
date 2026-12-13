@@ -498,9 +498,33 @@ function approvalPanel(scope:string, chat?:string|null, attempt?:string) {
     <p role="status" data-decision></p><script src="/agent-approvals.js" defer></script>`;
 }
 
+type Inbox = import('./agent-notices.ts').Inbox;
+
+function noticeRoom(inbox:Inbox) {
+  return `<h2>Avisos das IAs</h2>
+    <p>Sala privada e somente leitura. Sem sinal da ferramenta, o estado da cota é desconhecido.</p>
+    <button type="button" data-notify>Ativar notificações nesta aba</button>
+    <ul class="notice-list">${inbox.items.map(a => `<li>
+      <strong>${a.kind==='confirmed' ? 'Confirmado · limite restabelecido' : 'Estimado · confira a cota'}</strong>
+      <span>${escapeHtml(a.provider)} · ${escapeHtml(a.device)} · ${escapeHtml(a.model)}</span>
+      <small>${dateFormatter.format(new Date(a.at))}</small>
+      ${a.unread ? `<button type="button" data-read="${a.id}">Marcar como lido</button>` : 'Lido'}</li>`).join('') ||
+      '<li>Nenhum retorno de limite informado.</li>'}</ul>
+    ${inbox.next ? `<a href="/notices?before=${inbox.next}">Avisos anteriores</a>` : ''}
+    <a href="/notices">Ver mais recentes</a>`;
+}
+
+export function noticesPage(inbox:Inbox) {
+  return page('Avisos das IAs',`<main id="main-content" class="access-panel" tabindex="-1">
+    ${brand}<a href="/">Workspace</a><h1>Não lidos <b data-unread>${inbox.unread}</b></h1>
+    ${noticeRoom(inbox)}
+    <p role="status" data-alerts="/api/limit-notices" data-latest="${inbox.items[0]?.id ?? ''}"></p>
+    </main><script src="/limits.js" defer></script>`);
+}
+
 export function agentPage(location: string, devices: { id: string; connection:string|null; chat?:string; state?:string; name: string; model: string }[],
   history: { id: string; device_id: string; connection_id:string|null; adapter:string; model: string; state: string; created_at: Date }[],
-  alerts: import('./agent-notices.ts').Notice[], selected: string | null, session?: {id:string;chat:string|null;sent?:string}) {
+  alerts: Inbox, selected: string | null, session?: {id:string;chat:string|null;sent?:string}) {
   const scope = location.slice('/agent'.length);
   const rooms = new Map<string, string>();
   for (const job of history) rooms.set(job.device_id + '|' + job.model + (job.connection_id ? '|' + job.connection_id : ''), job.adapter + ' · ' + job.model + ' · ' + job.device_id.slice(0, 8));
@@ -509,24 +533,19 @@ export function agentPage(location: string, devices: { id: string; connection:st
   const targets = new Map(devices.map(d => [d.id + '|' + d.model + (d.connection ? '|' + d.connection : ''), d]));
   const target = targets.get(active ?? '');
   const online = target && (!target.state || target.state === 'Online');
-  const unread = alerts.filter(a => a.unread);
   const recent = history.filter(job => job.device_id + '|' + job.model + (job.connection_id ? '|' + job.connection_id : '') === active);
   const limits = active === 'limits';
   return page('Conversas de IA', `<main id="main-content" tabindex="-1" class="access-panel ai-hub">
     ${brand}<p><a href="/remote${scope}">Remote Control</a> / Conversas de IA</p>
     <h1>Suas IAs</h1>
     <div class="ai-grid"><nav aria-label="Conversas de IA">
-      <a href="${location}&amp;room=limits" ${limits ? 'aria-current="page"' : ''}>Avisos de limites <b data-unread>${unread.length}</b></a>
+      <a href="${location}&amp;room=limits" ${limits ? 'aria-current="page"' : ''}>Avisos das IAs <b data-unread>${alerts.unread}</b></a>
       <h2>IAs · Chats privados</h2>
       ${Array.from(rooms, ([key, label]) => `<a href="${location}&amp;room=${encodeURIComponent(key)}" ${key === active ? 'aria-current="page"' : ''}><strong>${escapeHtml(label)}</strong><small>${targets.get(key)?.state ?? (targets.has(key) ? 'Online' : 'Offline')}</small></a>`).join('')}
       <a href="/integrations${scope}">Integrações de IA</a>
       <a href="/devices${scope}">Gerenciar dispositivos</a>
     </nav><section class="ai-chat">
-    ${limits ? `<h2>Avisos de limites</h2>
-      <p>O Bridge informa quando uma cota volta. Apenas avisos das suas IAs, por até 24 horas nesta execução.</p>
-      <button type="button" data-notify>Ativar notificações nesta aba</button>
-      <ul>${alerts.map(a => `<li>${escapeHtml(a.provider)} · ${escapeHtml(a.model)} · limite restabelecido · ${dateFormatter.format(new Date(a.at))}
-      ${a.unread ? `<form action="/agent/read${scope}" method="post"><input type="hidden" name="id" value="${a.id}"><button>Marcar como lido</button></form>` : 'Lido'}</li>`).join('') || '<li>Nenhum retorno de limite informado.</li>'}</ul>`
+    ${limits ? noticeRoom(alerts)
     : `<h2>${escapeHtml(rooms.get(active ?? '') ?? 'Conecte uma IA')}</h2>
     ${historyPanel(scope,target?.chat)}
     ${online ? `<p>Aprovação no computador a cada mensagem. Claude Code e Codex podem enviar o texto ao provedor externo.</p>
@@ -545,7 +564,7 @@ export function agentPage(location: string, devices: { id: string; connection:st
     <h3>Sessões recentes</h3><p>Solicitações independentes. Sem histórico, o texto é temporário.</p>
     <ul>${recent.map(job => `<li><a href="${location}&amp;session=${job.id}">${dateFormatter.format(job.created_at)}</a>
       · ${escapeHtml(agentStateLabels[job.state] ?? 'Indisponível')}</li>`).join('')}</ul>`}
-    <p role="status" data-alerts="/agent/limits${scope}" data-latest="${alerts[0]?.id ?? ''}"></p>
+    <p role="status" data-alerts="/api/limit-notices" data-latest="${alerts.items[0]?.id ?? ''}"></p>
     </section></div><script src="/limits.js" defer></script>
   </main>`);
 }
@@ -647,7 +666,7 @@ export function mobilePage(location:string, origin:string,
     qr.make();
   }
   return page('Meus computadores',`<main id="main-content" class="access-panel mobile" tabindex="-1">
-    <header>${brand}<a href="/">Workspace</a></header><h1>Meus computadores</h1>
+    <header>${brand}<a href="/">Workspace</a></header><h1>Meus computadores</h1><a href="/notices">Avisos das IAs</a>
     ${issued ? `<section data-code-expiry="${issued.expires}" class="ai-chat">
       <h2>Vincular celular</h2><p>No celular, entre na mesma conta e workspace antes de ler o QR ou digitar o código.</p>
       ${qr.createSvgTag(4,16)}<p><code>${issued.code}</code></p><time></time>

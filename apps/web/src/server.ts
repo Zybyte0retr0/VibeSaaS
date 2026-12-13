@@ -1,7 +1,7 @@
 import { purgeChatBatch, readChat, setRetention } from './agent-chats.ts';
 import { askPermission, takePermission, pendingCards, decidePermission } from './agent-approvals.ts';
 import { retireLinks, issueLink, redeemLink, linkedDevices, revokeLink, pendingLink, confirmLink } from './device-link.ts';
-import { mobilePage } from './views.ts';
+import { noticesPage, mobilePage } from './views.ts';
 import { announce, listConnections, manageConnection } from './agent-connections.ts';
 import { workspaceEvents, currentStream } from './workspace-events.ts';
 import { insertWorkspace, selectWorkspace } from './workspaces.ts';
@@ -360,6 +360,19 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         if (method === 'GET' && path === '/') return redirect(res, '/login');
         throw new HttpError(401, 'Entre para continuar.');
       }
+      if (method==='GET' && (path==='/notices' || path==='/api/limit-notices')) {
+        const inbox=await notices.page(viewer.id,url.searchParams.get('before'));
+        if (path==='/notices') return html(res,noticesPage(inbox));
+        res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(inbox));
+        return;
+      }
+      if (method==='POST' && path==='/api/limit-notices/read') {
+        if (!await notices.read(viewer.id,(await form(req)).get('id') ?? '',hashToken(token))) {
+          throw new HttpError(404,'Aviso indisponível.');
+        }
+        res.writeHead(204).end();
+        return;
+      }
       if (method === 'POST' && path === '/logout') {
         const stopped = await db.transaction(async tx => {
           const hash=hashToken(token);
@@ -625,12 +638,12 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         if (path === '/agent/limits' || path === '/agent/read' || (method === 'GET' && path === '/agent')) {
           const paired = (await listDevices(db, workspaceId, accountId)).filter(device => !device.revoked_at);
           if (method === 'POST' && path === '/agent/read') {
-            if (!await notices.read(accountId, (await form(req)).get('id') ?? '')) throw new HttpError(404, 'Aviso indisponível.');
+            if (!await notices.read(accountId, (await form(req)).get('id') ?? '', hashToken(token))) throw new HttpError(404, 'Aviso indisponível.');
             return redirect(res, location + '&room=limits');
           }
-          const alerts = await notices.list(accountId);
+          const alerts = await notices.page(accountId);
           if (method === 'GET' && path === '/agent/limits') {
-            res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(alerts.map(({ id, unread }) => ({ id, unread }))));
+            res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(alerts.items.map(({ id, unread }) => ({ id, unread }))));
             return;
           }
           if (path !== '/agent') throw new HttpError(404, 'Página indisponível.');

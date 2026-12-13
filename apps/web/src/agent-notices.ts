@@ -1,6 +1,7 @@
+import { lockSession, denyConflict } from './access-lock.ts';
 import type { Database, Queryable } from './database.ts';
 
-export type Notice = { id:string; device:string; provider:string; model:string; at:number; unread:boolean };
+export type Notice = { id:string; device:string; kind:'confirmed'|'estimated'; provider:string; model:string; at:number; unread:boolean };
 type Source = {id:string; owner_id:string; model:string; adapter_id:string; version:string};
 type Meter = {cycle:string; state:string; observation_seq:string; observed_at:Date};
 
@@ -61,21 +62,37 @@ export class AgentNotices {
     });
   }
 
-  async list(owner:string) {
+  async page(owner:string,cursor:string|null=null) {
     const {rows}=await this.db.query<Notice & {created_at:Date}>(`
-      SELECT n.id,c.device_id AS device,c.adapter_id AS provider,n.model,n.created_at,n.read_at IS NULL AS unread
+      SELECT n.id,d.name AS device,c.adapter_id AS provider,n.model,n.kind,n.created_at,n.read_at IS NULL AS unread
       FROM limit_notice n JOIN agent_connection c ON c.id=n.connection_id JOIN device d ON d.id=c.device_id
       WHERE n.owner_id=$1 AND d.revoked_at IS NULL AND c.revoked_at IS NULL
-      ORDER BY n.created_at DESC,n.id DESC LIMIT 50`,[owner]);
-    return rows.map(({created_at,...row})=>({...row,at:created_at.getTime()}));
+        AND ($2::text IS NULL OR (n.created_at,n.id) < (
+          SELECT created_at,id FROM limit_notice WHERE owner_id=$1 AND id::text=$2))
+      ORDER BY n.created_at DESC,n.id DESC LIMIT 21`,[owner,cursor]);
+    const {rows:[{unread}]}=await this.db.query<{unread:number}>(`
+      SELECT count(*)::int AS unread FROM limit_notice n JOIN agent_connection c ON c.id=n.connection_id
+      JOIN device d ON d.id=c.device_id WHERE n.owner_id=$1 AND n.read_at IS NULL
+        AND d.revoked_at IS NULL AND c.revoked_at IS NULL`,[owner]);
+    const items=rows.slice(0,20).map(({created_at,...row})=>({...row,at:created_at.getTime()}));
+    return {items,unread,next:rows.length>20 ? items[19].id : null};
   }
 
-  async read(owner:string,id:string) {
-    const result=await this.db.query(`
-      UPDATE limit_notice n SET read_at=coalesce(read_at,clock_timestamp())
-      FROM agent_connection c JOIN device d ON d.id=c.device_id
-      WHERE n.connection_id=c.id AND n.owner_id=$1 AND n.id::text=$2
-        AND d.revoked_at IS NULL AND c.revoked_at IS NULL`,[owner,id]);
-    return !!result.affectedRows;
+  async list(owner:string) {
+    return (await this.page(owner)).items;
+  }
+
+  async read(owner:string,id:string,hash:string) {
+    return this.db.transaction(async tx=>{
+      if (!await lockSession(tx,owner,hash)) return false;
+      const result=await tx.query(`
+        UPDATE limit_notice n SET read_at=coalesce(read_at,clock_timestamp())
+        FROM agent_connection c JOIN device d ON d.id=c.device_id
+        WHERE n.connection_id=c.id AND n.owner_id=$1 AND n.id::text=$2
+          AND d.revoked_at IS NULL AND c.revoked_at IS NULL`,[owner,id]);
+      return !!result.affectedRows;
+    }).catch(denyConflict(false));
   }
 }
+
+export type Inbox = Awaited<ReturnType<AgentNotices['page']>>;

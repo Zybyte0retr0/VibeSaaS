@@ -372,3 +372,7 @@ button:disabled { cursor: default; background: var(--raised); color: var(--muted
 [data-chat-history] ol { padding: 0; max-height: 22rem; overflow: auto; }
 [data-chat-history] li { white-space: pre-wrap; overflow-wrap: anywhere; }
 [data-chat-history] strong { flex-basis: 100%; }
+
+.notice-list { list-style: none; padding: 0; }
+.notice-list li { display: grid; gap: .5rem; padding-block: 1rem; overflow-wrap: anywhere; border-bottom: 1px solid currentColor; }
+.notice-list button { justify-self: start; min-height: 44px; }

@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createSession, hashToken } from '../apps/web/src/auth.ts';
 import { AgentNotices } from '../apps/web/src/agent-notices.ts';
 
 import { randomUUID } from 'node:crypto';
@@ -67,7 +68,7 @@ test('limites por instância rejeitam replay, estimativas e vazamento entre disp
     assert(!await report('available',-20,2));
     const notices=await inbox.list(a.owner);
     assert.equal(notices.length,1);
-    assert(!await inbox.read(b.owner,notices[0].id));
+    assert(!await inbox.read(b.owner,notices[0].id,hashToken(await createSession(db,b.owner))));
   } finally {
     if(socket) await other.close();
     await db.close();
@@ -101,4 +102,32 @@ test('adaptador de cota não ganha permissão de execução nem transmite campos
     assert.deepEqual(Object.keys(fields).sort(), ['cycle', 'model', 'observedAt', 'provider', 'state']);
     return { status: 204 };
   }));
+});
+
+test('a paginação desempata por ID e duas leituras preservam o aviso concorrente',async t=>{
+  const db=await open();
+  t.after(()=>db.close());
+  const other=socket ? await open() : db;
+  if (socket) t.after(()=>other.close());
+  const a=await setup(db);
+  const inbox=new AgentNotices(db);
+  const hash=hashToken(await createSession(db,a.owner));
+  const add=(first:number,last:number)=>db.query(`
+    INSERT INTO limit_notice(owner_id,connection_id,model,cycle,kind,created_at)
+    SELECT $1,$2,'small',n,'confirmed',now() FROM generate_series($3::int,$4::int) n`,
+    [a.owner,a.connection,first,last]);
+  await add(1,21);
+  const first=await inbox.page(a.owner);
+  assert.equal(first.unread,21);
+  assert.equal(first.items.length,20);
+  assert(first.next);
+  const id=first.items[0].id;
+  const [one,two]=await Promise.all([inbox.read(a.owner,id,hash),new AgentNotices(other).read(a.owner,id,hash),add(22,22)]);
+  assert(one && two);
+  const last=await inbox.page(a.owner,first.next);
+  assert.equal(last.unread,21);
+  assert.equal(last.items.length,1);
+  assert.equal(last.next,null);
+  assert(!first.items.some(item=>item.id===last.items[0].id));
+  assert(!await inbox.read(a.owner,last.items[0].id,'invalid'));
 });
