@@ -609,7 +609,8 @@ export function integrationsPage(workspace:string, devices:Device[], connections
 }
 
 export function mobilePage(location:string, origin:string,
-  links:Awaited<ReturnType<typeof import('./device-link.ts').linkedDevices>>, issued?:{code:string;expires:number}) {
+  links:Awaited<ReturnType<typeof import('./device-link.ts').linkedDevices>>, issued?:{code:string;expires:number},
+  connections:import('./agent-connections.ts').Connection[]=[], session:string|null=null) {
   const scope = location.slice('/mobile'.length);
   const qr = qrcode(0,'M');
   if (issued) {
@@ -629,9 +630,22 @@ export function mobilePage(location:string, origin:string,
         <button>Solicitar vínculo</button>
       </form></details>`}
     <p><a href="${location}">Atualizar vínculos</a></p>
+    ${session ? `<section data-agent-events="/agent/events${scope}&amp;session=${session}" class="ai-chat">
+      <h2>Resposta</h2><p role="status"></p><pre class="agent-output"></pre>
+      <form action="/mobile/cancel${scope}" method="post">
+        <input type="hidden" name="id" value="${session}"><button>Cancelar</button>
+      </form></section><script src="/agent.js" defer></script>` : ''}
     ${links.map(l => `<article class="ai-chat">
       <h2>${escapeHtml(l.name)} · ${escapeHtml(l.label)}</h2>
       <p>${l.active ? 'Vínculo ativo' : 'Aguardando confirmação no computador'} · ${l.id.slice(0,8)}</p>
+      ${l.active ? connections.filter(c=>c.ready && c.device_id===l.desktop_device_id).map(c=>`
+        <form method="post" action="/mobile/start${scope}">
+          <input type="hidden" name="id" value="${l.id}">
+          <input type="hidden" name="connection" value="${c.id}">
+          <label>${escapeHtml(c.adapter_id)} · ${escapeHtml(c.model)}
+            <textarea name="prompt" required maxlength="4096" rows="3"></textarea>
+          </label><button>Solicitar aprovação local</button>
+        </form>`).join('') || '<p>Sem IA disponível neste aparelho. Confira o Bridge.</p>' : ''}
       <form method="post" action="/mobile/revoke${scope}" data-confirm="Revogar este vínculo?">
         <input type="hidden" name="id" value="${l.id}"><button class="secondary">Revogar vínculo</button>
       </form></article>`).join('') || '<p>Nenhum vínculo ativo.</p>'}

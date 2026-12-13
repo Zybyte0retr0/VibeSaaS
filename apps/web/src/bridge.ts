@@ -1,3 +1,4 @@
+import { retireLinks } from './device-link.ts';
 import { randomBytes } from 'node:crypto';
 import { hashToken } from './auth.ts';
 import type { Database } from './database.ts';
@@ -50,6 +51,7 @@ export async function revokeDevice(db: Database, workspace: string, owner: strin
         AND device.id = $3 AND revoked_at IS NULL
     `, [workspace, owner, device]);
     if (!result.affectedRows) return;
+    const linked = await retireLinks(tx,null,device);
     const { rows } = await tx.query<{ session_id: string }>(`
       WITH changed AS (
         UPDATE agent_job SET state = 'revoked', sequence = sequence + 1, finished_at = now(),
@@ -60,7 +62,7 @@ export async function revokeDevice(db: Database, workspace: string, owner: strin
       INSERT INTO agent_job_event (session_id, sequence, state, kind, reason)
       SELECT id, sequence, state, 'state', end_reason FROM changed RETURNING session_id
     `, [device]);
-    return rows.map(row => row.session_id);
+    return linked.concat(rows.map(row => row.session_id));
   });
 }
 

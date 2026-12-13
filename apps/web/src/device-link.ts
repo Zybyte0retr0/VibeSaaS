@@ -83,8 +83,7 @@ export async function revokeLink(db:Database,p:Principal,id:string) {
       UPDATE device_link SET revoked_at=clock_timestamp() WHERE id=$1 AND owner_id=$2 AND workspace_id=$3
         AND revoked_at IS NULL AND (NOT $4 OR mobile_session_family=$5)`,[id,p.owner,p.workspace,user.mobile,user.family_id]);
     if (!result.affectedRows) return;
-    await invalidate(tx,id);
-    return true;
+    return stopLinkedJobs(tx,id);
   });
 }
 
@@ -95,7 +94,42 @@ export async function linkedDevices(db:Database,p:Principal) {
     JOIN session s ON s.family_id=l.mobile_session_family JOIN session viewer ON viewer.account_id=l.owner_id
     WHERE viewer.token_hash=$1 AND viewer.expires_at>clock_timestamp() AND l.owner_id=$2 AND l.workspace_id=$3
       AND (NOT viewer.mobile OR viewer.family_id=l.mobile_session_family) AND d.revoked_at IS NULL
-      AND s.expires_at>clock_timestamp() AND l.revoked_at IS NULL
+      AND s.active_workspace=l.workspace_id AND s.expires_at>clock_timestamp() AND l.revoked_at IS NULL
       AND (l.approved_at IS NOT NULL OR l.expires_at>clock_timestamp()) ORDER BY d.name,l.id`,
   [p.hash,p.owner,p.workspace])).rows;
+}
+
+async function stopLinkedJobs(tx:Queryable,id:string) {
+  const {rows} = await tx.query<{session_id:string}>(`
+    WITH changed AS (
+      UPDATE agent_job SET state='revoked', dispatch_hash=NULL, sequence=sequence+1,
+        finished_at=clock_timestamp(), end_reason='link_revoked'
+      WHERE device_link_id=$1 AND state IN ('pending','running','cancelling')
+      RETURNING id,sequence
+    ) INSERT INTO agent_job_event(session_id,sequence,state,kind,reason)
+      SELECT id,sequence,'revoked','state','link_revoked' FROM changed RETURNING session_id`,[id]);
+  await tx.query(`UPDATE approval_request SET decision='invalidated',decided_at=clock_timestamp()
+    WHERE decision IS NULL AND attempt_id IN (SELECT id FROM agent_job WHERE device_link_id=$1)`,[id]);
+  await invalidate(tx,id);
+  return rows.map(row=>row.session_id);
+}
+
+export async function retireLinks(tx:Queryable,hash:string|null,device:string|null) {
+  const {rows} = await tx.query<{id:string}>(`
+    UPDATE device_link SET revoked_at=clock_timestamp() WHERE revoked_at IS NULL AND
+      (desktop_device_id=$1 OR mobile_session_family=(SELECT family_id FROM session WHERE token_hash=$2))
+    RETURNING id`,[device,hash]);
+  const stopped:string[]=[];
+  for (const row of rows) stopped.push(...await stopLinkedJobs(tx,row.id));
+  return stopped;
+}
+
+// Serialize dispatch and event writes with link retirement, even across server instances.
+export async function validJobLink(tx:Queryable,attempt:string) {
+  const {rows:[job]} = await tx.query<{device_link_id:string|null}>(
+    'SELECT device_link_id FROM agent_job WHERE id=$1',[attempt]);
+  if (!job) return false;
+  if (!job.device_link_id) return true;
+  const locked=await tx.query('SELECT id FROM device_link WHERE id=$1 AND revoked_at IS NULL FOR SHARE',[job.device_link_id]);
+  return !!locked.rows.length && !!(await tx.query('SELECT id FROM active_device_link WHERE id=$1',[job.device_link_id])).rows.length;
 }

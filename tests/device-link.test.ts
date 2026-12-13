@@ -39,7 +39,7 @@ async function setup(db:Database) {
   const workspace = await db.transaction(tx => insertWorkspace(tx,owner,'Demo'));
   const {rows:[{id:device}]} = await db.query<{id:string}>(
     "INSERT INTO device(name,token_hash,workspace_id) VALUES ('Demo',$1,$2) RETURNING id",[randomUUID(),workspace]);
-  const session = async () => ({owner,workspace,hash:hashToken(await createSession(db,owner))});
+  const session = async () => { const token=await createSession(db,owner); return {owner,workspace,token,hash:hashToken(token)}; };
   return { desktop:await session(), phone:await session(), device, session };
 }
 
@@ -70,4 +70,75 @@ test('código de uso único, prazo, isolamento, confirmação física e revogaç
   assert(await revokeLink(db,winner,id));
   assert.deepEqual(await linkedDevices(db,desktop),[]);
   assert.equal(await redeemLink(db,winner,issued.code,'X'),undefined);
+});
+
+import { ServerResponse, IncomingMessage } from 'node:http';
+import { Socket } from 'node:net';
+import { setTimeout as delay } from 'node:timers/promises';
+import { workspaceEvents } from '../apps/web/src/workspace-events.ts';
+import { getViewer } from '../apps/web/src/auth.ts';
+import { announce,manageConnection } from '../apps/web/src/agent-connections.ts';
+import { AgentSessions } from '../apps/web/src/agent-sessions.ts';
+
+async function mobileJob(db:Database, relay=false) {
+  const {desktop,phone,device,session}=await setup(db);
+  const {workspace,owner}=desktop;
+  const issued=await issueLink(db,desktop,device);
+  assert(issued);
+  const link=await redeemLink(db,phone,issued.code,'Phone');
+  assert(link);
+  const connection=await announce(db,device,new URLSearchParams({adapter:'codex',version:'1.0',model:'small',
+    instance:'fixture',contractVersion:'3',auth:'ok',capabilities:'detect,auth.status,chat.text'+(relay?',approval.relay':'')}));
+  assert(connection);
+  await manageConnection(db,owner,workspace,connection,'connect',desktop.hash);
+  const jobs=new AgentSessions(db);
+  const start=(hash:string,linkId:string|null)=>jobs.create(owner,workspace,device,'small','fixture',connection,hash,linkId);
+  assert.equal(await start(phone.hash,link),undefined);
+  assert(await confirmLink(db,device,link,true));
+  assert.equal(await start(phone.hash,null),undefined);
+  assert.equal(await start(desktop.hash,link),undefined);
+  const id=await start(phone.hash,link);
+  assert(id);
+  const op='agent.text.generate';
+  const grant=await jobs.issueDispatchGrant(id,device,op,'small',connection);
+  assert(grant);
+  assert(await jobs.consumeDispatchGrant(id,device,op,'small',grant.token,connection));
+  return {desktop,phone,device,id,link,connection,jobs,session};
+}
+
+test('corte seletivo de SSE entre instâncias, tentativa e reconexão',async t=>{
+  const db=await open();
+  t.after(()=>db.close());
+  const second=socket ? await open() : db;
+  if (socket) t.after(()=>second.close());
+  const {desktop,phone,device,id,link,connection,jobs,session}=await mobileJob(db);
+  const bind=workspaceEvents(second);
+  const response=()=>new ServerResponse(new IncomingMessage(new Socket()));
+  async function subscribe(token:string,job:string) {
+    const viewer=await getViewer(second,token);
+    assert(viewer?.active);
+    const res=response();
+    if (!await bind(res,viewer,viewer.active,token,undefined,job)) return;
+    res.writeHead(200);
+    return res;
+  }
+  const first=await subscribe(phone.token,id);
+  assert(first);
+  const other=await session();
+  const issued=await issueLink(db,desktop,device);
+  assert(issued);
+  const otherLink=await redeemLink(db,other,issued.code,'Other');
+  assert(otherLink && await confirmLink(db,device,otherLink,true));
+  assert.equal(await subscribe(other.token,id),undefined);
+  assert.equal(await jobs.cancel(id,desktop.owner,desktop.workspace,other.hash),false);
+  assert(await jobs.apply(id,device,'text',1,'fixture',connection));
+  assert.deepEqual(await revokeLink(db,desktop,link),[id]);
+  for(let i=0;i<100&&!first.writableEnded;i++) await delay(10);
+  assert(first.writableEnded);
+  assert.equal(await subscribe(phone.token,id),undefined);
+  assert.equal(await jobs.apply(id,device,'text',2,'late',connection),false);
+  assert.equal((await linkedDevices(db,other))[0].active,true);
+  const next=await jobs.create(other.owner,other.workspace,device,'small','test',connection,other.hash,otherLink);
+  assert(next);
+  assert(await jobs.cancel(next,other.owner,other.workspace,other.hash));
 });

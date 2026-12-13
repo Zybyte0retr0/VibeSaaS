@@ -1,4 +1,4 @@
-import { issueLink, redeemLink, linkedDevices, revokeLink, pendingLink, confirmLink } from './device-link.ts';
+import { retireLinks, issueLink, redeemLink, linkedDevices, revokeLink, pendingLink, confirmLink } from './device-link.ts';
 import { mobilePage } from './views.ts';
 import { announce, listConnections, manageConnection } from './agent-connections.ts';
 import { workspaceEvents, currentStream } from './workspace-events.ts';
@@ -85,7 +85,7 @@ function isUniqueViolation(error: unknown) {
 export function createTalkByteServer(db: Database, publicOrigin?: string, desktopKey?: string) {
   const agents = new AgentSessions(db);
   const notices = new AgentNotices();
-  const bindStream = workspaceEvents(db);
+  const bindStream = workspaceEvents(db, id=>agents.forgetLink(id));
   const streams = new Map<string, number>();
   const attempts = new Map<string, { count: number; until: number }>();
   function reserveMessageStream(account: string, res: ServerResponse) {
@@ -340,7 +340,14 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         throw new HttpError(401, 'Entre para continuar.');
       }
       if (method === 'POST' && path === '/logout') {
-        await db.query("DELETE FROM session WHERE token_hash = $1 RETURNING pg_notify('talkbyte_access',scope_version::text)", [hashToken(token)]);
+        const stopped = await db.transaction(async tx => {
+          const hash=hashToken(token);
+          await tx.query('SELECT token_hash FROM session WHERE token_hash=$1 FOR UPDATE',[hash]);
+          const ids=await retireLinks(tx,hash,null);
+          await tx.query("DELETE FROM session WHERE token_hash=$1 RETURNING pg_notify('talkbyte_access',scope_version::text)", [hash]);
+          return ids;
+        });
+        agents.forgetSessions(stopped);
         res.setHeader('Set-Cookie', sessionCookie('', 0, secure));
         return redirect(res, '/login');
       }
@@ -462,7 +469,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       if (method === 'GET' && (path === '/events' || path.endsWith('/events'))) {
         const conversation = url.searchParams.get('conversation') ?? '';
         if (path === '/direct/events' && !uuid.test(conversation)) throw new HttpError(404, 'Conversa indisponível.');
-        if (!await bindStream(res, viewer, access, token, path === '/direct/events' ? conversation : undefined)) {
+        if (!await bindStream(res, viewer, access, token, path === '/direct/events' ? conversation : undefined,
+          path === '/agent/events' ? url.searchParams.get('session') || 'invalid' : undefined)) {
           throw new HttpError(404, 'Acesso indisponível.');
         }
       }
@@ -473,7 +481,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         return redirect(res, '/');
       }
 
-      if (viewer.mobile && /^\/(agent|integrations|devices|remote)(\/|$)/.test(path)) {
+      if (viewer.mobile && path!=='/agent/events' && /^\/(agent|integrations|devices|remote)(\/|$)/.test(path)) {
         throw new HttpError(403,'Use Meus computadores.');
       }
       if (path === '/mobile' || path.startsWith('/mobile/')) {
@@ -483,7 +491,9 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         const principal = {owner:accountId,workspace:workspaceId,hash:hashToken(token)};
         const location = '/mobile?workspace='+workspaceId;
         const render = async (code?:{code:string;expires:number}) => html(res,mobilePage(location, origin,
-          await linkedDevices(db,principal),code));
+          await linkedDevices(db,principal),code,
+          viewer.mobile ? await listConnections(db,accountId,workspaceId) : [],
+          viewer.mobile && uuid.test(url.searchParams.get('session') ?? '') ? url.searchParams.get('session') : null));
         if (method==='GET' && path==='/mobile') return await render();
         if (method==='POST') {
           const f = await form(req);
@@ -501,7 +511,24 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             }
             return redirect(res,location);
           }
-          if (path==='/mobile/revoke' && uuid.test(id) && await revokeLink(db,principal,id)) return redirect(res,location);
+          if (path==='/mobile/revoke' && uuid.test(id)) {
+            const ended=await revokeLink(db,principal,id);
+            if (ended) {
+              agents.forgetSessions(ended);
+              return redirect(res,location);
+            }
+          }
+          if (path==='/mobile/start' && viewer.mobile && uuid.test(id)) {
+            const prompt=(f.get('prompt') ?? '').trim();
+            const target=(await listConnections(db,accountId,workspaceId)).find(c=>c.id===f.get('connection') && c.ready);
+            if (!target || !prompt || Buffer.byteLength(prompt)>4096) throw new HttpError(409,'IA indisponível ou texto inválido.');
+            const job=await agents.create(accountId,workspaceId,target.device_id,target.model,prompt,target.id,principal.hash,id);
+            if (!job) throw new HttpError(409,'Vínculo ou sessão indisponível.');
+            return redirect(res,location+'&session='+job);
+          }
+          if (path==='/mobile/cancel' && viewer.mobile && uuid.test(id) && await agents.cancel(id,accountId,workspaceId,principal.hash)) {
+            return redirect(res,location+'&session='+id);
+          }
           throw new HttpError(404,'Vínculo indisponível.');
         }
       }

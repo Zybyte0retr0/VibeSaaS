@@ -1,3 +1,4 @@
+import { retireLinks } from './device-link.ts';
 import { invalidate } from './workspace-events.ts';
 import { hashToken } from './auth.ts';
 import type { Database, Queryable } from './database.ts';
@@ -36,6 +37,7 @@ export function selectWorkspace(db: Database, account: string, token: string, ch
     const saved = await tx.query(`UPDATE session SET active_workspace=$2,scope_version=gen_random_uuid()
       WHERE token_hash=$1 AND expires_at>clock_timestamp()`, [hash, id]);
     if (!saved.affectedRows) throw new ExpiredSelection();
+    await retireLinks(tx,hash,null);
     await invalidate(tx, session.rows[0].scope_version);
     return id;
   }).catch(error => error instanceof ExpiredSelection ? undefined : denyConflict(undefined)(error));
