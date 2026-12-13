@@ -88,7 +88,7 @@ async function mobileJob(db:Database, relay=false) {
   const link=await redeemLink(db,phone,issued.code,'Phone');
   assert(link);
   const connection=await announce(db,device,new URLSearchParams({adapter:'codex',version:'1.0',model:'small',
-    instance:'fixture',contractVersion:'3',auth:'ok',capabilities:'detect,auth.status,chat.text'+(relay?',approval.relay':'')}));
+    instance:'fixture',contractVersion:'3',auth:'ok',capabilities:'detect,auth.status,chat.text'+(relay?',approval.relay':'')}),new Set(['codex@1.0']));
   assert(connection);
   await manageConnection(db,owner,workspace,connection,'connect',desktop.hash);
   const jobs=new AgentSessions(db);
@@ -141,4 +141,44 @@ test('corte seletivo de SSE entre instâncias, tentativa e reconexão',async t=>
   const next=await jobs.create(other.owner,other.workspace,device,'small','test',connection,other.hash,otherLink);
   assert(next);
   assert(await jobs.cancel(next,other.owner,other.workspace,other.hash));
+});
+
+import { askPermission, decidePermission, pendingCards, takePermission } from '../apps/web/src/agent-approvals.ts';
+
+test('aprovação simultânea, entrega única e recusa de replay, expiração e revogação',async t=>{
+  const db=await open();
+  t.after(()=>db.close());
+  const second=socket ? await open() : db;
+  if (socket) t.after(()=>second.close());
+  const {desktop,phone,device,id,link,connection,jobs}=await mobileJob(db,true);
+  const target={attempt:id,device,connection};
+  const request=await askPermission(db,target,'one','read','fixture');
+  assert(request);
+  assert.equal(await jobs.apply(id,device,'completed',1,'',connection),false);
+  assert.equal((await pendingCards(db,phone)).length,1);
+  assert.equal(await decidePermission(db,phone,request,randomUUID(),'allow'),undefined);
+  const decisions=await Promise.all([decidePermission(db,desktop,request,id,'allow'),
+    decidePermission(second,phone,request,id,'deny')]);
+  assert.equal(decisions.filter(d=>d?.accepted).length,1);
+  assert.equal(decisions[0]?.decision,decisions[1]?.decision);
+  const delivered=await Promise.all([takePermission(db,target,request),takePermission(second,target,request)]);
+  assert.deepEqual(delivered.filter(Boolean),[decisions[0]?.decision]);
+  assert.equal(await askPermission(db,target,'one','read','fixture'),undefined);
+  const live=await mobileJob(db,true);
+  const pendingTarget={attempt:live.id,device:live.device,connection:live.connection};
+  const pending=await askPermission(db,pendingTarget,'pending','read','fixture');
+  assert(pending);
+  await revokeLink(db,live.phone,live.link);
+  assert.equal(await decidePermission(db,live.desktop,pending,live.id,'allow'),undefined);
+  assert.deepEqual(await pendingCards(db,live.phone),[]);
+  assert.equal(await takePermission(db,pendingTarget,pending),undefined);
+  const expired=await askPermission(db,target,'two','read','fixture');
+  assert(expired);
+  await db.query("UPDATE approval_request SET expires_at=now()-interval '1 second' WHERE id=$1",[expired]);
+  assert.equal(await decidePermission(db,phone,expired,id,'allow'),undefined);
+  assert.equal(await takePermission(db,target,expired),undefined);
+  await revokeLink(db,desktop,link);
+  assert.equal(await takePermission(db,target,expired),undefined);
+  const other=await mobileJob(db);
+  assert.equal(await askPermission(db,{attempt:other.id,device:other.device,connection:other.connection},'one','read','fixture'),undefined);
 });

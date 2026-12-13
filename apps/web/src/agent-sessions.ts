@@ -258,7 +258,9 @@ export class AgentSessions {
               end_reason = $8, finished_at = CASE WHEN $8::text IS NULL THEN NULL ELSE now() END
             FROM permitted d WHERE j.id = $1 AND j.device_id = d.id AND j.connection_id IS NOT DISTINCT FROM $10::uuid
               AND ($10 IS NULL OR j.provider_seq + 1 = $7)
-              AND j.state = $3 AND j.expires_at > now()
+              AND j.state = $3 AND j.expires_at > clock_timestamp()
+              AND (NOT ($6 OR $4='completed') OR NOT EXISTS (
+                SELECT FROM approval_request WHERE attempt_id=j.id AND delivered_at IS NULL))
               AND ($8::text IS DISTINCT FROM 'bridge_reported_not_started' OR j.dispatched_at IS NULL)
               AND ($8::text IS DISTINCT FROM 'bridge_stopped_before_provider' OR j.output_bytes = 0)
               AND ($9::boolean = false OR j.dispatched_at IS NOT NULL)

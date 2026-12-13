@@ -1,3 +1,4 @@
+import { askPermission, takePermission, pendingCards, decidePermission } from './agent-approvals.ts';
 import { retireLinks, issueLink, redeemLink, linkedDevices, revokeLink, pendingLink, confirmLink } from './device-link.ts';
 import { mobilePage } from './views.ts';
 import { announce, listConnections, manageConnection } from './agent-connections.ts';
@@ -82,7 +83,7 @@ function isUniqueViolation(error: unknown) {
   return typeof error === 'object' && error !== null && 'code' in error && error.code === '23505';
 }
 
-export function createTalkByteServer(db: Database, publicOrigin?: string, desktopKey?: string) {
+export function createTalkByteServer(db: Database, publicOrigin?: string, desktopKey?: string, verifiedRelays:ReadonlySet<string>=new Set()) {
   const agents = new AgentSessions(db);
   const notices = new AgentNotices();
   const bindStream = workspaceEvents(db, id=>agents.forgetLink(id));
@@ -131,7 +132,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         '/api/bridge/v1/requests/next', '/api/bridge/v1/requests/decide',
         '/api/bridge/v1/sessions/next', '/api/bridge/v1/sessions/transition'
       ].includes(path);
-      const agentApi = ['/api/bridge/v1/agent/announce', '/api/bridge/v1/agent/limit', '/api/bridge/v1/agent/next', '/api/bridge/v1/agent/state', '/api/bridge/v1/agent/event',
+      const agentApi = ['/api/bridge/v1/agent/approval','/api/bridge/v1/agent/decision','/api/bridge/v1/agent/announce', '/api/bridge/v1/agent/limit', '/api/bridge/v1/agent/next', '/api/bridge/v1/agent/state', '/api/bridge/v1/agent/event',
         '/api/bridge/v1/agent/grant', '/api/bridge/v1/agent/dispatch'].includes(path);
       if (method === 'POST' && !bridgeApi && !agentApi && req.headers.origin !== origin) {
         throw new HttpError(403, 'Origem do formulário inválida.');
@@ -160,7 +161,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           return;
         }
         if (path.endsWith('/announce')) {
-          const connection = await announce(db, device.id, fields);
+          const connection = await announce(db, device.id, fields, verifiedRelays);
           if (!connection) throw new HttpError(409, 'Anúncio recusado.');
           res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ connection }));
           return;
@@ -179,6 +180,23 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         const id = fields.get('id') ?? '';
         const state = uuid.test(id) && await agents.state(id, device.id, connection);
         if (!state) throw new HttpError(404, 'Sessão indisponível.');
+        if (path.endsWith('/approval') || path.endsWith('/decision')) {
+          if (!connection) throw new HttpError(409,'Conexão necessária.');
+          const target={device:device.id,connection,attempt:id};
+          if (path.endsWith('/approval')) {
+            const approval=await askPermission(db,target,fields.get('ref')??'',fields.get('kind')??'',fields.get('scope')??'');
+            if (!approval) throw new HttpError(409,'Pedido recusado.');
+            res.writeHead(201,{'Content-Type':'application/json'}).end(JSON.stringify({approval}));
+          } else {
+            const approval=fields.get('approval')??'';
+            if (!uuid.test(approval)) throw new HttpError(400,'Pedido inválido.');
+            const decision=await takePermission(db,target,approval);
+            if (decision===undefined) throw new HttpError(409,'Pedido indisponível.');
+            if (!decision) res.writeHead(204).end();
+            else res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({decision}));
+          }
+          return;
+        }
         if (path.endsWith('/grant') || path.endsWith('/dispatch')) {
           const operation = fields.get('operation') ?? '';
           const model = fields.get('model') ?? '';
@@ -490,6 +508,10 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         }
         const principal = {owner:accountId,workspace:workspaceId,hash:hashToken(token)};
         const location = '/mobile?workspace='+workspaceId;
+        if (method==='GET' && path==='/mobile/approvals') {
+          res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(await pendingCards(db,principal)));
+          return;
+        }
         const render = async (code?:{code:string;expires:number}) => html(res,mobilePage(location, origin,
           await linkedDevices(db,principal),code,
           viewer.mobile ? await listConnections(db,accountId,workspaceId) : [],
@@ -498,6 +520,14 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         if (method==='POST') {
           const f = await form(req);
           const id = f.get('id') ?? '';
+          if (path==='/mobile/decide') {
+            const attempt=f.get('attempt')??'';
+            const choice=f.get('choice')??'';
+            const result=uuid.test(id) && uuid.test(attempt) && await decidePermission(db,principal,id,attempt,choice);
+            if (!result) throw new HttpError(409,'Pedido indisponível.');
+            res.writeHead(result.accepted?200:409,{'Content-Type':'application/json'}).end(JSON.stringify(result));
+            return;
+          }
           if (path==='/mobile/code' && uuid.test(id)) {
             limitAuth('code:'+accountId);
             const code = await issueLink(db,principal,id);

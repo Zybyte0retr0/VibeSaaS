@@ -42,3 +42,14 @@ Em navegador móvel emulado a **390 px**, percorrer código e QR, confirmação 
 2. Vínculo completo nas duas telas, com confirmação e revogação, ainda sem execução móvel.
 3. Chat móvel de texto, cancelamento e corte dos streams, mantendo a aprovação local.
 4. Cartões de permissão condicionados à capacidade, disputa de decisões e roteiro de 390 px. Sem suporte do adaptador, manter o chat somente texto.
+
+## Validação local no PR #52
+
+No servidor web privado, use **Dispositivos → Vincular celular** para um Bridge já pareado. A conta proprietária solicita o código ao servidor. O Bridge autenticado é obrigatório para o sim final. O Electron permanece em loopback. No celular, entre na mesma conta e workspace antes de abrir o QR ou digitar o código em **Meus computadores**. Compare os oito caracteres mostrados com os do terminal ao executar `node apps/bridge/desktop.mjs review-link`. Recuse qualquer divergência. Atualize a página após a confirmação.
+
+O vínculo pertence à sessão que resgatou o código. Sair ou mudar de workspace encerra o vínculo. Um novo login é outra sessão de conta. A revogação não bloqueia a conta inteira. Para iniciar uma tentativa use uma conexão v3 habilitada no computador. A aprovação local continua obrigatória. O corte dos streams impede novos eventos, mas não desfaz o que já foi recebido nem confirma a parada do modelo.
+
+A tela de permissões é **Meus computadores** em ambas as pontas. O servidor exige uma versão revisada do adaptador e um anúncio com `approval.relay`. A lista de versões autorizadas começa vazia. Apenas o servidor de teste habilita a versão sintética. Nenhum provedor real recebeu acesso a comandos, arquivos ou projetos.
+
+- Com Node 24, rode `npm ci`, `npm run build` e `node --experimental-transform-types --test tests/device-link.test.ts tests/gateway-bridge.test.ts`. Para PostgreSQL use exclusivamente um banco descartável vazio `pool_test` em socket privado, sem TCP, com `TALKBYTE_TEST_SOCKET` apontando para o diretório do socket como em `scripts/test-postgres-pool.sh`.
+- Com Chromium, Playwright, Pillow, pyzbar e libzbar, rode `python3 -B tests/browser/device_link.py`. O ensaio usa loopback, decodifica o QR em memória e emula 390 px. Não cobre câmera, celular físico, rede externa ou provedores reais. A decisão D2 permanece aberta.

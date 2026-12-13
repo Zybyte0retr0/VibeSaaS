@@ -629,6 +629,8 @@ export function mobilePage(location:string, origin:string,
         <label>Apelido do celular<input name="label" required maxlength="40" placeholder="Celular"></label>
         <button>Solicitar vínculo</button>
       </form></details>`}
+    <section data-approvals="${scope}" aria-label="Permissões da IA"></section>
+    <p role="status" data-decision></p>
     <p><a href="${location}">Atualizar vínculos</a></p>
     ${session ? `<section data-agent-events="/agent/events${scope}&amp;session=${session}" class="ai-chat">
       <h2>Resposta</h2><p role="status"></p><pre class="agent-output"></pre>
