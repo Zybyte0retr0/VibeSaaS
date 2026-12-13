@@ -56,3 +56,19 @@ Em `apps/web/src/server.ts`, autenticar a sessão, conferir a origem nas escrita
 | Bloqueados | Adicionar e remover em `/community-blocks/:account` por PUT e DELETE. Permitir desbloqueio pela lista privada mesmo quando o perfil está oculto. |
 
 Em `apps/web/src/views.ts` e `apps/web/public/style.css`, reutilizar as cores por função de cada tema. No desktop, manter salas ao lado da conversa. A 390 px, alternar lista e sala com retorno de foco e sem rolagem horizontal. Anunciar erros e mudanças de acesso ao leitor de tela. Cancelar o SSE anterior e limpar a conversa ao trocar de sala.
+
+## 5. Testes e critério de pronto
+
+Usar somente contas e mensagens fictícias. Em `tests/communities.test.ts`, executar os casos funcionais em PGlite e PostgreSQL descartável. Para concorrência, usar duas conexões PostgreSQL independentes e barreiras explícitas para controlar a ordem de confirmação.
+
+| Ensaio | Resultado exigido |
+| --- | --- |
+| Migrar da 1015 e reabrir | Dados anteriores intactos e nenhuma comunidade automática. Simular falha ao inserir `#geral` e verificar rollback. Com 19 salas, disputar duas criações e terminar com 20. |
+| Entrada e isolamento | Duas decisões opostas sobre o mesmo pedido produzem um único resultado. Pendentes, recusados, expulsos e colegas de workspace sem associação não obtêm mensagens por URL direta, busca, histórico ou SSE. Recusar sala ou denúncia de outra comunidade. |
+| Expulsão e moderação | Exercitar as duas ordens de escrita e expulsão. Após revogar, nenhuma nova escrita, entrega ou retomada com acesso antigo. Rebaixar moderador durante decisão. Verificar silêncio até o prazo e exclusão durante reconexão. |
+| Denúncia e bloqueio | Denunciar pessoa e mensagem, repetir o envio, disputar a decisão e garantir uma sanção. Verificar sigilo e impedimento do denunciado. Em duas abas, bloquear e desbloquear sem alterar a visão de uma terceira conta. |
+| Taxa e links | Disputar a última vaga em salas distintas. Conferir 429 e liberação após 60 segundos. Testar links aos 59 min 59 s e aos 60 min, texto comum e tentativas de disfarce. Interceptar a rede e exigir zero pedidos de prévia. |
+
+Em `tests/browser/communities.py`, usar Chromium no desktop e a 390 px. Criar **Dev com SI** pelo formulário, encontrá-la pelos três filtros, entrar com outra conta, conversar em `#geral`, denunciar, bloquear e moderar. Conferir teclado, foco, temas, reconexão e troca de sala sem texto residual.
+
+**Pronto quando** o fluxo pela tela passar nos dois tamanhos, as disputas respeitarem a autorização no banco e nenhum acesso revogado continuar recebendo conteúdo. Registrar separadamente o que foi emulado e o que passou em banco real descartável.
