@@ -78,6 +78,12 @@ def verify():
             phone.context.set_offline(False)
             expect(phone.get_by_text("Solicitar aprovação local")).to_be_enabled()
             assert send("agent/next", connection=connection, model="small") is None
+            history = phone.locator("[data-chat-history]")
+            expect(history).to_contain_text("Histórico desligado")
+            history.locator("summary").click()
+            history.locator("select").select_option("30")
+            history.get_by_text("Ativar histórico", exact=True).click()
+            expect(history).to_contain_text("Histórico ativado · 30 dias")
             for cancel in [False, True]:
                 announce()
                 phone.locator("textarea").fill("Synthetic")
@@ -111,6 +117,28 @@ def verify():
                     send("agent/event", **target, action="completed", sequence="2")
                     expect(phone.locator(".agent-output")).to_have_text("OK")
                     phone.goto(mobile)
+                    expect(history.locator("li")).to_have_count(2)
+                    expect(history.locator("ol")).to_contain_text("Synthetic")
+                    expect(history.locator("ol")).to_contain_text("OK")
+                    assert phone.evaluate("""async () => {
+                      for (const key of await caches.keys()) {
+                        const cache = await caches.open(key);
+                        for (const req of await cache.keys()) {
+                          if (req.url.includes('/agent/') || (await (await cache.match(req)).text()).includes('Synthetic')) return false;
+                        }
+                      }
+                      return true;
+                    }""")
+                    history.locator("summary").click()
+                    phone.once("dialog", lambda dialog: dialog.dismiss())
+                    history.locator("[data-erase]").click()
+                    expect(history.locator("li")).to_have_count(2)
+                    phone.once("dialog", lambda dialog: dialog.accept())
+                    history.locator("[data-erase]").click()
+                    expect(history).to_contain_text("Histórico desligado")
+                    phone.reload()
+                    expect(history).to_contain_text("Histórico desligado")
+                    expect(history.locator("li")).to_have_count(0)
             # A second chat on the same computer must not inherit the first response.
             second = announce("second")
             announce()

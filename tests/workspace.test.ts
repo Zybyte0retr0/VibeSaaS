@@ -1306,6 +1306,12 @@ test('Integrações v3: conexão do dono, roteamento por sala, SSE e revogação
     const firstChat=await chatFor(job);
     const secondChat=await chatFor(attempt);
     assert(firstChat && secondChat && firstChat!==secondChat);
+    const settings = '/agent/history'+scope+'&chat='+firstChat;
+    assert.equal((await app.get(settings,other)).status,404);
+    assert.equal((await app.post(settings,{days:'30'},owner,'https://example.invalid')).status,403);
+    assert.equal((await app.post(settings,{days:'off'},owner)).status,400);
+    assert.equal((await app.post(settings,{days:'8'},owner)).status,400);
+    assert.deepEqual((await (await app.get(settings,owner)).json()).messages,[]);
     const crossed = await app.get(stream+'&chat='+secondChat,owner);
     assert.equal(crossed.status,404);
     assert.doesNotMatch(await crossed.text(),/fixture-answer|event: output/);

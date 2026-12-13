@@ -1,4 +1,4 @@
-import { purgeChatBatch } from './agent-chats.ts';
+import { purgeChatBatch, readChat, setRetention } from './agent-chats.ts';
 import { askPermission, takePermission, pendingCards, decidePermission } from './agent-approvals.ts';
 import { retireLinks, issueLink, redeemLink, linkedDevices, revokeLink, pendingLink, confirmLink } from './device-link.ts';
 import { mobilePage } from './views.ts';
@@ -46,6 +46,7 @@ const assets = new Map([
   ['/limits.js', ['limits.js', 'text/javascript']],
   ['/agent-approvals.js', ['agent-approvals.js','text/javascript']],
   ['/mobile.js', ['mobile.js','text/javascript']],
+  ['/chat-history.js', ['chat-history.js','text/javascript']],
   ['/agent.js', ['agent.js', 'text/javascript']],
   ['/remote.js', ['remote.js', 'text/javascript']]
 ]);
@@ -501,6 +502,27 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         return redirect(res, '/');
       }
 
+      if (path==='/agent/history' && access.role==='owner') {
+        const principal = {owner:accountId,workspace:workspaceId,hash:hashToken(token)};
+        const chat = url.searchParams.get('chat') ?? '';
+        if (!uuid.test(chat)) throw new HttpError(404,'Chat indisponível.');
+        if (method==='POST') {
+          const fields = await form(req);
+          const days = fields.get('days');
+          const erase = days==='off' && fields.get('confirm')==='erase';
+          if (!erase && !['7','30','90'].includes(days ?? '')) throw new HttpError(400,'Confirme a opção.');
+          if (!await setRetention(db,principal,chat,erase ? null : Number(days))) throw new HttpError(404,'Chat indisponível.');
+          if (erase) agents.eraseChat(chat);
+          res.writeHead(204).end();
+          return;
+        }
+        if (method==='GET') {
+          const data = await readChat(db,principal,chat);
+          if (!data) throw new HttpError(404,'Chat indisponível.');
+          res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(data));
+          return;
+        }
+      }
       if (viewer.mobile && path!=='/agent/events' && path!=='/agent/close' && /^\/(agent|integrations|devices|remote)(\/|$)/.test(path)) {
         throw new HttpError(403,'Use Meus computadores.');
       }

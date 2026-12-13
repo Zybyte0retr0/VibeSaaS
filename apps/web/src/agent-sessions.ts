@@ -16,7 +16,7 @@ export function validLocalModel(model: string) {
 type State = 'pending' | 'running' | 'cancelling' | 'completed' | 'cancelled' | 'denied' | 'failed' | 'revoked' | 'expired' | 'interrupted';
 type AgentEvent = { sequence: number; state: State; kind: 'state' | 'text'; reason: string | null; text?: string };
 type Session = { id: string; chat:string|null; sent?:string; device: string; connection: string | null; model: string; state: State; events: AgentEvent[] };
-type Payload = { consentScope?:string; closed?:boolean; sent?:string; link:string|null; prompt: string; until: number; text: Map<number, string> };
+type Payload = { finished?:boolean; chat:string|null; consentScope?:string; closed?:boolean; sent?:string; link:string|null; prompt: string; until: number; text: Map<number, string> };
 
 const transitions = {
   deny: ['pending', 'denied', 'local_denial'],
@@ -112,7 +112,7 @@ export class AgentSessions {
             AND EXISTS (SELECT FROM active_device_link WHERE id=l.id)`,[link,device,sessionHash]);
           if (!used.affectedRows) return;
         }
-        const { rows: [job] } = await tx.query<{ session_id: string }>(`
+        const { rows: [job] } = await tx.query<{ session_id: string; chat_id:string|null }>(`
           WITH permitted AS MATERIALIZED (
             SELECT device.id FROM device JOIN workspace ON workspace.id = device.workspace_id
             WHERE device.id = $3 AND workspace.id = $2 AND workspace.owner_id = $1 AND device.revoked_at IS NULL
@@ -125,15 +125,17 @@ export class AgentSessions {
             LEFT JOIN agent_chat chat ON chat.connection_id=c.id AND chat.owner_id=c.owner_id
             WHERE ($5::uuid IS NULL OR chat.id IS NOT NULL) AND ($7::text IS NULL OR chat.id::text=$7)
             ON CONFLICT DO NOTHING
-            RETURNING id, sequence, state
+            RETURNING id, sequence, state, chat_id
+          ), recorded AS (
+            INSERT INTO agent_job_event (session_id, sequence, state, kind)
+            SELECT id, sequence, state, 'state' FROM new_job RETURNING session_id
           )
-          INSERT INTO agent_job_event (session_id, sequence, state, kind)
-          SELECT id, sequence, state, 'state' FROM new_job RETURNING session_id
+          SELECT session_id,chat_id FROM recorded JOIN new_job ON id=session_id
         `, [owner, workspace, device, model, connection, link, expectedChat]);
         if (!job) return;
         reserved = job.session_id;
         const consentScope = connection && sessionHash ? await storeSend(tx,reserved,prompt,sessionHash) : undefined;
-        this.payloads.set(reserved, { consentScope, link, prompt, sent: connection ? prompt : undefined, until: Date.now() + 390_000, text: new Map() });
+        this.payloads.set(reserved, { chat:job.chat_id, consentScope, link, prompt, sent: connection ? prompt : undefined, until: Date.now() + 390_000, text: new Map() });
         return reserved;
       }).catch(denyConflict(undefined));
     } catch (error) {
@@ -307,7 +309,7 @@ export class AgentSessions {
         this.clearPrompt(id);
         const payload = this.payloads.get(id);
         if (payload) {
-          payload.consentScope = undefined;
+          payload.finished = true;
           if (payload.closed) payload.text.clear();
         }
       }
@@ -344,12 +346,20 @@ export class AgentSessions {
     return Boolean(result?.affectedRows);
   }
 
+  eraseChat(chat:string) {
+    for (const [id,payload] of this.payloads) {
+      if (payload.chat !== chat || !payload.consentScope) continue;
+      payload.consentScope = undefined;
+      this.closeChat(id);
+    }
+  }
+
   closeChat(id:string) {
     const payload = this.payloads.get(id);
     if (!payload) return;
     payload.closed = true;
     payload.sent = undefined;
-    if (!payload.consentScope) payload.text.clear();
+    if (!payload.consentScope || payload.finished) payload.text.clear();
   }
 
   forgetLink(link:string) {

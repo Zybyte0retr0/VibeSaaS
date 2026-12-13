@@ -365,3 +365,10 @@ button:disabled { cursor: default; background: var(--raised); color: var(--muted
 .agent-list [aria-current], .ai-grid nav [aria-current] { box-shadow: inset 3px 0 var(--accent); }
 [data-sent] { white-space: pre-wrap; padding: .8rem; background: var(--raised); border-radius: .8rem; }
 [data-sent] strong { display: block; color: var(--link); }
+[data-chat-history] { margin-block: 1rem; padding: .9rem; background: var(--canvas); border-radius: .8rem; }
+[data-chat-history] [hidden] { display: none; }
+[data-chat-history] summary { color: var(--link); cursor: pointer; }
+[data-chat-history] select { font: inherit; padding: .45rem; color: var(--text); background: var(--surface); }
+[data-chat-history] ol { padding: 0; max-height: 22rem; overflow: auto; }
+[data-chat-history] li { white-space: pre-wrap; overflow-wrap: anywhere; }
+[data-chat-history] strong { flex-basis: 100%; }

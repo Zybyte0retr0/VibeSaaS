@@ -477,6 +477,21 @@ const agentStateLabels: Record<string, string> = {
   failed: 'Falhou', revoked: 'Revogada', expired: 'Expirada', interrupted: 'Resultado desconhecido'
 };
 
+function historyPanel(scope:string,chat?:string) {
+  if (!chat) return '';
+  return `<section data-chat-history="/agent/history${scope}&amp;chat=${chat}">
+    <details><summary>Guardar histórico deste chat</summary>
+      <p>Desligado por padrão. O prazo escolhido vale apenas para novas mensagens. Desligar apaga o histórico deste chat.</p>
+      <form hidden><label>Prazo para novos envios
+        <select name="days"><option value="7">7 dias</option><option value="30">30 dias</option><option value="90">90 dias</option></select>
+      </label><button>Ativar histórico</button></form>
+      <button type="button" data-erase class="secondary" hidden>Desligar e apagar histórico</button>
+    </details>
+    <p role="status"></p><ol aria-label="Histórico salvo"></ol>
+    <script src="/chat-history.js" defer></script>
+  </section>`;
+}
+
 function approvalPanel(scope:string, chat?:string|null, attempt?:string) {
   const query = scope + (chat ? '&amp;chat='+chat : '') + (attempt ? '&amp;attempt='+attempt : '');
   return `<section data-approvals="${query}" aria-label="Permissões da IA"></section>
@@ -513,6 +528,7 @@ export function agentPage(location: string, devices: { id: string; connection:st
       <ul>${alerts.map(a => `<li>${escapeHtml(a.provider)} · ${escapeHtml(a.model)} · limite restabelecido · ${dateFormatter.format(new Date(a.at))}
       ${a.unread ? `<form action="/agent/read${scope}" method="post"><input type="hidden" name="id" value="${a.id}"><button>Marcar como lido</button></form>` : 'Lido'}</li>`).join('') || '<li>Nenhum retorno de limite informado.</li>'}</ul>`
     : `<h2>${escapeHtml(rooms.get(active ?? '') ?? 'Conecte uma IA')}</h2>
+    ${historyPanel(scope,target?.chat)}
     ${online ? `<p>Aprovação no computador a cada mensagem. Claude Code e Codex podem enviar o texto ao provedor externo.</p>
       <form action="/agent/start${scope}" method="post">
       <input type="hidden" name="selection" value="${escapeHtml(active!)}">
@@ -526,7 +542,7 @@ export function agentPage(location: string, devices: { id: string; connection:st
         <input type="hidden" name="id" value="${session.id}">${session.chat ? `<input type="hidden" name="chat" value="${session.chat}">` : ''}<button>Parar</button>
       </form></section><script src="/agent.js" defer></script>` : ''}
     ${target?.chat ? approvalPanel(scope,target.chat,session?.id) : ''}
-    <h3>Sessões recentes</h3><p>Solicitações independentes. O texto é temporário.</p>
+    <h3>Sessões recentes</h3><p>Solicitações independentes. Sem histórico, o texto é temporário.</p>
     <ul>${recent.map(job => `<li><a href="${location}&amp;session=${job.id}">${dateFormatter.format(job.created_at)}</a>
       · ${escapeHtml(agentStateLabels[job.state] ?? 'Indisponível')}</li>`).join('')}</ul>`}
     <p role="status" data-alerts="/agent/limits${scope}" data-latest="${alerts[0]?.id ?? ''}"></p>
@@ -648,6 +664,7 @@ export function mobilePage(location:string, origin:string,
       <a href="${location}&amp;chat=${c.chat_id}" ${activeChat===c.chat_id?'aria-current="page"':''}>
         ${escapeHtml(c.adapter_id+' · '+c.instance_label+' · '+c.model)} · ${escapeHtml(links.find(l=>l.desktop_device_id===c.device_id)!.name)}
         <small>${c.busy?'Ocupado':c.ready?'Online':'Offline'}</small></a>`).join('')}</nav>` : ''}
+    ${historyPanel(scope,available.find(c=>c.chat_id===activeChat)?.chat_id)}
     ${session?.sent ? `<p data-sent><strong>Você</strong> ${escapeHtml(session.sent)}</p>` : ''}
     ${session ? `<section data-agent-events="/agent/events${scope}&amp;session=${session.id}&amp;resume=1${session.chat ? '&amp;chat='+session.chat : ''}" class="ai-chat">
       <h2>Resposta</h2><p role="status"></p><pre class="agent-output"></pre>

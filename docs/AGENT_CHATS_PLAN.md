@@ -6,7 +6,7 @@ Plano da [Etapa 4 e seção 4.1](MASTER_PLAN.md), sobre o [gateway A1](GATEWAY_P
 
 A **migração 1014** já foi implementada na parte 1 para PGlite e PostgreSQL. A pilha usa 1009–1011 para temas, 1012 para conexões e 1013 para vínculos. Preservar tentativas antigas e o fluxo v2.
 
-- `agent_chat` guarda ID, dono, conexão, criação, `keep_history` desligado por padrão e `retention_days` de 7, 30 ou 90 dias quando ativo. Exigir unicidade por dono e conexão. Em `agent-chats.ts`, obter o workspace e o computador da conexão autorizada. Vincular cada nova tentativa v3 ao chat correspondente.
+- `agent_chat` guarda ID, dono, conexão, criação, `keep_history` desligado por padrão e `retention_days` de 7, 30 ou 90 dias quando ativo. Unicidade por dono e conexão. Em `agent-chats.ts`, obter o workspace e o computador da conexão autorizada. Vincular cada nova tentativa v3 ao chat correspondente.
 - `agent_chat_message` guarda ID, chat, tentativa, papel, texto, criação e vencimento. Uma mensagem por chat, tentativa e papel (dono ou IA). Gravar o envio e a resposta final uma vez, sem persistir fragmentos. A limpeza de `agent_job` após sete dias não deve apagar mensagens de 30 ou 90 dias.
 - Com o **histórico desligado**, manter o texto apenas em memória. Nunca enviar conteúdo à auditoria, aos logs ou ao cache da PWA. Ativar vale só para novas tentativas. Revalidar a mesma autorização de histórico na gravação. Ao desligar, confirmar a exclusão do histórico daquele chat e bloquear gravações tardias, mesmo se religado. Ocultar mensagens vencidas na leitura e removê-las diariamente por índice de vencimento.
 
@@ -59,12 +59,13 @@ Manter texto somente em memória, com prazo e limites de bytes por tentativa e n
 - [x] 3b · Aprovação única e parada da tentativa exibida.
 - [x] 4a · Política, leitura autorizada e expurgo de mensagens vencidas.
 - [x] 4b · Consentimento na criação e revalidação na conclusão.
+- [x] 4c · Controles de prazo, leitura privada e exclusão confirmada.
 
 Cada subparte é um commit funcional, com os testes correspondentes. Seguir 2a → 2b → 2c → 3a → 3b → 4a → 4b → 4c. Usar somente adaptadores sintéticos e dados fictícios. Rodar lint, tipos, build, Semgrep e Gitleaks. Registrar os resultados antes de avançar.
 
-- [x] **1. Dados** (`fdb4a48`). A migração 1014 criou um chat por conexão v3 existente. Novos anúncios criam ou reutilizam o chat do dono. Novas tentativas v3 recebem o ID do chat na transação autorizada. Tentativas antigas e v2 continuam sem vínculo obrigatório. A tela permanece igual e o histórico está desligado. A tabela de mensagens existe, sem gravação de texto pelo aplicativo.
+- [x] **1. Dados** (`fdb4a48`). A migração 1014 criou um chat por conexão v3 existente. Novos anúncios criam ou reutilizam o chat do dono. Novas tentativas v3 recebem o ID do chat na transação autorizada. Tentativas antigas e v2 continuam sem vínculo obrigatório. Na entrega 1 ainda não havia gravação de conteúdo. A parte 4 adicionou a opção por chat, desligada por padrão.
 - [x] **2. Streaming.** Isolar o SSE por chat e tentativa, retomar pelo último evento aplicado e testar duplicatas, lacunas e revogação durante a transmissão. Manter o texto em memória.
 - [x] **3. Interface.** Lateral e conversa no desktop e no celular, com aprovações e parada.
-- [ ] **4. Histórico opcional.** Consentimento por chat, gravação, exclusão e retenção de 7, 30 ou 90 dias.
+- [x] **4. Histórico opcional.** Consentimento por chat, gravação, exclusão e retenção de 7, 30 ou 90 dias.
 
 Na etapa 1 passaram 14 testes direcionados, incluindo a atualização de 1013 para 1014 no PGlite com a mesma IA em dois computadores. O cenário de gateway com duas conexões e reabertura do banco passou também no PostgreSQL 17.6 descartável. Cada etapa seguinte exige testes próprios e deve funcionar isoladamente.
