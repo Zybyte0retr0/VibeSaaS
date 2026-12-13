@@ -1,3 +1,4 @@
+import { validJobLink } from './device-link.ts';
 import { lockSession, denyConflict } from './access-lock.ts';
 import { authorizeConnection } from './agent-connections.ts';
 import { randomBytes } from 'node:crypto';
@@ -14,7 +15,7 @@ export function validLocalModel(model: string) {
 type State = 'pending' | 'running' | 'cancelling' | 'completed' | 'cancelled' | 'denied' | 'failed' | 'revoked' | 'expired' | 'interrupted';
 type AgentEvent = { sequence: number; state: State; kind: 'state' | 'text'; reason: string | null; text?: string };
 type Session = { id: string; device: string; connection: string | null; model: string; state: State; events: AgentEvent[] };
-type Payload = { prompt: string; until: number; text: Map<number, string> };
+type Payload = { link:string|null; prompt: string; until: number; text: Map<number, string> };
 
 const transitions = {
   deny: ['pending', 'denied', 'local_denial'],
@@ -87,32 +88,46 @@ export class AgentSessions {
     return this.workers.get(device)?.model;
   }
 
-  async create(owner: string, workspace: string, device: string, model: string, prompt: string, connection: string | null = null, sessionHash?:string) {
+  async create(owner: string, workspace: string, device: string, model: string, prompt: string, connection: string | null = null, sessionHash?:string, link:string|null=null) {
     if ((!connection && this.model(device) !== model) || this.payloads.size >= 128) return;
     let reserved: string | undefined;
     try {
       return await this.db.transaction(async tx => {
         if ((!connection && this.model(device) !== model) || this.payloads.size >= 128) return;
+        if (sessionHash) {
+          const {rows:[user]} = await tx.query<{mobile:boolean}>(`
+            SELECT mobile FROM session WHERE account_id=$1 AND token_hash=$2 AND active_workspace=$3
+              AND expires_at>clock_timestamp() FOR SHARE`,[owner,sessionHash,workspace]);
+          if (!user || user.mobile !== Boolean(link)) return;
+        }
+        if (link && (!connection || !sessionHash)) return;
         if (connection && (!sessionHash || !await lockSession(tx,owner,sessionHash,workspace))) return;
         if (!await authorizeConnection(tx, device, connection, model)) return;
         if (connection && !await lockSession(tx,owner,sessionHash!,workspace)) return;
+        if (link) {
+          const used = await tx.query(`UPDATE device_link l SET last_used_at=clock_timestamp()
+            FROM session s WHERE l.id=$1 AND l.desktop_device_id=$2 AND s.token_hash=$3
+            AND s.family_id=l.mobile_session_family AND l.revoked_at IS NULL
+            AND EXISTS (SELECT FROM active_device_link WHERE id=l.id)`,[link,device,sessionHash]);
+          if (!used.affectedRows) return;
+        }
         const { rows: [job] } = await tx.query<{ session_id: string }>(`
           WITH permitted AS MATERIALIZED (
             SELECT device.id FROM device JOIN workspace ON workspace.id = device.workspace_id
             WHERE device.id = $3 AND workspace.id = $2 AND workspace.owner_id = $1 AND device.revoked_at IS NULL
             FOR UPDATE OF device
           ), new_job AS (
-            INSERT INTO agent_job (owner_id, workspace_id, device_id, model, connection_id, adapter)
-            SELECT $1, $2, id, $4, $5, COALESCE((SELECT adapter_id FROM agent_connection WHERE id=$5),'ollama')
+            INSERT INTO agent_job (owner_id, workspace_id, device_id, model, connection_id, device_link_id, adapter)
+            SELECT $1, $2, id, $4, $5, $6, COALESCE((SELECT adapter_id FROM agent_connection WHERE id=$5),'ollama')
             FROM permitted ON CONFLICT DO NOTHING
             RETURNING id, sequence, state
           )
           INSERT INTO agent_job_event (session_id, sequence, state, kind)
           SELECT id, sequence, state, 'state' FROM new_job RETURNING session_id
-        `, [owner, workspace, device, model, connection]);
+        `, [owner, workspace, device, model, connection, link]);
         if (!job) return;
         reserved = job.session_id;
-        this.payloads.set(reserved, { prompt, until: Date.now() + 390_000, text: new Map() });
+        this.payloads.set(reserved, { link, prompt, until: Date.now() + 390_000, text: new Map() });
         return reserved;
       }).catch(denyConflict(undefined));
     } catch (error) {
@@ -130,6 +145,7 @@ export class AgentSessions {
             AND c.last_seen_at > clock_timestamp() - interval '10 seconds'
             AND c.capabilities ? 'chat.text'
             AND (c.adapter_id = 'ollama' OR (c.auth_state = 'ok' AND c.capabilities ? 'auth.status'))))
+        AND (j.device_link_id IS NULL OR EXISTS (SELECT FROM active_device_link WHERE id=j.device_link_id))
         AND j.model = $2 AND j.state = 'pending'
         AND j.expires_at > now() AND d.revoked_at IS NULL
     `, [device, model, connection]);
@@ -166,7 +182,7 @@ export class AgentSessions {
 
   async state(id: string, device: string, connection: string | null = null) {
     const { rows: [job] } = await this.db.query<{ state: State }>(
-      `SELECT state FROM agent_job WHERE id = $1 AND device_id = $2 AND connection_id IS NOT DISTINCT FROM $3::uuid
+      `SELECT state FROM agent_job WHERE id = $1 AND device_id = $2 AND (device_link_id IS NULL OR EXISTS (SELECT FROM active_device_link WHERE id=agent_job.device_link_id)) AND connection_id IS NOT DISTINCT FROM $3::uuid
         AND ($3 IS NULL OR state NOT IN ('pending','running','cancelling') OR
           (expires_at > clock_timestamp() AND EXISTS (SELECT 1 FROM agent_connection c
             JOIN device d ON d.id=c.device_id JOIN workspace w ON w.id=d.workspace_id
@@ -181,6 +197,7 @@ export class AgentSessions {
   async issueDispatchGrant(id: string, device: string, operation: string, model: string, connection: string | null = null) {
     return this.db.transaction(async tx => {
       if (!await authorizeConnection(tx, device, connection, model)) return;
+      if (!await validJobLink(tx,id)) return;
       const token = randomBytes(32).toString('base64url');
       const { rows: [grant] } = await tx.query<{ dispatch_expires_at: Date }>(`
         WITH permitted AS MATERIALIZED (
@@ -206,6 +223,7 @@ export class AgentSessions {
   async consumeDispatchGrant(id: string, device: string, operation: string, model: string, token: string, connection: string | null = null) {
     return this.db.transaction(async tx => {
       if (!await authorizeConnection(tx, device, connection, model)) return false;
+      if (!await validJobLink(tx,id)) return false;
       const result = await tx.query(`
         WITH permitted AS MATERIALIZED (
           SELECT id FROM device WHERE id = $2 AND revoked_at IS NULL FOR UPDATE
@@ -231,7 +249,7 @@ export class AgentSessions {
     let cachedSequence: number | undefined;
     try {
       const changed = await this.db.transaction(async tx => {
-        if (!await authorizeConnection(tx, device, connection)) return false;
+        if (!await authorizeConnection(tx, device, connection) || !await validJobLink(tx,id)) return false;
         const { rows: [job] } = await tx.query<{ sequence: number }>(`
           WITH permitted AS MATERIALIZED (
             SELECT id FROM device WHERE id = $2 AND revoked_at IS NULL FOR UPDATE
@@ -240,7 +258,9 @@ export class AgentSessions {
               end_reason = $8, finished_at = CASE WHEN $8::text IS NULL THEN NULL ELSE now() END
             FROM permitted d WHERE j.id = $1 AND j.device_id = d.id AND j.connection_id IS NOT DISTINCT FROM $10::uuid
               AND ($10 IS NULL OR j.provider_seq + 1 = $7)
-              AND j.state = $3 AND j.expires_at > now()
+              AND j.state = $3 AND j.expires_at > clock_timestamp()
+              AND (NOT ($6 OR $4='completed') OR NOT EXISTS (
+                SELECT FROM approval_request WHERE attempt_id=j.id AND delivered_at IS NULL))
               AND ($8::text IS DISTINCT FROM 'bridge_reported_not_started' OR j.dispatched_at IS NULL)
               AND ($8::text IS DISTINCT FROM 'bridge_stopped_before_provider' OR j.output_bytes = 0)
               AND ($9::boolean = false OR j.dispatched_at IS NOT NULL)
@@ -266,7 +286,7 @@ export class AgentSessions {
     }
   }
 
-  async cancel(id: string, owner: string, workspace: string) {
+  async cancel(id: string, owner: string, workspace: string, mobileHash:string|null=null) {
     const result = await this.db.query(`
       WITH changed AS (
         UPDATE agent_job SET state = CASE WHEN state = 'pending' THEN 'cancelled' ELSE 'cancelling' END,
@@ -275,13 +295,19 @@ export class AgentSessions {
           finished_at = CASE WHEN state = 'pending' THEN now() ELSE NULL END
         WHERE id::text = $1 AND owner_id = $2 AND workspace_id = $3
           AND state IN ('pending', 'running') AND expires_at > now()
+          AND ($4::text IS NULL OR EXISTS (SELECT FROM active_device_link l JOIN session s
+            ON l.mobile_session_family=s.family_id WHERE l.id=agent_job.device_link_id AND s.token_hash=$4))
         RETURNING id, sequence, state, end_reason
       )
       INSERT INTO agent_job_event (session_id, sequence, state, kind, reason)
       SELECT id, sequence, state, 'state', COALESCE(end_reason, 'cancel_requested') FROM changed
-    `, [id, owner, workspace]);
+    `, [id, owner, workspace, mobileHash]);
     if (result.affectedRows) this.clearPrompt(id);
     return Boolean(result.affectedRows);
+  }
+
+  forgetLink(link:string) {
+    for (const [id,payload] of this.payloads) if (payload.link && (!link || payload.link===link)) this.payloads.delete(id);
   }
 
   forgetSessions(ids: string[]) {

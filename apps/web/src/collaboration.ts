@@ -1,3 +1,4 @@
+import { retireLinks } from './device-link.ts';
 import { invalidate } from './workspace-events.ts';
 import { randomBytes } from 'node:crypto';
 import { hashToken, roles, type InviteRole, type Role } from './auth.ts';
@@ -76,6 +77,7 @@ export function acceptInvite(db: Database, account: string, token: string, code:
     const used = await tx.query(`UPDATE invitation SET used_at=clock_timestamp()
       WHERE id=$1 AND expires_at>clock_timestamp()`, [invite.id]);
     if (!used.affectedRows) throw new ExpiredAccess();
+    await retireLinks(tx,{sessionHash:hashToken(token)});
     await tx.query("SELECT pg_notify('talkbyte_access',scope_version::text) FROM session WHERE token_hash=$1", [hashToken(token)]);
     await tx.query('UPDATE session SET active_workspace=$2,scope_version=gen_random_uuid() WHERE token_hash=$1',
       [hashToken(token), source.workspace_id]);

@@ -1,7 +1,7 @@
 import { lockSession, denyConflict } from './access-lock.ts';
 import type { Database, Queryable } from './database.ts';
 
-export async function announce(db: Database, device: string, fields: URLSearchParams) {
+export async function announce(db: Database, device: string, fields: URLSearchParams, verifiedRelays:ReadonlySet<string>=new Set()) {
   const get = (name: string) => fields.get(name) ?? '';
   const adapter = get('adapter');
   const capabilities = get('capabilities').split(',');
@@ -13,7 +13,8 @@ export async function announce(db: Database, device: string, fields: URLSearchPa
       !/^[\w][\w./:-]{0,99}$/.test(model) || model.toLowerCase().endsWith('-cloud') ||
       !['ok','missing','unknown'].includes(auth) || !capabilities.includes('detect') ||
       new Set(capabilities).size !== capabilities.length ||
-      capabilities.some(c => !['detect','auth.status','chat.text','cancel','models.list'].includes(c)) ||
+      capabilities.some(c => !['detect','auth.status','chat.text','cancel','models.list','approval.relay'].includes(c)) ||
+      (capabilities.includes('approval.relay') && !verifiedRelays.has(adapter+'@'+get('version'))) ||
       (adapter === 'ollama' ? !capabilities.includes('models.list') || auth !== 'unknown' :
         capabilities.includes('chat.text') && (!capabilities.includes('auth.status') || auth !== 'ok'))) return;
   return db.transaction(async tx => {

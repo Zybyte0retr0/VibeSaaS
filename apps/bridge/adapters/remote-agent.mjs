@@ -26,6 +26,27 @@ export async function executeRemoteAgent({ request: submit, adapter, approve, mo
   }
   const local = createLocalAgentSession(connection ? {
     async *streamText(req) {
+      // Only reviewed factories can opt in. A1 text adapters receive no relay.
+      if ((await adapter.capabilities?.())?.includes('approval.relay')) {
+        req.requestApproval = async ({ref,kind,scope}) => {
+          req.signal.throwIfAborted();
+          const response = await request('approval',{id:job.id,ref,kind,scope});
+          if (response.status !== 201) throw new Error('Pedido recusado.');
+          const {approval} = await response.json();
+          while (!req.signal.aborted) {
+            const result = await request('decision',{id:job.id,approval});
+            if (result.status === 200) {
+              const {decision} = await result.json();
+              if (decision !== 'allow') return false;
+              const state = await request('state',{id:job.id});
+              return state.status === 200 && (await state.json()).state === 'running' && !req.signal.aborted;
+            }
+            if (result.status !== 204) throw new Error('Decisão indisponível.');
+            await wait(500,undefined,{signal:req.signal});
+          }
+          return false;
+        };
+      }
       for await (const item of textEvents(adapter, req)) {
         if (item.type === 'text') yield { type:'text', text:item.delta };
       }

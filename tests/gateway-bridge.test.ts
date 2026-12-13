@@ -82,3 +82,32 @@ for (const id of ['codex','claude-code']) test(id+' · aprovação, despacho e t
     if (mode==='invalid') assert.deepEqual(events,['failed']);
   }
 });
+
+test('relay sintético só encaminha a decisão da tentativa após aprovação local e despacho',async()=>{
+  const calls:string[]=[];
+  const request=async (path:string,fields:Record<string,string>)=>{
+    calls.push(path);
+    if(path!=='next') assert.equal(fields.id,job.id);
+    if(path==='next') return Response.json({...job,adapter:'fixture'});
+    if(path==='grant') return Response.json({token:'x'.repeat(43),expiresAt:Date.now()+4000});
+    if(path==='state') return Response.json({state:'running'});
+    if(path==='approval') return Response.json({approval:'synthetic'},{status:201});
+    if(path==='decision') {
+      assert.equal(fields.approval,'synthetic');
+      return Response.json({decision:'allow'});
+    }
+    return ok();
+  };
+  const adapter={
+    id:'fixture',capabilities:()=>['approval.relay'],
+    async *start(req:{beforeSend:()=>Promise<void>;requestApproval:(q:Record<string,string>)=>Promise<boolean>}) {
+      await req.beforeSend();
+      assert(await req.requestApproval({ref:'synthetic',kind:'read',scope:'demo'}));
+      yield 'done';
+    }
+  };
+  const result=await executeRemoteAgent({request,adapter,connection:job.connection,model:job.model,
+    approve:async()=>{calls.push('local');return true;}});
+  assert.equal(result,'completed');
+  assert.deepEqual(calls.filter(c=>c!=='state'),['next','local','grant','dispatch','approval','decision','event','event']);
+});
