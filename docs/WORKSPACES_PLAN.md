@@ -1,12 +1,14 @@
 # Parte C · Workspaces
 
+**Feita no [PR #49](https://github.com/Zybyte0retr0/VibeSaaS/pull/49)** em `product/workspaces-c`, sobre o #48. As três etapas estão implementadas e verificadas. O PR continua em rascunho.
+
 Uma conta pode ser dona de várias empresas, membro de outra e convidada em espaços de clientes. Cada espaço tem permissões independentes.
 
 ## 1. Dados e migração 1008
 
-- Em uma transação no PGlite e no PostgreSQL, remover apenas a unicidade de `workspace.owner_id` e criar índice não único. Preservar chave estrangeira, IDs, histórico e vínculos. Comparar contagens e conferir referências antes de confirmar.
-- Manter uma `organization` por workspace. A visão `workspace_access` combina o dono com `membership`, cuja chave é o par espaço/conta. Impedir associação duplicada do dono.
-- Guardar a preferência de espaço por conta, inicialmente vazia. Na entrada ou reinício, validar o acesso antes de restaurá-la. Se inválida, mostrar o seletor. Manter o espaço ativo por sessão para uma troca não deslocar outros dispositivos.
+- A migração 1008 substitui a restrição de unicidade de `workspace.owner_id` por um índice não único em PGlite e PostgreSQL. A transação preserva chaves estrangeiras, IDs e histórico. Confere contagens e vínculos antes do commit.
+- Cada workspace tem uma `organization`. A visão `workspace_access` reúne o dono e as linhas de `membership`, cuja chave é o par espaço/conta. Uma associação adicional do dono é recusada.
+- `account.preferred_workspace` guarda a preferência para o próximo login. `session.active_workspace` mantém a seleção atual independente por sessão. O servidor confere o acesso e mostra o seletor se a associação tiver sido removida.
 
 ## 2. Permissões
 
@@ -17,32 +19,32 @@ Uma conta pode ser dona de várias empresas, membro de outra e convidada em espa
 | Membro (`member`) | Ler e publicar em canais e threads autorizados, participar de conversas privadas | Sair |
 | Convidado (`guest`) | Somente ler canais e threads permitidos | Sair |
 
-Nenhum papel abre conversas privadas alheias. Em `auth.ts` e `collaboration.ts`, validar sessão, espaço, papel e recurso em cada rota. Nas escritas, revalidar sob trava na mesma transação, na ordem sessão, associação e recurso.
+Nenhum papel abre conversas privadas alheias. Gerenciar pessoas não concede acesso aos dispositivos e às IAs do dono. Nas escritas de colaboração, a transação revalida a autorização e trava primeiro a sessão, depois a associação e por fim o recurso.
 
-Vincular cada stream SSE à sessão, ao espaço e à versão do acesso. Renovar a versão ao mudar de papel ou reingressar. Após o commit, avisar todas as instâncias para fechar os streams afetados imediatamente. Antes de emitir ou reconectar, rejeitar contextos antigos mesmo se o aviso falhar. Na troca de espaço, cancelar requisições anteriores e descartar eventos atrasados.
+Cada stream SSE da interface usa a versão da sessão e do acesso. Trocar de espaço renova `scope_version`. Mudar de papel ou reingressar renova `access_version`. A notificação após o commit encerra os streams afetados. A revalidação antes do próximo lote protege contra perda do aviso.
 
 ## 3. Convites e remoção
 
-Reutilizar `invitation`. Validar o papel permitido, exibir o link uma vez e guardar só o hash. Expiração padrão de 24 horas. No aceite autenticado, travar o convite, conferir prazo, revogação, uso e autoridade atual do emissor. Recusar dono e associados existentes. Criar a associação e marcar o uso na mesma transação. Revogar convites pendentes na perda de autoridade. Após o aceite, remover a associação para encerrar o acesso.
+O convite exibe o código uma vez e guarda só o hash em `invitation`. Expira em 24 horas. O aceite autenticado verifica a autoridade do emissor, trava o convite e confere prazo, revogação e uso. Recusa o dono e quem já participa. A criação da associação e o consumo do convite são atômicos. A perda de autoridade revoga convites pendentes do administrador. Para encerrar um acesso já aceito, remova a associação.
 
 ## 4. Telas
 
-Em `views.ts`, oferecer criação por nome, seletor com papel e painel de membros e convites. Criar espaço, organização e canal inicial juntos. Ao alternar, limpar a tela e reiniciar cursores por espaço. Permitir saída a quem não for dono. Exigir confirmação para remover ou mudar papéis.
+**Workspaces** permite criar um espaço com organização e canal inicial, ver o papel e alternar pela barra lateral. **Gerenciar acesso** reúne convites, mudanças de papel e remoções com confirmação. Quem não é dono pode sair. A troca limpa a conversa, os rascunhos e os cursores da tela anterior.
 
-## 5. Testes previstos
+## 5. Evidências dos testes
 
-- Migrar e reabrir nos dois bancos sem perder dados. Uma conta possui dois espaços e participa de outros dois com papéis diferentes.
-- Disputar dois aceites, expiração e revogação durante o aceite. No máximo uma associação, sem promoção indevida.
-- Inverter a ordem de escrita e remoção ou rebaixamento com duas conexões PostgreSQL. Nenhuma escrita autorizada após a perda do direito.
-- Trocar papel, remover, readmitir e alternar com SSE aberto. Bloquear reconexão antiga e vazamentos por URL, cursor ou cache entre canais, conversas, dispositivos e avisos.
+- **PGlite** — A reabertura preservou a seleção por sessão e a preferência de login. A conta de teste era dona de dois espaços, membro de outro e convidada em um quarto.
+- **PostgreSQL 17.6** — Dois aceites simultâneos produziram uma só associação. Convites vencidos ou revogados durante a espera foram recusados.
+- **Concorrência** — As duas ordens de escrita e revogação foram exercitadas com conexões independentes. Uma mudança de papel encerrou o stream em outra instância.
+- **HTTP e Chromium** — Os testes verificaram a recusa de contexto antigo após readmissão, a separação de mensagens e rascunhos na troca, a retirada da escrita ao virar convidado e a saída do espaço.
 
 ## 6. Três commits de implementação
 
-1. **Dados** — Migração 1008, criação transacional, preferência e testes de preservação.
-2. **Acesso** — Papéis, convites, revogação e encerramento de streams com testes concorrentes.
-3. **Interface** — Criação, seletor, gestão e testes de isolamento no navegador e após reinício.
+- [x] **Dados** · `deaf531` · Migração 1008, criação e seleção por sessão.
+- [x] **Acesso** · `5fbc2cc` · Papéis, convites, revogação e streams.
+- [x] **Interface** · `62e8c67` · Seletor, gestão e testes no navegador.
 
-## Verificação no PR #49
+## Como reproduzir e o que observar
 
 - Em **Workspaces**, crie um espaço e alterne pela barra lateral. O formulário usa POST. A preferência vale no próximo login e o espaço atual é separado por sessão. O aceite de convite abre o espaço na sessão atual. A saída e a perda do acesso levam ao seletor.
 - Use **Gerenciar acesso** para convidar, alterar papel e remover. Os controles administrativos de pessoas são separados dos dispositivos e das IAs do dono. O código de convite aparece uma vez.
