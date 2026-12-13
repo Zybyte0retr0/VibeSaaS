@@ -9,9 +9,9 @@ Plano da [Etapa 2 e do contrato da seção 3.1](MASTER_PLAN.md). Manter o v2 exc
 - Em `agent-sessions.ts`, indexar anúncios por conexão em vez de só por dispositivo. Na criação, retirada, emissão e consumo, conferir dono, workspace, dispositivo autenticado, conexão ativa, adaptador, operação, modelo e login quando exigido. Anúncio vencido (10 s), versão incompatível ou capacidade ausente impedem o despacho mesmo com requisição manual.
 - Eventos v3 têm `seq` consecutivo por sessão, inclusive `text`, `approval` (id, escopo e resumo), `status` e `error` (código sanitizado). Recusar duplicatas, lacunas e eventos após estado terminal. Limitar texto a 4 KiB por evento, 512 quadros e 64 KiB por sessão. Manter conteúdo privado só em memória.
 
-## 2. Migração 1010 do plano · PGlite e PostgreSQL
+## 2. Migração 1012 · PGlite e PostgreSQL
 
-**Conflito de numeração.** O PR #49 já usa 1010 e 1011 para temas. Antes de implementar, reservar a próxima versão livre na pilha integrada e alinhar o plano mestre. Nunca reaproveitar uma versão aplicada.
+O PR #49 reserva 1010 e 1011 para temas. A1 usa 1012. Renumerar as propostas futuras antes de implementá-las.
 
 1. Em transação, criar `agent_connection` com UUID, `owner_id`, `device_id`, `adapter_id`, `instance_label`, `contract_version`, `capabilities` JSONB, `auth_state`, `last_seen_at` e `revoked_at`. Validar vínculos com dono e dispositivo. Exigir unicidade de (dispositivo, adaptador, instância).
 2. A tentativa chamada `agent_attempt` no plano corresponde ao fluxo de `agent_job` no servidor. Confirmar o esquema antes da alteração. Adicionar à tentativa existente a FK `connection_id`, opcional para legado e obrigatória no v3. Permitir adaptadores registrados e limitar concorrência por conexão, preservando a regra v2. Manter eventos, IDs e concessões da 1005. Não inventar anúncios para o histórico.

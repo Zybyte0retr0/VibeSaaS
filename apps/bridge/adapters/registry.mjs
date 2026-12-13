@@ -1,3 +1,4 @@
+import { describe, ollamaGateway } from './contract.mjs';
 import { createOllamaAdapter } from './ollama.mjs';
 
 // Only factories explicitly installed by trusted Bridge code can be selected.
@@ -11,6 +12,13 @@ export function createRegistry(entries = [{ id: 'ollama', create: createOllamaAd
     providers.set(id, create);
   }
   return {
+    async gateway(id, model) {
+      const factory = providers.get(id);
+      if (!factory) throw new Error("Provedor não registrado.");
+      const adapter = id === "ollama" ? ollamaGateway(factory()) : factory();
+      const announcement = await describe(adapter, id, model);
+      return { announcement, execution: announcement.capabilities.includes("chat.text") ? adapter : undefined };
+    },
     async connect(id, model) {
       const factory = providers.get(id);
       if (!factory) throw new Error('Provedor não registrado.');
