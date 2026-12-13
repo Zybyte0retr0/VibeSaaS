@@ -72,3 +72,18 @@ Usar somente contas e mensagens fictícias. Em `tests/communities.test.ts`, exec
 Em `tests/browser/communities.py`, usar Chromium no desktop e a 390 px. Criar **Dev com SI** pelo formulário, encontrá-la pelos três filtros, entrar com outra conta, conversar em `#geral`, denunciar, bloquear e moderar. Conferir teclado, foco, temas, reconexão e troca de sala sem texto residual.
 
 **Pronto quando** o fluxo pela tela passar nos dois tamanhos, as disputas respeitarem a autorização no banco e nenhum acesso revogado continuar recebendo conteúdo. Registrar separadamente o que foi emulado e o que passou em banco real descartável.
+
+## 6. Oito commits de implementação
+
+Cada entrega inclui seus testes e funciona sem a próxima. Manter a participação pública desativada até validar as proteções. Antes de cada push, rodar lint, tipos, build, suíte padrão, ensaios da seção 5 aplicáveis, Semgrep e Gitleaks. Conferir a CI e corrigir falhas antes de avançar.
+
+| Ordem | Escopo do commit | Verificação mínima |
+| --- | --- | --- |
+| 1 · Esquema | Registrar a migração aditiva e as restrições. | Migrar, reabrir e recusar chaves cruzadas nos dois bancos. |
+| 2 · Criação e catálogo | Em `communities.ts`, criar comunidade, dono e sala juntos. Listar metadados com filtros. | Rollback, slug duplicado, filtros e disputa pela última sala. |
+| 3 · Associação | Implementar entrada, pedido, decisão, saída, papéis e versão de acesso. | Uma decisão por pedido e isolamento do workspace. |
+| 4 · Moderação | Aplicar silêncio, expulsão, remoção e revisão de denúncias. | Recusar decisão em causa própria ou após perder o papel. |
+| 5 · Proteção contra abuso | Implementar bloqueio pessoal, filtros de visibilidade, cotas e política de links. | Relógio controlado, bloqueio unilateral e limite concorrente. |
+| 6 · Conversa | Integrar histórico, envio e SSE em `server.ts` e `live.ts` com as verificações anteriores. | Disputar expulsão e envio. Testar retomada, remoção e bloqueio em duas abas. |
+| 7 · Catálogo e entrada pela tela | Ligar formulário, filtros, pedidos e gestão de salas em `views.ts` e `style.css`. | Criar Dev com SI pela tela e verificar acesso restrito a 390 px. |
+| 8 · Conversa e segurança pela tela | Ligar chat, denúncias, fila, sanções e lista de bloqueados. | Executar o roteiro completo da seção 5. Antes da abertura pública, testar também o responsável definido para denúncias contra donos. |
