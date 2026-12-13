@@ -12,11 +12,17 @@ A **migração 1014** já foi implementada na parte 1 para PGlite e PostgreSQL. 
 
 ## 2. Streaming e reconexão
 
+**Migrações.** As partes 2 e 3 reutilizam o fluxo de eventos e as aprovações da A2. A parte 4 usa a mensagem original da 1014 para verificar o consentimento por tentativa. Nenhuma das três requer nova migração. A próxima versão livre, 1015, fica prevista para a A4.
+
 **Arquivos.** Em `apps/web/src/`, revisar as rotas em `server.ts`, a autorização em `agent-chats.ts` e `device-link.ts` e os eventos em `agent-sessions.ts`. Aplicar o cursor no cliente em `apps/web/public/agent.js`.
 
-1. Em `agent-sessions.ts`, conferir sessão, dono, workspace, conexão, chat e tentativa antes de ler, enviar, parar ou aprovar. No celular, exigir também o vínculo ativo da família da sessão. Revalidar a cada lote SSE e reconexão.
-2. Usar `agent_job_event.sequence` como ID do SSE por tentativa. Manter `provider_seq` separado. Em `agent.js`, fechar o fluxo anterior ao trocar de chat e descartar callbacks antigos. Ignorar duplicatas, aplicar só a próxima sequência e retomar lacunas desde o último evento aplicado. Ao reconectar, validar `Last-Event-ID` e enviar apenas eventos posteriores da mesma tentativa. Atualizar a resposta existente ao concluir.
-3. Numa queda breve, manter uma janela limitada de retomada em memória. Ao fechar o chat, limpar a tela e descartar o texto volátil. Se faltar o aviso de fechamento, expirar a janela. Revogação corta o fluxo imediatamente. Se o texto expirou ou o servidor reiniciou, informar indisponibilidade sem repetir a geração.
+**2a · Autorização.** Primeiro, reproduzir em `tests/workspace.test.ts` a troca do ID da tentativa entre dois chats do mesmo dono. Exigir recusa sem entregar nenhum evento da outra tentativa. Conferir a associação inteira no servidor, derivando dono e workspace da sessão e computador da conexão. Reutilizar essa verificação nas operações v3 de leitura, envio, parada e aprovação, dentro da transação nas escritas. No celular exigir também o vínculo ativo da família da sessão. Revalidar antes de cada lote SSE e reconexão. Revogar deve fechar o fluxo inclusive quando ocioso. Preservar v2 e não atribuir tentativas antigas sem chat por aproximação.
+
+**2b · Retomada no servidor.** Manter o fluxo atual até o cliente optar pela retomada. Vincular o cursor à tentativa e a `agent_job_event.sequence`, incluindo eventos de estado. Manter `provider_seq` separado. Validar `Last-Event-ID` ou o cursor explícito após autorizar. Recusar valores conflitantes, malformados, futuros ou de outra tentativa. Entregar em ordem somente os eventos posteriores ao cursor. Evitar lacuna entre recuperação e eventos ao vivo consultando sempre a partir da última sequência enviada, inclusive após assinar o fluxo.
+
+Manter texto somente em memória, com prazo e limites de bytes por tentativa e no total. Uma queda breve permite retomada. Ao fechar o chat, descartar o texto volátil da visualização e invalidar sua retomada. Se o fechamento não chegar ao servidor, expirar a janela. Se faltar um trecho por expiração, reinício ou troca de processo, encerrar com indicação de texto indisponível. Nunca pular o trecho nem executar de novo para recuperá-lo.
+
+**2c · Retomada no cliente.** Por tentativa, avançar o cursor só depois de aplicar o evento em ordem. Ignorar repetições. Em lacuna ou queda, fechar o fluxo e reabrir com o último cursor aplicado, pois o navegador pode ter recebido um evento ainda não exibido. Limitar as tentativas e parar diante de recusa, expiração ou estado final. Atualizar a mesma resposta ao concluir. Testar também queda entre o último fragmento e o encerramento.
 
 **Testes.** Em `tests/workspace.test.ts` e `tests/device-link.test.ts`, intercalar duas IAs e repetir com a mesma IA em dois computadores. Cortar o SSE no meio, injetar duplicata e lacuna e reconectar com cursor válido, inválido e adiantado. Tentar listar, ler, assinar, parar e aprovar com outra conta do mesmo workspace, em outro workspace e após revogar o vínculo com o fluxo aberto. Simular expiração e reinício.
 
@@ -24,23 +30,29 @@ A **migração 1014** já foi implementada na parte 1 para PGlite e PostgreSQL. 
 
 ## 3. Interface no desktop e no celular
 
-**Arquivos.** Em `apps/web/src/views.ts` e `apps/web/public/style.css`, criar a lateral **IAs** com computador, modelo e estado verificado. Em `apps/web/public/agent.js`, mostrar mensagens, resposta em curso e **Parar**. Preservar a aprovação local e só oferecer **Permitir / Recusar** com `approval.relay` verificado, conforme `apps/web/src/agent-approvals.ts`. Deixar o controle de histórico para a parte 4.
+**3a · Troca de chat.** Em `apps/web/src/views.ts` e `apps/web/public/style.css`, criar a lateral **IAs** com computador, modelo e estado verificado. Em `apps/web/public/agent.js`, invalidar a seleção anterior antes de fechar o SSE, cancelar requisições e temporizadores e limpar texto, rascunho e cartões. Descartar respostas tardias pela seleção, chat e tentativa, inclusive ao voltar de A para B e de B para A. Fazer o mesmo no logout e na troca de workspace. Trocar de tela não deve disparar **Parar**. Renderizar as respostas como texto.
 
-**Testes.** Criar `tests/browser/agent_chats.py` e repetir `tests/browser/device_link.py`. Usar desktop e Chromium emulado a 390 px. Alternar entre dois chats enquanto ambos respondem, navegar por teclado, parar apenas um deles e disputar a mesma aprovação nas duas telas. Repetir sem capacidade de aprovação remota.
+**3b · Ações.** Vincular **Parar** à tentativa exibida. Preservar a aprovação local e só oferecer **Permitir / Recusar** com `approval.relay` verificado. Reutilizar em `apps/web/src/agent-approvals.ts` a transição atômica da A2 para o pedido pendente, autorizado e vigente. Só a decisão vencedora segue ao Bridge. Nos demais clientes, retirar o cartão e mostrar o estado já decidido. Uma resposta atrasada não pode decidir o pedido seguinte.
+
+**Testes.** Criar `tests/browser/agent_chats.py` e repetir `tests/browser/device_link.py`. Usar desktop e Chromium emulado a 390 px. Alternar entre dois chats enquanto ambos respondem, navegar por teclado, parar apenas um deles e disputar a mesma aprovação nas duas telas. Injetar clique repetido, expiração e revogação. Conferir uma só entrega ao Bridge no caso válido e nenhuma após expirar ou revogar. Repetir sem capacidade de aprovação remota.
 
 **Pronto quando** a troca de chat não exibir fragmentos da conversa anterior, a parada afetar só a tentativa escolhida e cada aprovação aceitar uma única decisão. Distinguir na tela pedido de parada, transporte interrompido e confirmação do provedor. Os controles devem ficar acessíveis sem rolagem horizontal.
 
 ## 4. Histórico opcional e retenção
 
-**Arquivos.** Em `apps/web/src/agent-chats.ts`, implementar leitura autorizada, exclusão e limpeza por vencimento. Em `agent-sessions.ts`, vincular a tentativa à versão do consentimento e revalidá-la na transação de gravação. Em `server.ts`, ligar as rotas e a limpeza diária. Em `views.ts` e `apps/web/public/agent.js`, oferecer **Guardar histórico deste chat**, prazo de 7, 30 ou 90 dias e confirmação da exclusão ao desligar.
+**4a · Política e exclusão.** Em `apps/web/src/agent-chats.ts`, serializar alterações de preferência e gravações pela mesma linha de chat, respeitando a ordem de travas existente. Desligar e excluir as mensagens em uma só transação. Filtrar vencidas em toda leitura autorizada e limpar diariamente em lotes pelo índice de vencimento. Manter a opção desligada e sem controles visíveis.
 
-**Testes.** Criar `tests/agent-chats.test.ts` para PGlite e PostgreSQL descartável. Rastrear texto sintético no banco, auditoria e logs. Conferir o cache da PWA no teste de navegador. Ativar durante uma tentativa, desligar e religar durante outra, repetir o evento final e tentar ler com outra conta. Simular os três vencimentos, a limpeza da auditoria aos sete dias e duas execuções da limpeza diária.
+**4b · Gravação por tentativa.** Em `agent-sessions.ts`, salvar o envio somente na transação que cria a tentativa se o dono já tiver ativado o histórico. Nunca recriar esse envio no encerramento ou na repetição de eventos. Na conclusão, sob a mesma trava, revalidar acesso, histórico ativo e existência do envio ainda válido daquele chat e tentativa. Gravar só a resposta final completa, uma vez, com o mesmo vencimento do envio. Uma falha pode deixar apenas o envio. Se o dono desligar e religar, a linha apagada continua ausente e a resposta tardia é descartada.
+
+**4c · Controles.** Em `server.ts`, expor leitura e alteração autenticadas com proteção contra CSRF nas escritas. Em `views.ts` e `apps/web/public/agent.js`, oferecer **Guardar histórico deste chat**, prazo de 7, 30 ou 90 dias para novos envios e confirmação antes de excluir. Limpar a tela após a exclusão e ignorar leituras antigas ainda em trânsito.
+
+**Testes.** Criar `tests/agent-chats.test.ts` para PGlite e PostgreSQL descartável. Com duas conexões PostgreSQL, confirmar nas duas ordens de commit que desligar e concluir simultaneamente deixam zero mensagens no chat desligado. Ativar durante uma tentativa, desligar e religar durante outra, repetir o evento final e tentar ler com outra conta. Simular os três vencimentos, a limpeza da auditoria aos sete dias e duas limpezas diárias. Usar texto sintético identificável para verificar sua ausência no banco por padrão e sempre na auditoria, nos logs e no cache da PWA.
 
 **Pronto quando** o modo padrão não persistir texto e a ativação só valer para novas tentativas. Com consentimento válido, guardar uma mensagem por papel e tentativa, sem fragmentos. Desligar apaga apenas aquele histórico e impede gravações tardias mesmo após reativação. Mensagens ainda válidas sobrevivem à limpeza da auditoria. As vencidas somem da leitura imediatamente e do banco na limpeza diária.
 
-## 5. Quatro commits incrementais
+## 5. Ordem de entrega
 
-Usar somente adaptadores sintéticos e dados fictícios. Em cada parte, rodar os testes indicados, lint, tipos, build e Semgrep. Registrar os resultados antes de avançar.
+Cada subparte é um commit funcional, com os testes correspondentes. Seguir 2a → 2b → 2c → 3a → 3b → 4a → 4b → 4c. Usar somente adaptadores sintéticos e dados fictícios. Rodar lint, tipos, build, Semgrep e Gitleaks. Registrar os resultados antes de avançar.
 
 - [x] **1. Dados** (`fdb4a48`). A migração 1014 criou um chat por conexão v3 existente. Novos anúncios criam ou reutilizam o chat do dono. Novas tentativas v3 recebem o ID do chat na transação autorizada. Tentativas antigas e v2 continuam sem vínculo obrigatório. A tela permanece igual e o histórico está desligado. A tabela de mensagens existe, sem gravação de texto pelo aplicativo.
 - [ ] **2. Próximo passo — streaming.** Isolar o SSE por chat e tentativa, retomar pelo último evento aplicado e testar duplicatas, lacunas e revogação durante a transmissão. Manter o texto em memória.
