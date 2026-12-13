@@ -117,7 +117,7 @@ A [Preview 6](https://github.com/Zybyte0retr0/VibeSaaS/pull/46#issuecomment-7661
 
 ## 5. Próximo Passo Exato
 
-**PR #49 · product/workspaces-c** — Dados (`deaf531`) e acesso (`5fbc2cc`) enviados. Interface dos workspaces pausada por orientação do dono. O tema padrão usa preto, texto branco, detalhes amarelos e vermelhos. Próximo passo é oferecer o tema claro e duas paletas adicionais nas configurações, salvar por conta e verificar isolamento após reinício. Depois retomar a etapa 3 de [Workspaces](docs/WORKSPACES_PLAN.md). Sem instaladores ou publicação.
+**PR #49 · product/workspaces-c** — Dados (`deaf531`) e acesso (`5fbc2cc`) enviados. Tema padrão em `f1b74c2` e [quatro temas por conta](docs/THEMES.md) na migração 1009. Verifique com `npm test` e `python3 -B tests/browser/themes.py`. Retomar a etapa 3 de [Workspaces](docs/WORKSPACES_PLAN.md) com seletor, gestão de membros e isolamento da interface. Sem instaladores ou publicação.
 
 ### Referência da Parte B
 

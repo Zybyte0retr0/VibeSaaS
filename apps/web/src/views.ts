@@ -1,3 +1,4 @@
+import { themes, type Theme } from './themes.ts';
 import { authorGroup } from './live.ts';
 import type { FeedFilter, listFeed } from './feed.ts';
 import type { RemoteSession, RemoteState } from './remote-sessions.ts';
@@ -20,12 +21,12 @@ export const escapeHtml = (value: string) => value.replace(/[&<>"']/g, character
 const brand = '<a class="brand" href="/"><span>&gt;_</span>TalkByte</a>';
 
 function page(title: string, content: string) {
-  return `<!doctype html>
-  <html lang="pt-BR">
+  return (theme: Theme) => `<!doctype html>
+  <html lang="pt-BR" data-theme="${theme}">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
-    <meta name="theme-color" content="#09090B">
+    <meta name="theme-color" content="${themes[theme].canvas}">
     <title>${escapeHtml(title)} · TalkByte</title>
     <link rel="manifest" href="/manifest.webmanifest">
     <link rel="icon" href="/pwa/icon-192.png" type="image/png">
@@ -148,6 +149,7 @@ export function workspacePage(viewer: Viewer, access: Access, channels: Channel[
       <div class="workspace-label">${escapeHtml(access.workspace_name)}</div>
       <nav aria-label="Atalhos">
         ${permits(access.role, 'write') ? `<a data-switch href="/direct?workspace=${access.workspace_id}">${icon('chat')}Mensagens diretas</a>` : ''}
+        <a href="/settings">${icon('screen')}Configurações</a>
         <a href="/feed">${icon('feed')}Feed</a>
         ${permits(access.role, 'manage') ? `<a href="/devices?workspace=${access.workspace_id}">${icon('screen')}Dispositivos</a>
         <a href="/remote?workspace=${access.workspace_id}">${icon('terminal')}Remote Control</a>
@@ -521,7 +523,7 @@ export function agentPage(location: string, devices: { id: string; name: string;
 export function profilePage(me: Profile, found?: Pick<Profile, 'name' | 'username' | 'public_code'> | null) {
   return page('Perfil e pessoas', `<main id="main-content" class="access-panel profile" tabindex="-1">
     <header class="feed-title">${brand}<a href="/">Voltar ao workspace</a></header>
-    <h1>Perfil e pessoas</h1>
+    <h1>Perfil e pessoas</h1><p><a href="/settings">Configurações de aparência</a></p>
     <div class="profile-grid">
       <section aria-labelledby="my-profile">
         <h2 id="my-profile">${avatar(me.name)} @${escapeHtml(me.username)}</h2>
@@ -555,5 +557,27 @@ export function profilePage(me: Profile, found?: Pick<Profile, 'name' | 'usernam
         </section>
       </div>
     </div>
+  </main>`);
+}
+
+export function settingsPage(selected: Theme, saved: boolean) {
+  return page('Configurações', `<main id="main-content" class="access-panel settings" tabindex="-1">
+    <header>${brand}<a href="/">Voltar ao workspace</a></header>
+    <h1>Configurações</h1>
+    <form method="post" action="/settings">
+      <fieldset><legend>Aparência</legend>
+        <p>Escolha o tema da sua conta. Ele acompanha você em todos os workspaces.</p>
+        <div class="themes">${Object.entries(themes).map(([id, theme]) => `
+          <label class="theme-choice">
+            <input type="radio" name="theme" value="${id}" required ${id === selected ? 'checked' : ''}>
+            <strong>${theme.name}</strong>
+            <span aria-hidden="true" class="sample" data-theme="${id}"><i></i><i></i><i></i></span>
+            <small>${theme.detail}</small>
+          </label>`).join('')}
+        </div>
+      </fieldset>
+      <button>Salvar tema</button>
+      ${saved ? '<span role="status">Tema salvo.</span>' : ''}
+    </form>
   </main>`);
 }

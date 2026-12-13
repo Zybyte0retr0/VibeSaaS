@@ -628,7 +628,7 @@ test('migração registra o esquema legado sem perder o workspace existente', as
       assert.equal(legacyAccount.discoverable, false);
       const { rows: versions } = await updated.query<{ version: number }>('SELECT version FROM talkbyte_migration');
       assert.deepEqual(versions.map(item => item.version).sort((a, b) => a - b),
-        [...migrations.map((_, index) => index + 1), 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008]);
+        [...migrations.map((_, index) => index + 1), 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009]);
     } finally {
       await updated.close();
     }
@@ -1251,5 +1251,37 @@ test('admin limitado, troca de papel, saída e readmissão invalidam os contexto
   } finally {
     await app.close();
     await db.close();
+  }
+});
+
+test('configurações: tema privado por conta persiste na reabertura e exige sessão válida', async () => {
+  const path = await mkdtemp(join(tmpdir(), 'tb-theme-'));
+  let db = await openDatabase(path);
+  let app = await start(db);
+  try {
+    const first = session(await app.post('/register', account));
+    const other = session(await app.post('/register', { ...account, email: 'other@example.test' }));
+    assert.equal((await app.get('/settings')).status, 401);
+    assert.equal((await app.post('/settings', { theme: 'light' }, first, 'null')).status, 403);
+    assert.equal((await app.post('/settings', { theme: '__proto__' }, first)).status, 400);
+    assert.equal((await app.post('/settings', { theme: 'orbit' }, first)).status, 303);
+    await app.close();
+    await db.close();
+    db = await openDatabase(path);
+    app = await start(db);
+    for (const route of ['/', '/profile', '/feed', '/settings', '/devices']) {
+      const [one,two] = await Promise.all([app.get(route, first), app.get(route, other)]);
+      assert.match(await one.text(), /<html lang="pt-BR" data-theme="orbit">/);
+      assert.match(await two.text(), /<html lang="pt-BR" data-theme="classic">/);
+    }
+    await app.post('/logout', {}, first);
+    assert.equal((await app.post('/settings', { theme: 'light' }, first)).status, 401);
+    assert.match(await (await app.get('/login')).text(), /data-theme="classic"/);
+    const fresh = session(await app.post('/login', account));
+    assert.match(await (await app.get('/settings', fresh)).text(), /value="orbit" required checked/);
+  } finally {
+    await app.close();
+    await db.close();
+    await rm(path, { recursive: true, force: true });
   }
 });

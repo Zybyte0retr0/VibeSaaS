@@ -69,7 +69,7 @@ Este documento define o destino e os critérios de aceite. Consulte [estado téc
 
 ## Experiência visual e revisão
 
-1. Em `apps/web/public/style.css` e nas telas do servidor, consolidar tipografia, hierarquia, espaçamento, contraste e estados de foco. Tema padrão com base preta, texto branco, amarelo em ações e foco, vermelho na marca e nos avisos. Usar tokens semânticos em todos os componentes. Garantir contraste de 4,5:1 para texto normal e 3:1 para foco e limites de controles. Separar visualmente chats, avisos e os dois feeds. O tema é escolhido em Configurações e salvo por conta. Login, inicialização e página offline usam o padrão sem identificar a conta.
+1. Em `apps/web/public/style.css` e nas telas do servidor, consolidar tipografia, hierarquia, espaçamento, contraste e estados de foco. Tema padrão com base preta, texto branco, amarelo em ações e foco, vermelho na marca e nos avisos. Usar tokens semânticos em todos os componentes. Garantir contraste de 4,5:1 para texto normal e 3:1 para foco e limites de controles. Separar visualmente chats, avisos e os dois feeds. O [tema](THEMES.md) é escolhido em Configurações e salvo por conta. Login, inicialização e página offline usam o padrão sem identificar a conta.
 2. Primeiro navegação desktop por teclado e leitor de tela. Depois layout compacto, alvos de toque, reconexão e avisos móveis. Exibir carregamento, vazio, indisponibilidade e erro sem simular sucesso. Não armazenar páginas autenticadas em cache público.
 3. Verificar contraste, zoom, responsividade e navegação completa. Após A–G, auditar segurança, testes e qualidade, corrigir problemas com regressões e registrar limites. Cada entrega exige evidência sanitizada e atualização dos documentos de continuidade.
 

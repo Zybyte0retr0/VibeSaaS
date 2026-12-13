@@ -10,7 +10,12 @@ import { projectMigration } from './project-migration.ts';
 // Installed versions are a set: v70-core can already have 1005 without 1003/1004.
 export const orderedMigrations = [
   ...migrations.map((sql, index) => ({ version: index + 1, sql })),
-  agentAuditMigration, dmMigration, threadMigration, projectMigration, dispatchGrantMigration, identityMigration, identityGuardMigration, workspaceMigration
+  agentAuditMigration, dmMigration, threadMigration, projectMigration, dispatchGrantMigration, identityMigration, identityGuardMigration, workspaceMigration,
+  {
+    version: 1009,
+    sql: `ALTER TABLE account ADD COLUMN theme text NOT NULL DEFAULT 'classic'
+      CHECK (theme IN ('classic','light','orbit','ocean'))`
+  }
 ];
 if (new Set(orderedMigrations.map(item => item.version)).size !== orderedMigrations.length) {
   throw new Error('Identificadores de migração duplicados.');

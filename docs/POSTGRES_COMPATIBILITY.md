@@ -32,7 +32,7 @@ check_schema pristine
 wait "$first"
 ```
 
-Ambos os processos devem concluir com 13 versões. Para verificar atualização, gere o SQL de `f39c201` em checkout separado, aplique em outra base vazia e confirme nove versões. Execute `check_schema` duas vezes nessa base. Restaure `pg_dump` dela em uma terceira base vazia e repita a checagem. Confira 1–6 e 1001–1007. Use apenas dados sintéticos. O verificador também testa as relações de exclusão em cascata de respostas e tarefas.
+Ambos os processos devem concluir com 15 versões. Para verificar atualização, gere o SQL de `f39c201` em checkout separado, aplique em outra base vazia e confirme nove versões. Execute `check_schema` duas vezes nessa base. Restaure `pg_dump` dela em uma terceira base vazia e repita a checagem. Confira 1–6 e 1001–1009. Use apenas dados sintéticos. O verificador também testa as relações de exclusão em cascata de respostas e tarefas.
 
 ## Identidade
 

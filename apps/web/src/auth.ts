@@ -1,3 +1,4 @@
+import type { Theme } from './themes.ts';
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import type { Database } from './database.ts';
@@ -36,7 +37,7 @@ export const roles = ['administrator', 'member', 'guest'] as const;
 export type InviteRole = typeof roles[number];
 export type Role = 'owner' | InviteRole;
 export type Access = { workspace_id: string; workspace_name: string; role: Role; access_version: string };
-export type Viewer = { id: string; name: string; access: Access[]; active: Access | undefined; scope: string };
+export type Viewer = { id: string; name: string; access: Access[]; active: Access | undefined; scope: string; theme: Theme };
 
 const permissions = {
   owner: ['read', 'write', 'channels', 'members', 'manage'],
@@ -51,8 +52,8 @@ export function permits(role: Role, action: 'read' | 'write' | 'channels' | 'mem
 
 export async function getViewer(db: Database, token: string): Promise<Viewer | undefined> {
   if (!token) return undefined;
-  const { rows } = await db.query<{ id: string; name: string; active_workspace: string | null; scope_version: string } & Access>(`
-    SELECT account.id, account.name, workspace.id AS workspace_id,
+  const { rows } = await db.query<{ id: string; name: string; active_workspace: string | null; scope_version: string; theme: Theme } & Access>(`
+    SELECT account.id, account.name, account.theme, workspace.id AS workspace_id,
       workspace.name AS workspace_name, access.role, access.access_version, session.active_workspace, session.scope_version
     FROM session
     JOIN account ON account.id = session.account_id
@@ -66,5 +67,5 @@ export async function getViewer(db: Database, token: string): Promise<Viewer | u
   const access = rows.map(({ workspace_id, workspace_name, role, access_version }) =>
     ({ workspace_id, workspace_name, role, access_version }));
   const active = first.active_workspace === null ? access[0] : access.find(item => item.workspace_id === first.active_workspace);
-  return { id: first.id, name: first.name, access, active, scope: first.scope_version };
+  return { id: first.id, name: first.name, access, active, scope: first.scope_version, theme: first.theme };
 }

@@ -35,3 +35,10 @@ test('tema padrão: contraste do texto, controles, avisos, ações e foco', () =
   assert.doesNotMatch(css.slice(css.indexOf('* { box-sizing')), /#[0-9a-f]{3,8}\b/i);
   assert.match(css, /:focus-visible \{ outline: 2px solid var\(--highlight\)/);
 });
+
+for (const theme of ['light', 'orbit', 'ocean']) {
+  test('contraste do tema ' + theme, () => {
+    const tokens = css.split('[data-theme="' + theme + '"] {')[1].split('}')[0];
+    checkPalette(tokens);
+  });
+}
