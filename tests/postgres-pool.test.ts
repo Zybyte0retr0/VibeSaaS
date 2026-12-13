@@ -1,3 +1,4 @@
+import { exerciseGateway } from './gateway-scenario.ts';
 import { createSession } from '../apps/web/src/auth.ts';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -24,6 +25,7 @@ test('PostgreSQL isolado: saturação, recuperação e carga em dois canais', {
   const db = await openPostgres(socket!, 'pool_test', 'postgres');
   let closed = false;
   t.after(async () => { if (!closed) await db.close(); });
+  await exerciseGateway(db);
   const server = createTalkByteServer(db);
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');

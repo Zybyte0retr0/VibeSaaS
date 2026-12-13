@@ -1,3 +1,4 @@
+import { announce } from './agent-connections.ts';
 import { workspaceEvents, currentStream } from './workspace-events.ts';
 import { insertWorkspace, selectWorkspace } from './workspaces.ts';
 import { findProfile, editProfile, insertAccount, normalizeUsername, PublicCodeExhausted, validNickname, type Profile } from './identity.ts';
@@ -126,7 +127,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         '/api/bridge/v1/requests/next', '/api/bridge/v1/requests/decide',
         '/api/bridge/v1/sessions/next', '/api/bridge/v1/sessions/transition'
       ].includes(path);
-      const agentApi = ['/api/bridge/v1/agent/limit', '/api/bridge/v1/agent/next', '/api/bridge/v1/agent/state', '/api/bridge/v1/agent/event',
+      const agentApi = ['/api/bridge/v1/agent/announce', '/api/bridge/v1/agent/limit', '/api/bridge/v1/agent/next', '/api/bridge/v1/agent/state', '/api/bridge/v1/agent/event',
         '/api/bridge/v1/agent/grant', '/api/bridge/v1/agent/dispatch'].includes(path);
       if (method === 'POST' && !bridgeApi && !agentApi && req.headers.origin !== origin) {
         throw new HttpError(403, 'Origem do formulário inválida.');
@@ -154,29 +155,37 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           res.writeHead(204).end();
           return;
         }
+        if (path.endsWith('/announce')) {
+          const connection = await announce(db, device.id, fields);
+          if (!connection) throw new HttpError(409, 'Anúncio recusado.');
+          res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ connection }));
+          return;
+        }
+        const connection = fields.get('connection');
+        if (connection !== null && !uuid.test(connection)) throw new HttpError(400, 'Conexão inválida.');
         if (path.endsWith('/next')) {
           const model = fields.get('model') ?? '';
           if (!validLocalModel(model)) throw new HttpError(400, 'Modelo inválido.');
-          if (!agents.advertise(device.id, model)) throw new HttpError(429, 'Limite de dispositivos atingido.');
-          const job = await agents.next(device.id, model);
+          if (!connection && !agents.advertise(device.id, model)) throw new HttpError(429, 'Limite de dispositivos atingido.');
+          const job = await agents.next(device.id, model, connection);
           if (!job) res.writeHead(204).end();
           else res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(job));
           return;
         }
         const id = fields.get('id') ?? '';
-        const state = uuid.test(id) && await agents.state(id, device.id);
+        const state = uuid.test(id) && await agents.state(id, device.id, connection);
         if (!state) throw new HttpError(404, 'Sessão indisponível.');
         if (path.endsWith('/grant') || path.endsWith('/dispatch')) {
           const operation = fields.get('operation') ?? '';
           const model = fields.get('model') ?? '';
           if (operation !== 'agent.text.generate' || !validLocalModel(model)) throw new HttpError(400, 'Escopo inválido.');
           if (path.endsWith('/grant')) {
-            const grant = await agents.issueDispatchGrant(id, device.id, operation, model);
+            const grant = await agents.issueDispatchGrant(id, device.id, operation, model, connection);
             if (!grant) throw new HttpError(409, 'Concessão recusada.');
             res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(grant));
           } else {
             const token = fields.get('token') ?? '';
-            if (!/^[\w-]{43}$/.test(token) || !await agents.consumeDispatchGrant(id, device.id, operation, model, token)) {
+            if (!/^[\w-]{43}$/.test(token) || !await agents.consumeDispatchGrant(id, device.id, operation, model, token, connection)) {
               throw new HttpError(409, 'Despacho recusado.');
             }
             res.writeHead(204).end();
@@ -188,7 +197,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         } else {
           const action = fields.get('action') ?? '';
           const sequence = Number(fields.get('sequence'));
-          if (!await agents.apply(id, device.id, action, sequence, fields.get('text') ?? '')) {
+          if (!await agents.apply(id, device.id, action, sequence, fields.get('text') ?? '', connection)) {
             throw new HttpError(409, 'Evento recusado.');
           }
           res.writeHead(204).end();

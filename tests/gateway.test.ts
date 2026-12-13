@@ -25,3 +25,11 @@ test('v3 aceita uma fábrica sintética sem alterar v2 e limita os eventos', asy
   await assert.rejects(registry.gateway('fixture', 'small'));
   await assert.rejects(registry.gateway('unknown', 'small'));
 });
+
+import { exerciseGateway } from './gateway-scenario.ts';
+import { openDatabase } from '../apps/web/src/database.ts';
+
+test('1012: conexões independentes, capacidades, concorrência e revogação', async () => {
+  const db = await openDatabase();
+  try { await exerciseGateway(db); } finally { await db.close(); }
+});

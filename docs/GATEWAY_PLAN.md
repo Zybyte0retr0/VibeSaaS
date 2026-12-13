@@ -14,7 +14,7 @@ Plano da [Etapa 2 e do contrato da seção 3.1](MASTER_PLAN.md). Manter o v2 exc
 O PR #49 reserva 1010 e 1011 para temas. A1 usa 1012. Renumerar as propostas futuras antes de implementá-las.
 
 1. Em transação, criar `agent_connection` com UUID, `owner_id`, `device_id`, `adapter_id`, `instance_label`, `contract_version`, `capabilities` JSONB, `auth_state`, `last_seen_at` e `revoked_at`. Validar vínculos com dono e dispositivo. Exigir unicidade de (dispositivo, adaptador, instância).
-2. A tentativa chamada `agent_attempt` no plano corresponde ao fluxo de `agent_job` no servidor. Confirmar o esquema antes da alteração. Adicionar à tentativa existente a FK `connection_id`, opcional para legado e obrigatória no v3. Permitir adaptadores registrados e limitar concorrência por conexão, preservando a regra v2. Manter eventos, IDs e concessões da 1005. Não inventar anúncios para o histórico.
+2. A tentativa chamada `agent_attempt` no plano corresponde ao fluxo de `agent_job` no servidor. Adicionar à tentativa existente a FK `connection_id`, opcional para legado e obrigatória no v3. Permitir adaptadores registrados e limitar concorrência por conexão, preservando a regra v2. Manter eventos, IDs e concessões da 1005. Não inventar anúncios para o histórico.
 3. Conferir contagens e vínculos antes do commit. Em divergência, reverter a transação. Validar instalação, atualização e reabertura nos dois bancos.
 
 ## 3. Execução e interrupção
