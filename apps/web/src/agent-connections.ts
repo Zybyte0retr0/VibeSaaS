@@ -1,11 +1,6 @@
 import { lockSession, denyConflict } from './access-lock.ts';
 import type { Database, Queryable } from './database.ts';
 
-export const readyConnection = `c.enabled AND c.revoked_at IS NULL
-  AND c.last_seen_at > clock_timestamp() - interval '10 seconds'
-  AND c.capabilities ? 'chat.text'
-  AND (c.adapter_id = 'ollama' OR (c.auth_state = 'ok' AND c.capabilities ? 'auth.status'))`;
-
 export async function announce(db: Database, device: string, fields: URLSearchParams) {
   const get = (name: string) => fields.get(name) ?? '';
   const adapter = get('adapter');
@@ -48,7 +43,10 @@ export async function authorizeConnection(tx: Queryable, device: string, connect
   const allowed = await tx.query(`
     SELECT c.id FROM agent_connection c JOIN device d ON d.id=c.device_id
     JOIN workspace w ON w.id=d.workspace_id AND w.owner_id=c.owner_id
-    WHERE c.device_id=$1 AND c.id=$2 AND ($3::text IS NULL OR c.model=$3) AND ${readyConnection}
+    WHERE c.device_id=$1 AND c.id=$2 AND ($3::text IS NULL OR c.model=$3) AND c.enabled AND c.revoked_at IS NULL
+      AND c.last_seen_at > clock_timestamp() - interval '10 seconds'
+      AND c.capabilities ? 'chat.text'
+      AND (c.adapter_id = 'ollama' OR (c.auth_state = 'ok' AND c.capabilities ? 'auth.status'))
     FOR UPDATE OF c`, [device,connection,model ?? null]);
   return Boolean(allowed.rows.length);
 }
@@ -86,7 +84,10 @@ export type Connection = {
 
 export async function listConnections(db:Database, owner:string, workspace:string) {
   const { rows } = await db.query<Connection>(`
-    SELECT c.*, (${readyConnection}) AS ready,
+    SELECT c.*, (c.enabled AND c.revoked_at IS NULL
+      AND c.last_seen_at > clock_timestamp() - interval '10 seconds'
+      AND c.capabilities ? 'chat.text'
+      AND (c.adapter_id = 'ollama' OR (c.auth_state = 'ok' AND c.capabilities ? 'auth.status'))) AS ready,
       c.last_seen_at > clock_timestamp() - interval '10 seconds' AS online
     FROM agent_connection c JOIN device d ON d.id=c.device_id JOIN workspace w ON w.id=d.workspace_id
     WHERE w.owner_id=$1 AND c.owner_id=$1 AND w.id=$2 AND d.revoked_at IS NULL

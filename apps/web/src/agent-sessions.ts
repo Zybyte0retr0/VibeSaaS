@@ -1,5 +1,5 @@
 import { lockSession, denyConflict } from './access-lock.ts';
-import { authorizeConnection, readyConnection } from './agent-connections.ts';
+import { authorizeConnection } from './agent-connections.ts';
 import { randomBytes } from 'node:crypto';
 import { hashToken } from './auth.ts';
 import type { ServerResponse } from 'node:http';
@@ -126,7 +126,10 @@ export class AgentSessions {
       SELECT j.id, j.adapter, j.expires_at FROM agent_job j JOIN device d ON d.id = j.device_id
       WHERE j.device_id = $1 AND j.connection_id IS NOT DISTINCT FROM $3::uuid
         AND ($3 IS NULL OR EXISTS (SELECT 1 FROM agent_connection c JOIN workspace w ON w.id=d.workspace_id
-          WHERE c.id=$3 AND w.owner_id=c.owner_id AND ${readyConnection}))
+          WHERE c.id=$3 AND w.owner_id=c.owner_id AND c.enabled AND c.revoked_at IS NULL
+            AND c.last_seen_at > clock_timestamp() - interval '10 seconds'
+            AND c.capabilities ? 'chat.text'
+            AND (c.adapter_id = 'ollama' OR (c.auth_state = 'ok' AND c.capabilities ? 'auth.status'))))
         AND j.model = $2 AND j.state = 'pending'
         AND j.expires_at > now() AND d.revoked_at IS NULL
     `, [device, model, connection]);
@@ -167,7 +170,10 @@ export class AgentSessions {
         AND ($3 IS NULL OR state NOT IN ('pending','running','cancelling') OR
           (expires_at > clock_timestamp() AND EXISTS (SELECT 1 FROM agent_connection c
             JOIN device d ON d.id=c.device_id JOIN workspace w ON w.id=d.workspace_id
-            WHERE c.id=$3 AND w.owner_id=c.owner_id AND d.revoked_at IS NULL AND ${readyConnection})))`, [id, device, connection]
+            WHERE c.id=$3 AND w.owner_id=c.owner_id AND d.revoked_at IS NULL AND c.enabled AND c.revoked_at IS NULL
+            AND c.last_seen_at > clock_timestamp() - interval '10 seconds'
+            AND c.capabilities ? 'chat.text'
+            AND (c.adapter_id = 'ollama' OR (c.auth_state = 'ok' AND c.capabilities ? 'auth.status')))))`, [id, device, connection]
     );
     return job?.state;
   }
