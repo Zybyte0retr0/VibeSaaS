@@ -36,7 +36,7 @@ CRITICAL-14 verificada em `69c4624`. O único workflow (`quality.yml`) já limit
 
 **B · Identidade** · [PR #48](https://github.com/Zybyte0retr0/VibeSaaS/pull/48) em `product/identity-b`. O checkpoint #35 já veio no #46. A 1006 preenche contas antigas e a 1007 protege grafias semelhantes. Perfis ficam ocultos por padrão.
 
-**Desktop · Primeira execução privada** · `desktop/local-runtime`. O servidor desktop usa o diretório TalkByte no perfil de dados do usuário, banco PGlite e porta dinâmica em loopback. Cada execução exige uma credencial efêmera injetada pelo processo da janela. C a G pausadas.
+**Desktop · Primeira execução privada** · `desktop/local-runtime`. O servidor desktop usa o diretório TalkByte no perfil de dados do usuário, banco PGlite e porta dinâmica em loopback. Cada execução exige uma credencial efêmera injetada pelo processo da janela.
 
 **Cadastro · Nome de exibição** · `desktop/registration-label`. Rótulo do apelido no cadastro restaurado como Nome de exibição (apelido), mantendo o nome acessível aos leitores de tela e a identificação do campo original.
 
@@ -65,7 +65,7 @@ O TalkByte reúne comunicação e IAs do próprio usuário em um só app para de
 | A3 · Chat privado | Sessões de agente e cursor por conexão, texto volátil | Um chat por IA com dispositivo, estado e resposta em tempo real | Duas IAs simultâneas sem vazamento ou mistura de respostas |
 | A4 · Avisos | Eventos por conexão, recurso, ciclo e estado, leitura por conta | Chat separado compartilhado pelas IAs do dono e notificação consentida de retorno de limites | Repetir e atrasar eventos. Um aviso por retorno confirmado e nenhum por simples estimativa |
 | B · Identidade | Conta com nome único normalizado, apelido livre repetível com filtro de palavrões e código público aleatório de 11 caracteres alfanuméricos. Índices únicos e nova tentativa limitada em colisão | Cadastro e perfil com os três campos, apelido no chat, busca por nome de usuário ou código | Concorrência, Unicode, colisão e privacidade. Encontrar pessoa sem expor contato |
-| C · Workspaces | Auth e colaboração, vários espaços próprios e associações por papel | Criar e alternar empresa própria, outra empresa e clientes | Revogação e troca encerram acessos e streams antigos |
+| C · [Workspaces](docs/WORKSPACES_PLAN.md) · Feita no #49 | Migração 1008, vários espaços próprios e associações por papel | Criar, alternar, gerenciar membros e sair | Revogação e troca encerram os streams antigos |
 | D · Comunidades | Tema, linguagem, membros e sala moderada | Catálogo e chat incluindo Dev com SI (superinteligência) | Remoção e bloqueio impedem novas leituras e escritas |
 | E · Rede de devs | Feed próprio, posts, comentários e visibilidade | Conversas sobre IA, tecnologia, SI, AGI, programação, carreira dev e criação de SaaS | Moderação, paginação e separação do X e RSS/Atom |
 | F · Skills | Catálogo de versões personalizadas, hashes e licenças | Revisar e compartilhar para Claude e Codex | Rejeitar adulteração e exportar só versão autorizada, sem executar conteúdo |
@@ -117,7 +117,11 @@ A [Preview 6](https://github.com/Zybyte0retr0/VibeSaaS/pull/46#issuecomment-7661
 
 ## 5. Próximo Passo Exato
 
-**PR #49 · product/workspaces-c** — Dados (`deaf531`) e acesso (`5fbc2cc`) enviados. Tema padrão em `f1b74c2` e [quatro temas por conta](docs/THEMES.md) na migração 1009 (`d7dda3b`). A 1010 adiciona Grafite, Meia-noite e Alto contraste. A 1011 salva “Seguir o sistema” por conta. Configurações mostra sete paletas e uma miniatura dividida para a opção automática. Confira a CI do #49 e valide a barra da PWA instalada nos aparelhos de teste. Verifique com `npm test` e `python3 -B tests/browser/themes.py`. A etapa 3 de [Workspaces](docs/WORKSPACES_PLAN.md) inclui seletor, gestão de membros e isolamento da interface. Próximo passo é conferir `gh pr checks 49` e revisar o diff sobre #48. Para repetir, execute `python3 -B tests/browser/workspaces.py`, `python3 -B tests/browser/workspace_layout.py` e `bash scripts/test-postgres-pool.sh` em banco descartável. Sem instaladores ou publicação.
+**Retomar no [PR #49](https://github.com/Zybyte0retr0/VibeSaaS/pull/49)**, branch `product/workspaces-c` sobre o #48. Confira `gh pr checks 49` e `gh pr diff 49`. A [CI do último commit de implementação](https://github.com/Zybyte0retr0/VibeSaaS/actions/runs/49064512142) passou em `ee28534`. Os commits seguintes desta revisão são de documentação.
+
+- **Parte C concluída no rascunho.** [Workspaces](docs/WORKSPACES_PLAN.md) reúne dados e migração 1008 (`deaf531`), acesso e streams (`5fbc2cc`) e interface (`62e8c67`).
+- **Aparência.** O tema padrão (`f1b74c2`), a preferência por conta (`d7dda3b`), as sete paletas (`367c939`) e as miniaturas com “Seguir o sistema” (`ee28534`) estão no [guia de temas](docs/THEMES.md). Preserve `account.theme` e as migrações 1009–1011.
+- **Próxima verificação.** Em dois aparelhos com a mesma conta, selecione “Seguir o sistema” e compare a barra da PWA instalada nos modos claro e escuro. “Só neste aparelho” ainda é uma proposta do [plano mestre](https://github.com/Zybyte0retr0/VibeSaaS/pull/50). Nesta fase, faça apenas revisões de documentação.
 
 ### Referência da Parte B
 
@@ -129,7 +133,7 @@ Rode `npm ci`, `npm run lint`, `npm run typecheck` e `npm test`. Depois, com Chr
 
 Confira `gh pr checks 46`, `gh pr view 46 --json headRefOid` e os hashes no comentário do #46. Repita o [teste offline](docs/TESTES_DESKTOP.md) com o DEB verificado. Em Windows x64 nativo, use o instalador da Preview 7 do rascunho privado se tiver acesso autorizado. Siga o roteiro abaixo, teste reinstalação, desinstalação e preservação do perfil. Verifique o menu com touchpad físico. O teste em Chromium não cobre esses cenários. Não abra o mesmo perfil com outra versão durante o ensaio.
 
-Mantenha as Previews 5, 6 e 7 em rascunho. A última publicada é a 4. A publicação de cada versão e o [plano de integração](docs/PR_INTEGRATION_PLAN.md) dependem de decisões explícitas separadas do dono. C a G pausadas.
+Mantenha as Previews 5, 6 e 7 em rascunho. A última publicada é a 4. A publicação de cada versão e o [plano de integração](docs/PR_INTEGRATION_PLAN.md) dependem de decisões explícitas separadas do dono. D a G pausadas.
 
 **Referência histórica da Preview 2.** A branch `docs/preview-2-validation` parte do [#40](https://github.com/Zybyte0retr0/VibeSaaS/pull/40) (`39263e0`). Em 12/12/2026, a [pilha #19 a #40](docs/PR_INTEGRATION_PLAN.md) tinha CI verde. Apenas documentos mudaram entre o #38 e o #40. O Cloud disponível é Linux x86_64. A instalação e todos os cenários interativos abaixo continuam pendentes.
 
@@ -146,4 +150,4 @@ O [pré-lançamento privado](https://github.com/Zybyte0retr0/VibeSaaS/releases/t
 
 Aprove somente se todos os resultados esperados ocorrerem sem travamento, acesso indevido ou perda de dados. Registre versão e arquitetura do Windows, perfil comum, ausência de Node, versão do pacote, resultado da integridade e, por etapa, esperado, observado e estado (passou, falhou ou bloqueado). Omita dados pessoais, convites, logs e conteúdo de mensagens.
 
-Depois, teste DEB e AppImage no Linux conforme o guia da versão no GitHub Releases. Não recrie a tag nem republique a prévia. C a G continuam pausadas.
+Depois, teste DEB e AppImage no Linux conforme o guia da versão no GitHub Releases. Não recrie a tag nem republique a prévia.
