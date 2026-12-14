@@ -1,6 +1,7 @@
 import type { Database, Queryable } from './database.ts';
 import { authorizeConnection } from './agent-connections.ts';
 import { lockOwner, validJobLink, type Principal } from './device-link.ts';
+import { chargeRemote, expireIdleLinks, linkIdleMinutes } from './remote-guard.ts';
 
 // No paths, commands or provider text in permission metadata.
 const labels = new Map([['read','Leitura'],['write','Alteração'],['command','Execução']]);
@@ -41,12 +42,22 @@ export async function pendingCards(db:Database,p:Principal,chat:string|null=null
     JOIN agent_connection c ON c.id=j.connection_id JOIN session s ON s.account_id=j.owner_id
     WHERE s.token_hash=$1 AND j.owner_id=$2 AND j.workspace_id=$3 AND s.active_workspace=$3
       AND s.expires_at>clock_timestamp() AND (j.device_link_id IS NULL OR l.id IS NOT NULL)
-      AND (NOT s.mobile OR s.family_id=l.mobile_session_family)
+      AND (NOT s.mobile OR (s.family_id=l.mobile_session_family
+        AND COALESCE(l.last_used_at,l.approved_at) > clock_timestamp() - make_interval(mins => $6::int)))
       AND c.enabled AND c.revoked_at IS NULL AND c.capabilities ? 'approval.relay'
       AND c.last_seen_at>clock_timestamp()-interval '10 seconds'
       AND ($4::text IS NULL OR j.chat_id::text=$4) AND ($5::text IS NULL OR j.id::text=$5)
       AND j.state='running' AND j.expires_at>clock_timestamp() AND r.decision IS NULL AND r.expires_at>clock_timestamp()
-    ORDER BY r.created_at LIMIT 32`,[p.hash,p.owner,p.workspace,chat,attempt])).rows;
+    ORDER BY r.created_at LIMIT 32`,[p.hash,p.owner,p.workspace,chat,attempt,linkIdleMinutes()])).rows;
+}
+
+// Viewing the pending cards from the phone counts as use and renews the idle timer.
+export async function touchPhone(db:Database,p:Principal) {
+  await db.query(`UPDATE device_link l SET last_used_at=clock_timestamp()
+    FROM session s WHERE s.token_hash=$1 AND s.mobile AND s.account_id=$2 AND s.active_workspace=$3
+      AND l.mobile_session_family=s.family_id AND l.revoked_at IS NULL AND l.approved_at IS NOT NULL
+      AND COALESCE(l.last_used_at,l.approved_at) > clock_timestamp() - make_interval(mins => $4::int)`,
+  [p.hash,p.owner,p.workspace,linkIdleMinutes()]);
 }
 
 export async function decidePermission(db:Database,p:Principal,id:string,attempt:string,choice:string,chat:string|null=null) {
@@ -54,6 +65,11 @@ export async function decidePermission(db:Database,p:Principal,id:string,attempt
   return db.transaction(async tx=>{
     const user=await lockOwner(tx,p);
     if (!user) return;
+    if (user.mobile) {
+      // Session, rate lock, then links. Idle links are retired with their attempts and pending approvals before any decision.
+      await chargeRemote(tx,'decision',p);
+      await expireIdleLinks(tx,user.family_id);
+    }
     const {rows:[target]}=await tx.query<Target>(`
       SELECT device_id AS device,connection_id AS connection,id AS attempt FROM agent_job
       WHERE id=$1 AND workspace_id=$2 AND owner_id=$3
@@ -61,6 +77,7 @@ export async function decidePermission(db:Database,p:Principal,id:string,attempt
     if (!target) return;
     const link=await running(tx,target);
     if (!link || (user.mobile && user.family_id!==link.mobile_session_family)) return;
+    if (user.mobile) await tx.query('UPDATE device_link SET last_used_at=clock_timestamp() WHERE id=$1',[link.device_link_id]);
     const changed=await tx.query(`
       UPDATE approval_request SET decision=$3,decided_at=clock_timestamp(),decided_by_link=$4,decided_by_account=$6
       WHERE id=$1 AND attempt_id=$2 AND decision IS NULL AND expires_at>clock_timestamp()

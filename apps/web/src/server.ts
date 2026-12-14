@@ -9,10 +9,11 @@ import { blocksPage, catalogPage, joinPage, membersPage, moderationPage, roomPag
 import { deliverDue, parseSubscription, subscribe, unsubscribe, type PushConfig, type Transport } from './web-push.ts';
 import { notificationPreferences, parsePreferences, savePreferences } from './notifications.ts';
 import { purgeChatBatch, readChat, setRetention } from './agent-chats.ts';
-import { askPermission, takePermission, pendingCards, decidePermission, ownsAttempt } from './agent-approvals.ts';
+import { askPermission, takePermission, pendingCards, touchPhone, decidePermission, ownsAttempt } from './agent-approvals.ts';
 import { parseFolders, syncFolders, revokeFolder, listFolders } from './agent-folders.ts';
+import { RemoteRateError, remoteOriginAllowed, sweepIdleLinks, approvalHistory } from './remote-guard.ts';
 import { retireLinks, issueLink, redeemLink, linkedDevices, revokeLink, pendingLink, confirmLink } from './device-link.ts';
-import { noticesPage, mobilePage } from './views.ts';
+import { noticesPage, mobilePage, approvalHistoryPage } from './views.ts';
 import { announce, listConnections, manageConnection } from './agent-connections.ts';
 import { workspaceEvents, currentStream } from './workspace-events.ts';
 import { insertWorkspace, selectWorkspace } from './workspaces.ts';
@@ -779,6 +780,15 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           return;
         }
       }
+      // Cross-network control stays off until the owner decides. Only the socket address counts.
+      if (!remoteOriginAllowed(req.socket.remoteAddress) && ((viewer.mobile && (path==='/agent/events' || path==='/mobile' || path.startsWith('/mobile/')))
+          || path==='/mobile/redeem')) {
+        throw new HttpError(403,'O controle remoto fora da rede local está desativado.');
+      }
+      if (viewer.mobile) {
+        const ended = await sweepIdleLinks(db);
+        if (ended.length) agents.forgetSessions(ended);
+      }
       if (viewer.mobile && path!=='/agent/events' && path!=='/agent/close' && /^\/(agent|integrations|devices|remote)(\/|$)/.test(path)) {
         throw new HttpError(403,'Use Meus computadores.');
       }
@@ -789,7 +799,9 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         const principal = {owner:accountId,workspace:workspaceId,hash:hashToken(token)};
         const location = '/mobile?workspace='+workspaceId;
         if (method==='GET' && path==='/mobile/approvals') {
-          res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(await pendingCards(db,principal,url.searchParams.get('chat'),url.searchParams.get('attempt'))));
+          const cards=await pendingCards(db,principal,url.searchParams.get('chat'),url.searchParams.get('attempt'));
+          if (viewer.mobile) await touchPhone(db,principal);
+          res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(cards));
           return;
         }
         const render = async (code?:{code:string;expires:number}) => html(mobilePage(location, origin,
@@ -886,6 +898,12 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           agents.closeChat(id);
           res.writeHead(204).end();
           return;
+        }
+        if (method === 'GET' && path === '/agent/approvals/history') {
+          if (access.role !== 'owner') throw new HttpError(404, 'Página indisponível.');
+          const pageNumber = /^\d{1,4}$/.test(url.searchParams.get('page') ?? '') ? Number(url.searchParams.get('page')) : 0;
+          const history = await approvalHistory(db, {owner:accountId,workspace:workspaceId,hash:hashToken(token)}, pageNumber);
+          return html(approvalHistoryPage(workspaceId, history, pageNumber));
         }
         if (method === 'GET' && path === '/agent/approvals') {
           const principal = {owner:accountId,workspace:workspaceId,hash:hashToken(token)};
@@ -1231,6 +1249,11 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         res.writeHead(503, { "Content-Type": "text/plain; charset=utf-8" }).end(error.message);
         return;
       }
+      if (error instanceof RemoteRateError) {
+        res.setHeader('Retry-After', String(error.wait));
+        res.writeHead(429, { 'Content-Type': 'text/plain; charset=utf-8' }).end(error.message);
+        return;
+      }
       const status = error instanceof HttpError ? error.status : 500;
       if (status === 500) console.error('Falha interna ao processar requisição.');
       if (error instanceof HttpError && error.retryAfter) res.setHeader('Retry-After', String(error.retryAfter));
@@ -1240,12 +1263,17 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
   });
   let sweeping = false;
   let nextPurge = 0;
+  let nextIdleSweep = 0;
   const cleanup = setInterval(async () => {
     if (sweeping) return;
     sweeping = true;
     try {
       await agents.sweep();
       await notices.sweep();
+      if (Date.now() >= nextIdleSweep) {
+        nextIdleSweep = Date.now() + 30_000;
+        agents.forgetSessions(await sweepIdleLinks(db));
+      }
       if (Date.now() >= nextPurge) {
         nextPurge = Date.now() + 60_000;
         const count = await purgeChatBatch(db);

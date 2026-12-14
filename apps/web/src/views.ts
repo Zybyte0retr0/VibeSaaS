@@ -727,7 +727,7 @@ export function integrationsPage(workspace:string, devices:Device[], connections
     <header>${brand}<a href="/agent${scope}">Conversas de IA</a></header>
     <h1>Integrações de IA</h1>
     <p>Inicie o Bridge no computador pareado. Conecte a IA aqui e aprove cada mensagem no terminal.</p>
-    <p><a href="/devices${scope}">Parear computador</a> · <a href="/integrations${scope}">Atualizar estado</a></p>
+    <p><a href="/devices${scope}">Parear computador</a> · <a href="/integrations${scope}">Atualizar estado</a> · <a href="/agent/approvals/history${scope}">Histórico de aprovações</a></p>
     <p><button type="button" class="secondary" data-pick-folder hidden>Escolher pasta neste computador</button>
       <span role="status" data-folder-status></span></p>
     ${paired.map(device => `<section>
@@ -774,6 +774,34 @@ export function integrationsPage(workspace:string, devices:Device[], connections
       </section>
     </section>`).join('') || '<p>Nenhum computador pareado neste workspace.</p>'}
     <script src="/folders.js" defer></script>
+  </main>`);
+}
+
+const decisionText = (item:import('./remote-guard.ts').ApprovalHistory) =>
+  item.decision==='allow' ? 'Permitido' : item.decision==='deny' ? 'Negado' : item.decision==='invalidated' ? 'Invalidado'
+  : item.expired ? 'Prazo vencido' : 'Aguardando';
+const stamp = (date:Date|null) => date ? `<time datetime="${date.toISOString()}">${date.toISOString().slice(0,16).replace('T',' ')} UTC</time>` : '—';
+
+export function approvalHistoryPage(workspace:string, history:{items:import('./remote-guard.ts').ApprovalHistory[];more:boolean}, number:number) {
+  const scope = `?workspace=${workspace}`;
+  const link = (target:number) => `/agent/approvals/history${scope}&amp;page=${target}`;
+  return page('Histórico de aprovações', `<main class="access-panel integrations" id="main-content" tabindex="-1">
+    <header>${brand}<a href="/integrations${scope}">Integrações de IA</a></header>
+    <h1>Histórico de aprovações</h1>
+    <p>Mostra só o tipo, a pasta pelo rótulo, a decisão e quem decidiu. Caminhos, comandos e textos da ferramenta não são guardados.</p>
+    ${history.items.length ? `<table><caption>Aprovações mais recentes primeiro</caption>
+      <thead><tr><th scope="col">Pedido</th><th scope="col">Conexão</th><th scope="col">Tipo</th><th scope="col">Pasta</th>
+        <th scope="col">Decisão</th><th scope="col">Quem decidiu</th><th scope="col">Decidido</th></tr></thead>
+      <tbody>${history.items.map(item => `<tr>
+        <td>${stamp(item.created_at)}</td>
+        <td>${escapeHtml(item.computer)} · ${escapeHtml(item.adapter)}${item.instance ? ' · ' + escapeHtml(item.instance) : ''}<br><small>Tentativa ${escapeHtml(item.attempt.slice(0,8))}</small></td>
+        <td>${escapeHtml(item.summary)}</td><td>${item.folder ? escapeHtml(item.folder) : '—'}</td>
+        <td>${decisionText(item)}</td>
+        <td>${item.phone ? 'Celular ' + escapeHtml(item.phone) : item.by_desktop ? 'Desktop' : '—'}</td>
+        <td>${stamp(item.decided_at)}</td></tr>`).join('')}</tbody></table>`
+      : '<p>Nenhuma aprovação registrada.</p>'}
+    <nav aria-label="Páginas">${number>0 ? `<a href="${link(number-1)}">Mais recentes</a>` : ''}
+      ${history.more ? `<a href="${link(number+1)}">Mais antigas</a>` : ''}</nav>
   </main>`);
 }
 
