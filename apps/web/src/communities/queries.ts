@@ -83,3 +83,18 @@ export async function listBlocks(db: Queryable, account: string) {
     WHERE b.blocker_id=$1 ORDER BY lower(a.name), b.blocked_id`, [account]);
   return rows;
 }
+
+export type CommunityNews = { id: string; name: string; news: number; latest: Date };
+
+// Novidades desde `since` nas comunidades em que a conta participa. Só tabelas de comunidades e bloqueios:
+// nada de workspace. Mensagens removidas, próprias e de pessoas bloqueadas não contam.
+export async function communityNews(db: Queryable, account: string, since: Date, limit = 10) {
+  const { rows } = await db.query<CommunityNews>(`
+    SELECT c.id, c.name, count(msg.id)::int AS news, max(msg.created_at) AS latest
+    FROM community_member me JOIN community c ON c.id=me.community_id
+    JOIN community_message msg ON msg.community_id=c.id AND msg.removed_at IS NULL AND msg.created_at > $2 AND msg.author_id <> $1
+      AND NOT EXISTS (SELECT 1 FROM account_block b WHERE b.blocker_id=$1 AND b.blocked_id=msg.author_id)
+    WHERE me.account_id=$1 AND me.state='active'
+    GROUP BY c.id, c.name ORDER BY count(msg.id) DESC, c.name, c.id LIMIT $3`, [account, since, limit]);
+  return rows;
+}

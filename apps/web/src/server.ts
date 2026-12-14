@@ -20,6 +20,9 @@ import { workspaceEvents, currentStream } from './workspace-events.ts';
 import { insertWorkspace, maxOwnedWorkspaces, selectWorkspace, WorkspaceLimit } from './workspaces.ts';
 import { findProfile, editProfile, insertAccount, normalizeUsername, PublicCodeExhausted, validNickname, type Profile } from './identity.ts';
 import { profilePage, settingsPage, workspacesPage } from './views.ts';
+import { loadDashboard, touchVisit } from './dashboard.ts';
+import { dashboardPage } from './dashboard-views.ts';
+import { isHomePage, markAllRead, markRead, setHomePage, type HomePage } from './read-state.ts';
 import { AgentNotices } from './agent-notices.ts';
 import { DatabaseUnavailable } from './database.ts';
 import { createFeedSource, exportFeedFavorites, importFeed, InvalidFeed, listFeed, parseAtom, parseRss, removeFeedSource, setFeedFavorite } from './feed.ts';
@@ -382,13 +385,40 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       }
 
       if (path === '/settings') {
-        if (method === 'GET') return html(settingsPage(viewer.theme, url.searchParams.get('saved') === viewer.theme, logo));
+        if (method === 'GET') {
+          const { rows: [prefs] } = await db.query<{ home_page: HomePage }>('SELECT home_page FROM account WHERE id=$1', [viewer.id]);
+          return html(settingsPage(viewer.theme, url.searchParams.get('saved') === viewer.theme, logo,
+            { home: prefs?.home_page ?? 'workspace', homeSaved: url.searchParams.has('home') }));
+        }
         if (method === 'POST') {
           const theme = (await form(req)).get('theme');
           if (!isTheme(theme)) throw new HttpError(400, 'Tema inválido.');
           if (!await saveTheme(db, viewer.id, hashToken(token), theme)) throw new HttpError(403, 'Sessão inválida.');
           return redirect(res, '/settings?saved=' + theme);
         }
+      }
+
+      if (method === 'POST' && path === '/settings/home') {
+        const home = (await form(req)).get('home');
+        if (!isHomePage(home) || home === 'github') throw new HttpError(400, 'Tela inicial inválida.');
+        if (!await setHomePage(db, viewer.id, token, home)) throw new HttpError(403, 'Sessão inválida.');
+        return redirect(res, '/settings?home=1');
+      }
+
+      if (path === '/dashboard' || path === '/dashboard/read') {
+        if (method === 'POST' && path === '/dashboard/read') {
+          const active = viewer.active;
+          if (!active || !await markAllRead(db, active.workspace_id, viewer.id, token)) throw new HttpError(403, 'Sessão inválida.');
+          return redirect(res, '/dashboard?read=1');
+        }
+        if (method === 'GET' && path === '/dashboard') {
+          const since = await touchVisit(db, viewer.id, token);
+          if (!since) throw new HttpError(403, 'Sessão inválida.');
+          const data = await loadDashboard(db, viewer.id, viewer.active?.workspace_id, since);
+          return html(dashboardPage(viewer, viewer.active, data, '', false,
+            url.searchParams.has('read') ? 'Tudo marcado como lido.' : ''));
+        }
+        throw new HttpError(405, 'Método não permitido.');
       }
 
       if (path === '/profile') {
@@ -838,6 +868,11 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         return redirect(res, '/?workspace=' + target);
       }
       const access = viewer.active;
+      // Tela inicial escolhida em Configurações. Só vale para "/" puro: links com canal ou workspace ficam como estão.
+      if (method === 'GET' && path === '/' && !url.searchParams.size) {
+        const { rows: [prefs] } = await db.query<{ home_page: HomePage }>('SELECT home_page FROM account WHERE id=$1', [viewer.id]);
+        if (prefs?.home_page === 'dashboard') return redirect(res, '/dashboard');
+      }
       if (method === 'GET' && (path === '/workspaces' || (!access && path === '/' && !selectedWorkspace))) {
         return html(workspacesPage(viewer));
       }
@@ -1069,6 +1104,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             WHERE channel_id = $1 AND account_id = $2 ORDER BY message.id DESC LIMIT 100) AS recent
           JOIN account ON account.id = recent.author_id ORDER BY recent.id
         `, [active.id, accountId]);
+        // Abrir o canal marca as mensagens exibidas como lidas (o cursor só avança).
+        if (messages.length) await markRead(db, workspaceId, accountId, token, 'channel', active.id, messages[messages.length - 1].id);
         html(workspacePage(signedInViewer, access!, channels, active, messages, error, revision), status);
       }
 
@@ -1116,6 +1153,10 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           const thread = conversation && uuid.test(conversation)
             ? await readDirect(db, workspaceId, accountId, conversation, before) : undefined;
           if (conversation !== null && (!selectedWorkspace || !thread)) throw new HttpError(404, 'Conversa indisponível.');
+          // Só a visão recente marca como lida; o arquivo (before) mostra mensagens antigas.
+          if (thread && conversation && before === null && thread.messages.length) {
+            await markRead(db, workspaceId, accountId, token, 'direct', conversation, thread.messages[thread.messages.length - 1].id);
+          }
           const { contacts, conversations } = await listDirect(db, workspaceId, accountId, filter);
           return html(directPage(access, contacts, conversations, filter, revision,
             thread && conversation ? { ...thread, id: conversation, archive: before !== null } : undefined));
@@ -1141,7 +1182,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           const cursor = req.headers['last-event-id'] ?? url.searchParams.get('after') ?? '0';
           if (typeof cursor !== 'string' || !validCursor(cursor)) throw new HttpError(400, 'Cursor inválido.');
           reserveMessageStream(accountId, res);
-          if (!await streamDirect(db, res, token, workspaceId, conversation, cursor)) {
+          if (!await streamDirect(db, res, token, workspaceId, conversation, cursor, accountId)) {
             throw new HttpError(404, 'Conversa indisponível.');
           }
           return;
@@ -1154,7 +1195,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         if (!uuid.test(channel)) throw new HttpError(404, 'Canal indisponível.');
         if (typeof cursor !== 'string' || !validCursor(cursor)) throw new HttpError(400, 'Cursor inválido.');
         reserveMessageStream(accountId, res);
-        if (!await openStream(db, res, token, workspaceId, channel, cursor)) {
+        if (!await openStream(db, res, token, workspaceId, channel, cursor, accountId)) {
           throw new HttpError(404, 'Canal indisponível.');
         }
         return;

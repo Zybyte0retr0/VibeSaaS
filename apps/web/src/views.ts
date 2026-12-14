@@ -90,7 +90,7 @@ export function authPage(mode: 'login' | 'register', error = '') {
   </main>`);
 }
 
-const dateFormatter = new Intl.DateTimeFormat('pt-BR', {
+export const dateFormatter = new Intl.DateTimeFormat('pt-BR', {
   dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo'
 });
 const numberFormatter = new Intl.NumberFormat('pt-BR');
@@ -110,6 +110,7 @@ const paths = {
   rss: 'M5 5a14 14 0 0 1 14 14 M5 11a8 8 0 0 1 8 8 M5.5 18.5h.01',
   group: 'M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6 M3 20v-1a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v1 M16 5.2a3 3 0 0 1 0 5.6 M18 14a5 5 0 0 1 3 5v1',
   bolt: 'M13 3 5 13h6l-1 8 8-10h-6z',
+  dash: 'M4 4h7v7H4z M13 4h7v4h-7z M13 11h7v9h-7z M4 14h7v6H4z',
   grid: 'M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z',
   devices: 'M3 6h12v9H3z M9 15v4 M7 19h4 M17 9h4v11h-4z',
   remote: 'M4 6l6 6-6 6 M12 18h8',
@@ -123,18 +124,41 @@ export function icon(key: keyof typeof paths) {
 export function avatar(name: string) {
   return `<span class="avatar" aria-hidden="true">${escapeHtml(Array.from(name)[0]?.toUpperCase() ?? '')}</span>`;
 }
-const menu = `<button class="drawer-open" aria-controls="sidebar" aria-expanded="false">${icon('menu')} Menu</button>`;
-const closeMenu = `<button class="drawer-close" aria-label="Fechar menu">${icon('close')}</button>`;
-const jump = '<a class="mobile-jump" href="#main-content">Ir para a conversa</a>';
+export const menu = `<button class="drawer-open" aria-controls="sidebar" aria-expanded="false">${icon('menu')} Menu</button>`;
+export const closeMenu = `<button class="drawer-close" aria-label="Fechar menu">${icon('close')}</button>`;
+export const jump = '<a class="mobile-jump" href="#main-content">Ir para a conversa</a>';
 
 // Essential destinations; the rest lives under "Mais ferramentas" in the sidebar.
-function topNav(access: Access) {
+export function topNav(access: Access, current = '') {
   const item = (href: string, key: keyof typeof paths, label: string) =>
-    `<a href="${href}" title="${label}">${icon(key)}<span class="label">${label}</span></a>`;
+    `<a href="${href}" title="${label}"${href === current ? ' aria-current="page"' : ''}>${icon(key)}<span class="label">${label}</span></a>`;
   return `<nav class="top-nav" aria-label="Atalhos principais">
-    ${permits(access.role, 'write') ? item(`/direct?workspace=${access.workspace_id}`, 'dm', 'Mensagens diretas') : ''}
+    ${item('/dashboard', 'dash', 'Dashboard')}${permits(access.role, 'write') ? item(`/direct?workspace=${access.workspace_id}`, 'dm', 'Mensagens diretas') : ''}
     ${item('/posts', 'news', 'Feed')}${item('/communities', 'group', 'Comunidades')}${item('/skills', 'bolt', 'Skills')}
   </nav>`;
+}
+
+// Ferramentas recolhidas e rodapé da lateral, compartilhados com o Dashboard.
+export function toolsDetails(access: Access) {
+  return `<details class="tools" data-remember="talkbyte-tools"><summary>Mais ferramentas</summary>
+      <nav aria-label="Mais ferramentas">
+        <a href="/workspaces">${icon('grid')}Workspaces</a>
+        <a href="/feed">${icon('rss')}Leitor RSS</a>
+        ${permits(access.role, 'manage') ? `<a href="/devices?workspace=${access.workspace_id}">${icon('devices')}Dispositivos</a>
+        <a href="/remote?workspace=${access.workspace_id}">${icon('remote')}Remote Control</a>` : ''}
+        ${permits(access.role, 'members') ? `<a href="/access?workspace=${access.workspace_id}">${icon('shield')}Gerenciar acesso</a>` : ''}
+      </nav>
+      <details class="invite"><summary>${icon('invite')}Aceitar convite</summary>
+        <form method="post" action="/invites/accept">
+          <label>Código<input name="code" required maxlength="43" autocomplete="off"></label>
+          <button>Participar</button>
+        </form>
+      </details>
+      </details>`;
+}
+
+export function sidebarFooter(viewer: Viewer) {
+  return `<footer><a href="/profile">${avatar(viewer.name)}<span>${escapeHtml(viewer.name)}<small>Perfil e pessoas</small></span></a><a class="gear" href="/settings" aria-label="Configurações" title="Configurações">${icon('gear')}</a><form method="post" action="/logout"><button>Sair</button></form></footer>`;
 }
 
 // Only group channels the viewer can already read. Prefixes grant no permissions.
@@ -185,23 +209,9 @@ export function workspacePage(viewer: Viewer, access: Access, channels: Channel[
         <label>Novo canal<input name="name" required maxlength="40" placeholder="ex. produto"></label>
         <button aria-label="Criar canal">+</button>
       </form>` : ''}
-      <details class="tools" data-remember="talkbyte-tools"><summary>Mais ferramentas</summary>
-      <nav aria-label="Mais ferramentas">
-        <a href="/workspaces">${icon('grid')}Workspaces</a>
-        <a href="/feed">${icon('rss')}Leitor RSS</a>
-        ${permits(access.role, 'manage') ? `<a href="/devices?workspace=${access.workspace_id}">${icon('devices')}Dispositivos</a>
-        <a href="/remote?workspace=${access.workspace_id}">${icon('remote')}Remote Control</a>` : ''}
-        ${permits(access.role, 'members') ? `<a href="/access?workspace=${access.workspace_id}">${icon('shield')}Gerenciar acesso</a>` : ''}
-      </nav>
-      <details class="invite"><summary>${icon('invite')}Aceitar convite</summary>
-        <form method="post" action="/invites/accept">
-          <label>Código<input name="code" required maxlength="43" autocomplete="off"></label>
-          <button>Participar</button>
-        </form>
-      </details>
-      </details>
+      ${toolsDetails(access)}
       </div>
-      <footer><a href="/profile">${avatar(viewer.name)}<span>${escapeHtml(viewer.name)}<small>Perfil e pessoas</small></span></a><a class="gear" href="/settings" aria-label="Configurações" title="Configurações">${icon('gear')}</a><form method="post" action="/logout"><button>Sair</button></form></footer>
+      ${sidebarFooter(viewer)}
     </aside>
     <main id="main-content" tabindex="-1" class="conversation">
       <header>${menu}<h1><span>#</span> ${escapeHtml(active.name)}</h1>${topNav(access)}</header>
@@ -315,7 +325,7 @@ export function directPage(
   </div>`);
 }
 
-const roleLabels: Record<Role, string> = {
+export const roleLabels: Record<Role, string> = {
   owner: 'Proprietário', administrator: 'Administrador', member: 'Membro', guest: 'Convidado'
 };
 const stateLabels: Record<Invite['state'], string> = {
@@ -632,7 +642,12 @@ function miniature(id: string) {
   </span>`;
 }
 
-export function settingsPage(selected: Theme, saved: boolean, logo = false) {
+const homeChoices: [string, string, string][] = [
+  ['workspace', 'Workspace', 'Abre o último canal do workspace ativo, como sempre.'],
+  ['dashboard', 'Dashboard', 'Resumo de mensagens, menções, comunidades e Feed.']
+];
+
+export function settingsPage(selected: Theme, saved: boolean, logo = false, options: { home?: string; homeSaved?: boolean; github?: boolean } = {}) {
   return page('Configurações', `<main id="main-content" class="access-panel settings" tabindex="-1">
     <header>${brand}<nav aria-label="Navegação"><a href="/">Voltar ao workspace</a></nav></header>
     <h1>Configurações</h1>
@@ -652,6 +667,19 @@ export function settingsPage(selected: Theme, saved: boolean, logo = false) {
       </fieldset>
       <button>Salvar tema</button>
       ${saved ? '<span role="status">Tema salvo.</span>' : ''}
+    </form>
+    <form method="post" action="/settings/home">
+      <fieldset><legend>Tela inicial</legend>
+        <p>Escolha o que abre ao entrar e ao selecionar a marca TalkByte. Links diretos para canais e workspaces não mudam.</p>
+        <div class="home-choices">${homeChoices.map(([id, name, detail]) => `
+          <label class="theme-choice">
+            <input type="radio" name="home" value="${id}" required ${id === (options.home ?? 'workspace') ? 'checked' : ''}>
+            <strong>${name}</strong><small>${detail}</small>
+          </label>`).join('')}
+        </div>
+      </fieldset>
+      <button>Salvar tela inicial</button>
+      ${options.homeSaved ? '<span role="status">Tela inicial salva.</span>' : ''}
     </form>
     <section class="device-appearance" data-device-appearance hidden aria-labelledby="device-title">
       <h2 id="device-title">Só neste aparelho</h2>

@@ -65,6 +65,8 @@ export const ROUTES: Entry[] = [
   // Conta
   get('/', ['/']), post('/logout', ['/logout']), get('/settings', ['/settings'], { alsoGet: true }),
   post('/settings', [], { body: () => ({ theme: 'classic' }), alsoGet: true }),
+  post('/settings/home', ['/settings/home'], { body: () => ({ home: 'workspace' }) }),
+  get('/dashboard', ['/dashboard']), post('/dashboard/read', ['/dashboard/read']),
   get('/profile', ['/profile']), post('/profile', [], { body: f => ({ username: '', name: 'A', visible: f.fake }), alsoGet: true }),
   // Workspaces, acesso, convites
   get('/workspaces', ['/workspaces']), post('/workspaces/create', ['/workspaces/create'], { body: () => ({ name: 'Novo' }) }),

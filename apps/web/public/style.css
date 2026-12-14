@@ -542,7 +542,7 @@ button:disabled { cursor: default; background: var(--raised); color: var(--muted
 .settings fieldset { border: 0; padding: 0; margin: 0 0 var(--space-3); flex: 1 1 100%; }
 .settings legend { font-size: var(--fs-md); font-weight: 700; }
 .settings p { color: var(--muted); margin: var(--space-2) 0 var(--space-5); }
-.themes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: var(--space-3); }
+.themes, .home-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: var(--space-3); }
 .theme-choice {
   cursor: pointer; padding: var(--space-4); gap: var(--space-3); grid-template-columns: auto 1fr; align-items: center;
   background: var(--panel); border: 1px solid var(--control); border-radius: var(--radius-lg);
@@ -713,7 +713,7 @@ legend { font-size: var(--fs-sm); padding-inline: var(--space-1); }
 
 /* Configurações: cartões de tema em grade; no celular, duas colunas compactas. */
 .themes { grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); }
-.themes .theme-choice { display: grid; }
+.themes .theme-choice, .home-choices .theme-choice { display: grid; }
 
 /* Workspace: seções da barra lateral com a mesma altura; canais rolam na própria área. */
 .options details > summary { padding-inline: var(--space-3); }
@@ -763,3 +763,30 @@ aside footer > a:first-child { flex: 1; min-width: 0; }
 aside footer { border-top: 1px solid var(--border); }
 aside footer > a:first-child > span:not(.avatar) { min-width: 0; overflow: hidden; }
 aside footer > a:first-child small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Dashboard: cartões densos, só com as variáveis de cor dos temas. */
+.dashboard { display: grid; align-content: start; gap: var(--space-4); }
+.dash-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.dash-head p { margin: 0; color: var(--muted); }
+.dash-head strong { color: var(--text); }
+.dash-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: var(--space-4); align-items: start; }
+.dash-card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--space-4); }
+.dash-card h2 { margin: 0 0 var(--space-3); font-size: var(--fs-md); letter-spacing: 0; }
+.dash-card h2::before { content: ''; display: inline-block; width: .5rem; height: .5rem; margin-right: var(--space-2); border-radius: 50%; background: var(--signal); }
+.dash-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); }
+.dash-list a {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: var(--space-2); row-gap: var(--space-1);
+  padding: var(--space-2) var(--space-3); min-height: var(--control-h-sm); border-radius: var(--radius); color: var(--text); text-decoration: none;
+  background: var(--surface); border: 1px solid transparent;
+}
+.dash-list a:hover { background: var(--raised); border-color: var(--border); }
+.dash-list a:focus-visible { outline: 2px solid var(--highlight); outline-offset: 2px; }
+.dash-list .dash-name { grid-column: 2; overflow-wrap: anywhere; font-weight: 600; }
+.dash-list small, .dash-list time, .dash-list .dash-count { grid-column: 2 / -1; color: var(--muted); font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.dash-list a > span[aria-hidden]:not(.avatar) { width: 1.7rem; text-align: center; font: 700 var(--fs-md) monospace; color: var(--highlight); }
+.dash-list .badge { grid-column: 3; grid-row: 1; margin: 0; }
+.dash-list a:not(:has(> span:first-child:not(.dash-name))) .dash-name { grid-column: 1 / 3; }
+.dash-empty, .dash-note { color: var(--muted); margin: var(--space-2) 0 0; font-size: var(--fs-sm); }
+.dash-note { border-top: 1px solid var(--border); padding-top: var(--space-2); margin-top: var(--space-3); font-size: var(--fs-xs); }
+@media (max-width: 45rem) { .dash-grid { grid-template-columns: minmax(0, 1fr); } .dash-card { padding: var(--space-3); } }
+.settings form + form { margin-top: var(--space-6); }
