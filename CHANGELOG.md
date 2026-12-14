@@ -1,5 +1,9 @@
 # Alterações
 
+## Ainda sem versão · Refatoração de Comunidades
+
+`apps/web/src/communities.ts` virou um barril que reexporta os mesmos nomes de `apps/web/src/communities/` (`shared`, `rules`, `queries`, `membership`, `rooms`, `moderation`). Código movido sem reescrita: mesmo SQL parametrizado, mesma ordem de travas e mesmas mensagens; nenhum import externo mudou.
+
 ## Ainda sem versão · Acessibilidade por teclado
 
 Roteiro Chromium `tests/browser/keyboard.py` percorre só com teclado login, cadastro, workspace (canal, mensagem, thread, gaveta do menu), mensagens diretas, workspaces, acesso, perfil, configurações ("Só neste aparelho"), Leitor RSS, Feed, skills, comunidades e avisos, em 1280 e 390 px nos temas classic, light e terminal: link de pular, Tab em ordem de documento, foco visível e nunca coberto, nenhum controle inalcançável, `<details>` com Enter e Espaço, Escape na gaveta, foco devolvido após o diálogo de confirmação e anúncios com `role`. Correções: telas sem `nav` (workspaces, acesso, dispositivos, Remote Control, Leitor RSS, perfil, configurações, thread), região de opções da thread e conversas diretas sem nome acessível e, em 390 px, região de opções da sala da comunidade encoberta por rolagem aninhada. Teste `tests/a11y-static.test.ts` valida o HTML de todas as telas (rótulos, nomes, alt, um h1, landmarks, ids únicos, sem tabindex positivo).
