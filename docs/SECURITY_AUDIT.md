@@ -118,3 +118,7 @@ Em PGlite (mesmo ensaio): 0 recusas, 4,0 consultas/s, p95 330 ms (200) e 633 ms 
 ## Limitações
 
 Auditoria feita só sobre a `main` e só na parte web. Bridge, pastas, aprovações, concessões e vínculo do celular são de outra auditoria. Desempenho medido na seção acima (sem teste de carga HTTP concorrente além das 200 conexões SSE). Sem ZAP, Trivy ou OSV (não instalados). Testes nativos em Windows e Linux e o celular real dependem do dono.
+
+## Situação conferida em 14/12/2026
+
+Conferido contra a `main` (`39b2f15`). **Corrigidos** (código e teste): achados 1 a 6 (`214ade4`, `tests/security-audit.test.ts` passa), achado 7 (`e4b5c86`), três gargalos de SQL (`b17df06`, migração 1021), escala do SSE (`897dd0b`, `live-hub.ts`), sessões vencidas (`e4eec61`, migração 1024) e o `;` do ensaio de esquema (`scripts/verify-postgres-schema.mjs:13`). **Ainda abertos** (agora em [HANDOFF](../HANDOFF.md#próximas-correções-auditoria-14122026)): login por IP atrás de proxy, tetos de convites, canais, importações RSS e auditoria, bidi em mensagens de canal e comunidade, índice `community_action(actor_id, created_at)`, `setBlock` com ex-membro, `ILIKE` sem índice, `OFFSET`, medição em HDD, enumeração por 409, Semgrep/Trivy/OSV/ZAP e auditoria do Bridge.
