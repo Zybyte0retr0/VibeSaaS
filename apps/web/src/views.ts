@@ -104,10 +104,21 @@ const paths = {
   menu: 'M3 6h18M3 12h18M3 18h18',
   close: 'M5 5l14 14M19 5 5 19',
   user: 'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M4 21a8 7 0 0 1 16 0',
-  send: 'M3 4l18 8-18 8 3-8z M6 12h14'
+  send: 'M3 4l18 8-18 8 3-8z M6 12h14',
+  dm: 'M4 5h11v8H9l-3 3v-3H4z M9 17h6l3 3v-3h2V9h-3',
+  news: 'M4 5h13v14H4z M17 9h3v8a2 2 0 0 1-2 2H4 M8 9h5 M8 13h5 M8 16h3',
+  rss: 'M5 5a14 14 0 0 1 14 14 M5 11a8 8 0 0 1 8 8 M5.5 18.5h.01',
+  group: 'M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6 M3 20v-1a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v1 M16 5.2a3 3 0 0 1 0 5.6 M18 14a5 5 0 0 1 3 5v1',
+  bolt: 'M13 3 5 13h6l-1 8 8-10h-6z',
+  grid: 'M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z',
+  devices: 'M3 6h12v9H3z M9 15v4 M7 19h4 M17 9h4v11h-4z',
+  remote: 'M4 6l6 6-6 6 M12 18h8',
+  shield: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z M9 12l2 2 4-4',
+  invite: 'M3 6h14v10H3z M3 7l7 5 7-5 M20 14v6 M17 17h6',
+  gear: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6 M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3 1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8 1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z'
 };
 export function icon(key: keyof typeof paths) {
-  return `<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[key]}"/></svg>`;
+  return `<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[key]}"/></svg>`;
 }
 export function avatar(name: string) {
   return `<span class="avatar" aria-hidden="true">${escapeHtml(Array.from(name)[0]?.toUpperCase() ?? '')}</span>`;
@@ -115,6 +126,16 @@ export function avatar(name: string) {
 const menu = `<button class="drawer-open" aria-controls="sidebar" aria-expanded="false">${icon('menu')} Menu</button>`;
 const closeMenu = `<button class="drawer-close" aria-label="Fechar menu">${icon('close')}</button>`;
 const jump = '<a class="mobile-jump" href="#main-content">Ir para a conversa</a>';
+
+// Essential destinations; the rest lives under "Mais ferramentas" in the sidebar.
+function topNav(access: Access) {
+  const item = (href: string, key: keyof typeof paths, label: string) =>
+    `<a href="${href}" title="${label}">${icon(key)}<span class="label">${label}</span></a>`;
+  return `<nav class="top-nav" aria-label="Atalhos principais">
+    ${permits(access.role, 'write') ? item(`/direct?workspace=${access.workspace_id}`, 'dm', 'Mensagens diretas') : ''}
+    ${item('/posts', 'news', 'Feed')}${item('/communities', 'group', 'Comunidades')}${item('/skills', 'bolt', 'Skills')}
+  </nav>`;
+}
 
 // Only group channels the viewer can already read. Prefixes grant no permissions.
 function channelGroups(channels: Channel[], active: Channel, channelQuery: string) {
@@ -154,24 +175,6 @@ export function workspacePage(viewer: Viewer, access: Access, channels: Channel[
       <div class="options" tabindex="0" role="region" aria-label="Opções do workspace">
       ${jump}
       <div class="workspace-label">${escapeHtml(access.workspace_name)} · ${roleLabels[access.role]}</div>
-      <nav aria-label="Atalhos">
-        ${permits(access.role, 'write') ? `<a data-switch href="/direct?workspace=${access.workspace_id}">${icon('chat')}Mensagens diretas</a>` : ''}
-        <a href="/workspaces">${icon('people')}Workspaces</a>
-        <a href="/settings">${icon('screen')}Configurações</a>
-        <a href="/posts">${icon('chat')}Feed</a>
-        <a href="/feed">${icon('feed')}Leitor RSS</a>
-        <a href="/communities">${icon('people')}Comunidades</a>
-        <a href="/skills">${icon('terminal')}Skills</a>
-        ${permits(access.role, 'manage') ? `<a href="/devices?workspace=${access.workspace_id}">${icon('screen')}Dispositivos</a>
-        <a href="/remote?workspace=${access.workspace_id}">${icon('terminal')}Remote Control</a>` : ''}
-        ${permits(access.role, 'members') ? `<a href="/access?workspace=${access.workspace_id}">${icon('people')}Gerenciar acesso</a>` : ''}
-      </nav>
-      <details><summary>Aceitar convite</summary>
-        <form method="post" action="/invites/accept">
-          <label>Código<input name="code" required maxlength="43" autocomplete="off"></label>
-          <button>Participar</button>
-        </form>
-      </details>
       <nav aria-label="Canais">
         <h2>Canais</h2>
         <input type="search" class="channel-search" aria-label="Filtrar canais" placeholder="Filtrar canais" autocomplete="off">
@@ -182,11 +185,26 @@ export function workspacePage(viewer: Viewer, access: Access, channels: Channel[
         <label>Novo canal<input name="name" required maxlength="40" placeholder="ex. produto"></label>
         <button aria-label="Criar canal">+</button>
       </form>` : ''}
+      <details class="tools" data-remember="talkbyte-tools"><summary>Mais ferramentas</summary>
+      <nav aria-label="Mais ferramentas">
+        <a href="/workspaces">${icon('grid')}Workspaces</a>
+        <a href="/feed">${icon('rss')}Leitor RSS</a>
+        ${permits(access.role, 'manage') ? `<a href="/devices?workspace=${access.workspace_id}">${icon('devices')}Dispositivos</a>
+        <a href="/remote?workspace=${access.workspace_id}">${icon('remote')}Remote Control</a>` : ''}
+        ${permits(access.role, 'members') ? `<a href="/access?workspace=${access.workspace_id}">${icon('shield')}Gerenciar acesso</a>` : ''}
+      </nav>
+      <details class="invite"><summary>${icon('invite')}Aceitar convite</summary>
+        <form method="post" action="/invites/accept">
+          <label>Código<input name="code" required maxlength="43" autocomplete="off"></label>
+          <button>Participar</button>
+        </form>
+      </details>
+      </details>
       </div>
-      <footer><a href="/profile">${avatar(viewer.name)}<span>${escapeHtml(viewer.name)}<small>Perfil e pessoas</small></span></a><form method="post" action="/logout"><button>Sair</button></form></footer>
+      <footer><a href="/profile">${avatar(viewer.name)}<span>${escapeHtml(viewer.name)}<small>Perfil e pessoas</small></span></a><a class="gear" href="/settings" aria-label="Configurações" title="Configurações">${icon('gear')}</a><form method="post" action="/logout"><button>Sair</button></form></footer>
     </aside>
     <main id="main-content" tabindex="-1" class="conversation">
-      <header>${menu}<h1><span>#</span> ${escapeHtml(active.name)}</h1></header>
+      <header>${menu}<h1><span>#</span> ${escapeHtml(active.name)}</h1>${topNav(access)}</header>
       ${error ? `<p class="error" role="alert">${escapeHtml(error)}</p>` : ''}
       <div class="live-status" role="status"></div>
       <section tabindex="0" class="history" aria-label="Últimas mensagens" aria-live="polite"
@@ -402,7 +420,7 @@ export function devicesPage(access: Access, devices: Device[], requests: BridgeR
       ${device.revoked_at ? '' : `<form action="/devices/status${query}" method="post">
         <input type="hidden" name="id" value="${device.id}"><button>Solicitar confirmação</button>
       </form><form action="/devices/revoke${query}" method="post" data-confirm="Revogar o acesso deste dispositivo e interromper as sessões?">
-        <input type="hidden" name="id" value="${device.id}"><button class="secondary">Revogar dispositivo</button>
+        <input type="hidden" name="id" value="${device.id}"><button class="secondary danger">Revogar dispositivo</button>
       </form>`}</li>`).join('')}</ul>
     <h2>Solicitações de confirmação</h2>
     ${requests.length ? '' : '<p>Nenhuma solicitação registrada.</p>'}

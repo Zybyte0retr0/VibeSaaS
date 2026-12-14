@@ -216,6 +216,7 @@ def run(browser, origin, theme, width, n):
     if width <= 720:
         page.keyboard.press("Escape")
     if width > 720:
+        details_toggle(page, page.get_by_text("Mais ferramentas"), tag, keep_open=True)
         details_toggle(page, page.get_by_text("Aceitar convite"), tag)
     if width <= 720:
         tab_to(page, page.locator(".drawer-open"))

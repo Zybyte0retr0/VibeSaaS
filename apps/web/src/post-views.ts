@@ -8,10 +8,11 @@ const e = escapeHtml;
 const dateFormatter = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' });
 const tabs: [Tab, string][] = [['seguindo', 'Seguindo'], ['topicos', 'Tópicos'], ['recentes', 'Recentes']];
 
-function header(moderator: boolean) {
+function header(moderator: boolean, current = '/posts') {
+  const link = (href: string, label: string) => `<a href="${href}"${href === current ? ' aria-current="page"' : ''}>${label}</a>`;
   return `<header class="feed-title">${brand}<nav aria-label="Feed">
-    <a href="/posts">Feed</a><a href="/posts/saved">Salvos</a><a href="/posts/people">Pessoas</a>
-    ${moderator ? '<a href="/posts/moderation">Moderação</a>' : ''}<a href="/feed">Leitor RSS</a><a href="/">Voltar ao workspace</a></nav></header>`;
+    ${link('/posts', 'Feed')}${link('/posts/saved', 'Salvos')}${link('/posts/people', 'Pessoas')}
+    ${moderator ? link('/posts/moderation', 'Moderação') : ''}${link('/feed', 'Leitor RSS')}${link('/', 'Voltar ao workspace')}</nav></header>`;
 }
 
 function status(text?: string, error = false) {
@@ -30,8 +31,8 @@ function codeBlock(item: PostItem) {
 
 function postArticle(item: PostItem, viewer: string, moderator: boolean, detail: boolean) {
   const own = item.author_id === viewer;
-  const act = (path: string, label: string, pressed?: boolean) =>
-    `<form method="post" action="/posts/${item.id}/${path}"><button class="secondary"${pressed === undefined ? '' : ` aria-pressed="${pressed}"`}>${label}</button></form>`;
+  const act = (path: string, label: string, pressed?: boolean, danger = false) =>
+    `<form method="post" action="/posts/${item.id}/${path}"><button class="secondary${danger ? ' danger' : ''}"${pressed === undefined ? '' : ` aria-pressed="${pressed}"`}>${label}</button></form>`;
   return `<article class="post-card" data-post="${item.id}" aria-labelledby="post-${item.id}-author">
     <div class="post-head">${avatar(item.author)}<div><strong id="post-${item.id}-author">${e(item.author)}</strong>
       <small><time datetime="${item.created_at.toISOString()}">${dateFormatter.format(item.created_at)}</time> · ${e(topicLabels[item.topic] ?? item.topic)}</small></div></div>
@@ -44,7 +45,7 @@ function postArticle(item: PostItem, viewer: string, moderator: boolean, detail:
       ${own ? '' : `<form method="post" action="/posts/follow"><input type="hidden" name="account" value="${item.author_id}">
         <input type="hidden" name="action" value="${item.following ? 'unfollow' : 'follow'}"><input type="hidden" name="back" value="${detail ? `/posts/${item.id}` : '/posts'}">
         <button class="secondary">${item.following ? 'Deixar de seguir' : 'Seguir'}</button></form>`}
-      ${own || moderator ? act('remove', 'Apagar') : ''}
+      ${own || moderator ? act('remove', 'Apagar', undefined, true) : ''}
     </div>
     ${own ? '' : `<details class="post-report"><summary>Denunciar</summary><form method="post" action="/posts/${item.id}/report">
       <label for="reason-${item.id}">Motivo</label><select id="reason-${item.id}" name="reason">${reasonOptions()}</select><button class="secondary">Enviar denúncia</button></form></details>`}
@@ -65,7 +66,7 @@ export function feedPage(viewer: string, moderator: boolean, tab: Tab, topic: st
   const empty = tab === 'seguindo' ? 'Você ainda não segue ninguém, ou quem você segue não publicou.' :
     tab === 'salvos' ? 'Você ainda não salvou publicações. Os salvos são privados.' : 'Nenhuma publicação por aqui.';
   return page(title, `<main id="main-content" class="access-panel posts-page" tabindex="-1">
-    ${header(moderator)}
+    ${header(moderator, tab === 'salvos' ? '/posts/saved' : '/posts')}
     <h1>${title}</h1>
     <p class="feed-info">Feed próprio do TalkByte, separado do leitor RSS e do X. Ordem cronológica, sem recomendação.</p>
     ${status(message, error)}
@@ -91,7 +92,7 @@ export function feedPage(viewer: string, moderator: boolean, tab: Tab, topic: st
 export function postPage(viewer: string, moderator: boolean, post: PostItem, comments: CommentItem[], suspendedUntil: Date | null, message = '', error = false) {
   const roots = comments.filter(item => !item.parent_id);
   const replies = (id: string) => comments.filter(item => item.parent_id === id);
-  const remove = (item: CommentItem) => item.author_id === viewer || moderator ? `<form method="post" action="/posts/comments/${item.id}/remove"><button class="secondary">Apagar</button></form>` : '';
+  const remove = (item: CommentItem) => item.author_id === viewer || moderator ? `<form method="post" action="/posts/comments/${item.id}/remove"><button class="secondary danger">Apagar</button></form>` : '';
   const comment = (item: CommentItem, root: boolean): string => `<li data-comment="${item.id}"><div class="post-head">${avatar(item.author)}
     <div><strong>${e(item.author)}</strong> <small><time datetime="${item.created_at.toISOString()}">${dateFormatter.format(item.created_at)}</time></small></div></div>
     ${item.removed ? '<p class="removed"><em>Comentário removido.</em></p>' : `<p class="post-body">${e(item.body ?? '')}</p>`}
@@ -116,7 +117,7 @@ export function postPage(viewer: string, moderator: boolean, post: PostItem, com
 
 export function peoplePage(moderator: boolean, following: { account_id: string; name: string }[], message = '', error = false) {
   return page('Pessoas', `<main id="main-content" class="access-panel posts-page" tabindex="-1">
-    ${header(moderator)}
+    ${header(moderator, '/posts/people')}
     <h1>Pessoas que você segue</h1>
     ${status(message, error)}
     <form method="post" action="/posts/follow" class="post-compose">
@@ -135,7 +136,7 @@ export function postModerationPage(queue: NonNullable<Awaited<ReturnType<typeof 
   const labels: Record<string, string> = { dismiss: 'arquivou denúncia contra', remove: 'removeu publicação de', suspend: 'suspendeu do Feed',
     'remove-comment': 'removeu comentário de', 'remove-own': 'apagou a própria publicação', 'remove-comment-own': 'apagou o próprio comentário' };
   return page('Moderação do Feed', `<main id="main-content" class="access-panel posts-page moderation" tabindex="-1">
-    ${header(true)}
+    ${header(true, '/posts/moderation')}
     <h1>Moderação do Feed</h1>
     ${status(message, error)}
     <section aria-labelledby="open-reports"><h2 id="open-reports">Denúncias abertas</h2>

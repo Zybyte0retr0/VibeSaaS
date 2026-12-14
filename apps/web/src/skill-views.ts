@@ -9,10 +9,11 @@ import {
 const e = escapeHtml;
 const dateFormatter = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' });
 
-function header(moderator: boolean) {
+function header(moderator: boolean, current = '/skills') {
+  const link = (href: string, label: string) => `<a href="${href}"${href === current ? ' aria-current="page"' : ''}>${label}</a>`;
   return `<header class="feed-title">${brand}<nav aria-label="Skills">
-    <a href="/skills">Catálogo</a><a href="/skills?mine=1">Minhas skills</a><a href="/skills/new">Nova skill</a>
-    ${moderator ? '<a href="/skills/moderation">Moderação</a>' : ''}<a href="/">Voltar ao workspace</a></nav></header>`;
+    ${link('/skills', 'Catálogo')}${link('/skills?mine=1', 'Minhas skills')}${link('/skills/new', 'Nova skill')}
+    ${moderator ? link('/skills/moderation', 'Moderação') : ''}${link('/', 'Voltar ao workspace')}</nav></header>`;
 }
 const status = (text?: string, error = false) => text ? `<p class="${error ? 'error' : 'notice'}" role="${error ? 'alert' : 'status'}">${e(text)}</p>` : '';
 // Uma skill é texto que a IA obedece depois de copiada: o conteúdo de outra pessoa pode conter instruções hostis.
@@ -52,7 +53,7 @@ function skillForm(action: string, draft: SkillDraft, submit: string, withVisibi
 export function catalogPage(moderator: boolean, items: SkillItem[], options: { query: string; tool: string; mine: boolean }, message = '', error = false) {
   const title = options.mine ? 'Minhas skills' : 'Catálogo de skills';
   return page(title, `<main id="main-content" class="access-panel posts-page skills-page" tabindex="-1">
-    ${header(moderator)}
+    ${header(moderator, options.mine ? '/skills?mine=1' : '/skills')}
     <h1>${title}</h1>
     <p class="feed-info">Skills são pastas de texto (SKILL.md e apoio) para Claude Code e Codex. O TalkByte só guarda, mostra e exporta: nada é executado nem instalado.</p>
     ${status(message, error)}
@@ -72,7 +73,7 @@ export function catalogPage(moderator: boolean, items: SkillItem[], options: { q
 
 export function newSkillPage(moderator: boolean, draft: SkillDraft = emptyDraft, message = '', error = false) {
   return page('Nova skill', `<main id="main-content" class="access-panel posts-page skills-page" tabindex="-1">
-    ${header(moderator)}
+    ${header(moderator, '/skills/new')}
     <h1>Nova skill</h1>
     <p class="feed-info">Formato de Agent Skills: uma pasta com <code>SKILL.md</code> (frontmatter com <code>name</code> e <code>description</code>, depois o corpo em Markdown) e arquivos de texto de apoio.
       O frontmatter aceita <code>name</code>, <code>description</code>, <code>license</code> (igual à licença escolhida) e <code>compatibility</code>. O nome do arquivo e o hash de cada versão ficam registrados e imutáveis.</p>
@@ -111,11 +112,11 @@ export function skillPage(viewer: string, moderator: boolean, skill: SkillItem, 
     `<option value="${item}"${item === skill.visibility ? ' selected' : ''}>${visibilityLabels[item]}</option>`).join('')}</select></div><button class="secondary">Salvar</button></form>
       ${skill.visibility === 'link' ? `<p>Link para contas autenticadas: <code>/skills/${skill.id}</code></p>` : ''}
       <h3>Nova versão</h3>${draft ? skillForm(`/skills/${skill.id}/versions`, draft, 'Publicar nova versão', false) : ''}
-      <form method="post" action="/skills/${skill.id}/remove"><button class="secondary">Apagar skill</button></form></section>` : ''}
+      <form method="post" action="/skills/${skill.id}/remove"><button class="secondary danger">Apagar skill</button></form></section>` : ''}
     ${own ? '' : `<details class="post-report"><summary>Denunciar</summary><form method="post" action="/skills/${skill.id}/report">
       <label for="skill-reason">Motivo</label><select id="skill-reason" name="reason">${Object.entries(reportReasons).map(([value, label]) =>
     `<option value="${value}">${label}</option>`).join('')}</select><button class="secondary">Enviar denúncia</button></form></details>
-      ${moderator ? `<form method="post" action="/skills/${skill.id}/remove"><button class="secondary">Remover (moderação)</button></form>` : ''}`}
+      ${moderator ? `<form method="post" action="/skills/${skill.id}/remove"><button class="secondary danger">Remover (moderação)</button></form>` : ''}`}
   </main>`);
 }
 
@@ -161,7 +162,7 @@ export function diffPage(moderator: boolean, skill: SkillItem, from: number, to:
 
 export function skillModerationPage(reports: NonNullable<Awaited<ReturnType<typeof skillReports>>>, message = '', error = false) {
   return page('Moderação de skills', `<main id="main-content" class="access-panel posts-page skills-page moderation" tabindex="-1">
-    ${header(true)}
+    ${header(true, '/skills/moderation')}
     <h1>Moderação de skills</h1>
     ${status(message, error)}
     <p><small>Quem denunciou não é exibido. Casos contra você não aparecem aqui.</small></p>

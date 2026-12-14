@@ -105,7 +105,9 @@ test('Feed próprio pelas rotas: escape, origem, abas, denúncia, moderação, l
     assert.doesNotMatch(rss, /rajada|data-post=/);
     assert.equal((await post('/feed/favorite', { url: 'https://example.test/x', favorite: '1' }, beto.cookie)).status, 404);
     assert.equal((await db.query('SELECT 1 FROM feed_entry')).rows.length, 0);
-    assert.match(await (await get('/', beto.cookie)).text(), /href="\/posts"[^>]*>(?:<svg[\s\S]*?<\/svg>)?Feed<\/a>\s*<a href="\/feed">(?:<svg[\s\S]*?<\/svg>)?Leitor RSS/);
+    const home = await (await get('/', beto.cookie)).text();
+    assert.match(home, /<nav class="top-nav" aria-label="Atalhos principais">[\s\S]*href="\/posts"[^>]*>(?:<svg[\s\S]*?<\/svg>)?<span class="label">Feed<\/span>/);
+    assert.match(home, /<a href="\/feed">(?:<svg[\s\S]*?<\/svg>)?Leitor RSS/);
   } finally {
     for (const [name, value] of [['TALKBYTE_FEED_MODERATORS', previous.mod], ['TALKBYTE_FEED_POSTS_PER_HOUR', previous.limit]] as const) {
       if (value === undefined) delete process.env[name]; else process.env[name] = value;

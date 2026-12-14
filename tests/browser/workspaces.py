@@ -10,6 +10,11 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT,
         origin = f"http://127.0.0.1:{int(app.stdout.readline())}"
         browser = pw.chromium.launch(executable_path=shutil.which("chromium"))
 
+        def tools(page):
+            """Abre "Mais ferramentas" (recolhida por padrão) se ainda estiver fechada."""
+            if not page.locator("details.tools").evaluate("e => e.open"):
+                page.get_by_text("Mais ferramentas", exact=True).click()
+
         def register(name):
             page = browser.new_page()
             page.set_default_timeout(8000)
@@ -23,10 +28,25 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT,
 
         owner = register("Sol")
         peer = register("Lua")
+        # Barra superior com os essenciais; ferramentas recolhidas e lembradas só neste aparelho.
+        top = owner.get_by_role("navigation", name="Atalhos principais")
+        for name in ("Mensagens diretas", "Feed", "Comunidades", "Skills"):
+            expect(top.get_by_role("link", name=name)).to_be_visible()
+        assert not owner.locator("details.tools").evaluate("e => e.open")
+        expect(owner.get_by_role("link", name="Configurações", exact=True)).to_be_visible()
+        tools(owner)
+        owner.wait_for_function("() => localStorage.getItem('talkbyte-tools') === '1'")
+        owner.reload()
+        assert owner.locator("details.tools").evaluate("e => e.open")
+        owner.get_by_text("Mais ferramentas", exact=True).click()
+        owner.wait_for_function("() => localStorage.getItem('talkbyte-tools') === '0'")
+        owner.reload()
+        assert not owner.locator("details.tools").evaluate("e => e.open")
         owner.locator(".composer textarea").fill("Primeiro espaço")
         owner.get_by_role("button", name="Enviar").click()
         expect(owner.get_by_text("Primeiro espaço", exact=True)).to_be_visible()
         old = owner.locator(".history").get_attribute("data-events")
+        tools(owner)
         owner.get_by_role("link", name="Workspaces", exact=True).click()
         owner.get_by_label("Nome do workspace").fill("Estúdio")
         submit(owner, "Criar workspace", "/workspaces/create", origin)
@@ -39,9 +59,11 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT,
         expect(owner.locator(".composer textarea")).to_have_value("")
         owner.get_by_role("button", name="Abrir Estúdio").click()
         expect(owner.locator(".workspace-label")).to_contain_text("Estúdio")
+        tools(owner)
         owner.get_by_role("link", name="Gerenciar acesso").click()
         owner.get_by_role("button", name="Criar convite").click()
         code = owner.get_by_label("Código do convite").input_value()
+        tools(peer)
         peer.get_by_text("Aceitar convite").click()
         peer.locator('input[name="code"]').fill(code)
         submit(peer, "Participar", "/invites/accept", origin)
@@ -55,6 +77,7 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT,
         peer.reload()
         expect(peer.locator(".workspace-label")).to_contain_text("Convidado")
         expect(peer.locator(".composer")).to_have_count(0)
+        tools(peer)
         peer.get_by_role("link", name="Workspaces", exact=True).click()
         peer.set_viewport_size({"width": 360, "height": 720})
         assert peer.evaluate("document.documentElement.scrollWidth <= innerWidth")
