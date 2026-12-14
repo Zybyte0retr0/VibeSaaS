@@ -2,7 +2,6 @@ import { randomBytes } from 'node:crypto';
 import { hashToken } from './auth.ts';
 import { invalidate } from './workspace-events.ts';
 import type { Database, Queryable } from './database.ts';
-import { linkIdleMinutes } from './remote-guard.ts';
 
 export type Principal = { owner:string; workspace:string; hash:string };
 export async function lockOwner(tx:Queryable, p:Principal) {
@@ -135,8 +134,7 @@ export async function validJobLink(tx:Queryable,attempt:string) {
     'SELECT device_link_id FROM agent_job WHERE id=$1',[attempt]);
   if (!job) return false;
   if (!job.device_link_id) return true;
-  const locked=await tx.query(`SELECT id FROM device_link WHERE id=$1 AND revoked_at IS NULL
-    AND COALESCE(last_used_at,approved_at) > clock_timestamp() - make_interval(mins => $2::int) FOR SHARE`,
-  [job.device_link_id,linkIdleMinutes()]);
+  const locked=await tx.query(`SELECT id FROM device_link WHERE id=$1 AND revoked_at IS NULL FOR SHARE`,
+  [job.device_link_id]);
   return !!locked.rows.length && !!(await tx.query('SELECT id FROM active_device_link WHERE id=$1',[job.device_link_id])).rows.length;
 }

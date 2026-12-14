@@ -9,11 +9,10 @@ import { openPostgres } from '../apps/web/src/postgres.ts';
 import { insertWorkspace } from '../apps/web/src/workspaces.ts';
 import { createTalkByteServer } from '../apps/web/src/server.ts';
 import { announce, manageConnection } from '../apps/web/src/agent-connections.ts';
-import { confirmLink, issueLink, redeemLink, type Principal } from '../apps/web/src/device-link.ts';
+import { confirmLink, issueLink, revokeLink, redeemLink, type Principal } from '../apps/web/src/device-link.ts';
 import { AgentSessions } from '../apps/web/src/agent-sessions.ts';
 import { askPermission, decidePermission, pendingCards, touchPhone } from '../apps/web/src/agent-approvals.ts';
-import { approvalHistory, chargeRemote, linkIdleMinutes, localAddress, RemoteRateError, remoteOriginAllowed,
-  sweepIdleLinks } from '../apps/web/src/remote-guard.ts';
+import { approvalHistory, chargeRemote, localAddress, RemoteRateError, remoteOriginAllowed } from '../apps/web/src/remote-guard.ts';
 import { approvalHistoryPage } from '../apps/web/src/views.ts';
 
 // Synthetic accounts, labels and ids only. No real paths or network are used.
@@ -91,53 +90,47 @@ function suite(label: string, open: () => Promise<Opened>, skip = false) {
     try { await body(await world(db), db); } finally { await close(); }
   }
 
-  test(`${label}: vínculo inativo recusa start, aprovações, decisão e cancelamento e invalida pendentes`, { skip }, () => scenario(async (w, db) => {
+  test(`${label}: vínculo parado por 30 dias continua válido; desvincular corta na hora`, { skip }, () => scenario(async (w, db) => {
     const phone = await w.phone();
     const id = await w.start(phone);
     assert(id);
     await w.run(id);
     const request = await askPermission(db, { attempt: id, device: w.device, connection: w.connection }, 'one', 'read', 'fixture');
     assert(request);
+    await w.idle(phone.link, 30 * 24 * 60);
+    // Long idle time never revokes: approvals, decision, cancel and start keep working.
     assert.equal((await pendingCards(db, phone)).length, 1);
-    await w.idle(phone.link, 31);
-    // Authorizing queries refuse before any sweep runs.
-    assert.deepEqual(await pendingCards(db, phone), []);
-    assert.equal(await w.jobs.cancel(id, w.owner, w.workspace, phone.hash), false);
+    assert.deepEqual(await decidePermission(db, phone, request, id, 'allow'), { accepted: true, decision: 'allow' });
+    assert.equal(await w.jobs.cancel(id, w.owner, w.workspace, phone.hash), true);
     await w.finish();
-    assert.equal(await w.start(phone), undefined);
-    await db.query("UPDATE agent_job SET state='running',finished_at=NULL WHERE id=$1", [id]);
-    // Decide retires the link in the same transaction and invalidates the approval.
-    assert.equal(await decidePermission(db, phone, request, id, 'allow'), undefined);
-    const { rows: [after] } = await db.query<{ decision: string; state: string; reason: string; revoked: boolean }>(`
-      SELECT r.decision, j.state, j.end_reason AS reason, l.revoked_at IS NOT NULL AS revoked
-      FROM approval_request r JOIN agent_job j ON j.id=r.attempt_id JOIN device_link l ON l.id=j.device_link_id WHERE r.id=$1`, [request]);
-    assert.deepEqual(after, { decision: 'invalidated', state: 'revoked', reason: 'link_revoked', revoked: true });
+    await w.idle(phone.link, 30 * 24 * 60);
+    const again = await w.start(phone);
+    assert(again);
+    const { rows: [link] } = await db.query<{ revoked: boolean }>('SELECT revoked_at IS NOT NULL AS revoked FROM device_link WHERE id=$1', [phone.link]);
+    assert.equal(link.revoked, false);
+    await w.run(again);
+    const second = await askPermission(db, { attempt: again, device: w.device, connection: w.connection }, 'one', 'read', 'fixture2');
+    assert(second);
+    // Manual revocation cuts at once: attempt revoked, approval invalidated, no new start.
+    assert(await revokeLink(db, w.desktop, phone.link));
+    const { rows: [after] } = await db.query<{ decision: string; state: string; reason: string }>(`
+      SELECT r.decision, j.state, j.end_reason AS reason
+      FROM approval_request r JOIN agent_job j ON j.id=r.attempt_id WHERE r.id=$1`, [second]);
+    assert.deepEqual(after, { decision: 'invalidated', state: 'revoked', reason: 'link_revoked' });
+    assert.deepEqual(await pendingCards(db, phone), []);
+    assert.equal(await decidePermission(db, phone, second, again, 'allow'), undefined);
+    await w.finish();
     assert.equal(await w.start(phone), undefined);
   }));
 
-  test(`${label}: uso dentro do prazo renova; a varredura encerra só o inativo`, { skip }, () => scenario(async (w, db) => {
-    const restore = withEnv({ TALKBYTE_LINK_IDLE_MINUTES: '30' });
-    try {
-      const idle = await w.phone('Idle');
-      const busy = await w.phone('Busy');
-      await w.idle(idle.link, 40);
-      await w.idle(busy.link, 25);
-      await touchPhone(db, busy);
-      const { rows: [fresh] } = await db.query<{ seconds: number }>(
-        'SELECT extract(epoch FROM clock_timestamp()-last_used_at)::int AS seconds FROM device_link WHERE id=$1', [busy.link]);
-      assert(fresh.seconds < 5);
-      await touchPhone(db, idle);
-      const { rows: [still] } = await db.query<{ minutes: number }>(
-        'SELECT extract(epoch FROM clock_timestamp()-last_used_at)::int/60 AS minutes FROM device_link WHERE id=$1', [idle.link]);
-      assert(still.minutes >= 39);
-      await sweepIdleLinks(db);
-      const links = await db.query<{ id: string; revoked: boolean }>('SELECT id,revoked_at IS NOT NULL AS revoked FROM device_link');
-      assert.deepEqual(links.rows.map(row => [row.id === idle.link, row.revoked]).sort(), [[false, false], [true, true]]);
-      // A start after confirming again on the computer works.
-      assert(await w.start(busy));
-      const again = await w.phone('Idle');
-      assert(await (async () => { await w.finish(); return w.start(again); })());
-    } finally { restore(); }
+  test(`${label}: ver aprovações registra uso e não revoga`, { skip }, () => scenario(async (w, db) => {
+    const phone = await w.phone();
+    await w.idle(phone.link, 30 * 24 * 60);
+    await touchPhone(db, phone);
+    const { rows: [row] } = await db.query<{ seconds: number; revoked: boolean }>(
+      'SELECT extract(epoch FROM clock_timestamp()-last_used_at)::int AS seconds, revoked_at IS NOT NULL AS revoked FROM device_link WHERE id=$1', [phone.link]);
+    assert(row.seconds < 5);
+    assert.equal(row.revoked, false);
   }));
 
   test(`${label}: limite por celular e por conta, com concorrência`, { skip }, () => scenario(async (w, db) => {
@@ -290,11 +283,5 @@ test('endereços locais, padrões e limites das configurações', () => {
     assert.equal(remoteOriginAllowed('203.0.113.9'), false);
     process.env.TALKBYTE_REMOTE_CROSS_NETWORK = '1';
     assert.equal(remoteOriginAllowed('203.0.113.9'), true);
-    delete process.env.TALKBYTE_LINK_IDLE_MINUTES;
-    assert.equal(linkIdleMinutes(), 30);
-    for (const [value, expected] of [['1', 5], ['99999', 1440], ['abc', 30], ['45', 45]] as const) {
-      process.env.TALKBYTE_LINK_IDLE_MINUTES = value;
-      assert.equal(linkIdleMinutes(), expected);
-    }
-  } finally { restore(); delete process.env.TALKBYTE_LINK_IDLE_MINUTES; }
+  } finally { restore(); }
 });

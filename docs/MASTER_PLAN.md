@@ -201,9 +201,9 @@ Projetos: a IA só trabalha em pastas que o dono autorizou **no desktop** (Parte
 
 ### 3.4 Segurança do controle remoto
 
-**Feito em código, aguardando teste real (sem migração).** Inatividade do vínculo (`TALKBYTE_LINK_IDLE_MINUTES`, padrão 30; substitui os 30 dias abaixo), limite de taxa por celular e por conta (`TALKBYTE_REMOTE_STARTS_PER_HOUR`, `TALKBYTE_REMOTE_DECISIONS_PER_MINUTE`), histórico de aprovações em `/agent/approvals/history` e modo entre redes desligado (`TALKBYTE_REMOTE_CROSS_NETWORK=1` para ligar). **Fica para a D2 do dono:** permitir ou não o controle fora da rede local e como identificar a origem atrás de proxy ou túnel (hoje qualquer cabeçalho de encaminhamento, só pela presença, torna a origem não local e a recusa); limite de tarefas por computador e a auditoria de tentativas seguem como estavam. O modelo de ameaça de uso fora de casa só será fechado com a D2.
+**Feito em código, aguardando teste real (sem migração).** Decisão do dono: o vínculo do celular não expira por inatividade e termina só ao desvincular (revogação manual, imediata); `last_used_at` é só registro. Limite de taxa por celular e por conta (`TALKBYTE_REMOTE_STARTS_PER_HOUR`, `TALKBYTE_REMOTE_DECISIONS_PER_MINUTE`), histórico de aprovações em `/agent/approvals/history` e modo entre redes desligado (`TALKBYTE_REMOTE_CROSS_NETWORK=1` para ligar). **Fica para a D2 do dono:** permitir ou não o controle fora da rede local e como identificar a origem atrás de proxy ou túnel (hoje qualquer cabeçalho de encaminhamento, só pela presença, torna a origem não local e a recusa); limite de tarefas por computador e a auditoria de tentativas seguem como estavam. O modelo de ameaça de uso fora de casa só será fechado com a D2.
 
-- Vínculo do celular expira se ficar 30 dias sem uso e pode ser revogado nos dois lados.
+- Vínculo do celular sem expiração por inatividade (decisão do dono); termina só quando revogado, nos dois lados.
 - Ações de escrita ou comando pedidas pelo celular exigem a aprovação da própria ferramenta repassada, nunca um "permitir tudo".
 - Limite de tarefas simultâneas por computador (padrão 2) e de tarefas por minuto por vínculo.
 - Toda tentativa gera auditoria com metadados (quem, quando, qual IA, resultado), sem prompt nem resposta.

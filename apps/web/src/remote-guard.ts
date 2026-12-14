@@ -1,6 +1,5 @@
 import { isIP } from 'node:net';
 import type { Database, Queryable } from './database.ts';
-import { stopLinkedJobs } from './device-link.ts';
 import type { Principal } from './device-link.ts';
 
 function setting(name: string, fallback: number, min: number, max: number) {
@@ -9,8 +8,6 @@ function setting(name: string, fallback: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value));
 }
 
-// A phone link that sees no authenticated action for this long must be confirmed again on the computer.
-export const linkIdleMinutes = () => setting('TALKBYTE_LINK_IDLE_MINUTES', 30, 5, 1440);
 export const startsPerHour = () => setting('TALKBYTE_REMOTE_STARTS_PER_HOUR', 20, 1, 1000);
 export const decisionsPerMinute = () => setting('TALKBYTE_REMOTE_DECISIONS_PER_MINUTE', 20, 1, 1000);
 // The account limit is shared by all phones of the account.
@@ -45,24 +42,6 @@ const forwarding = ['forwarded', 'x-forwarded-for', 'x-forwarded-host', 'x-real-
 export const forwarded = (headers: Record<string, unknown> = {}) => forwarding.some(name => headers[name] !== undefined);
 export const remoteOriginAllowed = (address: string | undefined, headers: Record<string, unknown> = {}) =>
   crossNetworkEnabled() || (localAddress(address) && !forwarded(headers));
-
-// Revokes phone links idle past the limit and stops their attempts and pending approvals,
-// through the same path as a manual revocation. Authorizing queries also test the idle time themselves.
-export async function expireIdleLinks(tx: Queryable, family?: string) {
-  const { rows } = await tx.query<{ id: string }>(`
-    UPDATE device_link SET revoked_at=clock_timestamp()
-    WHERE revoked_at IS NULL AND approved_at IS NOT NULL
-      AND COALESCE(last_used_at,approved_at) <= clock_timestamp() - make_interval(mins => $1::int)
-      AND ($2::uuid IS NULL OR mobile_session_family=$2)
-    RETURNING id`, [linkIdleMinutes(), family ?? null]);
-  const stopped: string[] = [];
-  for (const row of rows) stopped.push(...await stopLinkedJobs(tx, row.id));
-  return stopped;
-}
-
-export async function sweepIdleLinks(db: Database, family?: string) {
-  return db.transaction(tx => expireIdleLinks(tx, family));
-}
 
 async function sessionFamily(tx: Queryable, hash: string) {
   const { rows: [row] } = await tx.query<{ family_id: string }>(

@@ -1,6 +1,6 @@
 import { storeSend, storeResponse } from './agent-chats.ts';
 import { validJobLink } from './device-link.ts';
-import { chargeRemote, linkIdleMinutes } from './remote-guard.ts';
+import { chargeRemote } from './remote-guard.ts';
 import { lockSession, denyConflict } from './access-lock.ts';
 import { authorizeConnection } from './agent-connections.ts';
 import { usableFolder } from './agent-folders.ts';
@@ -118,8 +118,7 @@ export class AgentSessions {
           const used = await tx.query(`UPDATE device_link l SET last_used_at=clock_timestamp()
             FROM session s WHERE l.id=$1 AND l.desktop_device_id=$2 AND s.token_hash=$3
             AND s.family_id=l.mobile_session_family AND l.revoked_at IS NULL
-            AND COALESCE(l.last_used_at,l.approved_at) > clock_timestamp() - make_interval(mins => $4::int)
-            AND EXISTS (SELECT FROM active_device_link WHERE id=l.id)`,[link,device,sessionHash,linkIdleMinutes()]);
+            AND EXISTS (SELECT FROM active_device_link WHERE id=l.id)`,[link,device,sessionHash]);
           if (!used.affectedRows) return;
         }
         const { rows: [job] } = await tx.query<{ session_id: string; chat_id:string|null }>(`
@@ -352,8 +351,7 @@ export class AgentSessions {
           AND EXISTS (SELECT FROM session s LEFT JOIN active_device_link l ON l.id=agent_job.device_link_id
             WHERE s.token_hash=$4 AND s.account_id=$2 AND s.active_workspace=$3 AND s.expires_at>clock_timestamp()
               AND (agent_job.device_link_id IS NULL OR l.id IS NOT NULL)
-              AND (NOT s.mobile OR (l.mobile_session_family=s.family_id
-                AND COALESCE(l.last_used_at,l.approved_at) > clock_timestamp() - make_interval(mins => $6::int))))
+              AND (NOT s.mobile OR l.mobile_session_family=s.family_id))
         RETURNING id, sequence, state, end_reason, device_link_id
       ), used AS (
         UPDATE device_link SET last_used_at=clock_timestamp() WHERE id IN (SELECT device_link_id FROM changed)
@@ -361,7 +359,7 @@ export class AgentSessions {
       )
       INSERT INTO agent_job_event (session_id, sequence, state, kind, reason)
       SELECT id, sequence, state, 'state', COALESCE(end_reason, 'cancel_requested') FROM changed
-      `, [id, owner, workspace, hash, chat, linkIdleMinutes()]);
+      `, [id, owner, workspace, hash, chat]);
     }).catch(denyConflict(undefined));
     if (result?.affectedRows) this.clearPrompt(id);
     return Boolean(result?.affectedRows);

@@ -56,8 +56,8 @@ Com Claude Code ou Codex logado. Use um chat novo e frases fictícias.
 
 Teste só na rede local; não abra portas nem mexa no firewall.
 
-1. Inicie o servidor com `TALKBYTE_LINK_IDLE_MINUTES=5` e vincule o celular pelo fluxo de Meus computadores.
-2. No celular, inicie uma tentativa com pasta e deixe um pedido de aprovação pendente. Não toque em nada por mais de 5 minutos. A ação seguinte do celular deve ser recusada, a tentativa deve parar e o vínculo deve exigir nova confirmação no computador.
+1. Inicie o servidor e vincule o celular pelo fluxo de Meus computadores.
+2. No celular, inicie uma tentativa com pasta e deixe um pedido de aprovação pendente. Deixe o celular parado por bastante tempo: o vínculo não expira e a ação seguinte funciona. Em Meus computadores, desvincule o celular: a tentativa deve parar na hora, a aprovação pendente deve ser invalidada e o celular deve exigir novo vínculo.
 3. Com `TALKBYTE_REMOTE_STARTS_PER_HOUR=2` e `TALKBYTE_REMOTE_DECISIONS_PER_MINUTE=2`, faça três inícios e três decisões pelo celular. O terceiro deve voltar 429 com `Retry-After`. O limite da conta soma os celulares (1,5 vez o do celular).
 4. Em Integrações, abra Histórico de aprovações. Confira tipo, pasta (rótulo), decisão, quem decidiu (celular ou desktop) e "Prazo vencido", sem caminhos nem comandos. Outra conta não vê nada.
 5. Sem `TALKBYTE_REMOTE_CROSS_NETWORK=1`, o celular na rede local (IP privado) funciona. Acesso por IP público ou por proxy não deve ser testado antes da D2.

@@ -11,7 +11,7 @@ import { notificationPreferences, parsePreferences, savePreferences } from './no
 import { purgeChatBatch, readChat, setRetention } from './agent-chats.ts';
 import { askPermission, takePermission, pendingCards, touchPhone, decidePermission, ownsAttempt } from './agent-approvals.ts';
 import { parseFolders, syncFolders, revokeFolder, listFolders } from './agent-folders.ts';
-import { RemoteRateError, remoteOriginAllowed, sweepIdleLinks, approvalHistory } from './remote-guard.ts';
+import { RemoteRateError, remoteOriginAllowed, approvalHistory } from './remote-guard.ts';
 import { retireLinks, issueLink, redeemLink, linkedDevices, revokeLink, pendingLink, confirmLink } from './device-link.ts';
 import { noticesPage, mobilePage, approvalHistoryPage } from './views.ts';
 import { announce, listConnections, manageConnection } from './agent-connections.ts';
@@ -785,10 +785,6 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           || path==='/mobile/redeem')) {
         throw new HttpError(403,'O controle remoto fora da rede local está desativado.');
       }
-      if (viewer.mobile) {
-        const ended = await sweepIdleLinks(db);
-        if (ended.length) agents.forgetSessions(ended);
-      }
       if (viewer.mobile && path!=='/agent/events' && path!=='/agent/close' && /^\/(agent|integrations|devices|remote)(\/|$)/.test(path)) {
         throw new HttpError(403,'Use Meus computadores.');
       }
@@ -1263,17 +1259,12 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
   });
   let sweeping = false;
   let nextPurge = 0;
-  let nextIdleSweep = 0;
   const cleanup = setInterval(async () => {
     if (sweeping) return;
     sweeping = true;
     try {
       await agents.sweep();
       await notices.sweep();
-      if (Date.now() >= nextIdleSweep) {
-        nextIdleSweep = Date.now() + 30_000;
-        agents.forgetSessions(await sweepIdleLinks(db));
-      }
       if (Date.now() >= nextPurge) {
         nextPurge = Date.now() + 60_000;
         const count = await purgeChatBatch(db);
