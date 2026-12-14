@@ -43,6 +43,8 @@ export type HubStats = {
 };
 
 const tickMs = 1000;
+// Texto do agente chega em partes: tick próprio (só roda com conexões de agente), uma consulta por tick para todas.
+const agentTickMs = 250;
 const staleMs = 15_000;
 const targetsPerQuery = 200;
 const connectionsPerQuery = 500;
@@ -63,7 +65,9 @@ export class LiveHub {
   readonly stats: HubStats = { connections: 0, ticks: 0, skipped: 0, failed: 0, queries: 0, deliveries: 0, maxTickMs: 0, closedStale: 0 };
   private readonly conns = new Set<Conn>();
   private timer: NodeJS.Timeout | undefined;
+  private agentTimer: NodeJS.Timeout | undefined;
   private running = false;
+  private agentRunning = false;
   private readonly db: Database;
 
   constructor(db: Database) { this.db = db; }
@@ -77,13 +81,50 @@ export class LiveHub {
       this.conns.delete(conn);
       this.stats.connections = this.conns.size;
     });
-    this.schedule(tickMs);
+    if (conn.kind === 'agent') this.scheduleAgent(agentTickMs); else this.schedule(tickMs);
+  }
+
+  private count(agent: boolean) {
+    let total = 0;
+    for (const conn of this.conns) if ((conn.kind === 'agent') === agent) total++;
+    return total;
   }
 
   private schedule(delay: number) {
-    if (this.timer || !this.conns.size) return;
+    if (this.timer || !this.count(false)) return;
     this.timer = setTimeout(() => void this.run(), delay);
     this.timer.unref();
+  }
+
+  private scheduleAgent(delay: number) {
+    if (this.agentTimer || !this.count(true)) return;
+    this.agentTimer = setTimeout(() => void this.runAgents(), delay);
+    this.agentTimer.unref();
+  }
+
+  // Tick das sessões de agente (250 ms): mesmas regras de pool cheio, falha e varredura de conexão sem revalidação.
+  async runAgents() {
+    this.agentTimer = undefined;
+    if (this.agentRunning || !this.count(true)) return;
+    this.agentRunning = true;
+    const started = performance.now();
+    try {
+      const pressure = this.db.pressure?.();
+      if (pressure && (pressure.waiting > 0 || pressure.busy >= pressure.capacity - 1)) this.stats.skipped++;
+      else {
+        this.stats.ticks++;
+        const agent = [...this.conns].filter((conn): conn is AgentConn => conn.kind === 'agent' && open(conn.res));
+        if (agent.length) await this.agentCycle(agent);
+      }
+    } catch {
+      this.stats.failed++;
+    } finally {
+      this.agentRunning = false;
+      this.sweep();
+      const elapsed = performance.now() - started;
+      this.stats.maxTickMs = Math.max(this.stats.maxTickMs, elapsed);
+      this.scheduleAgent(Math.max(50, agentTickMs - elapsed));
+    }
   }
 
   private async query<T>(sql: string, params: unknown[]) {
@@ -94,7 +135,7 @@ export class LiveHub {
   // Um tick. Se o pool estiver ocupado, pula (as conexões abertas seguem, sem 503) e conta a métrica.
   async run() {
     this.timer = undefined;
-    if (this.running || !this.conns.size) return;
+    if (this.running || !this.count(false)) return;
     this.running = true;
     const started = performance.now();
     try {
@@ -132,14 +173,12 @@ export class LiveHub {
     const all = [...this.conns].filter(conn => open(conn.res));
     const workspace = all.filter((conn): conn is WorkspaceConn => conn.kind === 'channel' || conn.kind === 'thread' || conn.kind === 'direct');
     const community = all.filter((conn): conn is CommunityConn => conn.kind === 'community');
-    const agent = all.filter((conn): conn is AgentConn => conn.kind === 'agent');
     const remote = all.filter((conn): conn is RemoteConn => conn.kind === 'remote');
     for (const kind of ['channel', 'thread', 'direct'] as const) {
       const group = workspace.filter(conn => conn.kind === kind);
       if (group.length) await this.workspaceCycle(kind, group);
     }
     if (community.length) await this.communityCycle(community);
-    if (agent.length) await this.agentCycle(agent);
     if (remote.length) await this.remoteCycle(remote);
   }
 

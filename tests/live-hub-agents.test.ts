@@ -69,23 +69,23 @@ test('agente: consultas por tick não crescem com as conexões, entrega sem dupl
   try {
     const envs = await environments(db, 6);
     const clients = envs.flatMap(env => [0, 1, 2, 3].map(() => { const c = agentConn(env, 0); hub.add(c.conn); return c; }));
-    await hub.run();
+    await hub.runAgents();
     assert.equal(hub.stats.queries, 1, 'uma consulta para as 24 conexões');
     for (const { res } of clients) assert.deepEqual(res.ids(), [1, 2]);
     // Nova rodada com evento de texto e uma conexão adiantada: cada uma recebe só o que falta, uma vez.
     for (const env of envs) await db.query("INSERT INTO agent_job_event (session_id, sequence, state, kind) VALUES ($1, 3, 'running', 'text')", [env.agent]);
     const before = hub.stats.queries;
-    await hub.run();
+    await hub.runAgents();
     assert.equal(hub.stats.queries - before, 1);
     for (const { res } of clients) {
       assert.deepEqual(res.ids(), [1, 2, 3]);
       assert.match(res.frames, /"kind":"text","reason":null,"text":"olá"/);
     }
-    await hub.run();
+    await hub.runAgents();
     for (const { res } of clients) assert.deepEqual(res.ids(), [1, 2, 3]);
     const late = agentConn(envs[0], 2);
     hub.add(late.conn);
-    await hub.run();
+    await hub.runAgents();
     assert.deepEqual(late.res.ids(), [3]);
     for (const { res } of [...clients, late]) res.end();
   } finally { await db.close(); }
@@ -103,7 +103,7 @@ test('agente: estado final entrega os eventos e fecha; perda de sessão ou papel
     await db.query('UPDATE workspace SET owner_id = $1 WHERE id = $2', [envs[2].account, envs[1].workspace]);
     await db.query("DELETE FROM agent_job_event WHERE session_id = $1 AND sequence = 2", [envs[2].agent]);
     await db.query("UPDATE agent_job SET state = 'completed', finished_at = now() WHERE id = $1", [envs[2].agent]);
-    await hub.run();
+    await hub.runAgents();
     assert(a.res.writableEnded && /event: closed/.test(a.res.frames) && a.res.ids().length === 0, 'sessão removida');
     assert(b.res.writableEnded && /event: closed/.test(b.res.frames) && b.res.ids().length === 0, 'dono sem o papel manage');
     assert(c.res.writableEnded, 'estado final fecha');
@@ -121,7 +121,7 @@ test('agente: banco indisponível fecha por falta de revalidação (falha fechad
     const client = agentConn(env);
     hub.add(client.conn);
     client.conn.validatedAt = Date.now() - 60_000;
-    await hub.run();
+    await hub.runAgents();
     assert.equal(hub.stats.failed, 1);
     assert.equal(hub.stats.closedStale, 1);
     assert(client.res.writableEnded);
@@ -192,5 +192,26 @@ test('remoto: banco indisponível fecha por falta de revalidação (falha fechad
     await hub.run();
     assert.equal(hub.stats.closedStale, 1);
     assert(client.res.writableEnded);
+  } finally { await db.close(); }
+});
+
+test('agente: o texto chega em menos de 500 ms pelo tick próprio e o tick de 1 s não roda só por causa do agente', async () => {
+  const db = await openDatabase();
+  const hub = new LiveHub(db);
+  try {
+    const [env] = await environments(db, 1);
+    const client = agentConn(env, 2);
+    hub.add(client.conn);
+    await new Promise(resolve => setTimeout(resolve, 20));
+    await db.query("INSERT INTO agent_job_event (session_id, sequence, state, kind) VALUES ($1, 3, 'running', 'text')", [env.agent]);
+    const started = performance.now();
+    while (!client.res.ids().includes(3) && performance.now() - started < 2000) await new Promise(resolve => setTimeout(resolve, 10));
+    assert(performance.now() - started < 500, 'texto entregue em menos de 500 ms');
+    assert.match(client.res.frames, /"text":"olá"/);
+    assert.equal(hub.stats.ticks > 0, true);
+    const before = hub.stats.queries;
+    await hub.run();
+    assert.equal(hub.stats.queries, before, 'o tick de 1 s não consulta sem conexões de outros tipos');
+    client.res.end();
   } finally { await db.close(); }
 });
