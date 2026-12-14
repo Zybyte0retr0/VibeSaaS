@@ -162,7 +162,7 @@ function workspaceTools(access: Access) {
 
 // Footer shared by every signed-in sidebar: profile, settings gear and sign out.
 export function sidebarFooter(viewer: Pick<Viewer, 'name'>) {
-  return `<footer><a href="/profile" aria-label="Perfil e pessoas" title="Perfil e pessoas">${avatar(viewer.name)}<span>${escapeHtml(viewer.name)}<small>Perfil</small></span></a><a class="gear" href="/settings" aria-label="Configurações" title="Configurações">${icon('gear')}</a><form method="post" action="/logout"><button>Sair</button></form></footer>`;
+  return `<footer><a href="/profile" aria-label="Perfil e pessoas" title="Perfil e pessoas · ${escapeHtml(viewer.name)}">${avatar(viewer.name)}<span><span class="name">${escapeHtml(viewer.name)}</span><small>Perfil</small></span></a><a class="gear" href="/settings" aria-label="Configurações" title="Configurações">${icon('gear')}</a><form method="post" action="/logout"><button>Sair</button></form></footer>`;
 }
 
 // Only group channels the viewer can already read. Prefixes grant no permissions.
@@ -303,13 +303,13 @@ export function directPage(
       <form action="/direct" method="get">
         <input name="workspace" type="hidden" value="${access.workspace_id}">
         <label>Buscar membro<input name="q" maxlength="80" value="${escapeHtml(filter)}"></label>
-        <button>Buscar</button>
+        <button class="secondary">Buscar</button>
       </form>
       ${contacts.length ? `<form action="/direct/start${query}&amp;v=${scope}" method="post">
         <label>Membro<select name="peer" required>${contacts.map(contact =>
           `<option value="${contact.id}">${escapeHtml(contact.name)}</option>`).join('')}</select></label>
-        <button>Abrir conversa</button>
-      </form>` : '<p>Nenhum membro disponível.</p>'}
+        <button class="secondary">Abrir conversa</button>
+      </form>` : '<p class="side-empty">Nenhum membro disponível.</p>'}
       ${workspaceTools(access)}
       </div>
       ${sidebarFooter(viewer)}

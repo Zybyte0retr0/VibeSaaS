@@ -1,5 +1,9 @@
 # Alterações
 
+## Ainda sem versão · Polimento da interface
+
+`pattern` do campo "Endereço (opcional)" passou de `[a-z0-9-]*` para `[a-z0-9\-]*`: com a flag `v` do navegador o hífen solto invalidava a classe e a validação era ignorada. Não havia outro `pattern` no código; o teste `tests/html-patterns.test.ts` compila todo `pattern="..."` de `apps/web/src` com `new RegExp(p, 'v')`. Catálogo, entrada, membros, moderação e bloqueados (telas de coluna central) usam a barra `Atalhos principais` com Comunidades marcada e "Mais ferramentas" (Bloqueados, Leitor RSS, Workspace) abaixo do cabeçalho, sem lateral e sem dados de workspace. Lateral de Mensagens diretas: Buscar e Abrir conversa viram botão secundário, "Nenhum membro disponível." ganha o recuo da lateral e, no rodapé, o nome fica em uma linha com reticências (nome completo no `title`). Nenhuma cor nova.
+
 ## Ainda sem versão · Navegação compartilhada em DM, thread e comunidades
 
 A barra superior `Atalhos principais` e a lateral (identidade, lista principal, `<details>` "Mais ferramentas" com o mesmo `talkbyte-tools`, rodapé com perfil, engrenagem e Sair) agora são helpers únicos em `views.ts` (`topNav`, `toolsDetails`, `sidebarFooter`) usados por workspace, Mensagens diretas, thread e sala de comunidade; `aria-current="page"` marca Mensagens diretas na DM e Comunidades na sala. Comunidades continuam isoladas: a barra não traz Mensagens diretas, e "Mais ferramentas" só lista Bloqueados, Leitor RSS (da conta) e o link já existente para o workspace; sem Workspaces, convite, dispositivos ou acesso, e nenhuma consulta nova. A sala de comunidade ganhou gaveta no celular (Menu, Fechar, Escape devolve o foco, "Ir para a conversa"), no lugar do bloco empilhado que escondia as salas. O subtítulo do rodapé passou de "Perfil e pessoas" para "Perfil" (o nome acessível do link continua "Perfil e pessoas"), sem corte ao lado da engrenagem. Nenhuma cor alterada. Teste: `tests/nav-everywhere-http.test.ts`.

@@ -56,6 +56,23 @@ test('navegação compartilhada em Mensagens diretas, thread e comunidade, sem v
     const tools = room.match(/<summary>Mais ferramentas<\/summary>([\s\S]*?)<\/details>/)![1];
     assert.deepEqual([...tools.matchAll(/href="([^"]+)"/g)].map(match => match[1]), ['/community-blocks', '/feed', '/']);
     assert.match(room, /class="drawer-open"/);
+
+    // Telas centrais: mesma barra, Comunidades marcada, ferramentas sem dados de workspace.
+    const base = new URL(created.headers.get('location')!, origin).pathname.replace(/\/rooms\/.*$/, '');
+    for (const path of ['/communities', `${base}/members`, `${base}/moderation`, '/community-blocks']) {
+      const html = await (await get(path, cookie)).text();
+      assert.match(html, /<nav class="top-nav" aria-label="Atalhos principais">/, path);
+      assert.match(html, /title="Comunidades" aria-current="page"/, path);
+      assert.doesNotMatch(html, /Mensagens diretas|Voltar ao workspace|href="\/workspaces"|Dispositivos|workspace=/, path);
+      const items = html.match(/<summary>Mais ferramentas<\/summary>([\s\S]*?)<\/details>/)![1];
+      assert.deepEqual([...items.matchAll(/href="([^"]+)"/g)].map(match => match[1]), ['/community-blocks', '/feed', '/'], path);
+    }
+
+    // Lateral das mensagens diretas: botões secundários e mensagem vazia com recuo próprio.
+    assert.match(direct, /<button class="secondary">Buscar<\/button>/);
+    assert.match(direct, /<p class="side-empty">Nenhum membro disponível\.<\/p>/);
+    assert.match(direct, /<span class="name">Ana<\/span><small>Perfil<\/small>/);
+    assert.match(direct, /title="Perfil e pessoas · Ana"/);
   } finally {
     server.close();
     await db.close();
