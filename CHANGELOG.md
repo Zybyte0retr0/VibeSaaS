@@ -3,6 +3,9 @@
 ## Ainda sem versão · Índices de busca (migração 1026)
 
 A busca por trecho (`ILIKE '%x%'`) de comunidades e skills varria a tabela inteira. A migração aditiva 1026 cria `pg_trgm` e quatro índices GIN (`community.name/description`, `skill.slug/description`). Sem permissão para criar a extensão, segue sem índices e avisa. PGlite carrega o `pg_trgm` do próprio pacote. Em 200 000 linhas no PostgreSQL 16, a busca caiu de 55-67 ms para 0,5-6 ms (p50); termos com menos de 3 caracteres mantêm o comportamento. Novo `tests/search-index.test.ts` (equivalência com e sem índice; medição opt-in com `TALKBYTE_PERF=1`).
+## Ainda sem versão · Sessões de agente e remotas no LiveHub
+
+`/agent/events` e `/remote/events` faziam polling por conexão (250 ms e 1 s, com revalidação e leitura a cada volta; no remoto, ainda a escrita de expiração). Passaram para o agendador central `live-hub.ts`: uma consulta por tipo e por tick valida (sessão, dono, papel `manage`, sessão de agente ou remota do dono) e traz os eventos novos de todas as conexões (agente: 1 consulta; remoto: 1 escrita de expiração por workspace aberto, em lote, mais 1 leitura). Contratos mantidos: eventos `output`, `stage` e `closed`, `retry`, ids de evento, limite de 4 conexões por conta (429), texto do agente só da memória, protocolo v2, aprovação local e concessão de uso único intocados. Perda de acesso fecha só a conexão afetada com `closed`; conexão sem revalidação por 15 s fecha; pool cheio pula o tick. As conexões de agente têm tick próprio de 250 ms no LiveHub (uma consulta por tick para todas, só roda se houver conexão de agente), então a latência do texto não piora; remoto e demais seguem em 1 s. Testes: `tests/live-hub-agents.test.ts`.
 
 ## Ainda sem versão · Limpeza de sessões vencidas (migração 1024)
 

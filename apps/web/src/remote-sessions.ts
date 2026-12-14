@@ -6,7 +6,7 @@ export type RemoteState = 'pending' | 'running' | 'completed' | 'denied' | 'canc
 export type RemoteSession = { id: string; name: string; state: RemoteState };
 export type RemoteEvent = { sequence: number; state: RemoteState; created_at: Date };
 
-async function settle(db: Queryable, workspace: string | null, deviceToken: string | null) {
+export async function settleRemote(db: Queryable, workspace: string | string[] | null, deviceToken: string | null) {
   await db.query(`
     WITH updated AS (
       UPDATE remote_session SET
@@ -15,12 +15,13 @@ async function settle(db: Queryable, workspace: string | null, deviceToken: stri
       FROM device
       WHERE device.id = remote_session.device_id AND remote_session.state IN ('pending', 'running')
         AND (device.revoked_at IS NOT NULL OR remote_session.expires_at <= now())
-        AND (device.workspace_id = $1 OR device.token_hash = $2)
+        AND (device.workspace_id = ANY($1::uuid[]) OR device.token_hash = $2)
       RETURNING remote_session.id, sequence, state
     )
     INSERT INTO remote_session_event (session_id, sequence, state) SELECT id, sequence, state FROM updated
-  `, [workspace, deviceToken]);
+  `, [workspace === null ? null : [workspace].flat(), deviceToken]);
 }
+const settle = settleRemote;
 
 export async function createRemoteSession(db: Database, workspace: string, owner: string, device: string) {
   return db.transaction(async tx => {
