@@ -3,6 +3,12 @@
 ## Ainda sem versão · Ensaio de restauração e carga no PostgreSQL
 
 Novo `scripts/postgres-restore-drill.mjs`: gera dados sintéticos em dois bancos descartáveis, faz `pg_dump -Fc` e `pg_restore`, compara tabelas (contagem e checksum), sequências, índices, restrições e gatilhos, abre o app sobre a restauração sem reaplicar migrações e mede p50/p95 de envio, histórico, DM, Feed e busca de comunidades no pool. Perfil `medium` (462.775 linhas): restauração idêntica, 2.598 ops/s, zero erros. Testes em `tests/postgres-restore-drill.test.ts`. Nada é versionado: dump e bancos são apagados ao fim.
+## Ainda sem versão · IP atrás de proxy, bidi em mensagens e Escape em details
+
+- **Limite de login por IP atrás de proxy.** Nova variável opcional `TALKBYTE_TRUSTED_PROXIES` (IPs/CIDR IPv4 e IPv6). Padrão vazio: só o endereço da conexão, `X-Forwarded-For` ignorado. Com proxy confiável, vale o endereço mais à direita do cabeçalho que não seja proxy confiável; `::ffff:` normalizado; valor inválido impede a inicialização. Código: `apps/web/src/client-ip.ts`. Testes: `tests/client-ip.test.ts`. Documentado em `docs/PRIVATE_SETUP.md`.
+- **N2 (Bridge).** Credencial de dispositivo inválida (rotas Bearer do Bridge e do agente) passa a ter limite por IP resolvido: 15 falhas por minuto, depois 429. Só falhas contam.
+- **Bidi e controles em mensagens.** Canal, thread, DM e sala de comunidade removem U+061C, U+200E/F, U+202A–202E, U+2066–2069 e C0/C1 (exceto `\n` e `\t`); preservam acentos, emoji e ZWJ. Mensagem que fica vazia é recusada. Código: `apps/web/src/message-text.ts`. Testes: `tests/message-text.test.ts`.
+- **Escape fecha `<details>`.** Com o foco dentro de um `<details>` aberto (exceto grupos de canais e arquivos de skill), Escape fecha e devolve o foco ao `summary` (`apps/web/public/panels.js`). Teste: `tests/browser/keyboard.py`.
 
 ## Ainda sem versão · Auditoria do Bridge (14/12/2026)
 

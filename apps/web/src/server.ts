@@ -1,3 +1,5 @@
+import { cleanMessage } from './message-text.ts';
+import { clientAddress, type TrustedProxies } from './client-ip.ts';
 import { isTheme, saveTheme, themes } from './themes.ts';
 import {
   CommunityError, createCommunity, createRoom, decideReport, getCommunity, history, joinCommunity, leaveCommunity, listBlocks,
@@ -131,7 +133,7 @@ function isUniqueViolation(error: unknown) {
 
 // A logo da Cezbyte só é servida e mostrada se o arquivo existir quando o servidor inicia.
 const brandDirectory = new URL('brand/', publicDirectory);
-export function createTalkByteServer(db: Database, publicOrigin?: string, desktopKey?: string, brand = brandDirectory) {
+export function createTalkByteServer(db: Database, publicOrigin?: string, desktopKey?: string, brand = brandDirectory, trustedProxies?: TrustedProxies) {
   const logoFile = new URL('cezbyte.png', brand);
   const logo = existsSync(logoFile);
   const agents = new AgentSessions(db);
@@ -149,6 +151,22 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       if (remaining) streams.set(account, remaining);
       else streams.delete(account);
     });
+  }
+  const clientIp = (req: IncomingMessage) => clientAddress(req.socket.remoteAddress, req.headers['x-forwarded-for'], trustedProxies);
+  // Credenciais de dispositivo inválidas: só as falhas contam (o sondeio legítimo não), 15 por minuto por IP resolvido.
+  const deviceMisses = new Map<string, { count: number; until: number }>();
+  function deviceGate(req: IncomingMessage) {
+    const entry = deviceMisses.get(clientIp(req));
+    if (entry && entry.until > Date.now() && entry.count >= 15) throw new HttpError(429, 'Aguarde um minuto e tente novamente.');
+  }
+  function deviceRefused(req: IncomingMessage) {
+    const now = Date.now();
+    for (const [key, entry] of deviceMisses) if (entry.until <= now) deviceMisses.delete(key);
+    const ip = clientIp(req);
+    const entry = deviceMisses.get(ip) ?? { count: 0, until: now + 60_000 };
+    entry.count++;
+    deviceMisses.set(ip, entry);
+    return new HttpError(401, 'Dispositivo indisponível.');
   }
   function limitAuth(ip: string) {
     const now = Date.now();
@@ -217,9 +235,10 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
 
       if (method === 'POST' && agentApi) {
         const fields = await form(req);
+        deviceGate(req);
         const credential = req.headers.authorization?.match(/^Bearer ([\w-]{43})$/)?.[1];
         const device = credential && await getBridgeIdentity(db, credential);
-        if (!device) throw new HttpError(401, 'Dispositivo indisponível.');
+        if (!device) throw deviceRefused(req);
         if (path.endsWith('/limit')) {
           if (!notices.report(device.id, fields)) throw new HttpError(400, 'Observação de limite recusada.');
           res.writeHead(204).end();
@@ -269,7 +288,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
 
       if (method === 'POST' && bridgeApi) {
         if (path.endsWith('/pair')) {
-          limitAuth('bridge:' + (req.socket.remoteAddress ?? 'unknown'));
+          limitAuth('bridge:' + clientIp(req));
           const fields = await form(req);
           const code = fields.get('code') ?? '';
           const name = (fields.get('name') ?? '').trim();
@@ -282,8 +301,9 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           res.writeHead(201, { 'Content-Type': 'application/json' }).end(JSON.stringify(device));
           return;
         }
+        deviceGate(req);
         const credential = req.headers.authorization?.match(/^Bearer ([\w-]{43})$/)?.[1];
-        if (!credential || !await heartbeat(db, credential)) throw new HttpError(401, 'Dispositivo indisponível.');
+        if (!credential || !await heartbeat(db, credential)) throw deviceRefused(req);
         if (path === '/api/bridge/v1/sessions/next') {
           const active = await remoteDeviceSession(db, credential);
           if (active) res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(active));
@@ -306,7 +326,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         }
         if (path.endsWith('/next')) {
           const entry = await nextBridgeRequest(db, credential);
-          if (!entry) throw new HttpError(401, 'Dispositivo indisponível.');
+          if (!entry) throw deviceRefused(req);
           if (entry.id) {
             res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(entry));
             return;
@@ -338,7 +358,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         if (viewer) return redirect(res, '/');
         if (method === 'GET') return html(authPage(mode));
         if (method === 'POST') {
-          limitAuth(req.socket.remoteAddress ?? 'unknown');
+          limitAuth(clientIp(req));
           const fields = await form(req);
           const email = (fields.get('email') ?? '').trim().toLowerCase();
           const password = fields.get('password') ?? '';
@@ -1153,7 +1173,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         }
         if (method === 'POST' && path === '/threads/reply') {
           if (!permits(access.role, 'write')) throw new HttpError(403, 'Sem permissão para responder.');
-          const body = ((await form(req)).get('body') ?? '').trim();
+          const body = cleanMessage((await form(req)).get('body') ?? '');
           if (!body || body.length > 2000 || body.includes('\0')) throw new HttpError(400, 'Resposta inválida.');
           if (!await sendChannelReply(db, workspaceId, accountId, token, channel, parent, body)) {
             throw new HttpError(404, 'Thread indisponível.');
@@ -1200,7 +1220,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         if (method === 'POST' && path === '/direct/send') {
           const fields = await form(req);
           const id = fields.get('conversation') ?? '';
-          const body = (fields.get('body') ?? '').trim();
+          const body = cleanMessage(fields.get('body') ?? '');
           if (!body || body.length > 2000 || body.includes('\0')) throw new HttpError(400, 'Mensagem inválida.');
           if (!uuid.test(id) || !await sendDirect(db, workspaceId, accountId, token, id, body)) {
             throw new HttpError(404, 'Conversa indisponível.');
@@ -1251,7 +1271,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         if (!permits(access.role, 'write')) throw new HttpError(403, 'Sem permissão para enviar mensagens.');
         const fields = await form(req);
         const channel = fields.get('channel') ?? '';
-        const body = (fields.get('body') ?? '').trim();
+        const body = cleanMessage(fields.get('body') ?? '');
         if (!uuid.test(channel)) throw new HttpError(404, 'Canal indisponível.');
         if (!body || body.length > 2000 || body.includes('\0')) {
           return await renderWorkspace(channel, 'Digite uma mensagem com até 2.000 caracteres.', 400);
