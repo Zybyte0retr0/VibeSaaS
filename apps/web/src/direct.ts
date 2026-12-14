@@ -4,6 +4,7 @@ import { hashToken } from './auth.ts';
 import type { Database, Queryable } from './database.ts';
 import { streamMessages } from './live.ts';
 import type { Message } from './views.ts';
+import { markDelivered } from './read-state.ts';
 
 export type DirectContact = { id: string; name: string; latest?: string };
 
@@ -104,9 +105,10 @@ export async function sendDirect(db: Database, workspace: string, account: strin
 }
 
 export function streamDirect(
-  db: Database, response: ServerResponse, token: string, workspace: string, conversation: string, cursor: string
+  db: Database, response: ServerResponse, token: string, workspace: string, conversation: string, cursor: string, account?: string
 ) {
-  return streamMessages(db, response, cursor, { kind: 'direct', workspace, target: conversation, parent: null, tokenHash: hashToken(token) }, after => db.query<Message | { id: null }>(`
+  return streamMessages(db, response, cursor, { kind: 'direct', workspace, target: conversation, parent: null, tokenHash: hashToken(token) }, async after => {
+    const result = await db.query<Message | { id: null }>(`
     WITH allowed AS (
       SELECT access.id FROM session
       JOIN direct_access access ON access.account_id = session.account_id
@@ -118,5 +120,8 @@ export function streamDirect(
       FROM direct_message m JOIN account ON account.id = m.author_id
       WHERE m.conversation_id = allowed.id AND m.id > $4::bigint ORDER BY m.id LIMIT 100
     ) next ON true
-  `, [hashToken(token), workspace, conversation, after]));
+  `, [hashToken(token), workspace, conversation, after]);
+    if (account) markDelivered(db, workspace, account, token, 'direct', conversation, result.rows);
+    return result;
+  });
 }

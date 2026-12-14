@@ -4,6 +4,7 @@ import type { ServerResponse } from 'node:http';
 import { hashToken } from './auth.ts';
 import type { Database } from './database.ts';
 import type { Message } from './views.ts';
+import { markDelivered } from './read-state.ts';
 
 export { authorGroup } from './live-hub.ts';
 
@@ -12,10 +13,11 @@ export function validCursor(value: string) {
 }
 
 export async function openStream(
-  db: Database, response: ServerResponse, token: string, workspace: string, channel: string, cursor: string
+  db: Database, response: ServerResponse, token: string, workspace: string, channel: string, cursor: string, account?: string
 ) {
   const params = [hashToken(token), workspace, channel];
-  return streamMessages(db, response, cursor, { kind: 'channel', workspace, target: channel, parent: null, tokenHash: params[0] }, after => db.query<Message | { id: null }>(`
+  return streamMessages(db, response, cursor, { kind: 'channel', workspace, target: channel, parent: null, tokenHash: params[0] }, async after => {
+    const result = await db.query<Message | { id: null }>(`
     WITH allowed AS (
       SELECT channel.id FROM session
       JOIN workspace_access access ON access.account_id = session.account_id
@@ -30,7 +32,10 @@ export async function openStream(
       WHERE message.channel_id = allowed.id AND message.id > $4::bigint
       ORDER BY message.id LIMIT 100
     ) next ON true
-  `, [...params, after]));
+  `, [...params, after]);
+    if (account) markDelivered(db, workspace, account, token, 'channel', channel, result.rows);
+    return result;
+  });
 }
 
 export type StreamSpec = Pick<WorkspaceConn, 'kind' | 'workspace' | 'target' | 'parent' | 'tokenHash'>;

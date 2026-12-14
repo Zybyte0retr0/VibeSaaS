@@ -8,6 +8,7 @@ import { projectMigration } from './project-migration.ts';
 import { communityMigration } from './community-migration.ts';
 import { postMigration } from './post-migration.ts';
 import { skillMigration } from './skill-migration.ts';
+import { dashboardMigration } from './dashboard-migration.ts';
 import { perfIndexMigration } from './perf-migration.ts';
 
 // Keep the same migration order in PGlite and the PostgreSQL schema check.
@@ -42,7 +43,8 @@ export const orderedMigrations = [
       ADD CONSTRAINT account_theme_check CHECK (theme IN
         ('classic','light','orbit','ocean','graphite','midnight','contrast','system','terminal'))`
   },
-  perfIndexMigration
+  perfIndexMigration,
+  dashboardMigration
 ];
 if (new Set(orderedMigrations.map(item => item.version)).size !== orderedMigrations.length) {
   throw new Error('Identificadores de migração duplicados.');

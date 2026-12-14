@@ -90,7 +90,7 @@ export function authPage(mode: 'login' | 'register', error = '') {
   </main>`);
 }
 
-const dateFormatter = new Intl.DateTimeFormat('pt-BR', {
+export const dateFormatter = new Intl.DateTimeFormat('pt-BR', {
   dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo'
 });
 const numberFormatter = new Intl.NumberFormat('pt-BR');
@@ -110,6 +110,7 @@ const paths = {
   rss: 'M5 5a14 14 0 0 1 14 14 M5 11a8 8 0 0 1 8 8 M5.5 18.5h.01',
   group: 'M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6 M3 20v-1a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v1 M16 5.2a3 3 0 0 1 0 5.6 M18 14a5 5 0 0 1 3 5v1',
   bolt: 'M13 3 5 13h6l-1 8 8-10h-6z',
+  dash: 'M4 4h7v7H4z M13 4h7v4h-7z M13 11h7v9h-7z M4 14h7v6H4z',
   grid: 'M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z',
   devices: 'M3 6h12v9H3z M9 15v4 M7 19h4 M17 9h4v11h-4z',
   remote: 'M4 6l6 6-6 6 M12 18h8',
@@ -129,12 +130,12 @@ export const jump = '<a class="mobile-jump" href="#main-content">Ir para a conve
 
 // Essential destinations; the rest lives under "Mais ferramentas" in the sidebar.
 // Without an access (communities stay isolated from workspaces) no workspace link is rendered.
-export type TopDestination = 'direct' | 'posts' | 'communities' | 'skills';
+export type TopDestination = 'dashboard' | 'direct' | 'posts' | 'communities' | 'skills';
 export function topNav(access?: Access, current?: TopDestination) {
   const item = (href: string, key: keyof typeof paths, label: string, id: TopDestination) =>
     `<a href="${href}" title="${label}"${id === current ? ' aria-current="page"' : ''}>${icon(key)}<span class="label">${label}</span></a>`;
   return `<nav class="top-nav" aria-label="Atalhos principais">
-    ${access && permits(access.role, 'write') ? item(`/direct?workspace=${access.workspace_id}`, 'dm', 'Mensagens diretas', 'direct') : ''}
+    ${item('/dashboard', 'dash', 'Dashboard', 'dashboard')}${access && permits(access.role, 'write') ? item(`/direct?workspace=${access.workspace_id}`, 'dm', 'Mensagens diretas', 'direct') : ''}
     ${item('/posts', 'news', 'Feed', 'posts')}${item('/communities', 'group', 'Comunidades', 'communities')}${item('/skills', 'bolt', 'Skills', 'skills')}
   </nav>`;
 }
@@ -144,7 +145,7 @@ export function toolsDetails(inner: string) {
   return `<details class="tools" data-remember="talkbyte-tools"><summary>Mais ferramentas</summary>${inner}</details>`;
 }
 
-function workspaceTools(access: Access) {
+export function workspaceTools(access: Access) {
   return toolsDetails(`<nav aria-label="Mais ferramentas">
         <a href="/workspaces">${icon('grid')}Workspaces</a>
         <a href="/feed">${icon('rss')}Leitor RSS</a>
@@ -334,7 +335,7 @@ export function directPage(
   </div>`);
 }
 
-const roleLabels: Record<Role, string> = {
+export const roleLabels: Record<Role, string> = {
   owner: 'Proprietário', administrator: 'Administrador', member: 'Membro', guest: 'Convidado'
 };
 const stateLabels: Record<Invite['state'], string> = {
@@ -651,7 +652,12 @@ function miniature(id: string) {
   </span>`;
 }
 
-export function settingsPage(selected: Theme, saved: boolean, logo = false) {
+const homeChoices: [string, string, string][] = [
+  ['workspace', 'Workspace', 'Abre o último canal do workspace ativo, como sempre.'],
+  ['dashboard', 'Dashboard', 'Resumo de mensagens, menções, comunidades e Feed.']
+];
+
+export function settingsPage(selected: Theme, saved: boolean, logo = false, options: { home?: string; homeSaved?: boolean; github?: boolean } = {}) {
   return page('Configurações', `<main id="main-content" class="access-panel settings" tabindex="-1">
     <header>${brand}<nav aria-label="Navegação"><a href="/">Voltar ao workspace</a></nav></header>
     <h1>Configurações</h1>
@@ -671,6 +677,19 @@ export function settingsPage(selected: Theme, saved: boolean, logo = false) {
       </fieldset>
       <button>Salvar tema</button>
       ${saved ? '<span role="status">Tema salvo.</span>' : ''}
+    </form>
+    <form method="post" action="/settings/home">
+      <fieldset><legend>Tela inicial</legend>
+        <p>Escolha o que abre ao entrar e ao selecionar a marca TalkByte. Links diretos para canais e workspaces não mudam.</p>
+        <div class="home-choices">${homeChoices.map(([id, name, detail]) => `
+          <label class="theme-choice">
+            <input type="radio" name="home" value="${id}" required ${id === (options.home ?? 'workspace') ? 'checked' : ''}>
+            <strong>${name}</strong><small>${detail}</small>
+          </label>`).join('')}
+        </div>
+      </fieldset>
+      <button>Salvar tela inicial</button>
+      ${options.homeSaved ? '<span role="status">Tela inicial salva.</span>' : ''}
     </form>
     <section class="device-appearance" data-device-appearance hidden aria-labelledby="device-title">
       <h2 id="device-title">Só neste aparelho</h2>

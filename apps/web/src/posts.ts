@@ -93,7 +93,7 @@ async function notSuspended(tx: Queryable, account: string) {
 }
 
 // $1 é sempre quem lê. Removidos, suspensos (para os outros) e bloqueados por quem lê nunca aparecem.
-const visiblePost = `p.removed_at IS NULL
+export const visiblePost = `p.removed_at IS NULL
   AND (p.author_id=$1 OR NOT EXISTS (SELECT 1 FROM account_feed_suspension s WHERE s.account_id=p.author_id AND s.until > clock_timestamp()))
   AND NOT EXISTS (SELECT 1 FROM account_block b WHERE b.blocker_id=$1 AND b.blocked_id=p.author_id)`;
 
@@ -406,5 +406,24 @@ export async function listFollowing(db: Queryable, account: string) {
   const { rows } = await db.query<{ account_id: string; name: string }>(`
     SELECT f.followed_id AS account_id, a.name FROM account_follow f JOIN account a ON a.id=f.followed_id
     WHERE f.follower_id=$1 ORDER BY lower(a.name), f.followed_id LIMIT 500`, [account]);
+  return rows;
+}
+
+export type TrendingPost = { id: string; author: string; topic: string; excerpt: string; created_at: Date; likes: number; comments: number };
+
+// "Em alta" é só contagem: curtidas e comentários de OUTRAS pessoas feitos depois de `since`, sobre publicações visíveis
+// a quem lê (sem removidos, suspensos nem bloqueados). Sem recomendação personalizada; empate pela publicação mais recente.
+export async function trendingPosts(db: Queryable, viewer: string, since: Date, limit = 10) {
+  const { rows } = await db.query<TrendingPost>(`
+    SELECT p.id::text, a.name AS author, p.topic, left(p.body, 160) AS excerpt, p.created_at, hot.likes, hot.comments
+    FROM post p JOIN account a ON a.id=p.author_id
+    CROSS JOIN LATERAL (SELECT
+      (SELECT count(*)::int FROM post_like l WHERE l.post_id=p.id AND l.created_at > $2 AND l.account_id <> $1) AS likes,
+      (SELECT count(*)::int FROM post_comment c WHERE c.post_id=p.id AND c.removed_at IS NULL AND c.created_at > $2 AND c.author_id <> $1
+        AND NOT EXISTS (SELECT 1 FROM account_block b WHERE b.blocker_id=$1 AND b.blocked_id=c.author_id)
+        AND NOT EXISTS (SELECT 1 FROM account_feed_suspension s WHERE s.account_id=c.author_id AND s.until > clock_timestamp())) AS comments
+    ) hot
+    WHERE ${visiblePost} AND (p.created_at > $2 OR hot.likes > 0 OR hot.comments > 0)
+    ORDER BY hot.likes + hot.comments DESC, p.created_at DESC, p.id DESC LIMIT $3`, [viewer, since, limit]);
   return rows;
 }
