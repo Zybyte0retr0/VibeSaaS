@@ -1,7 +1,8 @@
 // V3 describes a single verified model on one local instance. Never load modules from the wire.
 const methods = new Map([
   ['detect', 'detect'], ['models.list', 'models'], ['auth.status', 'authStatus'],
-  ['chat.text', 'start'], ['cancel', 'cancel'], ['limit.read', 'readLimit'], ['approval.relay', 'start']
+  ['chat.text', 'start'], ['cancel', 'cancel'], ['limit.read', 'readLimit'], ['approval.relay', 'start'],
+  ['session.resume', 'start'], ['cancel.confirm', 'stop']
 ]);
 
 export function ollamaGateway(adapter) {

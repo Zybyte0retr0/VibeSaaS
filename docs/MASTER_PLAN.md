@@ -176,8 +176,8 @@ Cada linha precisa ser confirmada na documentação oficial da ferramenta antes 
 | Adaptador | Interface oficial a usar | Login | Estado |
 | --- | --- | --- | --- |
 | IA local (Ollama) | API HTTP local do Ollama | Nenhum | Execução de texto pronta. Falta teste com modelo real |
-| Claude Code | Claude Agent SDK ou a CLI `claude` em modo não interativo com saída JSON em streaming | A própria conta do usuário, já logada na CLI | Contrato de eventos experimental. Falta execução |
-| Codex | Codex App Server (JSON-RPC por stdio) | A própria conta do usuário, já logada na CLI | Inicialização validada. Falta execução e aprovações |
+| Claude Code | Claude Agent SDK ou a CLI `claude` em modo não interativo com saída JSON em streaming | A própria conta do usuário, já logada na CLI | Texto, pasta e aprovações feitos em código. `session.resume` (`--resume`) e `cancel.confirm` (SIGINT) feitos em código, aguardando teste real |
+| Codex | Codex App Server (JSON-RPC por stdio) | A própria conta do usuário, já logada na CLI | Texto, pasta e aprovações feitos em código. `session.resume` (`thread/resume`) e `cancel.confirm` (`turn/interrupt`) feitos em código, aguardando teste real |
 | Cursor | CLI de agente do Cursor, se a documentação oficial permitir uso não interativo | Conta do usuário | A verificar |
 | Vercel v0 | API oficial do v0, com a chave do próprio usuário guardada no cofre do sistema | Chave do usuário | A verificar, inclusive custo |
 | Outras (Gemini CLI, Aider, Copilot CLI e similares) | A mesma regra: só interface oficial | Conta do usuário | Fila para depois do 1.0 |
@@ -196,6 +196,8 @@ Fluxo de uma tarefa mandada do celular:
 Projetos: a IA só trabalha em pastas que o dono autorizou **no desktop** (Parte de autorização de projetos do protocolo). O celular escolhe entre essas pastas e não digita caminho.
 
 **Feito em código, aguardando teste real (migração 1017).** Pastas autorizadas no desktop (só id e rótulo vão ao servidor), seleção de pasta no desktop e no celular, aprovação remota de leitura e edição pela `approval.relay` (decisão única, presa à tentativa) e revogação da pasta que encerra as tentativas. Só vale para versões listadas em `TALKBYTE_VERIFIED_RELAYS` e o gateway só entra em modo pasta na partida. Falta confirmar com Claude Code e Codex reais.
+
+**Feito em código, aguardando teste real (sem migração).** `session.resume` e `cancel.confirm` para Claude Code e Codex. O servidor só aceita as duas para versões em `TALKBYTE_VERIFIED_NATIVE`; o id nativo fica só no computador do dono (`native-sessions.json`, 0600). A parada confirmada gera o estado "A ferramenta confirmou que parou." (`provider_confirmed`); sem prova da ferramenta, a tela continua dizendo "sem confirmação". Falta confirmar com as ferramentas reais.
 
 ### 3.4 Segurança do controle remoto
 

@@ -4,7 +4,7 @@ import { mkdir } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { openDatabase } from './database.ts';
 import { createTalkByteServer } from './server.ts';
-import { parseVerifiedRelays } from './verified-relays.ts';
+import { parseVerifiedNative, parseVerifiedRelays } from './verified-relays.ts';
 
 export function desktopData(root: string) {
   if (!isAbsolute(root)) throw new Error('Pasta de dados do usuário indisponível.');
@@ -16,10 +16,11 @@ export function desktopData(root: string) {
 export async function startDesktop(root: string) {
   const path = desktopData(root);
   const relays = parseVerifiedRelays(process.env.TALKBYTE_VERIFIED_RELAYS);
+  const native = parseVerifiedNative(process.env.TALKBYTE_VERIFIED_NATIVE);
   await mkdir(path, { recursive: true, mode: 0o700 });
   const db = await openDatabase(path);
   const key = randomBytes(32).toString('hex');
-  const server = createTalkByteServer(db, undefined, key, relays);
+  const server = createTalkByteServer(db, undefined, key, relays, undefined, undefined, undefined, native);
   let closing: Promise<void> | undefined;
   function close() {
     return closing ??= (async () => {

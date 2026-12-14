@@ -2,20 +2,23 @@ import { ensureAgentChat } from './agent-chats.ts';
 import { lockSession, denyConflict } from './access-lock.ts';
 import type { Database, Queryable } from './database.ts';
 
-export async function announce(db: Database, device: string, fields: URLSearchParams, verifiedRelays:ReadonlySet<string>=new Set()) {
+export async function announce(db: Database, device: string, fields: URLSearchParams, verifiedRelays:ReadonlySet<string>=new Set(), verifiedNative:ReadonlySet<string>=new Set()) {
   const get = (name: string) => fields.get(name) ?? '';
   const adapter = get('adapter');
-  const capabilities = get('capabilities').split(',');
+  const requested = get('capabilities').split(',');
   const model = get('model');
   const label = get('instance');
   const auth = get('auth');
+  // Unverified optional capabilities are dropped, never fatal: plain text mode must keep working.
+  const key = adapter + '@' + get('version');
+  const capabilities = requested.filter(c => c === 'approval.relay' ? verifiedRelays.has(key) :
+    c === 'session.resume' || c === 'cancel.confirm' ? adapter !== 'ollama' && verifiedNative.has(key) : true);
   if (get('contractVersion') !== '3' || !['ollama','claude-code','codex'].includes(adapter) ||
       !/^[\w.-]{1,40}$/.test(label) || !/^[\w.+-]{1,40}$/.test(get('version')) ||
       !/^[\w][\w./:-]{0,99}$/.test(model) || model.toLowerCase().endsWith('-cloud') ||
-      !['ok','missing','unknown'].includes(auth) || !capabilities.includes('detect') ||
-      new Set(capabilities).size !== capabilities.length ||
-      capabilities.some(c => !['detect','auth.status','chat.text','cancel','models.list','approval.relay','limit.read'].includes(c)) ||
-      (capabilities.includes('approval.relay') && !verifiedRelays.has(adapter+'@'+get('version'))) ||
+      !['ok','missing','unknown'].includes(auth) || !requested.includes('detect') ||
+      new Set(requested).size !== requested.length ||
+      requested.some(c => !['detect','auth.status','chat.text','cancel','models.list','approval.relay','limit.read','session.resume','cancel.confirm'].includes(c)) ||
       (adapter === 'ollama' ? !capabilities.includes('models.list') || auth !== 'unknown' :
         capabilities.includes('chat.text') && (!capabilities.includes('auth.status') || auth !== 'ok'))) return;
   return db.transaction(async tx => {

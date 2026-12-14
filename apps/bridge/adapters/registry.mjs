@@ -18,7 +18,7 @@ export function createRegistry(entries = [{ id: 'ollama', create: createOllamaAd
     async gateway(id, model, options = {}) {
       const factory = providers.get(id);
       if (!factory) throw new Error("Provedor não registrado.");
-      const adapter = id === "ollama" ? ollamaGateway(factory()) : factory(undefined, { folders: options.folders === true });
+      const adapter = id === "ollama" ? ollamaGateway(factory()) : factory(undefined, { folders: options.folders === true, native: options.native === true });
       const announcement = await describe(adapter, id, model);
       return { announcement, execution: announcement.capabilities.includes("chat.text") ? adapter : undefined,
         async reportLimit(request, connection) {

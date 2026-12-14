@@ -3,6 +3,7 @@ import { executeRemoteAgent } from './adapters/remote-agent.mjs';
 import { createOllamaAdapter } from './adapters/ollama.mjs';
 import { createLocalAgentSession } from './adapters/local-session.mjs';
 import { folderStore } from './folders.mjs';
+import { nativeSessions } from './native-sessions.mjs';
 import { assertUnpaired, bridgeDirectory, readDevice, trustedOrigin, writeDevice } from './private-device.mjs';
 import { stdin, stderr } from 'node:process';
 import { createInterface } from 'node:readline/promises';
@@ -47,6 +48,15 @@ async function folders(action, value) {
     return console.log('Pasta removida.');
   }
   throw new Error('Use folders add CAMINHO, folders list ou folders remove ID.');
+}
+
+// Native session ids (Claude Code, Codex) live only in this computer's private directory.
+async function sessions(action, value) {
+  if (action === 'forget-all' && !value) {
+    await nativeSessions().forgetAll();
+    return console.log('Sessões nativas esquecidas neste computador.');
+  }
+  throw new Error('Use sessions forget-all.');
 }
 
 async function reviewStatus() {
@@ -186,7 +196,7 @@ async function remoteAgent(model, provider) {
   // Folder mode (and its approval relay) is declared only for Claude Code and Codex with a folder at start.
   const useFolders = provider === 'claude-code' || provider === 'codex' ? (await store.list()).length > 0 : false;
   const registry = createRegistry();
-  const connection = provider ? await registry.gateway(provider, model, { folders: useFolders }) : await registry.connect('ollama', model);
+  const connection = provider ? await registry.gateway(provider, model, { folders: useFolders, native: provider === 'claude-code' || provider === 'codex' }) : await registry.connect('ollama', model);
   const adapter = connection.execution;
   if (!adapter && !provider) throw new Error('Execução não autorizada.');
   const { origin, token } = await readDevice();
@@ -233,7 +243,7 @@ async function remoteAgent(model, provider) {
         request: (path, data) => {
           if (failed) throw new Error('Conexão interrompida.');
           return submit(path, data);
-        }, adapter, model, connection: instance, folders: useFolders ? store : undefined,
+        }, adapter, model, connection: instance, folders: useFolders ? store : undefined, sessions: provider ? nativeSessions() : undefined,
         approve: async job => {
           const remaining = job.expiresAt - Date.now();
           if (remaining <= 0) return false;
@@ -269,6 +279,7 @@ try {
   const [, , command, origin, name] = process.argv;
   if (command === 'pair') await pair(origin, name);
   else if (command === 'folders') await folders(origin, name);
+  else if (command === 'sessions') await sessions(origin, name);
   else if (command === 'connect') await connect(origin === '--once');
   else if (command === 'review-link') await reviewLink();
   else if (command === 'review-status') await reviewStatus();
@@ -279,7 +290,7 @@ try {
     await remoteAgent(name, origin).catch(() => { throw new Error('Gateway indisponível. Confira login local, versão e pareamento.'); });
   }
   else if (command === 'agent-remote') await remoteAgent(origin);
-  else throw new Error('Use pair, connect, review-status, review-session, agent-detect, agent-local, agent-remote ou folders.');
+  else throw new Error('Use pair, connect, review-status, review-session, agent-detect, agent-local, agent-remote, folders ou sessions.');
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;

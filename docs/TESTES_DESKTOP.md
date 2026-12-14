@@ -40,3 +40,14 @@ Com Claude Code ou Codex logado no computador do dono. Use uma pasta de teste va
 5. Aprove ou recuse o cartão no celular. Confira que o arquivo só nasce se aprovado, só dentro da pasta, e que a segunda decisão do mesmo pedido é recusada.
 6. Peça outra edição e revogue a pasta em Integrações durante a execução. A tentativa deve terminar como revogada e o cartão sumir.
 7. Registre só o resultado sanitizado e a versão: formato do pedido de permissão (Claude), `accept`/`decline` e `changes[].path` (Codex).
+
+## Retomar conversa e parada confirmada (teste real)
+
+Com Claude Code ou Codex logado. Use um chat novo e frases fictícias.
+
+1. Descubra a versão (`claude --version` ou `codex --version`) e inicie o servidor com `TALKBYTE_VERIFIED_NATIVE=claude-code@VERSÃO` ou `codex@VERSÃO`. Reinicie o gateway (`gateway claude-code MODELO` ou `gateway codex MODELO`).
+2. Em Integrações, a conexão deve listar "Retomar conversa" e "Parada confirmada", e a conversa mostra o mesmo aviso. Sem a variável, nenhum dos dois aparece e o texto continua funcionando.
+3. Em `/agent`, peça "memorize a palavra AZUL". Em nova mensagem do mesmo chat, pergunte qual palavra. A ferramenta deve lembrar. Em outro chat, não deve. Confira que `~/.talkbyte-bridge/native-sessions.json` existe com modo 0600 e que o id não aparece em nada do servidor.
+4. Peça um texto longo e use Parar. Esperado: "A ferramenta confirmou que parou." e o processo da ferramenta encerrado (`ps`). Se a ferramenta não confirmar, o texto antigo ("sem confirmação") deve aparecer.
+5. Rode `talkbyte-bridge sessions forget-all` e repita a pergunta da etapa 3: a ferramenta não deve lembrar.
+6. Registre só o resultado sanitizado e a versão: nomes e formato de `thread/resume` e `turn/interrupt` (Codex), `--resume` e SIGINT (Claude).

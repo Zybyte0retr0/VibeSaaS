@@ -25,6 +25,8 @@ const transitions = {
   cancelled_before_dispatch: ['cancelling', 'cancelled', 'bridge_reported_not_started'],
   cancelled_before_provider: ['cancelling', 'cancelled', 'bridge_stopped_before_provider'],
   cancelled_unconfirmed: ['cancelling', 'cancelled', 'transport_abort_unconfirmed'],
+  // Only for connections that announced (verified) cancel.confirm. Checked in the UPDATE below.
+  cancelled_confirmed: ['cancelling', 'cancelled', 'provider_confirmed'],
   failed: ['running', 'failed', 'bridge_reported_failure'],
   completed: ['running', 'completed', 'provider_response_completed'],
   text: ['running', 'running', null]
@@ -149,8 +151,11 @@ export class AgentSessions {
   }
 
   async next(device: string, model: string, connection: string | null = null) {
-    const { rows: [job] } = await this.db.query<{ id: string; adapter: string; expires_at: Date; folder_id: string | null }>(`
-      SELECT j.id, j.adapter, j.expires_at, j.folder_id FROM agent_job j JOIN device d ON d.id = j.device_id
+    const { rows: [job] } = await this.db.query<{ id: string; adapter: string; expires_at: Date; folder_id: string | null;
+      chat_id: string | null; resumable: boolean }>(`
+      SELECT j.id, j.adapter, j.expires_at, j.folder_id, j.chat_id,
+        (j.chat_id IS NOT NULL AND EXISTS (SELECT 1 FROM agent_connection rc WHERE rc.id=j.connection_id
+          AND rc.capabilities ? 'session.resume')) AS resumable FROM agent_job j JOIN device d ON d.id = j.device_id
       WHERE j.device_id = $1 AND j.connection_id IS NOT DISTINCT FROM $3::uuid
         AND ($3 IS NULL OR EXISTS (SELECT 1 FROM agent_connection c JOIN workspace w ON w.id=d.workspace_id
           WHERE c.id=$3 AND w.owner_id=c.owner_id AND c.enabled AND c.revoked_at IS NULL
@@ -164,7 +169,8 @@ export class AgentSessions {
     const prompt = job && this.payloads.get(job.id)?.prompt;
     if (job && prompt) return {
       id: job.id, device, model, prompt, expiresAt: job.expires_at.getTime(),
-      operation: 'agent.text.generate', folder: job.folder_id ?? '', ...(connection ? {version:3, connection, adapter:job.adapter} : {version:2})
+      operation: 'agent.text.generate', folder: job.folder_id ?? '',
+      ...(connection ? {version:3, connection, adapter:job.adapter, ...(job.resumable ? {resume:'1', chat:job.chat_id} : {})} : {version:2})
     };
   }
 
@@ -197,8 +203,8 @@ export class AgentSessions {
   }
 
   async history(owner: string, workspace: string) {
-    const { rows } = await this.db.query<{ id: string; device_id: string; connection_id: string | null; adapter:string; model: string; state: State; created_at: Date }>(`
-      SELECT id, device_id, connection_id, adapter, model, state, created_at FROM agent_job
+    const { rows } = await this.db.query<{ id: string; device_id: string; connection_id: string | null; adapter:string; model: string; state: State; created_at: Date; end_reason: string | null }>(`
+      SELECT id, device_id, connection_id, adapter, model, state, created_at, end_reason FROM agent_job
       WHERE owner_id = $1 AND workspace_id = $2
       ORDER BY created_at DESC, id DESC LIMIT 20
     `, [owner, workspace]);
@@ -293,6 +299,8 @@ export class AgentSessions {
               AND ($8::text IS DISTINCT FROM 'bridge_reported_not_started' OR j.dispatched_at IS NULL)
               AND ($8::text IS DISTINCT FROM 'bridge_stopped_before_provider' OR j.output_bytes = 0)
               AND ($9::boolean = false OR j.dispatched_at IS NOT NULL)
+              AND ($8::text IS DISTINCT FROM 'provider_confirmed' OR EXISTS (
+                SELECT FROM agent_connection c WHERE c.id=j.connection_id AND c.capabilities ? 'cancel.confirm'))
               AND (NOT $6::boolean OR (($10 IS NOT NULL OR j.sequence + 1 = $7) AND j.sequence < 512 AND j.output_bytes + $5 <= 65536))
             RETURNING j.id, j.sequence, j.state
           )
