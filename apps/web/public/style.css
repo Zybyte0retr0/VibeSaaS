@@ -563,3 +563,32 @@ body:has(.community-space) { height: 100dvh; display: flex; flex-direction: colu
   .community-history { padding: .5rem; }
   .community-history article { gap: .5rem; }
 }
+.posts-page { max-width: 48rem; }
+.posts-page .feed-title nav { display: flex; flex-wrap: wrap; gap: .9rem; }
+.post-tabs, .post-topics { display: flex; flex-wrap: wrap; gap: .5rem; margin: 0 0 1rem; }
+.post-tabs a, .post-topics a { padding: .4rem .8rem; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); text-decoration: none; }
+.post-tabs a[aria-current="page"], .post-topics a[aria-current="page"] { background: var(--raised); color: var(--text); border-color: var(--highlight); }
+.post-compose { display: flex; flex-wrap: wrap; gap: .8rem; margin: 0 0 1.5rem; }
+.post-compose h2, .post-compose .wide { flex-basis: 100%; }
+.post-compose label, .post-compose .field { flex: 1 1 12rem; }
+.post-compose .field label { display: block; }
+.post-compose textarea, .post-compose input, .post-compose select { width: 100%; }
+.post-compose textarea.mono, .post-code code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+.post-list { display: grid; gap: 1rem; }
+.post-card, .post-comments li { border: 1px solid var(--border); border-radius: .6rem; padding: .8rem 1rem; background: var(--panel); min-width: 0; }
+.post-comments, .post-replies { list-style: none; padding: 0; display: grid; gap: .7rem; }
+.post-replies { margin: .7rem 0 0 1rem; }
+.post-head { display: flex; gap: .7rem; align-items: center; }
+.post-head small { display: block; color: var(--muted); }
+.post-body { white-space: pre-wrap; overflow-wrap: anywhere; margin: .6rem 0; }
+.post-code { margin: .6rem 0; }
+.post-code figcaption { color: var(--muted); font-size: .8rem; }
+.post-code pre { margin: .2rem 0 0; padding: .7rem; overflow-x: auto; background: var(--canvas); border: 1px solid var(--border); border-radius: .4rem; max-width: 100%; }
+.post-tools { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.post-tools form { margin: 0; }
+.post-tools a.secondary { display: inline-block; text-decoration: none; }
+.post-tools button[aria-pressed=true] { color: var(--highlight); }
+.post-report { margin-top: .5rem; }
+.posts-page .pager { display: flex; gap: 1rem; margin-top: 1rem; }
+.posts-page .notice { color: var(--highlight); }
+.posts-page blockquote { margin: .3rem 0; padding-left: .7rem; border-left: 2px solid var(--border); white-space: pre-wrap; overflow-wrap: anywhere; }

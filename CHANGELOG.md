@@ -1,5 +1,9 @@
 # Alterações
 
+## Ainda sem versão · Feed próprio
+
+Rede social para devs em `/posts`, separada do leitor RSS (agora "Leitor RSS" no menu): publicações com tópico e bloco de código, abas Seguindo, Tópicos e Recentes com cursor estável, curtir, comentar, salvar, seguir, denunciar, bloqueio, limite por hora e suspensão do Feed, com moderação por contas configuradas. Migração 1018, testes em PGlite, PostgreSQL e Chromium.
+
 ## Ainda sem versão · Comunidades
 
 Catálogo com busca por tema, linguagem e idioma; criação pela tela (por exemplo, **Dev com SI**); entrada pública ou por aprovação; salas (até 20); papéis dono, moderador e membro; denúncias sigilosas com decisão única; silêncio temporário, remoção, expulsão e histórico de moderação; bloqueio pessoal; limite de mensagens por minuto e bloqueio de links na primeira hora da conta. Expulsão e bloqueio encerram o SSE na hora. Migração 1016, testes em PGlite, PostgreSQL e Chromium.

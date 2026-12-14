@@ -52,6 +52,10 @@ const linkPattern = new RegExp(`(?:[a-z][a-z0-9+.-]{1,20}:\\/\\/|www\\s*\\.|\\b[
 export function containsLink(value: string) {
   return linkPattern.test(normalizeText(value));
 }
+// Conta por trecho separado por espaço, com a mesma normalização; um endereço vale um link.
+export function countLinks(value: string) {
+  return normalizeText(value).split(/\s+/).filter(token => token && linkPattern.test(token)).length;
+}
 
 export function slugify(value: string) {
   return value.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()

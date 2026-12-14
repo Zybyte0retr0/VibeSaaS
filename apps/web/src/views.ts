@@ -157,7 +157,8 @@ export function workspacePage(viewer: Viewer, access: Access, channels: Channel[
         ${permits(access.role, 'write') ? `<a data-switch href="/direct?workspace=${access.workspace_id}">${icon('chat')}Mensagens diretas</a>` : ''}
         <a href="/workspaces">${icon('people')}Workspaces</a>
         <a href="/settings">${icon('screen')}Configurações</a>
-        <a href="/feed">${icon('feed')}Feed</a>
+        <a href="/posts">${icon('chat')}Feed</a>
+        <a href="/feed">${icon('feed')}Leitor RSS</a>
         <a href="/communities">${icon('people')}Comunidades</a>
         ${permits(access.role, 'manage') ? `<a href="/devices?workspace=${access.workspace_id}">${icon('screen')}Dispositivos</a>
         <a href="/remote?workspace=${access.workspace_id}">${icon('terminal')}Remote Control</a>` : ''}
