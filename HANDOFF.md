@@ -20,6 +20,7 @@ O TalkByte integra comunicação empresarial, comunidades de devs, Feed privado 
 
 - **Auditoria de segurança da `main` (Etapa 12, parte web)** · [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md). Seis achados corrigidos (nenhum crítico ou alto): slug em formato de UUID sequestrava link de comunidade, limite de pedidos de entrada burlável, workspaces sem teto (20 por conta), orçamento do diff de skills, aviso de skill de terceiros e HSTS com origem https. Testes: `tests/security-audit.test.ts` e `tests/security-audit-postgres.test.ts` (opt-in: `TALKBYTE_TEST_SOCKET` e `TALKBYTE_AUDIT_DB` de um banco descartável). Bridge, pastas e aprovações ficaram para outra auditoria.
 - **Testes da Etapa 12** · `tests/route-matrix.test.ts` (padrão): tabela `ROUTES` classificada, varredura de `server.ts` que falha com rota nova sem classe, matriz de 136 entradas (sem sessão, Origin, método, outra conta, papel; nada 5xx). `tests/permission-writes-postgres.test.ts` (opt-in, `TALKBYTE_TEST_SOCKET`; cria e apaga o banco `perm_*`): 27 escritas, 76 pares escrita × revogação, 30 rodadas cada, pelo pool de produção. Achado 7 (Baixa) corrigido em `posts.ts`: a suspensão do Feed (INSERT) não travava escritas em curso; agora há trava advisory compartilhada na escrita e exclusiva na suspensão. Detalhes em [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md#testes-da-etapa-12).
+- Polimento da interface (branch `claude/ui-polish`): `pattern` válido no modo `v`, navegação nova nas telas centrais de comunidade, lateral de DM e rodapé em uma linha. Veja CHANGELOG.
 
 ## 3. Decisões
 

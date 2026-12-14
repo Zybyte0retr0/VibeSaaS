@@ -11,10 +11,14 @@ const visibilityLabels = { public: 'Pública · entrada direta', approval: 'Com 
 const dateFormatter = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' });
 const e = escapeHtml;
 
-function header(back = '/', current = '/communities') {
-  const link = (href: string, label: string) => `<a href="${href}"${href === current ? ' aria-current="page"' : ''}>${label}</a>`;
-  return `<header class="feed-title">${brand}<nav aria-label="Comunidades">${link('/communities', 'Comunidades')}
-    ${link('/community-blocks', 'Bloqueados')}<a href="${back}">Voltar ao workspace</a></nav></header>`;
+// Telas de coluna central: marca, barra principal (Comunidades marcada) e "Mais ferramentas" sem dados de workspace.
+function header() {
+  return `<header class="feed-title">${brand}${topNav(undefined, 'communities')}</header>
+    ${toolsDetails(`<nav aria-label="Mais ferramentas">
+      <a href="/community-blocks">${icon('close')}Bloqueados</a>
+      <a href="/feed">${icon('rss')}Leitor RSS</a>
+      <a href="/">${icon('chat')}Workspace</a>
+    </nav>`)}`;
 }
 
 function status(text?: string, error = false) {
@@ -51,7 +55,7 @@ export function catalogPage(filter: CatalogFilter, result: { items: (Community &
       <p id="community-help">Exemplo: <strong>Dev com SI</strong>, tema <em>SI e AGI</em>, linguagem <em>geral</em>, idioma <em>português</em>. SI significa superinteligência.</p>
       <form method="post" action="/communities" class="community-create" aria-describedby="community-help">
         <label>Nome<input name="name" required minlength="2" maxlength="60"></label>
-        <label>Endereço (opcional)<input name="slug" maxlength="48" pattern="[a-z0-9-]*" placeholder="dev-com-si"></label>
+        <label>Endereço (opcional)<input name="slug" maxlength="48" pattern="[a-z0-9\\-]*" placeholder="dev-com-si"></label>
         <label>Tema<input name="topic" required maxlength="40" list="topics"></label>
         <label>Linguagem<input name="language" required maxlength="40" list="languages"></label>
         <label>Idioma<input name="locale" required maxlength="40" list="locales"></label>
@@ -168,7 +172,7 @@ export function membersPage(community: Community, members: { account_id: string;
   const base = `/communities/${community.id}`;
   const reasons = Object.entries(reportReasons).map(([value, label]) => `<option value="${value}">${label}</option>`).join('');
   return page(`Membros · ${community.name}`, `<main id="main-content" class="access-panel communities" tabindex="-1">
-    ${header(base)}
+    ${header()}
     <h1>Membros de ${e(community.name)}</h1>
     <p><a href="${base}">Voltar às salas</a></p>
     <ul>${members.map(member => `<li><div>${avatar(member.name)} <strong>${e(member.name)}</strong> <small>${roleLabels[member.role]}</small></div>
@@ -196,7 +200,7 @@ export function moderationPage(community: Community, queue: NonNullable<Awaited<
       <button class="secondary">${label}</button></form>`;
   const minutes = '<label>Minutos<input name="minutes" type="number" min="1" max="10080" value="60" required></label>';
   return page(`Moderação · ${community.name}`, `<main id="main-content" class="access-panel communities moderation" tabindex="-1">
-    ${header(base)}
+    ${header()}
     <h1>Moderação de ${e(community.name)}</h1>
     <p><a href="${base}">Voltar às salas</a></p>
     ${status(message, error)}
@@ -235,7 +239,7 @@ export function moderationPage(community: Community, queue: NonNullable<Awaited<
 
 export function blocksPage(blocks: { account_id: string; name: string }[]) {
   return page('Bloqueados', `<main id="main-content" class="access-panel communities" tabindex="-1">
-    ${header('/', '/community-blocks')}
+    ${header()}
     <h1>Pessoas bloqueadas</h1>
     <p>O bloqueio é pessoal: só você deixa de ver essas pessoas nas comunidades. Ninguém é avisado.</p>
     ${blocks.length ? `<ul>${blocks.map(item => `<li><strong>${e(item.name)}</strong>
