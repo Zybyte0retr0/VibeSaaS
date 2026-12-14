@@ -70,12 +70,20 @@ async function* frames(stdout, limit = 512) {
   if (pending.length) throw new Error('Evento incompleto.');
 }
 
+// SIGKILL is delivered asynchronously: wait (bounded) for the exit so the process is gone before the adapter reports a result or the directory is removed.
+async function settle(exited) {
+  let timer;
+  await Promise.race([exited, new Promise(resolve => { timer = setTimeout(resolve, 2000); })]);
+  clearTimeout(timer);
+}
+
 // With options.cwd (an authorized folder) nothing is created or removed. Without it the process runs in a private empty directory.
 export async function* exchange(id, args, signal, protocol, options = {}) {
   const own = options.cwd === undefined;
   if (!own && (typeof options.cwd !== 'string' || !isAbsolute(options.cwd))) throw new Error('Pasta inválida.');
   const cwd = own ? await mkdtemp(join(tmpdir(),'talkbyte-text-')) : options.cwd;
   let child;
+  let exited;
   let group = false;
   const alive = () => child.exitCode === null && child.signalCode === null;
   const signalChild = name => {
@@ -92,7 +100,7 @@ export async function* exchange(id, args, signal, protocol, options = {}) {
     group = options.group === true && process.platform !== 'win32';
     child = spawn(executables.get(id), args, { cwd, env: environment(options.env), windowsHide:true,
       signal, killSignal:'SIGKILL', stdio:['pipe','pipe','ignore'], detached: group });
-    const exited = new Promise(resolve => { child.once('exit', resolve); child.once('error', resolve); });
+    exited = new Promise(resolve => { child.once('exit', resolve); child.once('error', resolve); });
     if (group) {
       signal.addEventListener('abort', () => signalChild('SIGKILL'), { once: true });
       process.once('exit', onExit);
@@ -111,7 +119,7 @@ export async function* exchange(id, args, signal, protocol, options = {}) {
     throw new Error('Falha no protocolo local.');
   } finally {
     if (group) process.removeListener('exit', onExit);
-    if (child) signalChild('SIGKILL');
+    if (child) { signalChild('SIGKILL'); await settle(exited); }
     if (own) await rmdir(cwd).catch(() => {});
   }
 }
