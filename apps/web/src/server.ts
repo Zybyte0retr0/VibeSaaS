@@ -388,7 +388,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       }
       if (method==='GET' && (path==='/notices' || path==='/api/limit-notices')) {
         const inbox=await notices.page(viewer.id,url.searchParams.get('before'));
-        if (path==='/notices') return html(res,noticesPage(inbox));
+        if (path==='/notices') return html(res,noticesPage(inbox,noticeScope));
         res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(inbox));
         return;
       }
@@ -690,7 +690,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           });
           const job = await readJob(url.searchParams.get('session') ?? '');
           const selected = job ? job.device + '|' + job.model + (job.connection ? '|' + job.connection : '') : url.searchParams.get('room');
-          return html(res, agentPage(location, devices, await agents.history(accountId, workspaceId), alerts, selected, job));
+          return html(res, agentPage(location, devices, await agents.history(accountId, workspaceId), alerts, noticeScope, selected, job));
         }
         if (method === 'POST' && path === '/agent/start') {
           const fields = await form(req);

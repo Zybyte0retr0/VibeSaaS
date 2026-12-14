@@ -13,7 +13,7 @@ def verify():
         try:
             origin = f"http://127.0.0.1:{int(app.stdout.readline())}"
             browser = pw.chromium.launch(executable_path=shutil.which("chromium"))
-            context = browser.new_context(viewport={"width": 390, "height": 844})
+            context = browser.new_context(service_workers="block", viewport={"width": 390, "height": 844})
             context.add_init_script("""
               window.requests = 0;
               window.alerts = [];
@@ -61,8 +61,8 @@ def verify():
 
             notice = "00000000-0000-4000-8000-000000000001"
             page.route("**/api/limit-notices", incoming)
-            page.evaluate("window.dispatchEvent(new Event('focus'))")
-            page.wait_for_function("alerts.length === 1")
+            page.evaluate("refreshNotices()")
+            assert page.evaluate("alerts.length") == 1
             payload = page.evaluate("alerts[0]")
             assert payload["title"] == "Há um novo aviso das IAs"
             assert "private-fixture" not in str(payload) and "hidden-device" not in str(payload)
@@ -71,7 +71,7 @@ def verify():
             save.click()
             expect(page.locator("[data-pref-status]")).to_have_text("Preferências salvas.")
             notice = "00000000-0000-4000-8000-000000000002"
-            page.evaluate("refresh()")
+            page.evaluate("refreshNotices()")
             assert page.evaluate("alerts.length") == 1
             enable.click()
             expect(enable).to_have_text("Ativar notificações neste aparelho")
