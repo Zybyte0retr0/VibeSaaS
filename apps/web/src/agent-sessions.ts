@@ -26,24 +26,50 @@ const transitions = {
   text: ['running', 'running', null]
 } as const;
 
-export async function interruptAgentJobs(db: Database) {
+export const leaseMs = 30_000;
+export const renewMs = 10_000;
+export const newInstance = () => randomBytes(12).toString('base64url');
+
+// Ao abrir. PGlite é de processo único: tudo que ficou ativo é de uma execução anterior e é interrompido.
+// PostgreSQL compartilhado: só jobs sem dono, com lease vencido ou desta mesma instância; o lease válido de outra instância é preservado.
+export async function interruptAgentJobs(db: Database, instance: string | undefined) {
   await db.query(`
     WITH changed AS (
-      UPDATE agent_job SET state = 'interrupted', sequence = sequence + 1,
+      UPDATE agent_job SET state = 'interrupted', sequence = sequence + 1, epoch = epoch + 1,
         end_reason = 'backend_restarted', finished_at = now()
       WHERE state IN ('pending', 'running', 'cancelling')
+        AND ($1::text IS NULL OR owner_instance IS NULL OR owner_instance = $1 OR lease_until IS NULL OR lease_until <= clock_timestamp())
       RETURNING id, sequence, state, end_reason
     )
     INSERT INTO agent_job_event (session_id, sequence, state, kind, reason)
     SELECT id, sequence, state, 'state', end_reason FROM changed
-  `);
+  `, [instance ?? null]);
 }
 
 export class AgentSessions {
   private payloads = new Map<string, Payload>();
   private workers = new Map<string, { model: string; until: number }>();
 
+  private lastRenew = Date.now();
+
   constructor(private db: Database) {}
+
+  // Instância só existe em PostgreSQL compartilhado; sem ela (PGlite) não há lease nem fencing.
+  private get instance() { return this.db.instance ?? null; }
+
+  // Renova o lease dos jobs desta instância. Não ressuscita lease já perdido. Sob pressão do pool pula,
+  // desde que ainda sobre mais da metade do lease. Falha de renovação nunca repete escrita de resultado.
+  async renewLeases() {
+    if (!this.db.instance) return;
+    const pressure = this.db.pressure?.();
+    const busy = pressure && (pressure.waiting > 0 || pressure.busy >= pressure.capacity - 1);
+    if (busy && Date.now() - this.lastRenew < leaseMs / 2) return;
+    await this.db.query(`
+      UPDATE agent_job SET lease_until = clock_timestamp() + make_interval(secs => $2::int)
+      WHERE owner_instance = $1 AND state IN ('pending', 'running', 'cancelling') AND lease_until > clock_timestamp()
+    `, [this.db.instance, leaseMs / 1000]);
+    this.lastRenew = Date.now();
+  }
 
   private pruneMemory() {
     const now = Date.now();
@@ -66,6 +92,20 @@ export class AgentSessions {
       SELECT id, sequence, state, 'state', end_reason FROM changed RETURNING session_id
     `);
     for (const row of rows) this.clearPrompt(row.session_id);
+    if (this.db.instance) {
+      // Dono morto: lease vencido (ou job sem dono). Qualquer instância recupera.
+      const { rows: lost } = await this.db.query<{ session_id: string }>(`
+        WITH changed AS (
+          UPDATE agent_job SET state = 'interrupted', sequence = sequence + 1, epoch = epoch + 1,
+            end_reason = 'lease_expired', finished_at = now()
+          WHERE state IN ('pending', 'running', 'cancelling') AND (lease_until IS NULL OR lease_until <= clock_timestamp())
+          RETURNING id, sequence, state, end_reason
+        )
+        INSERT INTO agent_job_event (session_id, sequence, state, kind, reason)
+        SELECT id, sequence, state, 'state', end_reason FROM changed RETURNING session_id
+      `);
+      for (const row of lost) this.clearPrompt(row.session_id);
+    }
     await this.db.query("DELETE FROM agent_job WHERE finished_at < now() - interval '7 days'");
   }
 
@@ -98,13 +138,13 @@ export class AgentSessions {
             WHERE device.id = $3 AND workspace.id = $2 AND workspace.owner_id = $1 AND device.revoked_at IS NULL
             FOR UPDATE OF device
           ), new_job AS (
-            INSERT INTO agent_job (owner_id, workspace_id, device_id, model)
-            SELECT $1, $2, id, $4 FROM permitted ON CONFLICT DO NOTHING
+            INSERT INTO agent_job (owner_id, workspace_id, device_id, model, owner_instance, lease_until)
+            SELECT $1, $2, id, $4, $5::text, CASE WHEN $5::text IS NULL THEN NULL ELSE clock_timestamp() + make_interval(secs => $6::int) END FROM permitted ON CONFLICT DO NOTHING
             RETURNING id, sequence, state
           )
           INSERT INTO agent_job_event (session_id, sequence, state, kind)
           SELECT id, sequence, state, 'state' FROM new_job RETURNING session_id
-        `, [owner, workspace, device, model]);
+        `, [owner, workspace, device, model, this.instance, leaseMs / 1000]);
         if (!job) return;
         reserved = job.session_id;
         this.payloads.set(reserved, { prompt, until: Date.now() + 390_000, text: new Map() });
@@ -175,13 +215,14 @@ export class AgentSessions {
           dispatch_hash = $5, dispatch_expires_at = LEAST(expires_at, clock_timestamp() + interval '5 seconds')
         FROM permitted d WHERE j.id = $1 AND j.device_id = d.id AND j.operation = $3 AND j.model = $4
           AND j.state = 'pending' AND j.expires_at > clock_timestamp()
+          AND ($6::text IS NULL OR (j.owner_instance = $6 AND j.lease_until > clock_timestamp()))
         RETURNING j.id, j.sequence, j.dispatch_expires_at
       ), audit AS (
         INSERT INTO agent_job_event(session_id, sequence, state, kind)
         SELECT id, sequence, 'running', 'state' FROM issued RETURNING session_id
       )
       SELECT dispatch_expires_at FROM issued JOIN audit ON issued.id = audit.session_id
-    `, [id, device, operation, model, hashToken(token)]);
+    `, [id, device, operation, model, hashToken(token), this.instance]);
     if (!grant) return;
     this.clearPrompt(id);
     return { token, expiresAt: grant.dispatch_expires_at.getTime() };
@@ -196,7 +237,8 @@ export class AgentSessions {
       FROM permitted d WHERE j.id = $1 AND j.device_id = d.id AND j.operation = $3 AND j.model = $4
         AND j.state = 'running' AND j.dispatch_hash = $5 AND j.dispatched_at IS NULL
         AND j.dispatch_expires_at > clock_timestamp() AND j.expires_at > clock_timestamp()
-    `, [id, device, operation, model, hashToken(token)]);
+        AND ($6::text IS NULL OR (j.owner_instance = $6 AND j.lease_until > clock_timestamp()))
+    `, [id, device, operation, model, hashToken(token), this.instance]);
     return result.affectedRows === 1;
   }
 
@@ -218,6 +260,7 @@ export class AgentSessions {
             UPDATE agent_job j SET state = $4, sequence = j.sequence + 1, output_bytes = j.output_bytes + $5,
               end_reason = $8, finished_at = CASE WHEN $8::text IS NULL THEN NULL ELSE now() END
             FROM permitted d WHERE j.id = $1 AND j.device_id = d.id AND j.state = $3 AND j.expires_at > now()
+              AND ($10::text IS NULL OR (j.owner_instance = $10 AND j.lease_until > clock_timestamp()))
               AND ($8::text IS DISTINCT FROM 'bridge_reported_not_started' OR j.dispatched_at IS NULL)
               AND ($8::text IS DISTINCT FROM 'bridge_stopped_before_provider' OR j.output_bytes = 0)
               AND ($9::boolean = false OR j.dispatched_at IS NOT NULL)
@@ -227,7 +270,7 @@ export class AgentSessions {
           INSERT INTO agent_job_event (session_id, sequence, state, kind, reason)
           SELECT id, sequence, state, CASE WHEN $6 THEN 'text' ELSE 'state' END, $8 FROM changed
           RETURNING sequence
-        `, [id, device, from, to, bytes, isText, isText ? sequence : 0, reason, requiresDispatch]);
+        `, [id, device, from, to, bytes, isText, isText ? sequence : 0, reason, requiresDispatch, this.instance]);
         if (!job) return false;
         if (isText) {
           cachedSequence = job.sequence;

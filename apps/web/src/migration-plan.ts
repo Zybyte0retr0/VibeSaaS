@@ -1,7 +1,7 @@
 import { workspaceMigration } from './workspace-migration.ts';
 import { identityGuardMigration, identityMigration } from './identity-migration.ts';
 import { migrations } from './migrations.ts';
-import { agentAuditMigration, dispatchGrantMigration } from './agent-migration.ts';
+import { agentAuditMigration, agentLeaseMigration, dispatchGrantMigration } from './agent-migration.ts';
 import { dmMigration } from './dm-migration.ts';
 import { threadMigration } from './thread-migration.ts';
 import { projectMigration } from './project-migration.ts';
@@ -50,7 +50,8 @@ export const orderedMigrations = [
   dashboardMigration,
   sessionExpiryMigration,
   searchIndexMigration,
-  devProfileMigration
+  devProfileMigration,
+  agentLeaseMigration
 ];
 if (new Set(orderedMigrations.map(item => item.version)).size !== orderedMigrations.length) {
   throw new Error('Identificadores de migração duplicados.');
