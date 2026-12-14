@@ -1,0 +1,127 @@
+name: TalkByte desktop preview
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/desktop.yml'
+      - 'scripts/desktop/**'
+permissions:
+  contents: read
+jobs:
+  installers:
+    if: github.head_ref == 'desktop/preview-6' && github.event.pull_request.head.repo.full_name == github.repository
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: win32
+            sha: 911cf1d9f6f0af55971f53a3e316b5c22706eaba6c54095f976446932c3cfd82
+          - os: ubuntu-latest
+            platform: linux
+            sha: 12d485d751fd7b301898d7186704f8826e639d9d246be12edc7f3bb0090e768d
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - name: Download and verify Electron
+        shell: bash
+        run: |
+          curl -fsSL --retry 2 https://github.com/electron/electron/releases/download/v45.7.0/electron-v45.7.0-${{ matrix.platform }}-x64.zip -o runtime.zip
+          echo '${{ matrix.sha }}  runtime.zip' | sha256sum -c -
+      - name: Extract Windows runtime
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Expand-Archive -LiteralPath runtime.zip -DestinationPath bundle
+      - name: Extract Linux runtime
+        if: runner.os == 'Linux'
+        run: unzip -q runtime.zip -d bundle
+      - run: node scripts/desktop/stage.mjs
+      - name: NSIS per user
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Rename-Item bundle/electron.exe TalkByte.exe
+          node scripts/desktop/uninstall-list.mjs
+          if ($LASTEXITCODE -ne 0) { throw "Invalid package inventory" }
+          $nsis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          if (!(Test-Path $nsis)) { choco install nsis -y --no-progress }
+          & $nsis scripts/desktop/windows.nsi
+          if ($LASTEXITCODE -ne 0) { throw 'NSIS failed' }
+          Get-FileHash packages/*.exe -Algorithm SHA256
+      - name: Debian and AppImage
+        if: runner.os == 'Linux'
+        run: mv bundle/electron bundle/talkbyte && bash scripts/desktop/linux.sh
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: runner.os == 'Windows'
+        with:
+          name: TalkByte-Windows-x64
+          path: packages/*.exe
+          if-no-files-found: error
+          compression-level: 0
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: runner.os == 'Linux'
+        with:
+          name: TalkByte-Debian-amd64
+          path: packages/*.deb
+          if-no-files-found: error
+          compression-level: 0
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: runner.os == 'Linux'
+        with:
+          name: TalkByte-AppImage-x86_64
+          path: packages/*.AppImage
+          if-no-files-found: error
+          compression-level: 0
+  preview-draft:
+    needs: installers
+    if: github.base_ref == 'desktop/preview-5-scroll' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'desktop/preview-6'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          path: packages
+          merge-multiple: true
+          pattern: TalkByte-*
+      - name: Check packages and compute SHA-256
+        working-directory: packages
+        run: |
+          set -euo pipefail
+          files=(TalkByte-0.1.0-preview.7-{win-x64.exe,linux-amd64.deb,linux-x86_64.AppImage})
+          for f in "${files[@]}"; do test -s "$f" && test ! -L "$f" || exit 1; done
+          file "${files[0]}" | grep -q 'PE32'
+          dpkg-deb -f "${files[1]}" Package | grep -x talkbyte-preview
+          file "${files[2]}" | grep -q 'ELF 64-bit'
+          sha256sum "${files[@]}" > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+      - name: Stage private draft only
+        working-directory: packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TARGET: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          gh release create v0.1.0-preview.7 --target "$TARGET" --draft --prerelease --latest=false \
+            --title 'TalkByte 0.1.0 Preview 7 (inicialização e cadastro)' --notes 'Aguardando verificação. Não publicar automaticamente.' \
+            TalkByte-0.1.0-preview.7-{win-x64.exe,linux-amd64.deb,linux-x86_64.AppImage} SHA256SUMS.txt
+          mkdir verified
+          for f in TalkByte-0.1.0-preview.7-{win-x64.exe,linux-amd64.deb,linux-x86_64.AppImage} SHA256SUMS.txt; do
+            id=$(gh api "repos/$GH_REPO/releases" | jq -er --arg f "$f" --arg sha "$TARGET" '
+              .[] | select(.draft and .prerelease and .tag_name == "v0.1.0-preview.7" and .target_commitish == $sha)
+              | .assets[] | select(.name == $f) | .id')
+            gh api "repos/$GH_REPO/releases/assets/$id" -H 'Accept: application/octet-stream' > "verified/$f"
+          done
+          cmp SHA256SUMS.txt verified/SHA256SUMS.txt
+          (cd verified && sha256sum --check SHA256SUMS.txt)

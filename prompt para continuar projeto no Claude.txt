@@ -1,0 +1,112 @@
+>_TalkByte — Continuidade no Claude Code Desktop
+
+1. Preparar a cópia local no Windows
+
+No PowerShell nativo, use Git autenticado para o repositório privado.
+O destino é %USERPROFILE%\Projetos\TalkByte. O bloco abaixo clona se a
+pasta não existir. Para atualizar, exige a raiz correta, a origem HTTPS
+esperada, a mesma branch e uma árvore limpa. Se parar, preserve a cópia
+existente e examine a divergência antes de continuar.
+
+$repo = 'https://github.com/Zybyte0retr0/VibeSaaS.git'
+$branch = 'docs/preview-2-7'
+$dir = Join-Path $HOME 'Projetos\TalkByte'
+if (!(Test-Path -LiteralPath $dir)) {
+    New-Item -ItemType Directory -Force -Path (Split-Path $dir) -ErrorAction Stop | Out-Null
+    git clone --branch $branch $repo $dir
+    if ($LASTEXITCODE) { throw 'Falha no clone' }
+}
+Set-Location -LiteralPath $dir -ErrorAction Stop
+$root = git rev-parse --show-toplevel
+if ($LASTEXITCODE -or ($root -replace '/', '\') -ne $dir) { throw 'Confira a raiz' }
+if ((git remote get-url origin) -ne $repo) { throw 'Confira a origem' }
+if ((git branch --show-current) -ne $branch) { throw 'Preserve a branch atual' }
+$changes = git status --porcelain
+if ($LASTEXITCODE -or $changes) { throw 'Revise o estado local' }
+git fetch origin
+if ($LASTEXITCODE) { throw 'Falha ao atualizar referências' }
+git merge-base --is-ancestor HEAD "origin/$branch"
+if ($LASTEXITCODE) { throw 'Há commits locais ou divergência' }
+git pull --ff-only origin $branch
+if ($LASTEXITCODE) { throw 'Falha na atualização' }
+git status -sb
+git log -1 --oneline
+if ((git rev-parse HEAD) -ne (git rev-parse "origin/$branch")) { throw 'Confira o commit' }
+
+Confirme a branch e o commit exibidos antes de abrir a pasta no Claude Code
+Desktop. A base do PR #25 era 9402b25. Este roteiro está em uma branch de
+documentação separada. Copie o prompt abaixo antes de trocar de branch.
+
+2. Prompt para colar no Claude Code Desktop
+
+Continue o TalkByte na pasta aberta. Leia CLAUDE.md, HANDOFF.md,
+docs/PROJECT_STATE.md e docs/CLAUDE_ROADMAP.md. Confira git status -sb,
+git branch --show-current e git rev-parse HEAD. Compare o estado real com
+o roteiro e os PRs antes de seguir indicações antigas do HANDOFF.
+
+Mapa em 12/12/2026 — todos abertos em rascunho. Cada PR tem como base
+a branch da linha anterior. O #19 parte de release-platforms-v66.
+
+#19  v70-core                           CRITICAL-09 e CRITICAL-13, Bridge e Ollama
+#20  integration/v70-checkpoints         CRITICAL-01, integração dos checkpoints
+#21  critical-10/postgres-concurrency    Revogação e gravação concorrentes
+#22  critical-10/channel-sse             Ordem de confirmação e cursor SSE
+#23  critical-10/channel-rollback        Rollback e canais independentes
+#24  critical-10/serialization-denial    Recusa em REPEATABLE READ
+#25  docs/preview-2-7                    Histórico das prévias .2 a .7
+
+Preserve alterações locais, commits, aprovações e proteções existentes.
+Não reaplique checkpoints nem repita investigações concluídas, salvo
+regressão demonstrada. Execute a próxima tarefa pendente do roteiro em
+branch própria. Implemente uma mudança pequena, teste, corrija falhas e
+atualize os documentos e o HANDOFF com evidências e próximo passo.
+Continue em incrementos seguros. Sem merge, force push ou publicação de
+dados privados. Antes de publicar, revise o diff e execute os scanners
+do projeto. Não inclua credenciais, configurações pessoais, logs ou bancos.
+
+3. Validações locais para o Claude conduzir
+
+Windows nativo — em Windows 10 ou 11, fora do WSL, registre a versão do
+sistema, node --version e npm --version. Execute npm ci, npm run lint,
+npm run typecheck, npm run build e npm test, verificando a saída de cada
+comando. Em perfil de teste, siga docs/BRIDGE_INSTALLATION.md e execute
+
+.\scripts\bridge\install.ps1 -Action install
+$bridge = Join-Path $HOME '.talkbyte-bridge\install\talkbyte-bridge.cmd'
+& $bridge doctor
+
+Confira o diagnóstico sem desativar proteções do Windows. Registre apenas
+a versão efetivamente testada. Um ZIP gerado no Linux não valida o Windows.
+
+CRITICAL-09 — siga docs/BRIDGE_LOCAL_TESTING.md com backend e Bridge
+compatíveis, aprovação local e Ollama real. Use somente um modelo local
+já instalado e autorizado. Não baixe modelos. No mesmo PowerShell, execute
+cada modo separadamente e aguarde a confirmação do operador.
+
+& $bridge validate-ollama
+$modelo = Read-Host 'Modelo local autorizado da lista'
+& $bridge validate-ollama $modelo complete
+& $bridge validate-ollama $modelo cancel
+& $bridge validate-ollama $modelo revoke
+
+Registre geração, primeiro trecho e fechamento do transporte. Repita os
+passos 5 a 8 do guia em sessão pareada para revogar o dispositivo real.
+Se a geração terminar antes do cancelamento, marque o teste inconclusivo.
+O fechamento da conexão sozinho não comprova a parada da inferência.
+
+PostgreSQL convencional — consulte docs/POSTGRES_COMPATIBILITY.md.
+Use um contêiner local descartável sem rede com PostgreSQL e psql 16+
+e uma base vazia talkbyte_test. Apenas dados sintéticos. Substitua
+NOME_DO_CONTAINER pelo contêiner isolado já verificado. Na raiz do projeto,
+em uma sessão PowerShell exclusiva, execute
+
+$env:TALKBYTE_PG_PSQL = 'docker exec -i NOME_DO_CONTAINER psql -U postgres -d talkbyte_test'
+node --experimental-transform-types --test tests/postgres-concurrency.test.ts
+
+Na base #25, espere oito testes aprovados, sem falhas nem testes pulados.
+Confira revogação nos dois níveis de isolamento, cursor SSE, rollback e
+canais distintos. Sem TALKBYTE_PG_PSQL a suíte padrão pula esses casos.
+Feche a sessão e descarte apenas o ambiente criado para o teste.
+
+Se faltar um pré-requisito, registre o bloqueio e prossiga nas verificações
+independentes. Relate branch, commit, resultados sanitizados e pendências.

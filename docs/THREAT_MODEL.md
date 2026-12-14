@@ -13,3 +13,23 @@ Os ativos desta fase são e-mails, hashes de senha, sessões, canais e mensagens
 | Execução remota | Nenhum endpoint de execução nesta fase | Qualquer adaptador futuro exige identidade do dispositivo, concessões explícitas, isolamento e revogação |
 
 A implantação pública ainda exige avaliação de privacidade, limites de carga, verificação de conta e revisão da autenticação e do isolamento.
+
+Na colaboração, o papel é avaliado no servidor e as consultas têm escopo de workspace. Apenas proprietários gerenciam convites, membros e dispositivos. Convites e códigos de pareamento são imprevisíveis, de uso único e persistidos somente por hash. A autorização de SSE é revalidada com a sessão e o canal em cada leitura. O Bridge guarda o token em arquivo privado e não executa solicitações remotas nesta fase. A remoção de um membro revoga o acesso subsequente ao canal. Mensagens já entregues ao cliente podem permanecer com o usuário que as recebeu.
+
+Sessões de diagnóstico revalidam a identidade do dispositivo e a revisão esperada em cada transição. Há unicidade de sessão ativa por dispositivo e unicidade de sequência por sessão. As transições publicam eventos duráveis na mesma operação. O navegador precisa da sessão do proprietário para ler o stream. A revogação bloqueia decisões com a credencial antiga e fecha o stream com o estado revogado. O diagnóstico não recebe argumentos de execução. A confirmação no cliente oficial depende da interação no terminal, sem atestado de presença física.
+
+A fronteira experimental de inferência só conecta ao endpoint fixo do Ollama em loopback. A saída é texto, sem execução de ferramentas, caminhos de projetos ou ações originadas do modelo. O Ollama local permanece um processo confiável que o operador deve configurar para modelos locais. A aprovação local não cria concessão remota e a interrupção do transporte não atesta que o servidor interrompeu a inferência.
+
+Geração remota aceita apenas texto para um modelo anunciado pelo Bridge. A identidade do dispositivo é conferida a cada chamada e o navegador precisa da sessão do proprietário. Aprovação depende do terminal local, e o backend guarda os eventos somente em RAM por prazo limitado. O provedor deve ser administrado pelo operador, e o aborto da conexão não comprova que a inferência terminou no provedor. Evite enviar dados sensíveis em ambientes de teste.
+
+Na v6.5, locks e restrições do banco serializam operações de um mesmo dispositivo e limitam uma sessão ativa por proprietário e dispositivo. O histórico contém metadados, inclusive nomes de modelo, por sete dias. A recuperação pressupõe um backend por banco. A aplicação continua sem confirmação de parada do cálculo no provedor após fechar o transporte.
+
+## Auditoria crítica v7.2
+
+| Prioridade e impacto | Evidência e arquivos | Correção ou próximo critério |
+| --- | --- | --- |
+| Alta. Envio de texto ao provedor antes de confirmar que o servidor ainda permite a execução. | Em `remote-agent.mjs`, monitor e gerador começavam em paralelo. Uma decisão local de tipo incorreto também podia passar por coerção. | Revalidação aguardada no limite de despacho e consentimento booleano estrito. Exercitar o contador do adaptador em `tests/agent-adapter.test.ts` e a auditoria persistente em `tests/workspace.test.ts`. |
+| Alta. Cadastro e login nativos falhavam no Chromium, bloqueando o acesso ao Workspace. | O Chromium devolveu HTTP 403 no formulário de cadastro com a política anterior. Os testes Fetch enviavam Origin explicitamente. | Política `same-origin` e verificação exata de Origin no servidor. Executar `python3 tests/browser/auth_forms.py` após o build. |
+| Alta antes de agentes com ferramentas. Revogação pode ocorrer depois da última leitura e antes ou durante a chamada local. | O cliente consulta o servidor periodicamente. O banco identifica a sessão, mas ainda falta identidade de tentativa no contrato de despacho. | Vincular concessão curta à tentativa, dispositivo, modelo e operação. Testar expiração, replay e perda de comunicação antes de liberar ferramentas. |
+| Alta antes de réplicas. Ao abrir o banco, o processo interrompe trabalhos ativos. | `openDatabase` chama `interruptAgentJobs` sem identidade de instância. | Operar um único processo por banco. Exigir propriedade da execução e teste de recuperação concorrente antes de operar um pool com réplicas. |
+| Alta antes de redes externas. A cobertura do cliente HTTPS do Feed depende de transporte controlado. | `feed-network.ts` e seus testes; as rotas só importam XML fornecido pelo usuário. | Testar o transporte TLS e a política de saída em rede autorizada antes de habilitar atualização de URLs. |

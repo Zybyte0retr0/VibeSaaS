@@ -1,0 +1,164 @@
+// Imported Feed sections are replaced in-place, so confirmation must be delegated.
+document.addEventListener('submit', event => {
+  const reason = event.target.dataset.confirm;
+  if (reason && !window.confirm(reason)) event.preventDefault();
+}, true);
+
+const address = document.querySelector('[data-bridge-origin]');
+if (address && !document.querySelector('.pair-panel .warning')) address.textContent = location.origin;
+
+function watchPairing(panel) {
+  const input = panel.querySelector('input');
+  const code = panel.querySelector('.pair-code');
+  const copy = panel.querySelector('[data-copy]');
+  const feedback = panel.querySelector('[data-copied]');
+  const state = panel.querySelector('[data-state]');
+  const clock = panel.querySelector('time');
+  const generate = document.querySelector('.pair-panel button');
+  let end = Number(panel.dataset.expires);
+  let closed = false;
+  let timeout;
+  generate.disabled = true;
+  panel.scrollIntoView({ block: 'nearest' });
+  copy.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(input.value);
+      feedback.textContent = 'Código copiado';
+    } catch {
+      feedback.textContent = 'Selecione o código e copie sem os espaços.';
+    }
+  };
+
+  function finish(label) {
+    closed = true;
+    clearInterval(interval);
+    clearTimeout(timeout);
+    code.remove();
+    copy.remove();
+    input.value = '';
+    feedback.textContent = clock.textContent = '';
+    state.textContent = label;
+    clock.remove();
+    generate.disabled = false;
+    generate.textContent = 'Gerar novo código';
+  }
+
+  function countdown() {
+    const left = Math.max(0, Math.ceil((end - Date.now()) / 1000));
+    clock.textContent = 'Expira em ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+    copy.disabled = !left;
+    code.hidden = !left;
+  }
+  const interval = setInterval(countdown, 1000);
+  async function poll() {
+    try {
+      const response = await fetch(panel.dataset.pair, {
+        method: 'POST', body: new URLSearchParams({ code: input.value }),
+        redirect: 'error', signal: AbortSignal.timeout(6000)
+      });
+      if (closed) return;
+      if ([401,403,404].includes(response.status)) return finish('Acesso indisponível. Entre novamente.');
+      if (!response.ok) throw new Error();
+      const { remaining } = await response.json();
+      if (closed) return;
+      if (remaining === null) return finish('Pareamento concluído. Atualize a lista para ver o dispositivo.');
+      if (!Number.isInteger(remaining)) throw new Error();
+      if (remaining <= 0) return finish('Código expirado.');
+      end = Date.now() + remaining * 1000;
+      state.textContent = 'Aguardando o Bridge…';
+      countdown();
+    } catch {
+      if (closed) return;
+      if (Date.now() >= end) return finish('Prazo encerrado. Atualize a lista para confirmar o resultado.');
+      state.textContent = 'Sem confirmação do servidor. Tentando novamente…';
+    }
+    timeout = setTimeout(poll, Math.max(500, Math.min(4000, end - Date.now())));
+  }
+  window.addEventListener('pagehide', () => finish('Atualize a lista para conferir o resultado.'), { once: true });
+  countdown();
+  void poll();
+}
+
+const pairing = document.querySelector('[data-pair]');
+if (pairing) watchPairing(pairing);
+
+const feed = document.querySelector('.feed');
+feed?.addEventListener('click', async event => {
+  const copy = event.target.closest('[data-copy-url]');
+  if (!copy) return;
+  const url = copy.closest('article').querySelector('input[name=url]').value;
+  const feedback = copy.nextElementSibling;
+  try {
+    await navigator.clipboard.writeText(url);
+    feedback.textContent = 'Link copiado';
+  } catch {
+    feedback.textContent = url;
+  }
+});
+feed?.addEventListener('submit', async event => {
+  const form = event.target;
+  if (!form.matches('.publish form, .post form')) return;
+  event.preventDefault();
+  const feedback = feed.querySelector('[data-feedback]');
+  const button = event.submitter ?? form.querySelector('button');
+  const fields = new FormData(form, button);
+  const favorite = button.name === 'favorite';
+  // Clearing the import status above the list shifts the viewport on favorite changes.
+  if (!favorite) feedback.textContent = '';
+  const label = button.textContent;
+  button.disabled = true;
+  button.textContent = favorite ? 'Salvando…' : 'Importando…';
+  try {
+    const response = await fetch(form.action, {
+      method: 'POST', body: new URLSearchParams(fields), signal: AbortSignal.timeout(15000)
+    });
+    if (favorite && response.ok && response.redirected && new URL(response.url).pathname === '/feed') {
+      const on = button.value === '1';
+      button.setAttribute('aria-pressed', String(on));
+      button.value = on ? '0' : '1';
+      button.textContent = on ? '★ Remover favorito' : '☆ Favoritar';
+      if (!on && feed.querySelector('[name=favorites]').checked) {
+        form.closest('.post').remove();
+        if (!feed.querySelector('.post')) feedback.textContent = 'Nenhum favorito nesta página.';
+      }
+      return;
+    }
+    if (favorite || ![200,400].includes(response.status)) throw new Error();
+    const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+    const result = page.querySelector('[data-feedback]');
+    if (!result) throw new Error();
+    if (response.ok) {
+      feed.replaceChildren(...page.querySelector('.feed').children);
+      window.history.replaceState(null, '', '/feed');
+      feed.querySelector('.publish').open = false;
+      feed.querySelector('h2').scrollIntoView({ block: 'nearest' });
+    } else {
+      feedback.textContent = result.textContent + ' Corrija o XML e tente novamente.';
+      button.textContent = 'Tentar novamente';
+      feedback.scrollIntoView({ block: 'nearest' });
+    }
+  } catch {
+    button.textContent = 'Tentar novamente';
+    button.title = label;
+    feedback.textContent = 'Falha ao atualizar. Confira a conexão e tente novamente.';
+  } finally {
+    button.disabled = false;
+  }
+});
+
+const copyProfile = document.querySelector('[data-copy-profile]');
+if (copyProfile) {
+  const code = document.getElementById('public-code');
+  const status = document.querySelector('[data-copy-status]');
+  copyProfile.hidden = false;
+  copyProfile.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(code.value);
+      status.textContent = 'Código copiado.';
+    } catch {
+      code.focus();
+      code.select();
+      status.textContent = 'Código selecionado. Use o comando Copiar do dispositivo.';
+    }
+  });
+}

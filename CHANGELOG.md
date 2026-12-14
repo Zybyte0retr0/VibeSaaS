@@ -1,0 +1,160 @@
+# Alterações
+
+## Ainda sem versão · Identidade
+
+O [PR #48](https://github.com/Zybyte0retr0/VibeSaaS/pull/48) acrescenta a reserva de nomes semelhantes e preserva as contas antigas. Cadastro e perfil explicam o apelido, o usuário e o código copiável. A busca respeita a visibilidade escolhida pela pessoa. Novos testes cobrem concorrência, colisões, privacidade e migração nos dois bancos.
+
+## 0.1.0-preview.7 · Rascunho
+
+O cadastro pode abrir enquanto a tela de login ainda carrega. A janela aguarda a nova página local dentro do mesmo prazo. O [teste offline](docs/TESTES_DESKTOP.md) atrasa o CSS, abre a conta e verifica a mensagem após reiniciar.
+
+## 0.1.0-preview.6 · Rascunho bloqueado
+
+Preservado para comparação. Não distribuir devido à falha de abertura corrigida na prévia seguinte. [Testes do desktop](docs/TESTES_DESKTOP.md).
+
+- **Inicialização e dados.** A janela passa a mostrar o progresso da abertura. O banco roda em uma thread separada, com limite de espera na inicialização. Uma reserva por diretório protege o perfil contra uma segunda abertura por processos compatíveis.
+- **Conversas.** Busca de canais pelo teclado, agrupamento por prefixo e blocos de código com botão de cópia. Menções dentro de código deixam de receber destaque.
+- **Feed e dispositivos.** No desktop isolado, a interface permite copiar o endereço de uma publicação e orienta a usar o servidor web para parear o Bridge. A confirmação de remoção também cobre seções atualizadas após uma importação.
+- **Windows.** O desinstalador em preparação usa a lista de arquivos do pacote para preservar o perfil. A remoção e a reinstalação ainda precisam de teste nativo.
+
+- **Correção do Feed.** Favoritar e desfavoritar preservam o aviso de importação e a posição de leitura. Antes, a página encolhia 40 px no ensaio móvel.
+
+## 0.1.0-preview.5 · 2026-12-12
+
+[Rascunho com hashes verificados](https://github.com/Zybyte0retr0/VibeSaaS/pull/45#issuecomment-7660992589) · [Reproduzir a regressão](HANDOFF.md#preview-5--rolagem-e-leitura)
+
+- A prévia mantém a interface da Preview 4. O teste agora usa a roda do mouse para alcançar o último canal e o botão de criação em 1024 × 640. Verifica que a lateral e o histórico rolam de forma independente, que o campo de envio fica visível e que a página não ganha rolagem horizontal.
+- Uma mensagem recebida enquanto se lê o histórico deve manter a posição e o rascunho. O teste aciona o aviso, confere a última mensagem e verifica que o rascunho continua intacto.
+- Em janela estreita, o teste verifica a abertura e o fechamento da gaveta com Escape e a devolução do foco ao menu. Os ensaios usam Chromium em Linux. Touchpad físico e instalação nativa continuam pendentes.
+
+## 0.1.0-preview.4 · 2026-12-12
+
+[Baixar a Preview 4](https://github.com/Zybyte0retr0/VibeSaaS/releases/tag/v0.1.0-preview.4) · [PR #43](https://github.com/Zybyte0retr0/VibeSaaS/pull/43) · `77206a3`
+
+- **Janela e navegação.** Em uma janela de 1024 × 640 com 21 canais e 24 mensagens de teste, a página ocupava 3.076 pixels de altura. Agora ocupa 640. A lateral e o histórico rolam separadamente, mantendo o campo de envio à vista. Em janelas estreitas, Escape fecha o menu.
+- **Leitura de mensagens.** Ao trocar de canal na mesma aba, a conversa recupera a posição de leitura e o rascunho. Ao chegar uma mensagem enquanto você lê o histórico, um indicador avisa sem deslocar a leitura. Mensagens do mesmo autor aparecem agrupadas e as menções ganham destaque.
+- **Feed.** A leitura fica separada da gestão de fontes RSS e Atom. É possível favoritar sem recarregar a página, corrigir XML inválido e tentar importar novamente.
+- **Dispositivos.** No servidor web, o código de pareamento aparece em grupos, com opção de copiar e prazo informado pelo servidor. A tela acompanha a conexão e pede confirmação antes de revogar o acesso. O aplicativo desktop continua isolado de clientes externos.
+- **Validação.** O Chromium no Linux cobriu três tamanhos de janela e zoom de 125%. O Electron extraído do DEB passou por cadastro, envio, conexão em tempo real e abertura do Feed sem interface gráfica. Falta testar a instalação nativa, começando pelo Windows.
+
+## 0.1.0-preview.3 · 2026-12-12
+
+[Baixar a Preview 3](https://github.com/Zybyte0retr0/VibeSaaS/releases/tag/v0.1.0-preview.3) · [PR #41](https://github.com/Zybyte0retr0/VibeSaaS/pull/41) e [PR #42](https://github.com/Zybyte0retr0/VibeSaaS/pull/42) · `5a1555a`
+
+- O roteiro de aceitação passou a cobrir instalação sem Node.js, reabertura sem internet, porta 3000 ocupada e persistência de conversas. O plano de integração registrou as dependências até o PR #40.
+- O fluxo de publicação passou a baixar os anexos do rascunho e conferir os hashes antes da publicação. A prévia manteve as funcionalidades da Preview 2.
+
+## 0.1.0-preview.2 · 2026-12-12
+
+Os PRs #28 a #40 cobrem a preparação e a documentação desta prévia. Os PRs #28 a #37 incluem melhorias no PostgreSQL, nas permissões e na execução local. O PR #38 gerou os instaladores. Os PRs #39 e #40 documentam a instalação e os testes após a publicação.
+
+O [pré-lançamento privado](https://github.com/Zybyte0retr0/VibeSaaS/releases/tag/v0.1.0-preview.2) saiu do PR #38, commit `00e7962`, após a [execução 48943922284](https://github.com/Zybyte0retr0/VibeSaaS/actions/runs/48943922284). O Actions gerou o instalador para Windows (`.exe`), os pacotes para Linux (`.deb` e AppImage) e `SHA256SUMS.txt`. É uma versão de teste sem assinatura. O SmartScreen vai alertar. A instalação nativa ainda precisa de teste.
+
+A execução 48943655900 falhou no Windows pela ausência de unzip. Agora o Windows extrai o ZIP com Expand-Archive após a validação SHA-256. O Linux mantém unzip. A CI passou e os hashes dos três anexos conferem com o manifesto do Actions. Os testes de servidor isolado não cobrem a instalação nos sistemas nativos.
+
+## Instaladores · Preview 2
+
+Electron com Node embutido, NSIS por usuário e Linux x64 em Debian e AppImage. Builds em .github/workflows/desktop.yml no PR desktop/preview-installers. Sem assinatura. O SmartScreen vai alertar. Confira a origem e o SHA-256. Dados do Windows em %APPDATA%/TalkByte. Não execute com privilégios elevados.
+
+## Cadastro · Nome de exibição
+
+Rótulo do apelido no cadastro restaurado como Nome de exibição (apelido), mantendo o nome acessível aos leitores de tela e a identificação do campo original.
+
+## Desktop · Primeira execução privada
+
+O servidor desktop usa o diretório TalkByte no perfil de dados do usuário, banco PGlite e porta dinâmica em loopback. Cada execução exige uma credencial efêmera injetada pelo processo da janela. B a G pausadas.
+
+## B · Checkpoint de identidade
+
+Migração 1006, apelido, usuário único e código público de 11 caracteres. Cadastro, edição e busca exata com descoberta opcional. Etapa B pausada por prioridade do instalador.
+
+## A · Conversas de IA e avisos
+
+Registro local de adaptadores e conversas privadas por dispositivo e modelo. A sala de limites recebe sinais do Bridge e notifica por consentimento na página. Sem cota real integrada, execução v2 apenas Ollama. O texto continua volátil.
+
+## Em revisão — Convites e remoções com sessão válida
+
+- Convites e remoções travam e revalidam a sessão na transação. Se o convite vencer na fila, a associação é revertida.
+
+## Em revisão — Especificação de produto
+
+- Registrados fluxos, modelos de dados propostos e critérios de aceite em [PRODUCT_SPEC](docs/PRODUCT_SPEC.md).
+
+## Em revisão — Criação de canais sob revogação
+
+- A criação de canais trava sessão e associação antes de confirmar o papel de proprietário ou administrador na inserção.
+
+## Em revisão — Autorização em conversas diretas
+
+- Abertura e envio de mensagens diretas validam a sessão do autor, travam associações por ordem de conta e conferem validade na escrita. O envio trava também a conversa.
+
+## Em revisão — Sessão na escrita de canal
+
+- Mensagens de canal e respostas travam a sessão do autor antes da associação e conferem a validade no INSERT após as esperas.
+
+## Em revisão — PostgreSQL local
+
+- Pool opcional por socket privado, com fila limitada, HTTP 503 em indisponibilidade e ensaio de carga e recuperação. PGlite permanece padrão.
+
+## Histórico de engenharia dos PRs #19 a #24
+
+As versões abaixo identificam etapas internas anteriores aos instaladores. Para baixar um pacote, use as [prévias publicadas](https://github.com/Zybyte0retr0/VibeSaaS/releases). As datas desta seção correspondem à abertura dos PRs em UTC.
+
+### v0.1.0-preview.7 — 12/12/2026 — Recusa de acesso em REPEATABLE READ · [PR #24](https://github.com/Zybyte0retr0/VibeSaaS/pull/24)
+
+- **Atualização** — As travas de sessão e associação identificam o erro de serialização `40001`.
+- **Correção** — Após o rollback, a disputa com uma revogação retorna a recusa habitual de acesso e evita o erro HTTP 500. A ordem das travas foi mantida.
+- **Testes** — Oito testes passaram no PostgreSQL 17.6, incluindo as disputas em `READ COMMITTED` e `REPEATABLE READ`.
+- **CI (CRITICAL-14)** — A verificação confirmou que o workflow já usava apenas `contents: read`, actions fixadas por SHA completo e `npm ci` com o lockfile.
+
+### v0.1.0-preview.6 — 12/12/2026 — Rollback e canais simultâneos · [PR #23](https://github.com/Zybyte0retr0/VibeSaaS/pull/23)
+
+- **Atualização** — Dois testes cobrem a retomada após rollback e a gravação simultânea em canais distintos do mesmo membro.
+- **Correção** — A cobertura agora verifica que o rollback libera o próximo escritor sem emitir o evento revertido e que outro canal pode confirmar sua escrita enquanto a primeira transação permanece aberta. O código de produção permaneceu intacto.
+- **Testes** — Os sete testes passaram duas vezes no PostgreSQL 17.6 isolado. A suíte local teve 47 aprovações.
+
+### v0.1.0-preview.5 — 12/12/2026 — Ordem das mensagens no SSE · [PR #22](https://github.com/Zybyte0retr0/VibeSaaS/pull/22)
+
+- **Atualização** — O envio trava a associação e depois o canal autorizado antes de gerar o ID da mensagem.
+- **Correção** — Escritas no mesmo canal aguardam a confirmação anterior. Isso impede que o cursor SSE avance além de uma mensagem ainda pendente.
+- **Testes** — O controle sem trava reproduziu a perda. Cinco testes passaram em cada uma de duas instâncias PostgreSQL 17.6, incluindo a retomada pelo leitor de produção.
+
+### v0.1.0-preview.4 — 12/12/2026 — CRITICAL-10 · Revogação de acesso · [PR #21](https://github.com/Zybyte0retr0/VibeSaaS/pull/21)
+
+- **Atualização** — O envio de mensagens de canal trava a associação com `FOR SHARE` na transação de escrita.
+- **Correção** — Se a remoção do membro for confirmada primeiro, o canal rejeita a mensagem. Se a escrita obtiver a trava primeiro, a revogação aguarda sua confirmação.
+- **Testes** — 50 testes passaram com PostgreSQL 16.15 habilitado. Conexões independentes verificaram as duas ordens em canais, threads e Projects, além do isolamento entre workspaces.
+
+### v0.1.0-preview.3 — 12/12/2026 — CRITICAL-01 · Integração dos checkpoints · [PR #20](https://github.com/Zybyte0retr0/VibeSaaS/pull/20)
+
+- **Atualização** — A composição reuniu instalação, threads, PWA, Projects, privacidade e CI, além do inventário parcial.
+- **Correção** — O plano comum de migrações aplica 1003 e 1004 onde faltavam e preserva 1005. Uma trava evita colisões na inicialização simultânea. A validação de origem dos formulários foi unificada.
+- **Testes** — Passaram 47 testes Node e seis Python. A validação cobriu três esquemas PGlite e inicialização concorrente, atualização, reaplicação e restauração no PostgreSQL 17.6.
+
+### v0.1.0-preview.2 — 11/12/2026 — CRITICAL-09 e CRITICAL-13 · Execução remota de texto · [PR #19](https://github.com/Zybyte0retr0/VibeSaaS/pull/19)
+
+- **Atualização** — Além da aprovação local, o Bridge exige uma concessão de uso único vinculada à sessão, dispositivo, operação e modelo. Backend e Bridge devem ser atualizados juntos.
+- **Correção** — O Bridge reconfirma a autorização após consumir a concessão e exige origem local no Ollama. Aliases remotos, metadados ambíguos e falhas de consulta bloqueiam o envio.
+- **Testes** — A CRITICAL-09 registrou 36 testes aprovados, incluindo concorrência, expiração, revogação e reinício. A CRITICAL-13 registrou 41, com nenhuma chamada nos cenários bloqueados e uma chamada local controlada. A interrupção de inferência real permanece sem comprovação.
+
+## Em revisão · protocolo v7.2
+
+- Bridge exige decisão local afirmativa e estado remoto vigente antes de entregar texto ao provedor. Auditoria distingue cancelamento antes do despacho.
+- Cadastro, logout e login por formulário nativo funcionam com a verificação estrita da origem.
+- Diagnósticos de Ollama, negociação stdio do Codex e medição de inicialização do banco disponíveis para validação local.
+
+## Em desenvolvimento
+
+- Importação manual de Atom, filtro por categoria e exportação privada de favoritos.
+
+- Gestão de fontes RSS, histórico, busca, paginação e favoritos privados.
+- Convites de uso único com expiração e revogação. Papéis e isolamento de workspaces compartilhados.
+- Entrega de mensagens por SSE e encerramento de conexões após perda de autorização.
+- Bridge local com código de pareamento, heartbeat e revogação pelo proprietário. Solicitações de atividade com decisão local, prazo e cancelamento.
+- Migrações numeradas, pacote privado multiplataforma e cobertura HTTP para colaboração e dispositivos.
+- Sessões de diagnóstico do Bridge com aprovação, histórico SSE, cancelamento e revogação ativa.
+- Feed privado com importação manual de RSS, validação de XML e deduplicação por conta.
+- Adaptador Ollama experimental com detecção, aprovação local de uso único e streaming de texto limitado.
+- Geração remota experimental com aprovação local, resposta via SSE e aborto do transporte após cancelamento ou revogação.
+- Execução da suíte a partir dos fontes TypeScript da branch corrente, sem descobrir arquivos residuais em dist.
+- Auditoria durável de sessões remotas, transições atômicas e recuperação após reinício, com conteúdo privado em memória.

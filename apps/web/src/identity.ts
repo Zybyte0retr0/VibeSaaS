@@ -1,0 +1,88 @@
+import { randomInt } from 'node:crypto';
+import type { Database, Queryable } from './database.ts';
+import { hashToken } from './auth.ts';
+import { lockSession, denyConflict } from './access-lock.ts';
+
+export type Profile = { username: string; name: string; public_code: string; discoverable: boolean };
+// Fold compatibility forms (including full-width letters), then restrict scripts
+// before case conversion. Lookalike ASCII handles are reserved by migration 1007.
+export function normalizeUsername(raw: string) {
+  const name = raw.normalize('NFKC').trim();
+  if (!/^[A-Za-z][A-Za-z0-9_-]{2,29}$/.test(name)) return;
+  return name.toLowerCase();
+}
+
+const blockedWords = new Set([
+  'merda', 'porra', 'caralho', 'puta', 'puto', 'foda', 'fodase', 'cuzao', 'buceta',
+  'cacete', 'pqp', 'fdp', 'filhodaputa', 'arrombado', 'arrombada',
+  'fuck', 'fucker', 'fucking', 'motherfucker', 'shit', 'bullshit', 'bitch', 'asshole', 'dickhead'
+]);
+const maxWord = Math.max(...[...blockedWords].map(word => word.length));
+
+export function validNickname(name: string) {
+  if (!name.trim() || name.length > 60 || /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/u.test(name)) return false;
+  const text = name.normalize('NFKC');
+  if (/[^\s@]\s*@\s*[^\s@]+\s*\.\s*[^\s@]|(?:\p{Nd}[\s().+-]*){8}|https?:\/\//iu.test(text)) return false;
+  const folded = text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
+  const substitutions: Record<string, string> = {
+    '0': 'o', '1': 'i', '3': 'e', '4': 'a', '5': 's', '7': 't', '@': 'a', '$': 's', '!': 'i'
+  };
+  // Check whole words and adjacent fragments, never substrings of a legitimate word.
+  for (const variant of [folded, folded.replace(/[013457@$!]/g, c => substitutions[c])]) {
+    const words = variant.split(/[^a-z0-9]+/).filter(Boolean);
+    for (let i = 0; i < words.length; i++) {
+      let candidate = '';
+      for (let j = i; j < words.length && candidate.length < maxWord; j++) {
+        candidate += words[j];
+        if (blockedWords.has(candidate)) return false;
+      }
+    }
+  }
+  return true;
+}
+
+export class PublicCodeExhausted extends Error {}
+
+const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+function publicCode() {
+  return Array.from({ length: 11 }, () => alphabet[randomInt(alphabet.length)]).join('');
+}
+
+export async function insertAccount(tx: Queryable, email: string, name: string, password: string,
+  username: string, visible: boolean, generate = publicCode) {
+  const handle = username ? normalizeUsername(username) : 'dev-' + publicCode().toLowerCase();
+  if (!handle || !validNickname(name)) throw new TypeError('Identidade inválida.');
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const { rows: [created] } = await tx.query<{ id: string }>(`
+      INSERT INTO account(email,name,password,username,public_code,discoverable)
+      VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (public_code) DO NOTHING RETURNING id
+    `, [email, name, password, handle, generate(), visible]);
+    if (created) return created.id;
+  }
+  throw new PublicCodeExhausted('Não foi possível reservar o código público.');
+}
+
+export function editProfile(db: Database, account: string, token: string, username: string, name: string, visible: boolean) {
+  const hash = hashToken(token);
+  const handle = normalizeUsername(username);
+  return db.transaction(async tx => {
+    if (!handle || !validNickname(name) || !await lockSession(tx, account, hash)) return false;
+    await tx.query('SELECT id FROM account WHERE id=$1 FOR UPDATE', [account]);
+    const result = await tx.query(`UPDATE account SET username=$2, name=$3, discoverable=$4
+      WHERE id=$1 AND EXISTS (SELECT 1 FROM session WHERE account_id=$1 AND token_hash=$5 AND expires_at>clock_timestamp())`,
+      [account, handle, name, visible, hash]);
+    return !!result.affectedRows;
+  }).catch(denyConflict(false));
+}
+
+export async function findProfile(db: Database, query: string, byCode: boolean) {
+  const value = byCode ? (/^[A-Za-z0-9]{11}$/.test(query) ? query.toUpperCase() : undefined)
+    : normalizeUsername(query);
+  if (!value) return;
+  const { rows } = await db.query<Pick<Profile, 'username' | 'name' | 'public_code'>>(byCode
+    ? 'SELECT username,name,public_code FROM account WHERE discoverable AND public_code=$1'
+    : 'SELECT username,name,public_code FROM account WHERE discoverable AND username=$1',
+  [value]);
+  // Legacy nicknames can contain a contact address. Never publish them via search.
+  return rows[0] && validNickname(rows[0].name) ? rows[0] : undefined;
+}

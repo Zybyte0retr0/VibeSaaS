@@ -1,0 +1,35 @@
+import { createOllamaAdapter } from './ollama.mjs';
+
+// Only factories explicitly installed by trusted Bridge code can be selected.
+// A discovery or quota adapter never receives an execution grant.
+export function createRegistry(entries = [{ id: 'ollama', create: createOllamaAdapter }]) {
+  const providers = new Map();
+  for (const { id, create } of entries) {
+    if (typeof id !== 'string' || !/^[a-z][a-z0-9-]{0,31}$/.test(id) || providers.has(id) || typeof create !== 'function') {
+      throw new Error('Provedor inválido ou duplicado.');
+    }
+    providers.set(id, create);
+  }
+  return {
+    async connect(id, model) {
+      const factory = providers.get(id);
+      if (!factory) throw new Error('Provedor não registrado.');
+      const adapter = factory();
+      if (!(await adapter.models()).includes(model)) throw new Error('Modelo indisponível.');
+      return {
+        provider: id, model,
+        // Protocol v2 only authorizes Ollama. Never route another tool as Ollama.
+        execution: id === 'ollama' && typeof adapter.streamText === 'function' ? adapter : undefined,
+        async reportLimit(request) {
+          if (typeof adapter.readLimit !== 'function') return false;
+          const sample = await adapter.readLimit(model);
+          if (!sample || !['limited', 'available'].includes(sample.state) ||
+              !Number.isSafeInteger(sample.observedAt) || !Number.isSafeInteger(sample.cycle)) return false;
+          const { state, observedAt, cycle } = sample;
+          const response = await request('limit', { provider: id, model, state, observedAt, cycle });
+          return response.status === 204;
+        }
+      };
+    }
+  };
+}

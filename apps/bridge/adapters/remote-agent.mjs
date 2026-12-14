@@ -1,0 +1,115 @@
+import { setTimeout as wait } from 'node:timers/promises';
+import { createLocalAgentSession } from './local-session.mjs';
+
+export async function executeRemoteAgent({ request, adapter, approve, model }) {
+  const next = await request('next', { model });
+  if (next.status === 204) return 'idle';
+  if (next.status !== 200) throw new Error('Consulta ao Bridge recusada.');
+  const job = await next.json();
+  if (job.version !== 2 || job.operation !== 'agent.text.generate' || job.model !== model ||
+      typeof job.device !== 'string' || !/^[\da-f-]{36}$/i.test(job.id) || !Number.isFinite(job.expiresAt) ||
+      typeof job.prompt !== 'string' || !job.prompt.trim() || Buffer.byteLength(job.prompt) > 4096) {
+    throw new Error('Operação do Bridge inválida.');
+  }
+  const event = (action, extra = {}) => request('event', { id: job.id, action, ...extra });
+  if ((await approve(job)) !== true) {
+    return (await event('deny')).status === 204 ? 'denied' : 'unavailable';
+  }
+  const local = createLocalAgentSession(adapter, { ...job, approved: true });
+  const scope = { id: job.id, operation: job.operation, model };
+  const issued = await request('grant', scope);
+  if (issued.status !== 200) return 'unavailable';
+  const grant = await issued.json();
+  if (!grant || typeof grant.token !== 'string' || !/^[\w-]{43}$/.test(grant.token) ||
+      !Number.isFinite(grant.expiresAt) || grant.expiresAt > job.expiresAt || grant.expiresAt <= Date.now()) {
+    return 'unavailable';
+  }
+  const stop = new AbortController();
+  let reason;
+  const check = async () => {
+    const response = await request('state', { id: job.id });
+    if (response.status !== 200) return 'unavailable';
+    const { state } = await response.json();
+    return state;
+  };
+  const acknowledgeCancellation = async action => {
+    const ack = await event(action).catch(() => undefined);
+    return ack?.status === 204 ? 'cancelled' : 'unavailable';
+  };
+  // Approval and dispatch are separate requests. Check for intervening revocation first.
+  const initialState = await check().catch(() => 'unavailable');
+  if (initialState !== 'running') {
+    local.revoke();
+    if (initialState === 'cancelling') return acknowledgeCancellation('cancelled_before_dispatch');
+    return ['revoked', 'cancelled', 'expired', 'interrupted'].includes(initialState) ? initialState : 'unavailable';
+  }
+  const dispatch = await request('dispatch', { ...scope, token: grant.token });
+  if (dispatch.status !== 204) {
+    if (dispatch.status === 409 && await check().catch(() => 'unavailable') === 'cancelling') {
+      return acknowledgeCancellation('cancelled_before_dispatch');
+    }
+    return 'unavailable';
+  }
+  // Dispatch consumes the grant. Authorization can change while its response is in transit.
+  const finalState = await check().catch(() => 'unavailable');
+  if (finalState !== 'running' || Date.now() >= grant.expiresAt) {
+    local.revoke();
+    if (finalState === 'cancelling') return acknowledgeCancellation('cancelled_before_provider');
+    return 'unavailable';
+  }
+  const monitor = (async () => {
+    try {
+      while (!stop.signal.aborted) {
+        await wait(250, undefined, { signal: stop.signal });
+        const state = await check();
+        if (state !== 'running') {
+          reason = state;
+          local.revoke();
+          return;
+        }
+      }
+    } catch {
+      if (!stop.signal.aborted) {
+        reason = 'unavailable';
+        local.revoke();
+      }
+    }
+  })();
+
+  // A fresh model lookup may take longer than a monitor interval or outlive the grant.
+  let started = false;
+  const beforeSend = async () => {
+    if (await check() !== 'running' || reason || Date.now() >= grant.expiresAt) {
+      throw new Error('Autorização indisponível após verificar o modelo.');
+    }
+    started = true;
+  };
+  let sequence = 2;
+  try {
+    for await (const item of local.run({ beforeSend })) {
+      started = true;
+      if (item.type !== 'text') continue;
+      for (const chunk of item.text.match(/[\s\S]{1,900}/gu) ?? []) {
+        if (reason || (await event('text', { sequence: String(++sequence), text: chunk })).status !== 204) {
+          throw new Error('O servidor recusou o evento.');
+        }
+      }
+    }
+    if (!reason && (await event('completed')).status === 204) return 'completed';
+    throw new Error('Conclusão recusada.');
+  } catch (error) {
+    const aborted = reason === 'cancelling' && error?.name === 'AbortError';
+    const state = await check().catch(() => reason);
+    if (state === 'cancelling') {
+      if (!started) return acknowledgeCancellation('cancelled_before_provider');
+      // A rejected completion or output event alone does not prove a transport abort.
+      return acknowledgeCancellation(aborted ? 'cancelled' : 'cancelled_unconfirmed');
+    }
+    if (state === 'running') await event('failed').catch(() => {});
+    return state === 'running' ? 'failed' : (state ?? 'unavailable');
+  } finally {
+    local.cancel();
+    stop.abort();
+    await monitor;
+  }
+}

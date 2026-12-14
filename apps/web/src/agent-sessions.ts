@@ -1,0 +1,283 @@
+import { randomBytes } from 'node:crypto';
+import { hashToken } from './auth.ts';
+import type { ServerResponse } from 'node:http';
+import type { Database } from './database.ts';
+
+const active = new Set(['pending', 'running', 'cancelling']);
+
+export function validLocalModel(model: string) {
+  return /^[\w./:-]{1,100}$/.test(model) && !model.toLowerCase().endsWith('-cloud');
+}
+
+type State = 'pending' | 'running' | 'cancelling' | 'completed' | 'cancelled' | 'denied' | 'failed' | 'revoked' | 'expired' | 'interrupted';
+type AgentEvent = { sequence: number; state: State; kind: 'state' | 'text'; reason: string | null; text?: string };
+type Session = { id: string; device: string; model: string; state: State; events: AgentEvent[] };
+type Payload = { prompt: string; until: number; text: Map<number, string> };
+
+const transitions = {
+  deny: ['pending', 'denied', 'local_denial'],
+  cancelled: ['cancelling', 'cancelled', 'transport_aborted'],
+  cancelled_before_dispatch: ['cancelling', 'cancelled', 'bridge_reported_not_started'],
+  cancelled_before_provider: ['cancelling', 'cancelled', 'bridge_stopped_before_provider'],
+  cancelled_unconfirmed: ['cancelling', 'cancelled', 'transport_abort_unconfirmed'],
+  failed: ['running', 'failed', 'bridge_reported_failure'],
+  completed: ['running', 'completed', 'provider_response_completed'],
+  text: ['running', 'running', null]
+} as const;
+
+export async function interruptAgentJobs(db: Database) {
+  await db.query(`
+    WITH changed AS (
+      UPDATE agent_job SET state = 'interrupted', sequence = sequence + 1,
+        end_reason = 'backend_restarted', finished_at = now()
+      WHERE state IN ('pending', 'running', 'cancelling')
+      RETURNING id, sequence, state, end_reason
+    )
+    INSERT INTO agent_job_event (session_id, sequence, state, kind, reason)
+    SELECT id, sequence, state, 'state', end_reason FROM changed
+  `);
+}
+
+export class AgentSessions {
+  private payloads = new Map<string, Payload>();
+  private workers = new Map<string, { model: string; until: number }>();
+
+  constructor(private db: Database) {}
+
+  private pruneMemory() {
+    const now = Date.now();
+    for (const [device, worker] of this.workers) if (worker.until <= now) this.workers.delete(device);
+    for (const [id, payload] of this.payloads) if (payload.until <= now) this.payloads.delete(id);
+  }
+
+  async sweep() {
+    this.pruneMemory();
+    const { rows } = await this.db.query<{ session_id: string }>(`
+      WITH changed AS (
+        UPDATE agent_job SET state = 'expired', sequence = sequence + 1, finished_at = now(),
+          end_reason = CASE WHEN state = 'cancelling' THEN 'transport_abort_unconfirmed'
+            WHEN dispatch_hash IS NOT NULL AND dispatch_expires_at <= now() THEN 'dispatch_grant_expired' ELSE 'deadline_elapsed' END
+        WHERE state IN ('pending', 'running', 'cancelling') AND (expires_at <= now() OR
+          (state = 'running' AND dispatch_hash IS NOT NULL AND dispatch_expires_at <= now()))
+        RETURNING id, sequence, state, end_reason
+      )
+      INSERT INTO agent_job_event (session_id, sequence, state, kind, reason)
+      SELECT id, sequence, state, 'state', end_reason FROM changed RETURNING session_id
+    `);
+    for (const row of rows) this.clearPrompt(row.session_id);
+    await this.db.query("DELETE FROM agent_job WHERE finished_at < now() - interval '7 days'");
+  }
+
+  private clearPrompt(id: string) {
+    const payload = this.payloads.get(id);
+    if (payload) payload.prompt = '';
+  }
+
+  advertise(device: string, model: string) {
+    this.pruneMemory();
+    if (!this.workers.has(device) && this.workers.size >= 64) return false;
+    this.workers.set(device, { model, until: Date.now() + 10_000 });
+    return true;
+  }
+
+  model(device: string) {
+    this.pruneMemory();
+    return this.workers.get(device)?.model;
+  }
+
+  async create(owner: string, workspace: string, device: string, model: string, prompt: string) {
+    if (this.model(device) !== model || this.payloads.size >= 128) return;
+    let reserved: string | undefined;
+    try {
+      return await this.db.transaction(async tx => {
+        if (this.model(device) !== model || this.payloads.size >= 128) return;
+        const { rows: [job] } = await tx.query<{ session_id: string }>(`
+          WITH permitted AS MATERIALIZED (
+            SELECT device.id FROM device JOIN workspace ON workspace.id = device.workspace_id
+            WHERE device.id = $3 AND workspace.id = $2 AND workspace.owner_id = $1 AND device.revoked_at IS NULL
+            FOR UPDATE OF device
+          ), new_job AS (
+            INSERT INTO agent_job (owner_id, workspace_id, device_id, model)
+            SELECT $1, $2, id, $4 FROM permitted ON CONFLICT DO NOTHING
+            RETURNING id, sequence, state
+          )
+          INSERT INTO agent_job_event (session_id, sequence, state, kind)
+          SELECT id, sequence, state, 'state' FROM new_job RETURNING session_id
+        `, [owner, workspace, device, model]);
+        if (!job) return;
+        reserved = job.session_id;
+        this.payloads.set(reserved, { prompt, until: Date.now() + 390_000, text: new Map() });
+        return reserved;
+      });
+    } catch (error) {
+      if (reserved) this.payloads.delete(reserved);
+      throw error;
+    }
+  }
+
+  async next(device: string, model: string) {
+    const { rows: [job] } = await this.db.query<{ id: string; expires_at: Date }>(`
+      SELECT j.id, j.expires_at FROM agent_job j JOIN device d ON d.id = j.device_id
+      WHERE j.device_id = $1 AND j.model = $2 AND j.state = 'pending'
+        AND j.expires_at > now() AND d.revoked_at IS NULL
+    `, [device, model]);
+    const prompt = job && this.payloads.get(job.id)?.prompt;
+    if (job && prompt) return {
+      id: job.id, device, model, prompt, expiresAt: job.expires_at.getTime(),
+      operation: 'agent.text.generate', version: 2
+    };
+  }
+
+  async forOwner(id: string, owner: string, workspace: string): Promise<Session | undefined> {
+    // Text and stage metadata are read together. A revoked or interrupted session never replays output.
+    const { rows } = await this.db.query<AgentEvent & { job_state: State; device_id: string; model: string }>(`
+      SELECT j.device_id, j.model, j.state AS job_state, e.sequence, e.state, e.kind, e.reason
+      FROM agent_job j JOIN agent_job_event e ON e.session_id = j.id
+      WHERE j.id::text = $1 AND j.owner_id = $2 AND j.workspace_id = $3 ORDER BY e.sequence
+    `, [id, owner, workspace]);
+    if (!rows.length) return;
+    const state = rows[0].job_state;
+    const text = state === 'revoked' || state === 'interrupted' ? undefined : this.payloads.get(id)?.text;
+    return { id, device: rows[0].device_id, model: rows[0].model, state, events: rows.map(({ sequence, state, kind, reason }) => ({
+      sequence, state, kind, reason, ...(kind === 'text' && text?.has(sequence) ? { text: text.get(sequence) } : {})
+    })) };
+  }
+
+  async history(owner: string, workspace: string) {
+    const { rows } = await this.db.query<{ id: string; device_id: string; model: string; state: State; created_at: Date }>(`
+      SELECT id, device_id, model, state, created_at FROM agent_job
+      WHERE owner_id = $1 AND workspace_id = $2
+      ORDER BY created_at DESC, id DESC LIMIT 20
+    `, [owner, workspace]);
+    return rows;
+  }
+
+  async state(id: string, device: string) {
+    const { rows: [job] } = await this.db.query<{ state: State }>(
+      'SELECT state FROM agent_job WHERE id = $1 AND device_id = $2', [id, device]
+    );
+    return job?.state;
+  }
+
+  async issueDispatchGrant(id: string, device: string, operation: string, model: string) {
+    const token = randomBytes(32).toString('base64url');
+    const { rows: [grant] } = await this.db.query<{ dispatch_expires_at: Date }>(`
+      WITH permitted AS MATERIALIZED (
+        SELECT id FROM device WHERE id = $2 AND revoked_at IS NULL FOR UPDATE
+      ), issued AS (
+        UPDATE agent_job j SET state = 'running', sequence = sequence + 1,
+          dispatch_hash = $5, dispatch_expires_at = LEAST(expires_at, clock_timestamp() + interval '5 seconds')
+        FROM permitted d WHERE j.id = $1 AND j.device_id = d.id AND j.operation = $3 AND j.model = $4
+          AND j.state = 'pending' AND j.expires_at > clock_timestamp()
+        RETURNING j.id, j.sequence, j.dispatch_expires_at
+      ), audit AS (
+        INSERT INTO agent_job_event(session_id, sequence, state, kind)
+        SELECT id, sequence, 'running', 'state' FROM issued RETURNING session_id
+      )
+      SELECT dispatch_expires_at FROM issued JOIN audit ON issued.id = audit.session_id
+    `, [id, device, operation, model, hashToken(token)]);
+    if (!grant) return;
+    this.clearPrompt(id);
+    return { token, expiresAt: grant.dispatch_expires_at.getTime() };
+  }
+
+  async consumeDispatchGrant(id: string, device: string, operation: string, model: string, token: string) {
+    const result = await this.db.query(`
+      WITH permitted AS MATERIALIZED (
+        SELECT id FROM device WHERE id = $2 AND revoked_at IS NULL FOR UPDATE
+      )
+      UPDATE agent_job j SET dispatch_hash = NULL, dispatched_at = clock_timestamp()
+      FROM permitted d WHERE j.id = $1 AND j.device_id = d.id AND j.operation = $3 AND j.model = $4
+        AND j.state = 'running' AND j.dispatch_hash = $5 AND j.dispatched_at IS NULL
+        AND j.dispatch_expires_at > clock_timestamp() AND j.expires_at > clock_timestamp()
+    `, [id, device, operation, model, hashToken(token)]);
+    return result.affectedRows === 1;
+  }
+
+  async apply(id: string, device: string, action: string, sequence: number, text: string) {
+    if (!Object.hasOwn(transitions, action)) return false;
+    const [from, to, reason] = transitions[action as keyof typeof transitions];
+    const isText = action === 'text';
+    const requiresDispatch = isText || action === 'completed' ||
+      (from === 'cancelling' && action !== 'cancelled_before_dispatch');
+    const bytes = isText ? Buffer.byteLength(text) : 0;
+    if (isText && (!Number.isSafeInteger(sequence) || !bytes || bytes > 4096)) return false;
+    let cachedSequence: number | undefined;
+    try {
+      const changed = await this.db.transaction(async tx => {
+        const { rows: [job] } = await tx.query<{ sequence: number }>(`
+          WITH permitted AS MATERIALIZED (
+            SELECT id FROM device WHERE id = $2 AND revoked_at IS NULL FOR UPDATE
+          ), changed AS (
+            UPDATE agent_job j SET state = $4, sequence = j.sequence + 1, output_bytes = j.output_bytes + $5,
+              end_reason = $8, finished_at = CASE WHEN $8::text IS NULL THEN NULL ELSE now() END
+            FROM permitted d WHERE j.id = $1 AND j.device_id = d.id AND j.state = $3 AND j.expires_at > now()
+              AND ($8::text IS DISTINCT FROM 'bridge_reported_not_started' OR j.dispatched_at IS NULL)
+              AND ($8::text IS DISTINCT FROM 'bridge_stopped_before_provider' OR j.output_bytes = 0)
+              AND ($9::boolean = false OR j.dispatched_at IS NOT NULL)
+              AND (NOT $6::boolean OR (j.sequence + 1 = $7 AND j.sequence < 512 AND j.output_bytes + $5 <= 65536))
+            RETURNING j.id, j.sequence, j.state
+          )
+          INSERT INTO agent_job_event (session_id, sequence, state, kind, reason)
+          SELECT id, sequence, state, CASE WHEN $6 THEN 'text' ELSE 'state' END, $8 FROM changed
+          RETURNING sequence
+        `, [id, device, from, to, bytes, isText, isText ? sequence : 0, reason, requiresDispatch]);
+        if (!job) return false;
+        if (isText) {
+          cachedSequence = job.sequence;
+          this.payloads.get(id)?.text.set(job.sequence, text);
+        }
+        return true;
+      });
+      if (changed && !isText) this.clearPrompt(id);
+      return changed;
+    } catch (error) {
+      if (cachedSequence !== undefined) this.payloads.get(id)?.text.delete(cachedSequence);
+      throw error;
+    }
+  }
+
+  async cancel(id: string, owner: string, workspace: string) {
+    const result = await this.db.query(`
+      WITH changed AS (
+        UPDATE agent_job SET state = CASE WHEN state = 'pending' THEN 'cancelled' ELSE 'cancelling' END,
+          sequence = sequence + 1,
+          end_reason = CASE WHEN state = 'pending' THEN 'cancelled_before_start' ELSE NULL END,
+          finished_at = CASE WHEN state = 'pending' THEN now() ELSE NULL END
+        WHERE id::text = $1 AND owner_id = $2 AND workspace_id = $3
+          AND state IN ('pending', 'running') AND expires_at > now()
+        RETURNING id, sequence, state, end_reason
+      )
+      INSERT INTO agent_job_event (session_id, sequence, state, kind, reason)
+      SELECT id, sequence, state, 'state', COALESCE(end_reason, 'cancel_requested') FROM changed
+    `, [id, owner, workspace]);
+    if (result.affectedRows) this.clearPrompt(id);
+    return Boolean(result.affectedRows);
+  }
+
+  forgetDevice(device: string, sessions: string[]) {
+    this.workers.delete(device);
+    for (const id of sessions) this.payloads.delete(id);
+  }
+}
+
+export function streamAgentSession(
+  res: ServerResponse, initial: Session, cursor: number, authorize: () => Promise<Session | undefined>
+) {
+  res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'X-Accel-Buffering': 'no' });
+  res.write('retry: 1000\n\n');
+  let timer: NodeJS.Timeout;
+  function send(job: Session | undefined) {
+    if (res.destroyed || res.writableEnded) return;
+    if (!job) return res.end('event: closed\ndata: {}\n\n');
+    for (const event of job.events) {
+      if (event.sequence <= cursor) continue;
+      cursor = event.sequence;
+      if (!res.write(`id: ${cursor}\nevent: output\ndata: ${JSON.stringify(event)}\n\n`)) return res.end();
+    }
+    if (!active.has(job.state)) return res.end('event: closed\ndata: {}\n\n');
+    timer = setTimeout(() => { void authorize().then(send).catch(() => res.end()); }, 250);
+  }
+  res.once('close', () => clearTimeout(timer));
+  send(initial);
+}

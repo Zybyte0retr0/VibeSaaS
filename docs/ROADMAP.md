@@ -1,7 +1,13 @@
 # Roadmap
 
-1. Fundação executável com fluxo autenticado de canais e mensagens e testes de persistência e isolamento.
-2. Adesão a workspace com convites revogáveis e papéis. Aceite quando duas contas convidadas puderem conversar no mesmo canal e uma terceira conta externa receber 404 em leitura e escrita. Os pontos de partida são o esquema em `apps/web/src/database.ts`, as consultas em `apps/web/src/auth.ts` e os testes HTTP.
-3. Bridge com identidade de dispositivo, pareamento com expiração e revogação. Validar permissões e contratos oficiais antes de habilitar um adaptador.
-4. Sessão remota com streaming, cancelamento e aprovações, condicionada a um adaptador autorizado que possa ser validado.
-5. Feed com fontes oficiais, comunicação em tempo real, PWA, colaboração e preparação comercial, na ordem de dependências do protocolo.
+1. **Verified** — Fundação, convites revogáveis, papéis e colaboração entre contas, entrega de mensagens por SSE.
+2. **Verified** — Pareamento de uso único, identidade de dispositivo, heartbeat e revogação pelo Bridge.
+3. **Verified** — Primeira operação estruturada do Bridge com aprovação ou recusa local, cancelamento, expiração e revogação. **Verified** — Sessão de diagnóstico com eventos ordenados e revogação em andamento. **Pending** — Sessões de provedores com concessões por operação.
+4. **Pending** — Primeiro adaptador real autorizado e matriz de capacidades. Avaliar Codex local e Claude Code com documentação e execução oficiais. Codex Cloud depende de verificação do contrato público.
+5. **Pending** — Feed RSS inicial, OAuth do X quando viável, PWA, comunicação complementar, produtividade e preparação comercial.
+
+6. **Experimental** — Contrato Ollama para geração de texto local. Validar um modelo real, vincular a autorização por sessão remota e medir cancelamento efetivo antes de habilitar execução remota de IA.
+
+7. **Experimental** — Fluxo web até o Bridge para geração remota de texto. Validado com transporte controlado. **Pending** — Medir cancelamento real no servidor Ollama e validar um modelo local autorizado.
+
+8. **Implementado** — Metadados duráveis, histórico e recuperação sem reexecução. **Pendente** — Execução real autorizada e confirmação do cancelamento no provedor. Avaliar leases antes de operar múltiplas instâncias.

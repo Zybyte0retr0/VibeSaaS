@@ -1,19 +1,229 @@
 # Estado do projeto
 
-O checkout do Codex Cloud estava vazio. A primeira entrega implementa cadastro, autenticação, logout revogável, workspace pessoal, canais e histórico de mensagens. A interface web responsiva usa a paleta oficial e português brasileiro.
+## 2026-12-12 · Estado dos instaladores
 
-## Arquitetura
+A Preview 4 é a última publicada. A Preview 5 está em rascunho com [hashes conferidos](https://github.com/Zybyte0retr0/VibeSaaS/pull/45#issuecomment-7660992589). A Preview 6 falhou ao abrir o cadastro durante o carregamento e deve permanecer em rascunho. A Preview 7 corrige a corrida e também exige autorização do dono para publicação. Consulte o [PR #46](https://github.com/Zybyte0retr0/VibeSaaS/pull/46) para os resultados do empacotamento e o [PR #47](https://github.com/Zybyte0retr0/VibeSaaS/pull/47) para recuperação.
 
-Um serviço Node.js 24 em TypeScript serve HTML e CSS e valida formulários no servidor. PGlite executa PostgreSQL no processo e dispensa serviço remoto na fase inicial. O esquema usa chaves estrangeiras e transação para criar conta, workspace e canal inicial. Sessões usam cookies HttpOnly e SameSite. A autorização limita consultas aos canais do workspace da conta.
+O Electron Linux passou na reabertura sem internet e com a porta ocupada. O Chromium 156 passou no ensaio ampliado, incluindo a correção da altura do Feed e a seleção inequívoca do botão de revogação. [Evidências e limites](TESTES_DESKTOP.md). Falta validar os instaladores nativos.
 
-A escolha de HTML no servidor reduz dependências e permite testar o fluxo sem JavaScript no navegador. PostgreSQL gerenciado, filas e processos separados entram quando o produto exigir concorrência, alta disponibilidade ou execução externa.
+A base de interface é a [Preview 4](https://github.com/Zybyte0retr0/VibeSaaS/releases/tag/v0.1.0-preview.4). Os quatro anexos são o EXE, o DEB, o AppImage e o manifesto SHA-256. O [histórico de mudanças](../CHANGELOG.md) distingue as versões disponíveis das alterações em teste local.
 
-## Verificação
+| Entrega | Origem | Evidência |
+| --- | --- | --- |
+| Preview 3 | [#41](https://github.com/Zybyte0retr0/VibeSaaS/pull/41) e [#42](https://github.com/Zybyte0retr0/VibeSaaS/pull/42) · `5a1555a` | [CI](https://github.com/Zybyte0retr0/VibeSaaS/actions/runs/48989495482) e [conferência dos anexos do rascunho](https://github.com/Zybyte0retr0/VibeSaaS/actions/runs/48989495442) |
+| Preview 4 | [#43](https://github.com/Zybyte0retr0/VibeSaaS/pull/43) · `77206a3` | [CI](https://github.com/Zybyte0retr0/VibeSaaS/actions/runs/48995902454) e [empacotamento Windows e Linux](https://github.com/Zybyte0retr0/VibeSaaS/actions/runs/48995902450) aprovados |
 
-Lint, análise de tipos, build e dois testes HTTP executados. Os testes exercitam cadastro, login, logout, recusa de origem externa, saída HTML escapada, isolamento contra outra conta e persistência após reabrir o banco. Gitleaks e duas regras locais de Semgrep foram executados. A auditoria npm retornou zero vulnerabilidades na consulta. A CI está definida para o primeiro push ou pull request.
+Na revisão da documentação, repetimos lint, tipos, build e testes sobre o código de `77206a3` em uma árvore isolada. A suíte padrão teve 51 aprovações, 12 casos condicionais pulados e nenhuma falha. No Chromium 156 em Linux, `tests/browser/workspace_layout.py` confirmou navegação, posição de leitura, rascunho, envio, SSE, Feed, pareamento web e revogação.
 
-## Limites
+**Limites do ensaio.** A execução anterior do Electron extraído do DEB usou perfil isolado e modo sem interface gráfica. A instalação pelo sistema operacional continua pendente. Primeiro execute o [roteiro no Windows](../HANDOFF.md#roteiro-de-aceitação-no-windows) e depois valide o DEB e o AppImage no Linux.
 
-Workspace pessoal com um proprietário e histórico das últimas 100 mensagens por canal. Convites, tempo real, PWA, Bridge, agentes, GitHub e X estão pendentes. A autenticação inicial ainda precisa de revisão e de recuperação de conta antes de uma implantação pública. Nenhuma integração externa foi simulada. Nenhum serviço pago foi contratado.
+## 2026-12-12 · Preview 2 publicada para testes
 
-Próximo incremento e critérios de aceite em [Roadmap](ROADMAP.md). Para iniciar localmente, consulte [README](../README.md).
+O [pré-lançamento privado](https://github.com/Zybyte0retr0/VibeSaaS/releases/tag/v0.1.0-preview.2) saiu do PR #38, commit `00e7962`, após a [execução 48943922284](https://github.com/Zybyte0retr0/VibeSaaS/actions/runs/48943922284). O Actions gerou EXE, DEB, AppImage e `SHA256SUMS.txt`. É uma versão de teste sem assinatura. O SmartScreen vai alertar. A instalação nativa ainda precisa de teste.
+
+A execução 48943655900 falhou no Windows pela ausência de unzip. Agora o Windows extrai o ZIP com Expand-Archive após a validação SHA-256. O Linux mantém unzip. A CI passou e os hashes dos três anexos conferem com o manifesto do Actions. O appimagetool avisou que faltam metadados opcionais do AppStream. Os testes de servidor isolado não cobrem a instalação nos sistemas nativos. O servidor da prévia não aceita acesso do Bridge externo.
+
+## Instaladores · Preview 2
+
+Electron com Node embutido, NSIS por usuário e Linux x64 em Debian e AppImage. Builds em .github/workflows/desktop.yml no PR desktop/preview-installers. Sem assinatura. O SmartScreen vai alertar. Confira a origem e o SHA-256. Dados do Windows em %APPDATA%/TalkByte. Não execute com privilégios elevados.
+
+
+## Cadastro · Nome de exibição
+
+Rótulo do apelido no cadastro restaurado como Nome de exibição (apelido), mantendo o nome acessível aos leitores de tela e a identificação do campo original.
+
+Base #36. O formulário Chromium falhava ao localizar Nome. Após a correção, Chromium Linux passou em cadastro, logout, login, foco, manifesto, SSE e fallback offline sem cache privado. A pilha anterior passou nos onze casos de concorrência e no ensaio de carga PostgreSQL.
+
+## Desktop · Primeira execução privada
+
+O servidor desktop usa o diretório TalkByte no perfil de dados do usuário, banco PGlite e porta dinâmica em loopback. Cada execução exige uma credencial efêmera injetada pelo processo da janela. C a G pausadas.
+
+Base #35. Servidor compilado em Linux, sem rede externa, porta 3000 ocupada, diretório de instalação somente leitura e perfil temporário vazio. Cadastro, criação de canal, convite, mensagem pública no canal e direta, logout, reinício, novo login e histórico passaram. Acesso sem credencial recusado. Lint, tipos, build, 51 testes padrão e seis testes Python passaram. A regressão de rótulo no teste de formulário Chromium segue para PR separado. Não testado no Windows.
+
+## B · Identidade
+
+O [PR #48](https://github.com/Zybyte0retr0/VibeSaaS/pull/48) parte do #46, que já inclui a 1006 do #35. Nomes de usuário passam por NFKC, restrição ao alfabeto ASCII e minúsculas. O índice único cobre a forma canônica. A 1007 reserva também as equivalências `0/o` e `1/i/l` em cada gravação. Contas antigas mantêm seus vínculos e grafias. Se já havia variantes, a reserva permanece até a última sair. A regra não cobre toda semelhança possível entre fontes.
+
+O apelido pode se repetir e aparece no chat. A lista local em português e inglês verifica palavras e fragmentos, com limites para disfarces inéditos. O código público fixo tem 11 letras ou algarismos aleatórios. O cadastro tenta até cinco códigos em colisões, sem repetir outros erros de unicidade.
+
+A busca é exata, autenticada e limitada a 15 consultas por conta por minuto no processo. A descoberta começa desligada. A projeção pública contém somente usuário, apelido e código. A validação também omite apelidos legados com padrões de contato detectáveis.
+
+Em 13/12/2026, lint, tipos e build passaram. A suíte padrão teve 58 aprovações e 15 testes condicionais, executados separadamente em PostgreSQL 17.6 descartável. Os 14 testes de concorrência e migração e o teste do pool passaram. Chromium 156 confirmou cadastro e login, cópia de código, alteração de visibilidade, busca nos dois modos e apelido no chat. Os testes de layout e PWA também passaram.
+
+## A · Conversas de IA e avisos
+
+Registro local de adaptadores e conversas privadas por dispositivo e modelo. A sala de limites recebe sinais do Bridge e notifica por consentimento na página. Sem cota real integrada, execução v2 apenas Ollama. O texto continua volátil.
+
+Base #33. Registro, eventos atrasados, duplicação, isolamento e autorização testados com adaptador sintético. Fluxo HTTP, cancelamento e revogação na suíte de 49 testes. Doze condicionais pulados. Chromium Linux em 360 e 1280 px verificou largura e separação dos formulários. Faltam fontes oficiais de limite, execução de outras ferramentas e ensaio entre dispositivos.
+
+## Incremento Feed v6.4
+
+O Feed importa Atom e RSS por colagem, filtra publicações por categoria e exporta favoritos privados em JSON paginado. O servidor continua sem baixar URLs.
+
+## Incremento Feed v6.3
+
+O Feed oferece fontes manuais categorizadas, histórico de importações, favoritos, busca, paginação e remoção de fontes com preservação de publicações existentes. As operações são privadas por conta e preservam o parser RSS seguro. Este incremento parte diretamente do PR #4, sem depender do adaptador experimental.
+
+## Implementado e verificado
+
+A fundação Node.js 24, TypeScript, HTML no servidor e PGlite continua funcional. O cadastro cria um workspace pessoal associado a uma organização. Contas podem participar de outros workspaces por convite. O proprietário gera e revoga convites e membros. Administradores criam canais, membros trocam mensagens e convidados podem ler.
+
+O SSE entrega mensagens do canal por ordem de ID, recupera eventos a partir do cursor e revalida o acesso a cada consulta. Presença, digitação, notificações e contagem de não lidas estão pendentes. O Bridge local usa conexões de saída para pareamento, heartbeat e revogação. O primeiro fluxo com decisão local registra confirmação ou recusa de atividade e bloqueia solicitações canceladas, expiradas ou de dispositivos revogados.
+
+As migrações numeradas preservam dados existentes. O contrato de persistência permite implementar outro adaptador sem alterar as rotas. PGlite permanece padrão. O adaptador PostgreSQL opcional tem validação sintética local. Ainda faltam qualificação operacional e recuperação de backups representativos. O SSE usa polling em intervalos de um segundo e precisa de fanout e avaliação de carga para a produção.
+
+## Qualidade
+
+Lint, análise de tipos, build e testes HTTP incluem colaboração com três contas, convites expirados, revogados e usados, revogação de sessão SSE e pareamento pelo cliente Bridge real. Gitleaks é aplicado no checkout, build e histórico. O Semgrep usa quatro regras locais. A auditoria npm retornou zero vulnerabilidades. O OSV Scanner identificou os pacotes, mas a consulta ao serviço de advisories retornou 403.
+
+## Continuidade
+
+- **Verified** — Fundação, código preservado em Git local, autorização de canais, colaboração, entrega por SSE, Bridge inicial, segurança local e continuação de dados.
+- **Verified** — Repositório GitHub privado com a fundação em `main`. O incremento de colaboração foi publicado em `collaboration-bridge` e está no [PR #1](https://github.com/Zybyte0retr0/VibeSaaS/pull/1).
+- **Pending** — Sessões remotas e adaptadores, presença, digitação, PWA, feed, integrações externas, scanners complementares e validação de publicação e restauração da configuração Cloud.
+- **Implemented** — Configuração do Private Setup e instruções para reproduzir a instalação de uma skill documental auditada.
+
+Consulte [Roadmap](ROADMAP.md), [Segurança](../SECURITY.md) e [Protocolo Bridge](REMOTE_PROTOCOL.md).
+
+A revisão v6.6 usa o [inventário das 150 etapas](MASTER_PROTOCOL_INVENTORY.md), o [plano de integração](PR_INTEGRATION_PLAN.md) e os [critérios de produção](PRODUCTION_READINESS.md) como referências compartilhadas entre branches.
+
+A composição limpa dos PRs #1 a #10 passou em lint, análise de tipos, build e 18 testes. A política de rede do Feed (#11) e o catálogo de provedores (#12) têm CI própria. Os downloads de fontes externas seguem desabilitados nas rotas e o catálogo não inicia sessões de inferência por Codex ou Claude.
+
+## Codex Cloud
+
+O rascunho existente instala com `npm ci --cache /workspace/.talkbyte-npm` e `npm run build` na raiz do checkout. Use Node.js 24, `npm run start` e a rota `/health`. O banco embarcado dispensa variáveis obrigatórias. O processo atual tem apenas portal SSH. A instalação da skill documental pode ser repetida pelo script em scripts/setup.
+
+Para publicar um snapshot, abra **Settings → Codex Cloud → Environments → VibeSaaS**, revise e salve o rascunho e selecione **Publish**. A publicação e a restauração em uma nova tarefa Cloud continuam pendentes.
+
+## Continuidade v6.2
+
+A tela Remote Control e o Bridge suportam sessões de diagnóstico com aprovação local, recuperação de sessão, eventos ordenados, cancelamento, prazo e revogação durante a operação. O teste HTTP valida concorrência na criação, isolamento, rejeição de transições fora de ordem, replay e fechamento do stream quando o dispositivo é revogado. Os PRs #1 e #2 mantêm a ordem de revisão com CI aprovada. A integração com fornecedores de IA continua pendente de adaptação e validação.
+
+O Feed v6.2 importa RSS colado no navegador como fonte privada por conta, deduplica URLs e testa o isolamento e a rejeição de XML inválido. Atualização automática, Atom e integração com X continuam pendentes.
+
+## Continuidade v6.3
+
+Os PRs #1 a #4 permanecem em rascunho e passaram na CI. O próximo incremento contém um adaptador experimental Ollama com detecção, concessão local de texto, NDJSON e abortamento do transporte. Os testes usam respostas controladas. Codex local está instalado, porém sem inferência autorizada para o TalkByte. Ollama está indisponível nesta máquina. Execução de um modelo, integração remota de IA e cancelamento do processo de inferência seguem pendentes.
+
+## Continuidade v6.4
+
+O incremento Remote AI parte do PR #5. O PR #6 continua um ramo independente. A geração remota experimental vincula navegador, backend, Bridge e adaptador Ollama com aprovação local, envio de eventos, SSE, cancelamento confirmado no transporte e revogação durante streaming. O teste usa respostas controladas e mede a interrupção do transporte. Não houve inferência real nesta instância. O estado de geração é volátil por desenho. O próximo teste requer um Ollama autorizado com modelo instalado e medição da interrupção no servidor de inferência.
+
+## Continuidade v6.5
+
+A auditoria de geração é durável no PGlite. Estado e evento são gravados juntos. Prompts e respostas continuam voláteis. A recuperação marca operações ativas como interrompidas em vez de repetir inferência. Os testes HTTP exercitam reinício com banco real, replay, aprovações concorrentes e cancelamento em disputa com conclusão. O Ollama segue indisponível no loopback da máquina. Nenhum modelo foi baixado ou executado.
+
+## Entrega integrada v6.6
+
+A branch integration-v66 reúne os PRs #1 a #16 para continuidade. O Bridge é instalável por usuário no Linux e tem instalador PowerShell e DPAPI aguardando validação no Windows. A comunicação inclui mensagens diretas 1:1 com SSE e autorização reavaliada. O catálogo detecta provedores locais e separa contratos experimentais de execução autorizada. O Feed mantém RSS e Atom manuais. O transporte HTTPS ainda aguarda validação operacional. A validação de esquema e restore no PostgreSQL 17.6 é separada do runtime PGlite. Consulte o plano de integração e CLAUDE.md.
+
+## Incremento crítico v7.2
+
+A distribuição `a60fe77` foi o ponto de partida confirmado. A composição `v70-core` inclui o estado da main e a correção de formulários e despacho no Bridge. A negociação de inicialização do Codex foi exercitada com o binário Linux real e perfil descartável. O diagnóstico Ollama foi implementado e o serviço estava indisponível nesta máquina. Naquele checkpoint, a versão publicada era 0.1.0 Preview 1. Os dois protocolos armazenados usam `%USERPROFILE%` para proteger o nome do perfil Windows.
+
+O catálogo de modelos da plataforma permite escolher Astra ou Sol e o esforço na criação de um subagente. A revisão crítica independente foi solicitada com Astra Ultra. A sessão principal não tem um comando de troca de modelo ou de esforço em andamento. O [HANDOFF](../HANDOFF.md) contém o ponto exato de troca manual.
+
+A medição local da composição v7 anterior a esta correção, com 30 consultas a /health por cenário no Linux x64/Node 24, registrou 2.669 ms até saúde em banco novo e 182 ms na reabertura no mesmo processo. Os RSS medidos foram 488 e 458 MiB. O ensaio usa PGlite e loopback; hardware de referência, navegador e distribuição Windows ainda precisam de medições próprias. Reproduza com `npm run build && node scripts/measure-local.mjs`.
+
+## Revisão v8.0 · CRITICAL-09
+
+Base local `4341845` em `v70-core`, PR #19 sobre `release-platforms-v66`. A migração 1005 usa o intervalo reservado após os checkpoints 1003 e 1004. O diagnóstico do Ollama nesta instância informou serviço indisponível e zero modelos.
+
+A correção `b02d1fe` preserva o protocolo de geração v2 e a aprovação local. Acrescenta consulta após consumo e separa saída nunca iniciada, aborto do transporte e interrupção desconhecida. [Evidência e riscos](CRITICAL_ENGINEERING_REPORT.md). Atualize o servidor e o Bridge juntos. A verificação anterior da migração 1005 aplicou e reaplicou as nove migrações no PostgreSQL 17.6 descartável. A execução desta correção usou PGlite e HTTP controlado.
+
+Linux x64, Node.js 24.22.3. Lint, tipos, build e 36 testes passaram, sem omissões. Gitleaks no índice, artefatos e histórico, Semgrep com quatro regras locais e npm audit sem achados no escopo executado. O diagnóstico local do Bridge foi exercitado sem pareamento. A interface recebeu rótulos de estado, ainda sem ensaio visual específico. A CI remota deve ser conferida no [PR #19](https://github.com/Zybyte0retr0/VibeSaaS/pull/19) pelo SHA do HEAD.
+
+O [protocolo v8.0](PROTOCOL_V80.md) preserva os requisitos com identidade e caminho pessoal substituídos. A [fila de continuidade](CLAUDE_ROADMAP.md) referencia os requisitos anteriores. O pacote de fontes leva somente a árvore versionada e dois prompts ao lado da pasta TalkByte. Gere-o com `python3 scripts/release/source-kit.py ../TalkByte-continuacao.zip` no checkout limpo. Escolha um caminho novo.
+
+### Retomada no Windows
+
+Em uma pasta vazia extraia o ZIP, confira a soma com `Get-FileHash` e abra a pasta TalkByte. A extração não contém histórico Git. Para um clone privado, use estes comandos no PowerShell somente se o destino não existir.
+
+```powershell
+Set-Location "$HOME\Projetos"
+git clone --branch v70-core https://github.com/Zybyte0retr0/VibeSaaS.git TalkByte
+Set-Location TalkByte
+git status -sb
+git log -1 --oneline
+```
+
+Se o clone já existir, confira origem e alterações locais antes de atualizar. Com árvore limpa, use `git switch v70-core` e `git pull --ff-only origin v70-core`. Em caso de divergência, preserve o trabalho e compare revisões antes de integrar. Siga [CLAUDE.md](../CLAUDE.md) para instalar e testar.
+
+## CRITICAL-13 · v70-core
+
+Em `ed2b086`, cada envio Ollama revalida o inventário local e exige roteamento explícito para execução local. [Contrato](REMOTE_PROTOCOL.md) e [testes de regressão](CRITICAL_ENGINEERING_REPORT.md). Sem alteração de esquema, dependências ou permissões. Atualize o Bridge instalado antes de usar a mudança.
+
+Linux x64, Node.js 24.22.3. Lint, tipos, build e 41 testes aprovados, sem omissões. Gitleaks sem achados no índice, histórico e artefatos verificados, Semgrep sem achados em quatro regras locais e npm audit sem vulnerabilidades reportadas. `node apps/bridge/desktop.mjs validate-ollama` informou indisponibilidade. O contrato da versão v0.40.22 foi consultado no código oficial. Nenhum modelo foi baixado e nenhuma inferência real foi executada.
+
+## CRITICAL-01 · Composição dos checkpoints
+
+A revisão `d314113` em `integration/v70-checkpoints` tem pai único `f39c201` do PR #19. A branch original, a main e as seis referências locais foram preservadas. [Origem e reconciliação](PR_INTEGRATION_PLAN.md) · [Riscos e diagnóstico](CRITICAL_ENGINEERING_REPORT.md).
+
+- **Linux x64, Node.js 24.22.3.** Instalação pelo lockfile, `npm run lint`, `npm run typecheck`, `npm run build` e `npm test` passaram. Foram 47 testes Node, sem omissões. O ensaio real CRITICAL-09 ficou fora do escopo. Os testes de contrato do Bridge usam respostas controladas.
+- **Persistência.** PGlite temporário reabriu três bases com 1003, 1004 ou 1005 isolada após 1002. O teste `tests/checkpoint-migrations.test.ts` confere preenchimento das lacunas, reaplicação, preservação de registros e isolamento de Projects. A suíte HTTP de threads cobriu papéis, paginação, cursor, CSRF e encerramento do SSE após revogação. PostgreSQL 17.6 validou duas instalações concorrentes no mesmo banco novo, atualização da base do PR #19, reaplicação e restauração com 11 versões. [Reprodução](POSTGRES_COMPATIBILITY.md).
+- **Instalação e PWA.** Os ZIPs Linux, Windows e Bridge passaram na política de arquivos, no teste de integridade e nos checksums. A cópia Linux extraída passou por setup com cache local, doctor e inicialização em loopback. Chromium 156 passou no [teste da PWA](PWA.md) com banco temporário, inclusive modo offline sem conteúdo privado. Windows 10/11 e instalação em dispositivos móveis físicos seguem sem validação.
+- **Segurança.** Os seis testes Python da política de arquivos passaram. Gitleaks sem achados no índice, histórico pertinente, build e pacotes extraídos. Semgrep aplicou quatro regras locais aos 14 arquivos JS/TS alterados elegíveis. Nenhum achado. npm audit reportou zero vulnerabilidades. As verificações foram direcionadas à composição.
+
+## CRITICAL-10 · Revogação e escrita
+
+A revisão `9db2898` em `critical-10/postgres-concurrency` parte de `f256c23`. PostgreSQL 16.15 local sem TCP, quatro conexões reais e dados sintéticos. Threads e Projects já eram seguros nas duas ordens. Mensagens de canal gravavam após a remoção do membro e agora travam `membership`. [Evidência e riscos](CRITICAL_ENGINEERING_REPORT.md) · [Reprodução](POSTGRES_COMPATIBILITY.md).
+
+- **Linux x64, Node.js 24.22.3.** `npm ci`, lint, tipos e build passaram. `npm test` com `TALKBYTE_PG_PSQL`: 50 testes aprovados. Sem a variável: 47 aprovados e 3 pulados. O ensaio de esquema passou duas vezes em base nova com 11 versões, e o teste de concorrência passou duas vezes nela.
+- **Mutação.** Sem o `FOR SHARE` em `projects.ts`, `threads.ts` ou `messages.ts`, os testes das duas ordens falharam.
+- **Segurança.** Política de arquivos e `npm audit --audit-level=high` sem achados. Gitleaks e Semgrep não estavam instalados nesta máquina e ficam para a CI do PR.
+
+
+## CRITICAL-10 · Cursor SSE de mensagens
+
+`critical-10/channel-sse` parte de `70923be` (#21). A revisão `6b185c2` serializa a atribuição dos IDs de mensagem por canal após a trava da associação. Leitor, migrações, PGlite e Bridge permanecem inalterados.
+
+Linux x64, Node.js 24.22.3. Lint, typecheck e build passaram. `npm test` passou em 47 testes com 5 condicionais pulados. Com `TALKBYTE_PG_PSQL`, os 5 passaram duas vezes em PostgreSQL 17.6, com instâncias descartáveis distintas, sem rede e sem portas TCP. No controle, o cursor avançou para 12 e perdeu 11. Com a trava, os pares de processos 255/248 e 241/235 demonstraram espera e a leitura entregou 15 e 16 em ordem nas duas rodadas. [Regressão e limites](CRITICAL_ENGINEERING_REPORT.md).
+
+### CRITICAL-10 — rollback e canais distintos
+
+PostgreSQL 17.6 passou duas vezes nos sete [testes de concorrência](POSTGRES_COMPATIBILITY.md). A trava atual liberou o próximo escritor após rollback e permitiu commit simultâneo em outro canal do mesmo workspace. Nenhuma mudança em produção ou em migrações.
+
+### CRITICAL-10 · Pool local e recuperação
+
+Base `4afb05a`. O [adaptador opcional](POSTGRES_COMPATIBILITY.md) usa uma conexão por transação e descarta conexões com falha. Sem repetição de escritas. Saturação devolveu HTTP 503 em /health e a rota voltou a 200. Um ensaio HTTP adicional com PostgreSQL passou em cadastro, canais, mensagens, isolamento, autenticação e revogação. A suíte padrão manteve PGlite. Lint, tipos, build e 47 testes passaram, com nove condicionais exercitados separadamente.
+
+Duas instâncias descartáveis PostgreSQL 17.6 sem rede, executadas em paralelo no Linux, passaram nos oito testes de concorrência e no ensaio de carga. Cada fase durou 60 s. Métricas de chamadas da aplicação, sem representar tráfego HTTP ou metas comerciais.
+
+| Base | Clientes | Operações/s | p95 (ms) | Espera máxima acumulada (ms) | Escrita após falha (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A | 4 | 517.8 | 5.80 | 552.7 | 146.9 |
+| A | 8 | 1316.2 | 2.18 | 552.7 | 184.4 |
+| B | 4 | 511.6 | 6.20 | 557.3 | 113.4 |
+| B | 8 | 1313.3 | 2.22 | 557.3 | 109.9 |
+
+A confirmou 55025 mensagens e registrou zero sessões em 2.6 ms. B confirmou 54748 mensagens e registrou zero sessões em 37.2 ms. Nenhuma perda, duplicação ou escrita revertida visível. Pico de quatro conexões e zero esperas no fim de cada fase. Houve somente os erros induzidos. Uma primeira leitura imediata após fechar o pool encontrou uma sessão ainda visível. O teste agora mede a saída assíncrona dos processos no servidor e falha se ultrapassar 1,5 s.
+
+### Sessão na escrita de canal
+
+`critical-10/channel-session`. Mensagens de canal e respostas travam a sessão do autor antes da associação e conferem a validade no INSERT após as esperas.
+
+A versão anterior não esperava o logout concorrente. O teste exige espera real nas duas ordens, recusa da sessão de outra conta e zero gravações quando o prazo vence na fila do canal. Um SSE aberto com a sessão vencida também é recusado. A autorização temporal é avaliada na inserção, sem garantia de que o relógio permaneça dentro do prazo até o commit.
+
+Lint, análise de tipos, build e 47 testes padrão aprovados. Os nove testes de concorrência PostgreSQL passaram sem skips. O fluxo HTTP com sessão trocada e encerrada passou também com o pool em PostgreSQL 17.6 descartável.
+
+### Autorização em conversas diretas
+
+`critical-02/direct-session`. Abertura e envio de mensagens diretas validam a sessão do autor, travam associações por ordem de conta e conferem validade na escrita. O envio trava também a conversa.
+
+Sobre #29. Dez testes PostgreSQL 17.6 passaram, incluindo a disputa entre abertura, envio, logout e mudança de papel nos dois níveis de isolamento, o envio a destinatário removido e o vencimento enquanto a conversa estava travada. O ensaio HTTP pelo pool confirmou isolamento, paginação e encerramento do SSE após revogação.
+
+### Criação de canais sob revogação
+
+`critical-02/channel-admin`. A criação de canais trava sessão e associação antes de confirmar o papel de proprietário ou administrador na inserção.
+
+Sobre #30. Em PostgreSQL 17.6, remoção, rebaixamento de administrador para membro e logout impediram a escrita quando confirmados primeiro em READ COMMITTED e REPEATABLE READ. Na ordem inversa, a revogação aguardou e a tentativa posterior foi negada. O fluxo HTTP com o pool local manteve criação, rejeição a duplicatas e bloqueio da sessão encerrada.
+
+### Especificação de produto
+
+Sobre #31, plano A–G em [PRODUCT_SPEC](PRODUCT_SPEC.md). Apenas documentação. Lint, tipos, build e 47 testes passaram. Onze condicionais pulados. Próxima entrega de código prioriza autorização em convites.
+
+### Convites e remoções com sessão válida
+
+`critical-02/invite-session`. Convites e remoções travam e revalidam a sessão na transação. Se o convite vencer na fila, a associação é revertida.
+
+Base #32. Onze testes de concorrência PostgreSQL passaram. Cobertura de expiração após espera real, revogação, logout e sessão de outra conta. O teste verifica ausência da associação e do consumo indevido.

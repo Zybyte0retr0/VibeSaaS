@@ -1,0 +1,146 @@
+import { invalidate } from './workspace-events.ts';
+import { randomBytes } from 'node:crypto';
+import { hashToken, roles, type InviteRole, type Role } from './auth.ts';
+import { accessLockError, denyConflict, lockSession } from './access-lock.ts';
+import type { Database, Queryable } from './database.ts';
+
+export type Invite = {
+  id: string;
+  role: InviteRole;
+  expires_at: Date;
+  state: 'active' | 'expired' | 'revoked' | 'used';
+};
+export type Member = { id: string; name: string; username: string; role: InviteRole };
+
+class ExpiredAccess extends Error {}
+
+// A unique constraint or row lock can delay a write past the expiry time.
+// Throw inside the transaction so a late failure also undoes any membership change.
+async function sessionWrite<T>(db: Database, actor: string, token: string, run: (tx: Queryable) => Promise<T>, workspace?: string) {
+  const hash = hashToken(token);
+  return db.transaction(async tx => {
+    if (!workspace) {
+      const locked = await tx.query('SELECT account_id FROM session WHERE account_id=$1 AND token_hash=$2 AND expires_at>clock_timestamp() FOR UPDATE',
+        [actor, hash]).catch(accessLockError);
+      if (!locked.rows.length) return;
+    } else if (!await lockSession(tx, actor, hash, workspace)) return;
+    const result = await run(tx);
+    if (!await lockSession(tx, actor, hash, workspace)) throw new ExpiredAccess();
+    return result;
+  }).catch(error => {
+    if (error instanceof ExpiredAccess) return undefined;
+    return denyConflict(undefined)(error);
+  });
+}
+
+async function authority(tx: Queryable, workspace: string, actor: string) {
+  const { rows: [member] } = await tx.query<{role: Role}>(
+    'SELECT role FROM membership WHERE workspace_id=$1 AND account_id=$2 FOR SHARE',
+    [workspace, actor]).catch(accessLockError);
+  if (member) return member.role;
+  const { rows } = await tx.query('SELECT id FROM workspace WHERE id=$1 AND owner_id=$2', [workspace, actor]);
+  return rows.length ? 'owner' : undefined;
+}
+
+function manages(actor: Role | undefined, role: InviteRole) {
+  return roles.includes(role) && (actor === 'owner' || (actor === 'administrator' && role !== 'administrator'));
+}
+
+export function createInvite(db: Database, workspace: string, actor: string, token: string, role: InviteRole) {
+  return sessionWrite(db, actor, token, async tx => {
+    if (!manages(await authority(tx, workspace, actor), role)) return;
+    const code = randomBytes(32).toString('base64url');
+    await tx.query('INSERT INTO invitation(workspace_id,creator_id,role,token_hash) VALUES ($1,$2,$3,$4)',
+      [workspace, actor, role, hashToken(code)]);
+    return code;
+  }, workspace);
+}
+
+export function acceptInvite(db: Database, account: string, token: string, code: string) {
+  return sessionWrite(db, account, token, async tx => {
+    // Read the issuer before locking the invitation. Demotion takes the same locks in this order.
+    const { rows: [source] } = await tx.query<{creator_id: string; workspace_id: string}>(
+      'SELECT creator_id,workspace_id FROM invitation WHERE token_hash=$1', [hashToken(code)]);
+    if (!source?.creator_id || source.creator_id === account) return;
+    const issuer = await authority(tx, source.workspace_id, source.creator_id);
+    const { rows: [invite] } = await tx.query<{ id: string; role: InviteRole }>(`
+      SELECT id,role FROM invitation WHERE token_hash=$1 AND creator_id=$2 AND workspace_id=$3
+        AND revoked_at IS NULL AND used_at IS NULL AND expires_at>clock_timestamp() FOR UPDATE
+    `, [hashToken(code), source.creator_id, source.workspace_id]).catch(accessLockError);
+    if (!invite || !manages(issuer, invite.role)) return;
+    const result = await tx.query(`
+      INSERT INTO membership (workspace_id, account_id, role)
+      SELECT id,$2,$3 FROM workspace WHERE id=$1 AND owner_id<>$2 ON CONFLICT DO NOTHING
+    `, [source.workspace_id, account, invite.role]);
+    if (!result.affectedRows) return;
+    const used = await tx.query(`UPDATE invitation SET used_at=clock_timestamp()
+      WHERE id=$1 AND expires_at>clock_timestamp()`, [invite.id]);
+    if (!used.affectedRows) throw new ExpiredAccess();
+    await tx.query("SELECT pg_notify('talkbyte_access',scope_version::text) FROM session WHERE token_hash=$1", [hashToken(token)]);
+    await tx.query('UPDATE session SET active_workspace=$2,scope_version=gen_random_uuid() WHERE token_hash=$1',
+      [hashToken(token), source.workspace_id]);
+    return source.workspace_id;
+  });
+}
+
+export function changeMember(db: Database, workspace: string, actor: string, token: string,
+  id: string, action: InviteRole | 'remove' | 'leave') {
+  return sessionWrite(db, actor, token, async tx => {
+    if ((actor === id) !== (action === 'leave')) return false;
+    const manager = action === 'leave' ? undefined : await authority(tx, workspace, actor);
+    if (action !== 'leave' && manager !== 'owner' && manager !== 'administrator') return false;
+    const { rows: [member] } = await tx.query<{role: InviteRole; access_version: string}>(`
+      SELECT role,access_version FROM membership WHERE workspace_id=$1 AND account_id=$2
+      AND ($3 OR role<>'administrator') FOR UPDATE`, [workspace, id, manager === 'owner' || action === 'leave']).catch(accessLockError);
+    if (!member || member.role === action) return false;
+    if (action === 'remove' || action === 'leave') {
+      await tx.query('DELETE FROM membership WHERE workspace_id=$1 AND account_id=$2', [workspace, id]);
+    } else {
+      if (!manages(manager, action)) return false;
+      await tx.query('UPDATE membership SET role=$3 WHERE workspace_id=$1 AND account_id=$2', [workspace,id,action]);
+    }
+    if (member.role === 'administrator') {
+      await tx.query(`UPDATE invitation SET revoked_at=clock_timestamp() WHERE workspace_id=$1
+        AND creator_id=$2 AND used_at IS NULL AND revoked_at IS NULL`, [workspace,id]);
+    }
+    await invalidate(tx, member.access_version);
+    return true;
+  }, workspace);
+}
+
+export function revokeAccess(db: Database, workspace: string, actor: string, token: string,
+  target: 'invite' | 'member', id: string) {
+  if (target === 'member') return changeMember(db, workspace, actor, token, id, 'remove');
+  return sessionWrite(db, actor, token, async tx => {
+    const manager = await authority(tx, workspace, actor);
+    if (manager !== 'owner' && manager !== 'administrator') return false;
+    const result = await tx.query(`UPDATE invitation SET revoked_at=clock_timestamp()
+      WHERE workspace_id=$1 AND id=$2 AND ($3 OR role<>'administrator')
+      AND revoked_at IS NULL AND used_at IS NULL AND expires_at>clock_timestamp()`,
+    [workspace, id, manager === 'owner']).catch(accessLockError);
+    return Boolean(result.affectedRows);
+  }, workspace);
+}
+
+export async function listCollaboration(db: Database, workspace: string, actor: string) {
+  const { rows: invites } = await db.query<Invite>(`
+    SELECT invitation.id, role, expires_at,
+      CASE WHEN revoked_at IS NOT NULL THEN 'revoked'
+           WHEN used_at IS NOT NULL THEN 'used'
+           WHEN expires_at <= now() THEN 'expired'
+           ELSE 'active' END AS state
+    FROM invitation JOIN workspace ON workspace.id = invitation.workspace_id
+    WHERE workspace.id = $1 AND (owner_id=$2 OR (invitation.role<>'administrator' AND EXISTS
+      (SELECT FROM membership m WHERE m.workspace_id=$1 AND m.account_id=$2 AND m.role='administrator')))
+    ORDER BY created_at DESC
+  `, [workspace, actor]);
+  const { rows: members } = await db.query<Member>(`
+    SELECT account.id, account.name, account.username, membership.role FROM membership
+    JOIN account ON account.id = membership.account_id
+    JOIN workspace ON workspace.id = membership.workspace_id
+    WHERE workspace.id = $1 AND (owner_id=$2 OR (membership.role<>'administrator' AND EXISTS
+      (SELECT FROM membership m WHERE m.workspace_id=$1 AND m.account_id=$2 AND m.role='administrator')))
+    ORDER BY account.name, account.id
+  `, [workspace, actor]);
+  return { invites, members };
+}
