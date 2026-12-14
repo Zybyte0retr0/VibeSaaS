@@ -7,6 +7,8 @@ const channelKey = 'talkbyte.browser-notices';
 const lastKey = 'talkbyte.last-notice';
 let latest = inbox.dataset.latest;
 let accountAlerts = false;
+// Desktop app: one native channel per installation, decided by the main process.
+const desktop = window.talkbyteDesktop;
 
 async function noticeRequest(path, options = {}) {
   const response = await fetch(path, {
@@ -23,6 +25,7 @@ async function loadPreferences() {
 
 function browserEnabled() {
   try {
+    if (desktop) return localStorage.getItem(channelKey) === noticeScope;
     return window.isSecureContext && 'Notification' in window && Notification.permission === 'granted'
       && localStorage.getItem(channelKey) === noticeScope;
   } catch {
@@ -32,13 +35,14 @@ function browserEnabled() {
 
 function showPermission() {
   const active = browserEnabled();
-  const supported = window.isSecureContext && 'Notification' in window && navigator.locks;
-  enable.disabled = !active && (!supported || !accountAlerts || Notification.permission === 'denied');
+  const supported = desktop ? Boolean(navigator.locks) : window.isSecureContext && 'Notification' in window && navigator.locks;
+  const denied = !desktop && supported && Notification.permission === 'denied';
+  enable.disabled = !active && (!supported || !accountAlerts || denied);
   enable.textContent = active ? 'Desativar notificações neste aparelho' : 'Ativar notificações neste aparelho';
   permissionStatus.textContent = !supported ? 'Alertas indisponíveis neste navegador.'
-    : Notification.permission === 'denied' ? 'Notificações bloqueadas pelo navegador.'
+    : denied ? 'Notificações bloqueadas pelo navegador.'
     : !accountAlerts ? 'Ative e salve os avisos de limite na conta para receber alertas.'
-    : active ? 'Notificações ativas neste navegador.' : '';
+    : active ? (desktop ? 'Notificações ativas neste aplicativo.' : 'Notificações ativas neste navegador.') : '';
 }
 
 if (preferenceForm) {
@@ -75,6 +79,8 @@ if (preferenceForm) {
     try {
       if (browserEnabled()) {
         localStorage.removeItem(channelKey);
+      } else if (desktop) {
+        if ((await loadPreferences()).limitNotices) localStorage.setItem(channelKey, noticeScope);
       } else {
         const permission = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
         if (permission === 'granted' && (await loadPreferences()).limitNotices) {
@@ -96,20 +102,30 @@ async function alertOnce(id) {
     if (localStorage.getItem(lastKey) === id) return;
     const prefs = await loadPreferences();
     if (!prefs.limitNotices || !browserEnabled() || latest !== id) return;
-    const alert = new Notification('Há um novo aviso das IAs', { tag:id });
     localStorage.setItem(lastKey, id);
+    if (desktop) {
+      desktop.notify(id);
+      return;
+    }
+    const alert = new Notification('Há um novo aviso das IAs', { tag:id });
     alert.onclick = async () => {
       alert.close();
-      try {
-        await loadPreferences();
-        window.focus();
-        location.assign('/notices');
-      } catch {
-        inbox.textContent = 'Reabra a sala para validar sua sessão.';
-      }
+      await openNotices();
     };
   });
 }
+
+// Open the room only after the session that showed the alert is still the current one.
+async function openNotices() {
+  try {
+    await loadPreferences();
+    window.focus();
+    location.assign('/notices');
+  } catch {
+    inbox.textContent = 'Reabra a sala para validar sua sessão.';
+  }
+}
+desktop?.onOpen(openNotices);
 
 let noticeRefresh = 0;
 async function refreshNotices() {
