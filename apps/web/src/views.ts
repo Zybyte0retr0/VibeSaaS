@@ -503,7 +503,24 @@ type Inbox = import('./agent-notices.ts').Inbox;
 function noticeRoom(inbox:Inbox) {
   return `<h2>Avisos das IAs</h2>
     <p>Sala privada e somente leitura. Sem sinal da ferramenta, o estado da cota é desconhecido.</p>
-    <button type="button" data-notify>Ativar notificações nesta aba</button>
+    <details id="notifications">
+      <summary>Configurações de notificações</summary>
+      <form data-preferences>
+        <fieldset disabled>
+          <legend>Preferências da conta</legend>
+          <label><input type="checkbox" name="limitNotices"> Avisos de limite</label>
+          <label><input type="checkbox" name="agentDone"> Respostas concluídas</label>
+          <label><input type="checkbox" name="mentions"> Menções</label>
+          <label><input type="checkbox" name="feeds"> Feeds</label>
+          <small>Por enquanto, apenas avisos de limite geram alertas. A sala continua disponível mesmo com os alertas desligados.</small>
+          <button type="submit">Salvar preferências</button>
+        </fieldset>
+        <p role="status" data-pref-status></p>
+      </form>
+      <p>O alerta deste navegador vale para a sessão atual enquanto uma conversa de IA ou a sala de avisos estiver aberta.</p>
+      <button type="button" data-notify disabled>Ativar notificações neste aparelho</button>
+      <p role="status" data-permission></p>
+    </details>
     ${inbox.reminders.length ? `<section aria-label="Lembretes estimados">
       <h3>Lembretes estimados</h3><p>O horário vem da ferramenta. Só um aviso confirmado indica que a cota voltou.</p>
       ${inbox.reminders.map(r=>`<p>${escapeHtml(r.provider)} · ${escapeHtml(r.device)} · ${escapeHtml(r.model)}
@@ -522,17 +539,17 @@ function noticeRoom(inbox:Inbox) {
     <a href="/notices">Ver mais recentes</a>`;
 }
 
-export function noticesPage(inbox:Inbox) {
+export function noticesPage(inbox:Inbox,noticeScope:string) {
   return page('Avisos das IAs',`<main id="main-content" class="access-panel" tabindex="-1">
     ${brand}<a href="/">Workspace</a><h1>Não lidos <b data-unread>${inbox.unread}</b></h1>
     ${noticeRoom(inbox)}
-    <p role="status" data-alerts="/api/limit-notices" data-latest="${inbox.items[0]?.id ?? ''}"></p>
+    <p role="status" data-alerts="/api/limit-notices" data-notice-scope="${noticeScope}" data-latest="${inbox.items[0]?.id ?? ''}"></p>
     </main><script src="/limits.js" defer></script>`);
 }
 
 export function agentPage(location: string, devices: { id: string; connection:string|null; chat?:string; state?:string; name: string; model: string }[],
   history: { id: string; device_id: string; connection_id:string|null; adapter:string; model: string; state: string; created_at: Date }[],
-  alerts: Inbox, selected: string | null, session?: {id:string;chat:string|null;sent?:string}) {
+  alerts: Inbox, noticeScope:string, selected: string | null, session?: {id:string;chat:string|null;sent?:string}) {
   const scope = location.slice('/agent'.length);
   const rooms = new Map<string, string>();
   for (const job of history) rooms.set(job.device_id + '|' + job.model + (job.connection_id ? '|' + job.connection_id : ''), job.adapter + ' · ' + job.model + ' · ' + job.device_id.slice(0, 8));
@@ -572,7 +589,7 @@ export function agentPage(location: string, devices: { id: string; connection:st
     <h3>Sessões recentes</h3><p>Solicitações independentes. Sem histórico, o texto é temporário.</p>
     <ul>${recent.map(job => `<li><a href="${location}&amp;session=${job.id}">${dateFormatter.format(job.created_at)}</a>
       · ${escapeHtml(agentStateLabels[job.state] ?? 'Indisponível')}</li>`).join('')}</ul>`}
-    <p role="status" data-alerts="/api/limit-notices" data-latest="${alerts.items[0]?.id ?? ''}"></p>
+    <p role="status" data-alerts="/api/limit-notices" data-notice-scope="${noticeScope}" data-latest="${alerts.items[0]?.id ?? ''}"></p>
     </section></div><script src="/limits.js" defer></script>
   </main>`);
 }
@@ -581,6 +598,7 @@ export function profilePage(me: Profile, found?: Pick<Profile, 'name' | 'usernam
   return page('Perfil e pessoas', `<main id="main-content" class="access-panel profile" tabindex="-1">
     <header class="feed-title">${brand}<a href="/">Voltar ao workspace</a></header>
     <h1>Perfil e pessoas</h1>
+    <a href="/notices#notifications">Configurações de notificações</a>
     <div class="profile-grid">
       <section aria-labelledby="my-profile">
         <h2 id="my-profile">${avatar(me.name)} @${escapeHtml(me.username)}</h2>

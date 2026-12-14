@@ -1,27 +1,128 @@
 const inbox = document.querySelector('[data-alerts]');
+const noticeScope = inbox.dataset.noticeScope;
+const preferenceForm = document.querySelector('[data-preferences]');
 const enable = document.querySelector('[data-notify]');
-let notify = false;
-if (enable) {
-  enable.disabled = !('Notification' in window) || !window.isSecureContext;
+const permissionStatus = document.querySelector('[data-permission]');
+const channelKey = 'talkbyte.browser-notices';
+const lastKey = 'talkbyte.last-notice';
+let latest = inbox.dataset.latest;
+let accountAlerts = false;
+
+async function noticeRequest(path, options = {}) {
+  const response = await fetch(path, {
+    ...options, headers: { 'X-Notification-Scope': noticeScope },
+    redirect: 'error', signal: AbortSignal.timeout(4000)
+  });
+  if (!response.ok || response.headers.get('X-Notification-Scope') !== noticeScope) throw new Error();
+  return response;
+}
+
+async function loadPreferences() {
+  return (await noticeRequest('/api/notification-preferences')).json();
+}
+
+function browserEnabled() {
+  try {
+    return window.isSecureContext && 'Notification' in window && Notification.permission === 'granted'
+      && localStorage.getItem(channelKey) === noticeScope;
+  } catch {
+    return false;
+  }
+}
+
+function showPermission() {
+  const active = browserEnabled();
+  const supported = window.isSecureContext && 'Notification' in window && navigator.locks;
+  enable.disabled = !active && (!supported || !accountAlerts || Notification.permission === 'denied');
+  enable.textContent = active ? 'Desativar notificações neste aparelho' : 'Ativar notificações neste aparelho';
+  permissionStatus.textContent = !supported ? 'Alertas indisponíveis neste navegador.'
+    : Notification.permission === 'denied' ? 'Notificações bloqueadas pelo navegador.'
+    : !accountAlerts ? 'Ative e salve os avisos de limite na conta para receber alertas.'
+    : active ? 'Notificações ativas neste navegador.' : '';
+}
+
+if (preferenceForm) {
+  const status = preferenceForm.querySelector('[data-pref-status]');
+  const fields = preferenceForm.querySelector('fieldset');
+  const switches = fields.querySelectorAll('input[type=checkbox]');
+  if (location.hash === '#notifications') preferenceForm.closest('details').open = true;
+  loadPreferences().then(values => {
+    for (const field of switches) field.checked = values[field.name];
+    accountAlerts = values.limitNotices;
+    fields.disabled = false;
+    showPermission();
+  }).catch(() => { status.textContent = 'Não foi possível carregar as preferências. Reabra a sala.'; });
+
+  preferenceForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    const body = new URLSearchParams();
+    for (const field of switches) body.set(field.name, String(field.checked));
+    fields.disabled = true;
+    try {
+      await noticeRequest('/api/notification-preferences', { method:'PUT', body });
+      accountAlerts = body.get('limitNotices') === 'true';
+      showPermission();
+      status.textContent = 'Preferências salvas.';
+    } catch {
+      status.textContent = 'Não foi possível confirmar as preferências. Reabra a sala.';
+    } finally {
+      fields.disabled = false;
+    }
+  });
+  window.addEventListener('storage', showPermission);
   enable.addEventListener('click', async () => {
-    notify = Notification.permission === 'granted' || await Notification.requestPermission() === 'granted';
-    enable.textContent = notify ? 'Notificações ativas nesta página' : 'Notificações bloqueadas pelo navegador';
     enable.disabled = true;
+    try {
+      if (browserEnabled()) {
+        localStorage.removeItem(channelKey);
+      } else {
+        const permission = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
+        if (permission === 'granted' && (await loadPreferences()).limitNotices) {
+          localStorage.setItem(channelKey, noticeScope);
+        }
+      }
+      showPermission();
+    } catch {
+      showPermission();
+      permissionStatus.textContent = 'Não foi possível alterar os alertas neste navegador.';
+    }
   });
 }
-let latest = inbox.dataset.latest;
-async function refresh() {
+
+// Share one opaque notice id across tabs. Never persist chat or device details.
+async function alertOnce(id) {
+  if (!browserEnabled() || !navigator.locks) return;
+  await navigator.locks.request(channelKey, async () => {
+    if (localStorage.getItem(lastKey) === id) return;
+    const prefs = await loadPreferences();
+    if (!prefs.limitNotices || !browserEnabled() || latest !== id) return;
+    const alert = new Notification('Há um novo aviso das IAs', { tag:id });
+    localStorage.setItem(lastKey, id);
+    alert.onclick = async () => {
+      alert.close();
+      try {
+        await loadPreferences();
+        window.focus();
+        location.assign('/notices');
+      } catch {
+        inbox.textContent = 'Reabra a sala para validar sua sessão.';
+      }
+    };
+  });
+}
+
+let noticeRefresh = 0;
+async function refreshNotices() {
+  const current = ++noticeRefresh;
   try {
-    const response = await fetch(inbox.dataset.alerts, { redirect: 'error', signal: AbortSignal.timeout(4000) });
-    if (response.status === 401 || response.status === 404) return;
-    if (!response.ok) throw new Error();
-    const {items: alerts, unread} = await response.json();
+    const {items: alerts, unread} = await (await noticeRequest(inbox.dataset.alerts)).json();
+    if (current !== noticeRefresh) return;
     document.querySelector('[data-unread]').textContent = String(unread);
     if (alerts.length && latest !== alerts[0].id) {
       latest = alerts[0].id;
       if (alerts[0].unread) {
         inbox.textContent = 'Novo aviso de limite. Abra Avisos das IAs para consultar.';
-        if (notify && Notification.permission === 'granted') new Notification('Há um novo aviso das IAs', { tag: latest });
+        await alertOnce(latest);
       }
     }
   } catch {
@@ -59,15 +160,15 @@ for (const button of document.querySelectorAll('[data-read]')) {
       });
       if (!response.ok) throw new Error();
       button.replaceWith('Lido');
-      await refresh();
+      await refreshNotices();
     } catch {
       button.disabled = false;
       inbox.textContent = 'Não foi possível marcar o aviso.';
     }
   });
 }
-window.addEventListener('focus', refresh);
-setInterval(refresh, 15000);
+window.addEventListener('focus', refreshNotices);
+setInterval(refreshNotices, 15000);
 
 window.addEventListener('pagehide', () => {
   for (const field of document.querySelectorAll('textarea[name="prompt"]')) field.value = '';
