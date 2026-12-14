@@ -1,5 +1,9 @@
 # Alterações
 
+## Ainda sem versão · Limpeza de sessões vencidas (migração 1024)
+
+A tabela `session` acumulava sessões vencidas (a saída do usuário já apagava a linha). Novo `apps/web/src/session-cleanup.ts`: apaga em lotes de 500 (`DELETE ... WHERE token_hash IN (SELECT ... ORDER BY expires_at LIMIT $2 FOR UPDATE SKIP LOCKED)`, parametrizado, no máximo 20 lotes por passada) as sessões vencidas há mais de 1 hora; sessão válida ou recém-vencida nunca é apagada. Cada lote é uma transação curta com `pg_try_advisory_xact_lock(hashtext('talkbyte.session.cleanup'), 1)`, então nunca há duas limpezas ao mesmo tempo (nem em processos diferentes) e nenhuma trava longa; pool sob pressão (`Database.pressure?()`) adia a passada. O servidor roda uma vez na abertura e a cada 10 minutos (timer sem segurar o processo). Migração aditiva 1024: `session_by_expiry` em `session(expires_at)`. Conexões ao vivo não mudam: toda revalidação já exige `expires_at > now()`. Testes: `tests/session-cleanup.test.ts` (PGlite e PostgreSQL) e as listas de versões dos testes de migração.
+
 ## Ainda sem versão · Remoções ao vivo com cursor composto
 
 Nas salas de comunidade ao vivo, as remoções eram acompanhadas por `removed_at > since` com `since` truncado em milissegundos: duas remoções no mesmo milissegundo (ou no mesmo instante do cursor) podiam deixar a segunda sem entrega. Agora o cursor por conexão é `(removed_at, id)`, com o instante em UTC com microssegundos, e a consulta usa `(removed_at, id) > ($since, $id)` ordenada por `(removed_at, id)`, parametrizada e com o índice existente `community_message_removed`; sem migração. Canais, threads e conversas diretas não têm edição nem remoção no LiveHub (só `id > cursor`), então não tinham o problema. Teste: `tests/live-hub.test.ts`.
