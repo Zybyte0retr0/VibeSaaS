@@ -1,7 +1,8 @@
 import { mkdir } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { openDatabase } from './database.ts';
 import { createTalkByteServer } from './server.ts';
+import { GithubService } from './github-link.ts';
 
 import { desktopData } from './desktop.ts';
 
@@ -16,7 +17,9 @@ const socket = process.env.TALKBYTE_PG_SOCKET;
 if (socket === undefined) await mkdir(dirname(path), { recursive: true, mode: 0o700 });
 const db = socket === undefined ? await openDatabase(path)
   : await (await import('./postgres.ts')).openPostgres(socket, process.env.PGDATABASE ?? '', process.env.PGUSER ?? '');
-const server = createTalkByteServer(db, origin);
+// Vínculo com o GitHub desligado sem TALKBYTE_GITHUB_CLIENT_ID. A chave do token fica ao lado dos dados, nunca no banco.
+const github = new GithubService({ clientId: process.env.TALKBYTE_GITHUB_CLIENT_ID, keyFile: join(dirname(path), 'github-token.key') });
+const server = createTalkByteServer(db, origin, undefined, undefined, github);
 let closing = false;
 async function closeDatabase() {
   try {

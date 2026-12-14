@@ -46,7 +46,7 @@ const pub = (path: string, covers: string[] = [path]): Entry => get(path, covers
 
 const assetPaths = ['/style.css', '/manifest.webmanifest', '/system-theme.js', '/appearance.js', '/settings-device.js', '/pwa-client.js',
   '/pwa-offline.js', '/pwa/offline.html', '/pwa/offline.css', '/pwa/icon-180.png', '/pwa/icon-192.png', '/pwa/icon-512.png', '/panels.js',
-  '/live.js', '/limits.js', '/agent.js', '/remote.js', '/community.js'];
+  '/live.js', '/limits.js', '/agent.js', '/remote.js', '/community.js', '/github-link.js'];
 const bridgePaths = ['/api/bridge/v1/pair', '/api/bridge/v1/heartbeat', '/api/bridge/v1/requests/next', '/api/bridge/v1/requests/decide',
   '/api/bridge/v1/sessions/next', '/api/bridge/v1/sessions/transition', '/api/bridge/v1/agent/limit', '/api/bridge/v1/agent/next',
   '/api/bridge/v1/agent/state', '/api/bridge/v1/agent/event', '/api/bridge/v1/agent/grant', '/api/bridge/v1/agent/dispatch'];
@@ -67,6 +67,11 @@ export const ROUTES: Entry[] = [
   post('/settings', [], { body: () => ({ theme: 'classic' }), alsoGet: true }),
   post('/settings/home', ['/settings/home'], { body: () => ({ home: 'workspace' }) }),
   get('/dashboard', ['/dashboard']), post('/dashboard/read', ['/dashboard/read']),
+  // Vínculo GitHub: desligado sem TALKBYTE_GITHUB_CLIENT_ID, então todas respondem 404 na matriz (nunca 5xx).
+  get('/dashboard/github', ['/dashboard/github'], { cross: true }),
+  get('/settings/github/status', ['/settings/github/status', '^/settings/github/']),
+  post('/settings/github/start', ['/settings/github/start']), post('/settings/github/cancel', ['/settings/github/cancel']),
+  post('/settings/github/unlink', ['/settings/github/unlink']),
   get('/profile', ['/profile']), post('/profile', [], { body: f => ({ username: '', name: 'A', visible: f.fake }), alsoGet: true }),
   // Workspaces, acesso, convites
   get('/workspaces', ['/workspaces']), post('/workspaces/create', ['/workspaces/create'], { body: () => ({ name: 'Novo' }) }),
@@ -197,7 +202,7 @@ test('todo literal de rota do server.ts está classificado na matriz (e a matriz
   const gone = [...declared].filter(token => !scanned.has(token) && !token.startsWith('^'));
   assert.deepEqual(gone, [], 'Matriz cita rota que não existe mais no server.ts');
   const prefixes = [...scanned].filter(token => token.startsWith('^')).map(token => token.slice(1)).sort();
-  assert.deepEqual(prefixes, ['/access/', '/agent/', '/communities/', '/devices/', '/direct/', '/feed/', '/posts/', '/remote/', '/skills/', '/threads/'],
+  assert.deepEqual(prefixes, ['/access/', '/agent/', '/communities/', '/devices/', '/direct/', '/feed/', '/posts/', '/remote/', '/settings/github/', '/skills/', '/threads/'],
     'Prefixo novo no server.ts: classifique o bloco');
   for (const token of [...declared].filter(token => token.startsWith('^'))) assert.ok(scanned.has(token), token);
 });

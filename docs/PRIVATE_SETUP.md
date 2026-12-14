@@ -23,3 +23,8 @@ Se usar um proxy reverso HTTPS, configure `TALKBYTE_PUBLIC_ORIGIN` com a origem 
 - Em caso de exposição, revogue antes de investigar, revise os acessos e confirme que o material anterior perdeu validade.
 
 Os scripts Bash e PowerShell chamam o mesmo assistente Node e aceitam um diretório opcional.
+
+## Dashboard GitHub (opcional)
+
+Desligado por padrão. Para ligar, crie uma OAuth App gratuita em github.com/settings/developers com **Device Flow habilitado**, sem segredo no TalkByte, e defina `TALKBYTE_GITHUB_CLIENT_ID` com o Client ID. O servidor pede só o escopo `read:user`. A chave que cifra o token é gerada sozinha em `github-token.key` (modo 0600) ao lado da pasta de dados; faça backup dela junto com o banco, e nunca a versione. Hosts de rede permitidos: [THREAT_MODEL](THREAT_MODEL.md#saída-de-rede-do-vínculo-github-dashboard-github).
+

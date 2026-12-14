@@ -33,3 +33,15 @@ Na v6.5, locks e restrições do banco serializam operações de um mesmo dispos
 | Alta antes de agentes com ferramentas. Revogação pode ocorrer depois da última leitura e antes ou durante a chamada local. | O cliente consulta o servidor periodicamente. O banco identifica a sessão, mas ainda falta identidade de tentativa no contrato de despacho. | Vincular concessão curta à tentativa, dispositivo, modelo e operação. Testar expiração, replay e perda de comunicação antes de liberar ferramentas. |
 | Alta antes de réplicas. Ao abrir o banco, o processo interrompe trabalhos ativos. | `openDatabase` chama `interruptAgentJobs` sem identidade de instância. | Operar um único processo por banco. Exigir propriedade da execução e teste de recuperação concorrente antes de operar um pool com réplicas. |
 | Alta antes de redes externas. A cobertura do cliente HTTPS do Feed depende de transporte controlado. | `feed-network.ts` e seus testes; as rotas só importam XML fornecido pelo usuário. | Testar o transporte TLS e a política de saída em rede autorizada antes de habilitar atualização de URLs. |
+
+## Saída de rede do vínculo GitHub (Dashboard GitHub)
+
+É a primeira chamada externa feita pelo servidor por conta própria (o leitor de Feed continua sem rota). Fica desligada sem `TALKBYTE_GITHUB_CLIENT_ID` (a opção nem aparece nas Configurações). Hosts permitidos, em lista fechada e só por HTTPS, sem redirecionamento, sem usuário/senha na URL, com limite de 5 s e 512 KiB por resposta:
+
+| Host | Para quê | Por quê |
+| --- | --- | --- |
+| `github.com` | `POST /login/device/code` e `POST /login/oauth/access_token` | OAuth Device Flow: só `client_id` (sem segredo), escopo `read:user`, sem `repo`. É o host das telas de autorização do GitHub; o servidor só usa esses dois caminhos. |
+| `api.github.com` | `/user`, `/graphql` (`contributionsCollection`), `/search/issues` (PRs abertos do usuário) e `/users/LOGIN/events/public` (PushEvent) | API oficial e gratuita, só leitura. Contribuições, PRs e commits são os públicos. |
+
+Salvaguardas: o token fica cifrado com AES-256-GCM (chave aleatória de 32 bytes em `github-token.key`, modo 0600, ao lado dos dados do servidor, nunca no banco nem no Git; a conta é dado autenticado adicional, então o texto cifrado de uma conta não abre em outra); nunca vai a log nem à auditoria (`github_link_event` guarda só "link" e "unlink"); o painel é por conta e vem de cache em memória de 10 minutos; ao ver `x-ratelimit-remaining: 0` ou 403/429 com reset, as chamadas pausam e o painel mostra os dados guardados; links só para `github.com` e todo texto vindo do GitHub é escapado. O avatar não é carregado (a política de conteúdo só aceita imagens do próprio servidor), então o painel mostra iniciais. **Limite conhecido:** desvincular apaga o token do servidor, mas o GitHub só o revoga com o segredo do aplicativo, que o TalkByte não guarda; a pessoa remove a autorização em github.com/settings/applications (a tela avisa). Perder o arquivo de chave invalida os vínculos (pede novo vínculo). O desktop não liga o vínculo (não lê variáveis de ambiente por desenho).
+
