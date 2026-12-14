@@ -1,5 +1,9 @@
 # Alterações
 
+## Ainda sem versão · Repertório de skills
+
+Catálogo em `/skills` para skills no formato de Agent Skills (pasta com `SKILL.md` e arquivos de texto): versões imutáveis com sha256 por arquivo e do pacote, licença obrigatória de lista fechada SPDX, recusa de binários e caminhos perigosos, visibilidade privada, por link ou pública, busca e filtro por ferramenta, diferença entre versões, denúncia com moderação, limite por hora e exportação arquivo a arquivo (mais manifest.json) idêntica byte a byte. Nada é executado nem instalado. Migração 1019, testes em PGlite, PostgreSQL e Chromium.
+
 ## Ainda sem versão · Feed próprio
 
 Rede social para devs em `/posts`, separada do leitor RSS (agora "Leitor RSS" no menu): publicações com tópico e bloco de código, abas Seguindo, Tópicos e Recentes com cursor estável, curtir, comentar, salvar, seguir, denunciar, bloqueio, limite por hora e suspensão do Feed, com moderação por contas configuradas. Migração 1018, testes em PGlite, PostgreSQL e Chromium.

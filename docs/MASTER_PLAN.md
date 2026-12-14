@@ -408,7 +408,7 @@ Do mais difícil para o mais fácil. Cada etapa tem uma migração própria quan
 | 6 | D · Comunidades e Dev com SI · **feito** | Etapa 5 | 1016 | Alta |
 | 7 | G · Feed do X | Etapa 6 | 1015 | Alta (depende de custo) |
 | 8 | E · Feed próprio do TalkByte · **feito** | Etapa 7 | 1018 | Média |
-| 9 | F · Repertório de skills | Etapa 8 | 1019 | Média |
+| 9 | F · Repertório de skills · **feito** | Etapa 8 | 1019 | Média |
 | 10 | Nos temas, falta apenas a opção “Só neste aparelho” | Etapa 9 | A migração 1018 não é mais necessária para o tema | Média e baixa |
 | 11 | Adaptadores extras (Cursor, v0) | Etapa 10 | — | Média |
 | 12 | Auditoria final e release 1.0 | Etapa 11 | — | Alta |
@@ -578,7 +578,7 @@ O Codex pode adiantar partes da etapa 10 no PR #49, como já fez com o Temas 1. 
 
 ### Etapa 9 · F · Repertório de skills
 
-**Objetivo.** Catálogo de skills para Claude e Codex (seção 6.3).
+**Objetivo.** Catálogo de skills para Claude e Codex (seção 6.3). **Feito em 14/12/2026** com a migração 1019 (não 1017), em `skills.ts`, `skill-views.ts`, `skill-migration.ts` e rotas `/skills`. Diferenças do plano: sem `skill_share` (a visibilidade `private`, `link` ou `public` faz o papel, sem acoplar a workspaces e comunidades); `skill_file` guarda cada arquivo com sha256; `skill_report` e moderação por `TALKBYTE_FEED_MODERATORS`; sem `name` separado (o slug é o `name` do SKILL.md). A confirmação do formato do Codex na documentação oficial continua pendente e vai para o teste do dono.
 
 **Antes de codar.** Confirmar na documentação oficial o formato de skill do Claude Code e o do Codex.
 

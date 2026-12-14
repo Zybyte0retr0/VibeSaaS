@@ -592,3 +592,14 @@ body:has(.community-space) { height: 100dvh; display: flex; flex-direction: colu
 .posts-page .pager { display: flex; gap: 1rem; margin-top: 1rem; }
 .posts-page .notice { color: var(--highlight); }
 .posts-page blockquote { margin: .3rem 0; padding-left: .7rem; border-left: 2px solid var(--border); white-space: pre-wrap; overflow-wrap: anywhere; }
+.skills-page .skill-form fieldset { border: 1px solid var(--border); border-radius: .4rem; margin: 0; }
+.skills-page .skill-form fieldset label { display: flex; gap: .5rem; align-items: center; }
+.skills-page .skill-form fieldset input { width: auto; }
+.skills-page .skill-extra { display: grid; gap: .3rem; margin: .8rem 0; }
+.skills-page pre { margin: .2rem 0 .8rem; padding: .7rem; overflow-x: auto; max-width: 100%; background: var(--canvas); border: 1px solid var(--border); border-radius: .4rem; white-space: pre; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+.skills-page pre:focus-visible, .skills-page summary:focus-visible { outline: 2px solid var(--highlight); outline-offset: 2px; }
+.skills-page code { overflow-wrap: anywhere; }
+.skills-page .skill-list, .skills-page .skill-versions, .skills-page .skill-downloads { padding-left: 1.1rem; display: grid; gap: .6rem; }
+.skills-page .skill-list { list-style: none; padding-left: 0; }
+.skills-page .skill-list li { border: 1px solid var(--border); border-radius: .6rem; padding: .8rem 1rem; background: var(--panel); min-width: 0; }
+.skills-page .skill-list p { margin: .3rem 0; overflow-wrap: anywhere; }
