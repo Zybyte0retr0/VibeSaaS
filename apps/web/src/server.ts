@@ -1,3 +1,4 @@
+import { notificationPreferences, parsePreferences, savePreferences } from './notifications.ts';
 import { purgeChatBatch, readChat, setRetention } from './agent-chats.ts';
 import { askPermission, takePermission, pendingCards, decidePermission } from './agent-approvals.ts';
 import { retireLinks, issueLink, redeemLink, linkedDevices, revokeLink, pendingLink, confirmLink } from './device-link.ts';
@@ -359,6 +360,31 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       if (!viewer) {
         if (method === 'GET' && path === '/') return redirect(res, '/login');
         throw new HttpError(401, 'Entre para continuar.');
+      }
+      // Bind open tabs to the original login. The opaque context cannot authenticate a request.
+      const noticeScope=hashToken('notification-scope:'+token);
+      if (path==='/api/notification-preferences' || path==='/api/limit-notices') {
+        const expected=req.headers['x-notification-scope'];
+        if ((expected!==undefined || method==='PUT') && expected!==noticeScope) {
+          throw new HttpError(403,'Sessão alterada. Reabra os avisos.');
+        }
+        res.setHeader('X-Notification-Scope',noticeScope);
+      }
+      if (path==='/api/notification-preferences') {
+        if (method==='GET') {
+          const preferences=await notificationPreferences(db,viewer.id,hashToken(token));
+          if (!preferences) throw new HttpError(401,'Entre para continuar.');
+          res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(preferences));
+          return;
+        }
+        if (method==='PUT') {
+          const values=parsePreferences(await form(req));
+          if (!values) throw new HttpError(400,'Preferências inválidas.');
+          if (!await savePreferences(db,viewer.id,hashToken(token),values)) throw new HttpError(403,'Sessão indisponível.');
+          res.writeHead(204).end();
+          return;
+        }
+        throw new HttpError(405,'Método indisponível.');
       }
       if (method==='GET' && (path==='/notices' || path==='/api/limit-notices')) {
         const inbox=await notices.page(viewer.id,url.searchParams.get('before'));
