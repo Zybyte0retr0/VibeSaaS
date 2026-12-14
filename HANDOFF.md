@@ -121,17 +121,17 @@ A [Preview 6](https://github.com/Zybyte0retr0/VibeSaaS/pull/46#issuecomment-7661
 
 ## 5. Próximo Passo Exato
 
-**WIP A4 5/8 · base `31a4e13`.** Trabalhar só em `wip/limit-notices-a4-5`, sem alterar o PR #54. Primeiro salvar testes de duas contas e consentimento no navegador. Depois ligar GET/PUT à `notification_pref` existente, com sessão válida, origem verificada e quatro valores booleanos. Por fim, conectar Configurações → Notificações à sala e validar em PGlite, PostgreSQL descartável e Chromium. A permissão do aparelho exige clique e o alerta nunca leva conteúdo privado.
+**WIP A4 5/8 · base `31a4e13`.** Salvo somente em `wip/limit-notices-a4-5`, sem PR. API em `f3a7abb`, interface em `6c85617`, teste de duas abas em `9f16520`. A conta conserva quatro preferências em `notification_pref`. Só limites geram alertas. O consentimento local exige clique e vale para a sessão atual com a sala ou um chat aberto. Não há permissão automática ao trocar de conta.
+
+**Validação local.** Lint, tipos, build, 79 testes padrão aprovados e 17 opcionais pulados. Cinco testes dirigidos passaram em PostgreSQL 17.6 descartável sem rede (avisos e preferências). Semgrep e Gitleaks sem achados. Após o build, executar `python3 -B tests/browser/notifications.py` no Chromium com permissão e avisos sintéticos. Passaram também os roteiros de sala, vínculo e chat. Sem teste nativo, CI da WIP ou entrega externa.
+
+**Próximo passo exato.** Revisar na WIP a troca de conta com uma notificação já aberta e testar o clique após logout. Verificar que a sessão antiga não abre a sala da nova conta. Manter o #54 em `31a4e13` até nova instrução. O passo 6 (Electron) não foi iniciado.
 
 **Checkpoint V3 · T1 validada no [PR #54](https://github.com/Zybyte0retr0/VibeSaaS/pull/54).** A [A3](docs/AGENT_CHATS_PLAN.md) terminou em `5ec8bbe`. A [A4](docs/LIMIT_NOTICES_PLAN.md) chegou a **4/8** em `product/limit-notices-a4` sobre o #53. O avanço rápido preservou `wip/limit-notices-a4` em `a8c7700`. O commit `4a2324c` verifica que “Estimado” e “Confirmado” são distintos. [CI da T1](https://github.com/Zybyte0retr0/VibeSaaS/actions/runs/49192975842). Não reaplicar o WIP.
 
 **Evidência.** Lint, tipos, build e 78 testes padrão passaram. Em PostgreSQL 17.6 sem rede passaram os 17 opcionais, a migração 1015 e 11 testes de avisos, vínculo e histórico. Para reproduzir, rode `node --experimental-transform-types --test tests/agent-notices.test.ts` em PGlite e depois com `TALKBYTE_TEST_SOCKET` apontando para o socket descartável de um `pool_test` vazio, conforme `scripts/test-postgres-pool.sh`. Rode o script completo separadamente. Após o build, use `python3 -B tests/browser/limit_notices.py` para validar os rótulos e duas abas. Somente fontes sintéticas.
 
-**Próxima tarefa de produto · A4 5/8, preferências e navegador.** Confira `git status -sb`, `gh pr view 54 --json headRefOid,baseRefName,isDraft` e `gh pr checks 54`. Reutilize `notification_pref` da 1015. A 1016 está proposta para comunidades e deve ser reconferida antes de uso.
-
-1. Criar `tests/notifications.test.ts` com duas contas. Verificar os padrões (limites, respostas e menções ligados, feeds desligados), persistência, isolamento, sessão revogada e origem inválida.
-2. Implementar GET e PUT em `/api/notification-preferences` com `notifications.ts` e `server.ts`. Em `views.ts` e `limits.js`, separar preferência da conta e permissão do aparelho. A ponta do #54 ainda não contém a tela de configurações da ponta do #49. Conferir essa diferença antes de definir a navegação. Não alterar temas.
-3. Em Chromium, simular permissão negada, concedida, desativação e troca de conta. Exigir clique explícito, um alerta genérico sem texto privado e sala utilizável sem permissão. Validar nos dois bancos e repetir suíte e scanners. Desktop e Web Push ficam nos passos 6–8.
+A 1016 segue proposta para comunidades. A ponta do #54 ainda não contém a tela de configurações da ponta do #49. A WIP oferece o acesso pelo perfil e pela sala de avisos, sem alterações de tema.
 
 ### Pilha de rascunhos #46 a #54
 
