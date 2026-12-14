@@ -90,3 +90,7 @@ Dois ensaios em PostgreSQL 17.6 descartável sem rede, com dados sintéticos, do
 - Canais distintos — para o mesmo membro e workspace, B confirmou 24 enquanto A ainda mantinha aberta a escrita de ID menor. Somente B estava visível. Após o commit de A, seu cursor entregou a mensagem e o de B não repetiu eventos.
 
 Os IDs ilustram estas execuções. Os testes comparam IDs gerados dinamicamente e capturam a saída SSE em memória. Não medem carga, transporte HTTP ou pool de produção. Lint, typecheck e build passaram. A suíte padrão passou com 47 testes e pulou os sete executados separadamente.
+
+## Situação conferida em 14/12/2026
+
+**Corrigidos** na `main`: 40001 tratado como recusa (`apps/web/src/access-lock.ts`, `69c4624`), sessão conferida na gravação de canal (`messages.ts`, `0aaa3df`), ordem de IDs no SSE (`6b185c2`), corrida de revogação (`9db2898`), CRITICAL-09 (`b02d1fe`), CRITICAL-13 (`ed2b086`) e CRITICAL-01 (`d314113`). **Abertos**: restauração de backup e carga representativa no PostgreSQL (parcial) e ensaio real do Ollama (depende do dono). Fila em [HANDOFF](../HANDOFF.md#próximas-correções-auditoria-14122026).

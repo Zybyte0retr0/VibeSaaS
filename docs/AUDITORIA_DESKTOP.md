@@ -17,3 +17,7 @@ Base verificada no GitHub privado em 12/12. O [PR #43](https://github.com/Zybyte
 A referência fornecida descreve distribuição, inicialização incompleta e remoção do cliente de terceiros. Não foi possível determinar a causa inicial do erro de atualização nem observar chat autenticado. Não se inferiu uso de bibliotecas, módulos ativos ou linguagem a partir de nomes e heurísticas. Não foram importados artefatos, fontes, instaladores, dados de perfil ou relatórios brutos.
 
 O TalkByte mantém Electron, backend Node local, PGlite, SSE e Bridge separado. Avisos, verificação ortográfica do ambiente e utilitários não justificam outro sistema de módulos. Não há necessidade demonstrada de codec ou compressão próprios. Consulte a [matriz](MATRIZ_FUNCIONALIDADES.md) e os [ensaios](TESTES_DESKTOP.md).
+
+## Situação conferida em 14/12/2026
+
+**Corrigidos**: PGlite aberto duas vezes (`apps/web/src/profile-lock.ts`, `tests/desktop.test.ts` passa), janela sem limite de abertura (`scripts/desktop/main.mjs:112`), NSIS sem desinstalador (`scripts/desktop/windows.nsi`, seção Uninstall), menções em blocos de código (`apps/web/public/live.js`, blocos tratados à parte) e o `ERR_ABORTED` da Preview 6 (`1ae95fa`). Resta a validação nativa no Windows e no Linux, que depende do dono.
