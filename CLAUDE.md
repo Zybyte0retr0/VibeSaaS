@@ -1,5 +1,9 @@
 # >_TalkByte · Manual do Claude Code Desktop
 
+## Subagentes
+
+A sessão principal (Opus) só planeja, revisa e decide. Para ler ou procurar no código, use o subagente leitor. Para escrever código e rodar testes, use o subagente programador, passando o plano detalhado. Definições em `.claude/agents/`.
+
 ## Ordem atual · 14/12/2026
 
 A `main` contém a pilha #17–#50 (workspaces, sete temas, CRITICAL-01/02/09/10/13/14) e, após o PR desta etapa, Comunidades (migração 1016). Leia [HANDOFF.md](HANDOFF.md#5-próximo-passo-exato) antes de começar.
