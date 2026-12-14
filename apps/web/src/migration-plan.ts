@@ -10,6 +10,7 @@ import { postMigration } from './post-migration.ts';
 import { skillMigration } from './skill-migration.ts';
 import { dashboardMigration } from './dashboard-migration.ts';
 import { perfIndexMigration } from './perf-migration.ts';
+import { searchIndexMigration } from './search-migration.ts';
 import { sessionExpiryMigration } from './session-migration.ts';
 import { devProfileMigration } from './devprofile-migration.ts';
 
@@ -48,6 +49,7 @@ export const orderedMigrations = [
   perfIndexMigration,
   dashboardMigration,
   sessionExpiryMigration,
+  searchIndexMigration,
   devProfileMigration
 ];
 if (new Set(orderedMigrations.map(item => item.version)).size !== orderedMigrations.length) {

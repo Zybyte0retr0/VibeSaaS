@@ -1,5 +1,9 @@
 # Alterações
 
+## Ainda sem versão · Índices de busca (migração 1026)
+
+A busca por trecho (`ILIKE '%x%'`) de comunidades e skills varria a tabela inteira. A migração aditiva 1026 cria `pg_trgm` e quatro índices GIN (`community.name/description`, `skill.slug/description`). Sem permissão para criar a extensão, segue sem índices e avisa. PGlite carrega o `pg_trgm` do próprio pacote. Em 200 000 linhas no PostgreSQL 16, a busca caiu de 55-67 ms para 0,5-6 ms (p50); termos com menos de 3 caracteres mantêm o comportamento. Novo `tests/search-index.test.ts` (equivalência com e sem índice; medição opt-in com `TALKBYTE_PERF=1`).
+
 ## Ainda sem versão · Perfil público de dev (migração 1027)
 
 Rede social de devs: `/posts/u/<usuário>` mostra nome, usuário, título (até 60 caracteres), bio (até 280), até 5 linguagens, contagem de seguidores e seguindo, botão de seguir e as publicações do autor com cursor `(created_at, id)`. `/posts/profile` edita o próprio perfil. Título e bio recusam links, e-mails, telefones e palavrões (mesmo filtro do apelido). O perfil só aparece para quem marcou "Permitir que outras contas encontrem meu perfil" (1006); a própria pessoa sempre vê o seu. Bloqueio em qualquer sentido e suspensão do Feed dão 404 para os outros. O nome do autor no Feed vira link só quando o perfil é público. Migração 1027 (`dev_profile`), aditiva. Código: `devprofile.ts`, `devprofile-views.ts`, `devprofile-migration.ts`. Testes: `tests/devprofile.test.ts` (PGlite e PostgreSQL), `tests/devprofile-http.test.ts`, `tests/browser/devprofile.py` (1280 e 390 px), matriz de rotas.
