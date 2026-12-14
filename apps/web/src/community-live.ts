@@ -18,8 +18,8 @@ export function communityEvents(db: Database) {
   return async (res: ServerResponse, account: string, token: string, community: string, room: string, cursor: string) => {
     await ready;
     const tokenHash = hashToken(token);
-    const { rows: [start] } = await db.query<{ version: string; now: Date }>(`
-      SELECT m.access_version AS version, clock_timestamp() AS now FROM session s
+    const { rows: [start] } = await db.query<{ version: string; now: string }>(`
+      SELECT m.access_version AS version, to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS now FROM session s
       JOIN community_member m ON m.account_id=s.account_id
       JOIN community_room r ON r.community_id=m.community_id
       WHERE s.token_hash=$1 AND s.account_id=$2 AND s.expires_at > clock_timestamp()
@@ -38,7 +38,7 @@ export function communityEvents(db: Database) {
 
     // Entrega inicial e ticks seguintes passam pelo agendador central (uma consulta por tick para todas as salas).
     const conn: CommunityConn = {
-      kind: 'community', res, tokenHash, account, community, room, version, after: cursor, cursor, since, validatedAt: Date.now()
+      kind: 'community', res, tokenHash, account, community, room, version, after: cursor, cursor, since, sinceId: '0', validatedAt: Date.now()
     };
     const hub = liveHub(db);
     try {

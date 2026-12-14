@@ -94,7 +94,7 @@ O TalkByte 1.0 está pronto quando, num Windows e num Linux reais e num celular 
 | --- | --- | --- |
 | Servidor web | `apps/web/src/server.ts`, HTML gerado no servidor, SSE em `live.ts` | Continua. Cada módulo novo vira um arquivo em `apps/web/src` com rotas registradas no `server.ts` |
 | Banco | PGlite no desktop, PostgreSQL opcional, migrações em `migration-plan.ts` | Continua. Uma migração numerada por etapa (seção 8). SQL parametrizado sempre |
-| Tempo real | SSE com cursor por canal; agendador central `live-hub.ts` (uma consulta de novidades por alvo e uma de revalidação em lote por tick, pool nunca saturado; 500 conexões, 0 recusas) | Continua com SSE. Novo barramento interno `events.ts` para fechar streams quando o acesso muda (vem da Parte C) |
+| Tempo real | SSE com cursor por canal; agendador central `live-hub.ts` (remoções de sala por cursor composto `(removed_at, id)`, resolvido; uma consulta de novidades por alvo e uma de revalidação em lote por tick, pool nunca saturado; 500 conexões, 0 recusas) | Continua com SSE. Novo barramento interno `events.ts` para fechar streams quando o acesso muda (vem da Parte C) |
 | Desktop | Electron com Node embutido, servidor em loopback com porta dinâmica e credencial efêmera | Continua. Ganha notificações nativas e a tela de conexões de IA |
 | Bridge | `apps/bridge`, conexão de saída, pareamento, concessão de uso único, só Ollama executa | Vira o host dos adaptadores (seção 3). Roda junto do desktop |
 | Celular | PWA com tela offline, manifesto e ícones | Ganha vínculo com o desktop, chats de IA, aprovações e Web Push |

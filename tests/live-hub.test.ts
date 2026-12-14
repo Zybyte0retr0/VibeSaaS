@@ -4,7 +4,7 @@ import type { ServerResponse } from 'node:http';
 import { test } from 'node:test';
 import { createSession, hashToken } from '../apps/web/src/auth.ts';
 import { openDatabase, type Database } from '../apps/web/src/database.ts';
-import { createGate, LiveHub, type WorkspaceConn } from '../apps/web/src/live-hub.ts';
+import { createGate, LiveHub, type CommunityConn, type WorkspaceConn } from '../apps/web/src/live-hub.ts';
 
 // Agendador central do SSE: agrupamento por alvo, cursores diferentes, revogação individual e tick pulado.
 // Banco temporário e dados sintéticos; os ticks são chamados à mão (run) para o teste não depender de relógio.
@@ -224,4 +224,38 @@ test('porta de aberturas: limita a concorrência, enfileira e recusa quando a fi
   const held = await slow();
   assert.equal(await slow(), undefined, 'tempo de espera esgotado');
   held?.();
+});
+
+test('sala de comunidade: remoções com o mesmo removed_at (e no mesmo milissegundo) chegam todas, cada uma uma vez', async () => {
+  const db = await openDatabase();
+  const hub = new LiveHub(db);
+  try {
+    await db.query("INSERT INTO account (email, name, password) VALUES ('c1@hub.test', 'Dona', 'x')");
+    const { rows: [{ id: owner }] } = await db.query<{ id: string }>("SELECT id FROM account WHERE email = 'c1@hub.test'");
+    await db.query(`INSERT INTO community (slug, name, description, topic, language, locale, visibility, owner_id)
+      VALUES ('sala-rm', 'Sala', 'Sintética', 'ia', 'pt', 'BR', 'public', $1)`, [owner]);
+    const { rows: [{ id: community }] } = await db.query<{ id: string }>("SELECT id FROM community WHERE slug = 'sala-rm'");
+    await db.query("INSERT INTO community_member (community_id, account_id, state) VALUES ($1, $2, 'active')", [community, owner]);
+    await db.query("INSERT INTO community_room (community_id, name, position) VALUES ($1, 'geral', 1)", [community]);
+    const { rows: [{ id: room }] } = await db.query<{ id: string }>('SELECT id FROM community_room WHERE community_id = $1', [community]);
+    for (const body of ['a', 'b', 'c', 'd']) {
+      await db.query('INSERT INTO community_message (community_id, room_id, author_id, body) VALUES ($1, $2, $3, $4)', [community, room, owner, body]);
+    }
+    const { rows: msgs } = await db.query<{ id: string }>('SELECT id::text FROM community_message ORDER BY id');
+    const token = await createSession(db, owner);
+    const { rows: [{ version }] } = await db.query<{ version: string }>('SELECT access_version::text AS version FROM community_member WHERE community_id = $1', [community]);
+    const res = new FakeResponse();
+    const conn: CommunityConn = {
+      kind: 'community', res: res.response, tokenHash: hashToken(token), account: owner, community, room, version,
+      after: msgs[3].id, cursor: msgs[3].id, since: '2029-12-31T23:59:59.999000Z', sinceId: '0', validatedAt: Date.now()
+    };
+    hub.add(conn);
+    // Três remoções com o mesmo removed_at e uma quarta no mesmo milissegundo, microssegundos depois.
+    await db.query("UPDATE community_message SET body = NULL, removed_at = '2030-01-01T00:00:00.123456Z' WHERE id = ANY($1::bigint[])", [[msgs[0].id, msgs[1].id, msgs[2].id]]);
+    await db.query("UPDATE community_message SET body = NULL, removed_at = '2030-01-01T00:00:00.123789Z' WHERE id = $1", [msgs[3].id]);
+    for (let tick = 0; tick < 4; tick++) await hub.run();
+    const removed = Array.from(res.frames.matchAll(/event: removed\ndata: (\{.*\})/g), match => JSON.parse(match[1]).id);
+    assert.deepEqual(removed, msgs.map(row => row.id));
+    res.end();
+  } finally { await db.close(); }
 });

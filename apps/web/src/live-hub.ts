@@ -20,7 +20,7 @@ export type WorkspaceConn = Base & {
 };
 export type CommunityConn = Base & {
   kind: 'community'; account: string; community: string; room: string; version: string;
-  after: string; cursor: string; since: Date;
+  after: string; cursor: string; since: string; sinceId: string;
 };
 export type Conn = WorkspaceConn | CommunityConn;
 
@@ -42,6 +42,8 @@ function chunks<T>(items: T[], size: number) {
   return out;
 }
 const bigger = (a: string, b: string) => BigInt(a) > BigInt(b);
+// Cursor composto (instante com microssegundos em UTC de largura fixa, id): comparável como texto e sem perder empates.
+const after = (at: string, id: string, since: string, sinceId: string) => at > since || (at === since && bigger(id, sinceId));
 function open(res: ServerResponse) { return !res.destroyed && !res.writableEnded; }
 
 export class LiveHub {
@@ -249,27 +251,30 @@ export class LiveHub {
       for (const row of rows) out.get(row.room)?.push(row);
       return out;
     }, true);
-    // Remoções: uma consulta por tick para todas as salas, a partir do menor `since` e do maior cursor.
-    const rooms = new Map<string, { since: Date; cursor: string }>();
+    // Remoções: uma consulta por tick para todas as salas, a partir do menor cursor composto (removed_at, id) e do maior cursor de mensagens.
+    const rooms = new Map<string, { since: string; sinceId: string; cursor: string }>();
     for (const conn of alive) {
       const current = rooms.get(conn.room);
+      const older = !current || !after(conn.since, conn.sinceId, current.since, current.sinceId);
       rooms.set(conn.room, {
-        since: !current || conn.since < current.since ? conn.since : current.since,
+        since: older ? conn.since : current.since,
+        sinceId: older ? conn.sinceId : current.sinceId,
         cursor: !current || bigger(conn.cursor, current.cursor) ? conn.cursor : current.cursor
       });
     }
-    const removals = new Map<string, { id: string; removed_at: Date }[]>();
+    const removals = new Map<string, { id: string; removed_at: string }[]>();
     const roomIds = [...rooms.keys()];
     for (const part of chunks(roomIds, targetsPerQuery)) {
-      const rows = await this.query<{ room: string; id: string; removed_at: Date }>(`
-        SELECT g.room::text AS room, r.id::text AS id, r.removed_at
-        FROM unnest($1::uuid[], $2::timestamptz[], $3::bigint[]) AS g(room, since, cursor)
+      const rows = await this.query<{ room: string; id: string; removed_at: string }>(`
+        SELECT g.room::text AS room, r.id::text AS id,
+          to_char(r.removed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS removed_at
+        FROM unnest($1::uuid[], $2::timestamptz[], $3::bigint[], $4::bigint[]) AS g(room, since, since_id, cursor)
         CROSS JOIN LATERAL (
           SELECT id, removed_at FROM community_message
-          WHERE room_id = g.room AND removed_at > g.since AND id <= g.cursor
+          WHERE room_id = g.room AND (removed_at, id) > (g.since, g.since_id) AND id <= g.cursor
           ORDER BY removed_at, id LIMIT 100
         ) r ORDER BY g.room, r.removed_at, r.id`,
-      [part, part.map(room => rooms.get(room)!.since.toISOString()), part.map(room => rooms.get(room)!.cursor)]);
+      [part, part.map(room => rooms.get(room)!.since), part.map(room => rooms.get(room)!.sinceId), part.map(room => rooms.get(room)!.cursor)]);
       for (const row of rows) {
         const list = removals.get(row.room) ?? [];
         list.push(row);
@@ -291,10 +296,11 @@ export class LiveHub {
       let count = 0;
       for (const row of removals.get(conn.room) ?? []) {
         if (count >= pageSize) break;
-        if (!(row.removed_at > conn.since) || bigger(row.id, conn.cursor)) continue;
+        if (!after(row.removed_at, row.id, conn.since, conn.sinceId) || bigger(row.id, conn.cursor)) continue;
         count++;
         this.write(conn, `event: removed\ndata: ${JSON.stringify({ id: row.id })}\n\n`);
         conn.since = row.removed_at;
+        conn.sinceId = row.id;
       }
       this.write(conn, ': heartbeat\n\n');
     }

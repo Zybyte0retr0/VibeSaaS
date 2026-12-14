@@ -1,5 +1,9 @@
 # Alterações
 
+## Ainda sem versão · Remoções ao vivo com cursor composto
+
+Nas salas de comunidade ao vivo, as remoções eram acompanhadas por `removed_at > since` com `since` truncado em milissegundos: duas remoções no mesmo milissegundo (ou no mesmo instante do cursor) podiam deixar a segunda sem entrega. Agora o cursor por conexão é `(removed_at, id)`, com o instante em UTC com microssegundos, e a consulta usa `(removed_at, id) > ($since, $id)` ordenada por `(removed_at, id)`, parametrizada e com o índice existente `community_message_removed`; sem migração. Canais, threads e conversas diretas não têm edição nem remoção no LiveHub (só `id > cursor`), então não tinham o problema. Teste: `tests/live-hub.test.ts`.
+
 ## Ainda sem versão · Escala do SSE
 
 Conexões ao vivo (canal, thread, conversa direta e sala de comunidade) passam por um agendador central, `apps/web/src/live-hub.ts`. A cada segundo ele faz uma consulta de novidades por tipo de alvo (a partir do menor cursor de cada alvo) e uma consulta de revalidação em lote (sessão, escopo, associação e alvo) para todas as conexões, em vez de duas consultas por conexão. Antes, 200 conexões simultâneas deixavam 43 recusadas pelo pool; agora 200 e 500 abrem com 0 recusas, 4 consultas/s no total e entrega p95 abaixo de 600 ms em PostgreSQL. Pool cheio pula o tick; conexão não revalidada por 15 s fecha; aberturas de stream entram numa fila de 2 por vez. A revalidação de segurança segue em todo tick para toda conexão. Testes: `tests/live-hub.test.ts` e o ensaio opt-in `tests/sse-scale.test.ts` (`TALKBYTE_PERF=1`).
