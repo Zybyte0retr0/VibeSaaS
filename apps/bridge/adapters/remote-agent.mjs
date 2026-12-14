@@ -1,8 +1,49 @@
 import { setTimeout as wait } from 'node:timers/promises';
 import { textEvents } from './contract.mjs';
 import { createLocalAgentSession } from './local-session.mjs';
+import { inside } from '../folders.mjs';
 
-export async function executeRemoteAgent({ request: submit, adapter, approve, model, connection }) {
+const uuidPattern = /^[\da-f-]{36}$/i;
+const decisionWindow = 46_000;
+
+// One permission per call: paths are checked here against the authorized folder before the server hears of it.
+function folderRelay({ request, job, root, signal, store }) {
+  const used = new Set();
+  let queue = Promise.resolve();
+  const ask = async ({ ref, kind, paths }) => {
+    try {
+      if (typeof ref !== 'string' || !/^[\w-]{1,80}$/.test(ref) || !['read', 'write'].includes(kind) ||
+          !Array.isArray(paths) || !paths.length || paths.length > 64) return false;
+      for (const path of paths) if (!(await inside(root, path))) return false;
+      if (used.has(ref) || signal.aborted) return false;
+      used.add(ref);
+      if (!(await store.get(job.folder))) return false;
+      const response = await request('approval', { id: job.id, ref, kind, scope: job.folder });
+      if (response.status !== 201) return false;
+      const { approval } = await response.json();
+      const deadline = Date.now() + decisionWindow;
+      while (!signal.aborted && Date.now() < deadline) {
+        const result = await request('decision', { id: job.id, approval });
+        if (result.status === 200) {
+          if ((await result.json()).decision !== 'allow') return false;
+          const state = await request('state', { id: job.id });
+          return state.status === 200 && (await state.json()).state === 'running' && !signal.aborted &&
+            Boolean(await store.get(job.folder));
+        }
+        if (result.status !== 204) return false;
+        await wait(500, undefined, { signal });
+      }
+    } catch { /* an error is a refusal */ }
+    return false;
+  };
+  return request_ => {
+    const run = queue.then(() => ask(request_));
+    queue = run;
+    return run;
+  };
+}
+
+export async function executeRemoteAgent({ request: submit, adapter, approve, model, connection, folders }) {
   const request = (path, data) => submit(path, connection ? { ...data, connection } : data);
   const next = await request('next', { model });
   if (next.status === 204) return 'idle';
@@ -21,13 +62,25 @@ export async function executeRemoteAgent({ request: submit, adapter, approve, mo
     if (result.status === 204) accepted++;
     return result;
   };
+  // An authorized folder is only used when it still exists locally and the adapter can relay approvals.
+  const hasFolder = connection && job.folder !== undefined && job.folder !== '';
+  if (hasFolder && (typeof job.folder !== 'string' || !uuidPattern.test(job.folder))) throw new Error('Operação do Bridge inválida.');
+  const folder = hasFolder ? await folders?.get(job.folder).catch(() => undefined) : undefined;
+  if (hasFolder && (!folder || !(await adapter.capabilities?.())?.includes('approval.relay'))) {
+    return (await event('deny')).status === 204 ? 'denied' : 'unavailable';
+  }
   if ((await approve(job)) !== true) {
     return (await event('deny')).status === 204 ? 'denied' : 'unavailable';
   }
   const local = createLocalAgentSession(connection ? {
     async *streamText(req) {
       // Only reviewed factories can opt in. A1 text adapters receive no relay.
-      if ((await adapter.capabilities?.())?.includes('approval.relay')) {
+      if (hasFolder) {
+        const current = await folders.get(job.folder).catch(() => undefined);
+        if (!current || current.path !== folder.path) throw new Error('Pasta indisponível.');
+        req.workspace = { root: current.path };
+        req.requestApproval = folderRelay({ request, job, root: current.path, signal: req.signal, store: folders });
+      } else if ((await adapter.capabilities?.())?.includes('approval.relay')) {
         req.requestApproval = async ({ref,kind,scope}) => {
           req.signal.throwIfAborted();
           const response = await request('approval',{id:job.id,ref,kind,scope});
@@ -98,6 +151,11 @@ export async function executeRemoteAgent({ request: submit, adapter, approve, mo
     try {
       while (!stop.signal.aborted) {
         await wait(250, undefined, { signal: stop.signal });
+        if (hasFolder && !(await folders.get(job.folder).catch(() => undefined))) {
+          reason = 'folder-removed';
+          local.revoke();
+          return;
+        }
         const state = await check();
         if (state !== 'running') {
           reason = state;

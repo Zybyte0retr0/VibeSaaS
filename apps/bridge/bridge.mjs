@@ -173,10 +173,20 @@ async function localAgent(model) {
   }
 }
 
+// Local folders that still validate, as the id/label pairs the server may know. Never paths.
+async function advertisedFolders(store) {
+  const found = [];
+  for (const { id, label } of await store.list()) if (await store.get(id)) found.push({ id, label });
+  return found;
+}
+
 async function remoteAgent(model, provider) {
   if (!stdin.isTTY) throw new Error('Use um terminal interativo para habilitar o Bridge remoto.');
+  const store = folderStore(bridgeDirectory);
+  // Folder mode (and its approval relay) is declared only for Claude Code and Codex with a folder at start.
+  const useFolders = provider === 'claude-code' || provider === 'codex' ? (await store.list()).length > 0 : false;
   const registry = createRegistry();
-  const connection = provider ? await registry.gateway(provider, model) : await registry.connect('ollama', model);
+  const connection = provider ? await registry.gateway(provider, model, { folders: useFolders }) : await registry.connect('ollama', model);
   const adapter = connection.execution;
   if (!adapter && !provider) throw new Error('Execução não autorizada.');
   const { origin, token } = await readDevice();
@@ -185,7 +195,7 @@ async function remoteAgent(model, provider) {
     method: 'POST', headers: { Authorization: `Bearer ${token}` },
     body: new URLSearchParams(fields), redirect: 'error', signal: AbortSignal.timeout(1000)
   });
-  let timer, instance, failed = false;
+  let timer, folderTimer, instance, failed = false;
   try {
     if (provider) {
       const data = connection.announcement;
@@ -199,6 +209,21 @@ async function remoteAgent(model, provider) {
       await advertise();
       if (!adapter) throw new Error('Login local ou capacidade de texto indisponível.');
       timer = globalThis.setInterval(() => advertise().catch(() => { failed = true; }), 3000);
+      if (useFolders) {
+        // Sent at start, then every 5 s when changed or every 30 s. A network failure only delays the next try.
+        let sent = '', sentAt = 0, busy = false;
+        const sync = async () => {
+          if (busy) return;
+          busy = true;
+          try {
+            const body = JSON.stringify(await advertisedFolders(store));
+            if (body === sent && Date.now() - sentAt < 30_000) return;
+            if ((await submit('folders', { folders: body })).status === 204) { sent = body; sentAt = Date.now(); }
+          } catch { /* retry on the next tick */ } finally { busy = false; }
+        };
+        await sync();
+        folderTimer = globalThis.setInterval(sync, 5000);
+      }
     }
     const deadline = Date.now() + 60_000;
     while (Date.now() < deadline) {
@@ -208,14 +233,18 @@ async function remoteAgent(model, provider) {
         request: (path, data) => {
           if (failed) throw new Error('Conexão interrompida.');
           return submit(path, data);
-        }, adapter, model, connection: instance,
+        }, adapter, model, connection: instance, folders: useFolders ? store : undefined,
         approve: async job => {
           const remaining = job.expiresAt - Date.now();
           if (remaining <= 0) return false;
+          const folder = job.folder ? await store.get(job.folder) : undefined;
+          if (job.folder && !folder) return false;
           const label = JSON.stringify({ sessão: job.id, dispositivo: job.device, modelo: model, expira: new Date(job.expiresAt).toISOString() });
           const reply = await terminal.question(`TalkByte · ${provider ?? 'Ollama'} · agent.text.generate · ${label}\n` +
             `Texto enviado ao modelo: ${JSON.stringify(job.prompt)}\n` +
-            (provider && provider !== 'ollama'
+            (folder
+              ? `Pasta autorizada: ${JSON.stringify(folder.label)} (${folder.path}). A IA só toca nesta pasta e cada leitura ou alteração será decidida por você no TalkByte. Autorizar? [s/N] `
+              : provider && provider !== 'ollama'
               ? 'O texto será enviado ao provedor externo com a sua conta. Autorizar e compartilhar resposta? [s/N] '
               : 'Até 256 tokens, contexto 2048 e 60 segundos, somente texto. Compartilhar resposta com o solicitante? [s/N] '),
             { signal: AbortSignal.timeout(remaining) }).catch(() => '');
@@ -231,6 +260,7 @@ async function remoteAgent(model, provider) {
     }
   } finally {
     clearInterval(timer);
+    clearInterval(folderTimer);
     terminal.close();
   }
 }
