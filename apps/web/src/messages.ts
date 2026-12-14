@@ -1,6 +1,7 @@
 import { hashToken } from './auth.ts';
 import { accessLockError, denyConflict, lockSession } from './access-lock.ts';
 import type { Database, Queryable } from './database.ts';
+import { recordMentions } from './read-state.ts';
 
 export async function sendChannelMessage(db: Database, workspace: string, account: string, token: string, channel: string, body: string) {
   const tokenHash = hashToken(token);
@@ -16,13 +17,17 @@ export async function sendChannelMessage(db: Database, workspace: string, accoun
       FOR UPDATE OF channel
     `, [channel, workspace, account]);
     if (!allowed) return false;
-    const result = await tx.query(
+    const { rows: [created] } = await tx.query<{ id: string }>(
       `INSERT INTO message (channel_id, author_id, body)
        SELECT $1, $2, $3 FROM session
-       WHERE account_id = $2 AND token_hash = $4 AND expires_at > clock_timestamp()`,
+       WHERE account_id = $2 AND token_hash = $4 AND expires_at > clock_timestamp()
+       RETURNING id::text`,
       [channel, account, body, tokenHash]
     );
-    return Boolean(result.affectedRows);
+    if (!created) return false;
+    // Menções @usuario na mesma transação: só contas com acesso atual ao workspace.
+    await recordMentions(tx, workspace, channel, created.id, account, body);
+    return true;
   }).catch(denyConflict(false));
 }
 

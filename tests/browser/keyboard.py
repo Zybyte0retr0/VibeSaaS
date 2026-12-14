@@ -244,6 +244,7 @@ def run(browser, origin, theme, width, n):
     page.goto(origin + "/")  # o segundo workspace virou o ativo da sessão
     workspace = page.evaluate("new URL(document.querySelector('a[href*=\"workspace=\"]').href).searchParams.get('workspace')")
     visit(page, origin, f"/access?workspace={workspace}", tag + " acesso")
+    visit(page, origin, "/dashboard", tag + " dashboard")
     visit(page, origin, "/profile", tag + " perfil")
 
     # Configurações: "Só neste aparelho" muda a densidade só com o teclado.
