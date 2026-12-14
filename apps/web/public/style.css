@@ -802,3 +802,11 @@ aside footer > a:first-child .name { display: block; white-space: nowrap; overfl
 .dash-note { border-top: 1px solid var(--border); padding-top: var(--space-2); margin-top: var(--space-3); font-size: var(--fs-xs); }
 @media (max-width: 45rem) { .dash-grid { grid-template-columns: minmax(0, 1fr); } .dash-card { padding: var(--space-3); } }
 .settings form + form { margin-top: var(--space-6); }
+
+/* Perfil público de dev (Feed). Só tokens existentes. */
+.dev-card { display: grid; gap: var(--space-2); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-4); background: var(--panel); min-width: 0; }
+.dev-card > *, .dev-card h1 { margin-block: 0; overflow-wrap: anywhere; }
+.dev-headline { font-weight: 600; }
+.dev-languages, .dev-language-options { display: flex; flex-wrap: wrap; gap: var(--space-2); list-style: none; padding: 0; margin: 0; }
+.dev-languages li { border: 1px solid var(--control); border-radius: var(--radius); padding: var(--space-1) var(--space-2); background: var(--surface); }
+.dev-language-options label { display: inline-flex; align-items: center; gap: var(--space-1); }
