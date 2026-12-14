@@ -66,6 +66,18 @@ def verify():
             payload = page.evaluate("alerts[0]")
             assert payload["title"] == "Há um novo aviso das IAs"
             assert "private-fixture" not in str(payload) and "hidden-device" not in str(payload)
+            # Permission belongs to the origin. A second tab must not repeat the same alert.
+            duplicate = context.new_page()
+            duplicate.goto(origin + "/notices")
+            duplicate.evaluate("Notification.permission = 'granted'")
+            duplicate.route("**/api/limit-notices", incoming)
+            duplicate.evaluate("refreshNotices()")
+            assert duplicate.evaluate("alerts.length") == 0
+            assert duplicate.evaluate("requests") == 0
+            notice = "00000000-0000-4000-8000-000000000003"
+            duplicate.evaluate("refreshNotices()")
+            assert duplicate.evaluate("alerts.length") == 1
+            duplicate.close()
             limits.uncheck()
             save = page.get_by_role("button", name="Salvar preferências")
             save.click()
