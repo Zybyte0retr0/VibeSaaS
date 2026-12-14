@@ -367,7 +367,7 @@ export async function sendCommunityMessage(db: Database, account: string, token:
     }
     const { rows: [member] } = await tx.query<{ state: MemberState; muted: boolean; until: Date | null; fresh: boolean }>(`
       SELECT m.state, m.muted_until > clock_timestamp() AS muted, m.muted_until AS until,
-        coalesce(a.created_at > clock_timestamp() - interval '1 hour', false) AS fresh
+        coalesce(a.registered_at > clock_timestamp() - interval '1 hour', false) AS fresh
       FROM community_member m JOIN account a ON a.id=m.account_id
       WHERE m.community_id=$1 AND m.account_id=$2 FOR SHARE OF m`, [community, account]).catch(accessLockError);
     if (!member || member.state !== 'active') throw unavailable();

@@ -4,8 +4,8 @@ export const communityMigration = {
   version: 1016,
   sql: `
     -- Existing accounts keep NULL (treated as older than one hour); new ones get the time.
-    ALTER TABLE account ADD COLUMN created_at timestamptz;
-    ALTER TABLE account ALTER COLUMN created_at SET DEFAULT now();
+    ALTER TABLE account ADD COLUMN registered_at timestamptz;
+    ALTER TABLE account ALTER COLUMN registered_at SET DEFAULT now();
 
     CREATE TABLE community (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

@@ -35,7 +35,7 @@ async function postgres(): Promise<Opened> {
 }
 
 async function person(db: Database, name: string, ageMinutes = 120) {
-  const { rows: [row] } = await db.query<{ id: string }>(`INSERT INTO account (name, email, password, created_at)
+  const { rows: [row] } = await db.query<{ id: string }>(`INSERT INTO account (name, email, password, registered_at)
     VALUES ($1, $2, 'fixture', clock_timestamp() - make_interval(mins => $3::int)) RETURNING id`,
   [name, `${name.toLowerCase()}-${randomBytes(3).toString('hex')}@example.test`, ageMinutes]);
   return { id: row.id, token: await createSession(db, row.id) };
@@ -293,10 +293,10 @@ function suite(label: string, open: () => Promise<Opened>, skip = false) {
         await rejects(sendCommunityMessage(db, fresh.id, fresh.token, id, room, body), 403);
       }
       await sendCommunityMessage(db, fresh.id, fresh.token, id, room, 'node.js e e.g. são texto comum');
-      await db.query("UPDATE account SET created_at=clock_timestamp() - interval '59 minutes 59 seconds' WHERE id=$1", [fresh.id]);
+      await db.query("UPDATE account SET registered_at=clock_timestamp() - interval '59 minutes 59 seconds' WHERE id=$1", [fresh.id]);
       await db.query("UPDATE community_message SET created_at=created_at - interval '61 seconds' WHERE author_id=$1", [fresh.id]);
       await rejects(sendCommunityMessage(db, fresh.id, fresh.token, id, room, 'exemplo.com'), 403);
-      await db.query("UPDATE account SET created_at=clock_timestamp() - interval '60 minutes 1 second' WHERE id=$1", [fresh.id]);
+      await db.query("UPDATE account SET registered_at=clock_timestamp() - interval '60 minutes 1 second' WHERE id=$1", [fresh.id]);
       await sendCommunityMessage(db, fresh.id, fresh.token, id, room, 'exemplo.com');
     } finally {
       await close();

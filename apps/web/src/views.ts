@@ -18,9 +18,9 @@ const entities: Record<string, string> = {
 };
 export const escapeHtml = (value: string) => value.replace(/[&<>"']/g, character => entities[character]);
 
-const brand = '<a class="brand" href="/"><span>&gt;_</span>TalkByte</a>';
+export const brand = '<a class="brand" href="/"><span>&gt;_</span>TalkByte</a>';
 
-function page(title: string, content: string) {
+export function page(title: string, content: string, script = '') {
   return (theme: Theme) => `<!doctype html>
   <html lang="pt-BR" data-theme="${theme}">
   <head>
@@ -40,7 +40,8 @@ function page(title: string, content: string) {
     ${content}
     <script src="/live.js" defer></script>
     <script src="/panels.js" defer></script>
-    <script src="/pwa-client.js" defer></script>
+    <script src="/pwa-client.js" defer></script>${script ? `
+    <script src="${script}" defer></script>` : ''}
   </body>
   </html>`;
 }
@@ -104,10 +105,10 @@ const paths = {
   user: 'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M4 21a8 7 0 0 1 16 0',
   send: 'M3 4l18 8-18 8 3-8z M6 12h14'
 };
-function icon(key: keyof typeof paths) {
+export function icon(key: keyof typeof paths) {
   return `<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[key]}"/></svg>`;
 }
-function avatar(name: string) {
+export function avatar(name: string) {
   return `<span class="avatar" aria-hidden="true">${escapeHtml(Array.from(name)[0]?.toUpperCase() ?? '')}</span>`;
 }
 const menu = `<button class="drawer-open" aria-controls="sidebar" aria-expanded="false">${icon('menu')} Menu</button>`;
@@ -157,6 +158,7 @@ export function workspacePage(viewer: Viewer, access: Access, channels: Channel[
         <a href="/workspaces">${icon('people')}Workspaces</a>
         <a href="/settings">${icon('screen')}Configurações</a>
         <a href="/feed">${icon('feed')}Feed</a>
+        <a href="/communities">${icon('people')}Comunidades</a>
         ${permits(access.role, 'manage') ? `<a href="/devices?workspace=${access.workspace_id}">${icon('screen')}Dispositivos</a>
         <a href="/remote?workspace=${access.workspace_id}">${icon('terminal')}Remote Control</a>` : ''}
         ${permits(access.role, 'members') ? `<a href="/access?workspace=${access.workspace_id}">${icon('people')}Gerenciar acesso</a>` : ''}
