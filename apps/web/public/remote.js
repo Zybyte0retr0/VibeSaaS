@@ -27,3 +27,9 @@ stream.addEventListener('stage', event => {
   state.textContent = label;
   sequence = current;
 });
+
+stream.addEventListener('revoked', () => {
+  stream.close();
+  document.querySelector('main')?.replaceChildren();
+  location.replace('/workspaces');
+});

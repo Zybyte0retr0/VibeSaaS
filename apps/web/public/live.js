@@ -1,11 +1,6 @@
-const history = document.querySelector('[data-events]');
-const status = document.querySelector('.live-status');
-const stream = new EventSource(history.dataset.events);
-const dateFormat = new Intl.DateTimeFormat('pt-BR', {
-  dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo'
-});
-let lastId = BigInt(new URL(history.dataset.events, location.href).searchParams.get('after'));
-
+// Navigation state belongs to this document only. Never persist drafts in web storage.
+const drafts = new Map();
+const read = new Map();
 function element(tag, content, className = '') {
   const node = document.createElement(tag);
   node.textContent = content;
@@ -13,27 +8,312 @@ function element(tag, content, className = '') {
   return node;
 }
 
-stream.addEventListener('open', () => { status.textContent = ''; });
-stream.addEventListener('error', () => { status.textContent = 'Reconectando…'; });
-stream.addEventListener('revoked', () => {
-  stream.close();
-  history.replaceChildren();
-  document.querySelector('#composer')?.remove();
-  status.textContent = 'O acesso a esta conversa terminou.';
-});
-stream.addEventListener('message', event => {
-  const id = BigInt(event.lastEventId);
-  if (id <= lastId) return;
-  const message = JSON.parse(event.data);
-  const article = element('article', '');
-  const avatar = element('div', Array.from(message.author)[0]?.toUpperCase() ?? '', 'avatar');
-  avatar.setAttribute('aria-hidden', 'true');
-  const body = element('div', '', 'message');
-  const time = element('time', dateFormat.format(new Date(message.created_at)));
-  time.dateTime = message.created_at;
-  body.append(element('strong', message.author), time, element('p', message.body));
-  article.append(avatar, body);
-  history.querySelector('.empty')?.remove();
-  history.append(article);
-  lastId = id;
+
+function decorate(article) {
+  const previous = article.previousElementSibling;
+  const time = article.querySelector('time');
+  if (Number(previous?.dataset.run ?? 1) < 4 && article.dataset.group && previous?.dataset.group === article.dataset.group &&
+      Math.abs(Date.parse(time.dateTime) - Date.parse(previous.querySelector('time').dateTime)) < 300000) {
+    article.dataset.run = String(Number(previous.dataset.run ?? 1) + 1);
+    article.classList.add('continued');
+  }
+  const link = article.querySelector('a');
+  if (link) {
+    link.title = link.textContent;
+    link.setAttribute('aria-label', link.textContent);
+    const arrow = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    arrow.setAttribute('viewBox', '0 0 24 24');
+    arrow.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS(arrow.namespaceURI, 'path');
+    path.setAttribute('d', 'M10 5l-7 6 7 6v-4c5 0 8 1 11 6-1-8-5-10-11-10z');
+    arrow.append(path);
+    link.replaceChildren(arrow);
+  }
+  time.title = time.textContent;
+  time.textContent = time.textContent.split(' ').at(-1);
+  const text = article.querySelector('p');
+  const source = text.textContent;
+  const fence = /^`{3}([\w+#.-]{0,32})[ \t]*\r?\n([\s\S]*?)^`{3}[ \t]*\r?$/gm;
+  const content = document.createDocumentFragment();
+  let start = 0;
+  function prose(value) {
+    const parts = value.split(/(^@[\p{L}\d_-]+|(?<=\s)@[\p{L}\d_-]+)/gu);
+    for (const [i, part] of parts.entries()) content.append(i % 2 ? element('mark', part) : part);
+  }
+  for (const match of source.matchAll(fence)) {
+    prose(source.slice(start, match.index));
+    const block = element('span', '', 'snippet');
+    const label = element('span', match[1] || 'Código', 'language');
+    const copy = element('button', 'Copiar', 'copy-code');
+    copy.type = 'button';
+    copy.setAttribute('aria-label', 'Copiar bloco de código');
+    copy.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(match[2]);
+        copy.textContent = 'Copiado';
+      } catch {
+        copy.textContent = 'Selecione e copie';
+      }
+    };
+    label.append(copy);
+    block.append(label, element('code', match[2]));
+    content.append(block);
+    start = match.index + match[0].length;
+  }
+  prose(source.slice(start));
+  text.replaceChildren(content);
+}
+
+function setupChannelFilter(aside) {
+  const filter = aside.querySelector('.channel-search');
+  if (!filter) return;
+  const info = aside.querySelector('[data-filter-info]');
+  const links = [...aside.querySelectorAll('[data-channel]')];
+  const groups = [...aside.querySelectorAll('.channel-group')];
+  filter.oninput = () => {
+    const query = filter.value.trim().toLowerCase().replace(/^#/, '');
+    for (const link of links) link.hidden = !link.dataset.channel.includes(query);
+    for (const group of groups) {
+      group.hidden = !group.querySelector('a:not([hidden])');
+      if (query && !group.hidden) group.open = true;
+    }
+    const count = links.filter(link => !link.hidden).length;
+    info.textContent = query ? (count ? 'Resultados: ' + count : 'Nenhum canal encontrado') : '';
+  };
+  filter.onkeydown = event => {
+    if (event.key === 'Enter' && filter.value.trim()) links.find(link => !link.hidden)?.click();
+    if (event.key === 'Escape' && filter.value) {
+      event.stopPropagation();
+      filter.value = '';
+      filter.oninput();
+    }
+  };
+}
+
+function listen() {
+  const history = document.querySelector('.history');
+  const active = document.querySelector('[data-room][aria-current]')?.dataset.room;
+  const saved = drafts.get(active);
+  const field = document.querySelector('.composer textarea');
+  if (field && saved) field.value = saved.text;
+  history.querySelectorAll('article').forEach(decorate);
+  if (!history.dataset.events) return () => {};
+  const atEnd = () => history.scrollHeight - history.clientHeight - history.scrollTop < 32;
+  const anchor = saved?.anchor && history.querySelector('[data-id="' + saved.anchor + '"]');
+  history.scrollTop = anchor
+    ? anchor.getBoundingClientRect().top - history.getBoundingClientRect().top - saved.delta
+    : saved?.top ?? history.scrollHeight;
+  const banner = element('button', '', 'unread');
+  banner.hidden = true;
+  banner.onclick = () => { history.scrollTop = history.scrollHeight; history.focus(); };
+  document.querySelector('.conversation header').append(banner);
+  let unread = 0;
+  const status = document.querySelector('.live-status');
+  const connected = element('span', 'Ao vivo', 'connected');
+  connected.hidden = true;
+  banner.before(connected);
+  const replyCount = history.querySelector('[data-reply-count]');
+  const numberFormat = new Intl.NumberFormat('pt-BR');
+  const stream = new EventSource(history.dataset.events);
+  const dateFormat = new Intl.DateTimeFormat('pt-BR', {
+    dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo'
+  });
+  let lastId = BigInt(new URL(history.dataset.events, location.href).searchParams.get('after'));
+
+  function markRead() {
+    if (!atEnd() || document.hidden) return;
+    banner.hidden = true;
+    unread = 0;
+    if (active) read.set(active, lastId);
+  }
+  markRead();
+  history.addEventListener('scroll', markRead);
+  document.addEventListener('visibilitychange', markRead);
+  stream.addEventListener('open', () => { connected.hidden = false; status.textContent = ''; });
+  let stopped = false;
+  stream.addEventListener('error', () => {
+    if (stream.readyState === EventSource.CLOSED) return revoke();
+    connected.hidden = true;
+    status.textContent = 'Reconectando…';
+  });
+  stream.addEventListener('revoked', revoke);
+  function revoke() {
+    if (stopped) return;
+    stopped = true;
+    stream.close();
+    drafts.clear();
+    read.clear();
+    banner.remove();
+    connected.remove();
+    history.replaceChildren();
+    document.querySelector('#composer')?.remove();
+    status.textContent = 'O acesso a esta conversa terminou.';
+    const back = element('a', 'Escolher workspace');
+    back.href = '/workspaces';
+    status.append(' ', back);
+  }
+  stream.addEventListener('message', event => {
+    if (stopped || !history.isConnected) return;
+    const id = BigInt(event.lastEventId);
+    if (id <= lastId) return;
+    const message = JSON.parse(event.data);
+    const follow = atEnd() && !document.hidden;
+    const article = element('article', '');
+    article.dataset.group = message.group;
+    article.dataset.id = event.lastEventId;
+    const avatar = element('div', Array.from(message.author)[0]?.toUpperCase() ?? '', 'avatar');
+    avatar.setAttribute('aria-hidden', 'true');
+    const body = element('div', '', 'message');
+    const time = element('time', dateFormat.format(new Date(message.created_at)));
+    time.dateTime = message.created_at;
+    body.append(element('strong', message.author), time, element('p', message.body));
+    if (history.dataset.threadBase) {
+      const threadUrl = new URL(history.dataset.threadBase, location.href);
+      threadUrl.searchParams.set('message', event.lastEventId);
+      const thread = element('a', 'Abrir thread');
+      thread.href = threadUrl.href;
+      body.append(thread);
+    }
+    article.append(avatar, body);
+    history.querySelector('.empty')?.remove();
+    history.append(article);
+    if (replyCount) {
+      const total = BigInt(replyCount.dataset.replyCount) + 1n;
+      replyCount.dataset.replyCount = total.toString();
+      replyCount.textContent = `(${numberFormat.format(total)})`;
+    }
+    lastId = id;
+    decorate(article);
+    if (follow) {
+      history.scrollTop = history.scrollHeight;
+      markRead();
+    } else {
+      banner.hidden = false;
+      banner.textContent = (++unread) + ' nova' + (unread === 1 ? '' : 's') + ' ↓';
+    }
+  });
+  return () => {
+    stopped = true;
+    document.removeEventListener('visibilitychange', markRead);
+    stream.close();
+    if (active && field?.isConnected) {
+      const top = history.getBoundingClientRect().top;
+      const anchor = !atEnd() && [...history.querySelectorAll('article')].find(node => node.getBoundingClientRect().bottom > top);
+      drafts.set(active, {
+        text: field.value, top: atEnd() ? null : history.scrollTop,
+        anchor: anchor ? anchor.dataset.id : null, delta: anchor ? anchor.getBoundingClientRect().top - top : 0
+      });
+    }
+  };
+}
+
+function mount() {
+  const aside = document.querySelector('#sidebar');
+  const main = document.querySelector('.conversation');
+  const toggle = main.querySelector('.drawer-open');
+  const close = aside.querySelector('.drawer-close');
+  const small = matchMedia('(max-width: 720px)');
+  function drawer(show) {
+    aside.classList.toggle('expanded', show);
+    toggle.setAttribute('aria-expanded', String(show));
+    main.inert = show;
+    document.querySelector('.skip-link').inert = show;
+    if (show) close.focus();
+    else if (small.matches) toggle.focus();
+  }
+  const reset = () => drawer(false);
+  small.addEventListener('change', reset);
+  toggle.onclick = () => drawer(true);
+  close.onclick = reset;
+  aside.querySelector('.mobile-jump')?.addEventListener('click', event => {
+    event.preventDefault();
+    reset();
+    main.focus();
+  });
+  for (const item of aside.querySelectorAll('[data-room]')) {
+    const seen = read.get(item.dataset.room);
+    if (seen !== undefined && !item.hasAttribute('aria-current') && BigInt(item.dataset.latest) > seen) {
+      item.append(element('small', 'Novas', 'badge'));
+    }
+  }
+  setupChannelFilter(aside);
+  const stop = listen();
+  return () => {
+    document.querySelector('.skip-link').inert = false;
+    small.removeEventListener('change', reset);
+    stop();
+  };
+}
+
+if (document.querySelector('.workspace')) {
+  let unmount = mount();
+  // Close the drawer even if focus has moved to browser chrome.
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape') document.querySelector('aside.expanded .drawer-close')?.click();
+  });
+  let pending;
+  function resetScope() {
+    pending?.abort();
+    unmount();
+    drafts.clear();
+    read.clear();
+    document.querySelector('.conversation')?.replaceChildren();
+  }
+  document.addEventListener('submit', event => {
+    if (!event.defaultPrevented && event.target.matches('form[action="/workspaces/select"], form[action="/invites/accept"]')) {
+      // Keep the submitting form connected until the browser has sent the native POST.
+      resetScope();
+    }
+  });
+  window.addEventListener('pagehide', resetScope);
+  async function navigate(url, push) {
+    pending?.abort();
+    const controller = pending = new AbortController();
+    const current = document.querySelector('.workspace');
+    try {
+      const response = await fetch(url, { signal: controller.signal, redirect: 'error' });
+      if (!response.ok) {
+        if ([401,403,404].includes(response.status)) location.replace(url);
+        throw new Error();
+      }
+      const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+      const next = page.querySelector('.workspace');
+      if (controller.signal.aborted) return;
+      if (!next?.dataset.scope || current.dataset.scope !== next.dataset.scope ||
+          page.documentElement.dataset.theme !== document.documentElement.dataset.theme) {
+        location.replace(url);
+        return;
+      }
+      const offset = current.querySelector('.options').scrollTop;
+      const same = new URL(url).pathname === location.pathname;
+      unmount();
+      current.replaceWith(next);
+      document.title = page.title;
+      if (push) window.history.pushState({ panel: true }, '', url);
+      unmount = mount();
+      if (same) next.querySelector('.options').scrollTop = offset;
+      if (next.querySelector('#sidebar').offsetWidth) next.querySelector('[data-room][aria-current]')?.scrollIntoView({ block: 'nearest' });
+      next.querySelector('main').focus({ preventScroll: true });
+    } catch {
+      if (controller.signal.aborted) return;
+      if (!push) return location.reload();
+      current.querySelector('.error')?.remove();
+      const notice = current.querySelector('.live-status') ?? current.querySelector('.options');
+      notice.prepend(element('span', 'Falha ao abrir. Tente novamente.', 'error'));
+    }
+  }
+  document.addEventListener('click', event => {
+    const link = event.target.closest('a[data-switch]');
+    if (!link || event.button || event.ctrlKey || event.shiftKey || event.metaKey || event.altKey) return;
+    event.preventDefault();
+    void navigate(link.href, true);
+  });
+  window.addEventListener('popstate', () => {
+    if (document.querySelector('.workspace').dataset.scope) void navigate(location.href, false);
+  });
+}
+
+// Never restore a private panel or stale cursor from the back/forward cache.
+window.addEventListener('pageshow', event => {
+  if (event.persisted) location.reload();
 });

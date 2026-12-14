@@ -1,3 +1,7 @@
+import { sendDirect, startDirect } from '../apps/web/src/direct.ts';
+import { getViewer, hashToken } from '../apps/web/src/auth.ts';
+import { createChannel, sendChannelMessage } from '../apps/web/src/messages.ts';
+import { localModel } from './ollama-fixture.ts';
 import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -53,6 +57,9 @@ test('cadastro, canais, mensagens, isolamento, autenticação e revogação', as
     assert.equal((await app.get('/')).headers.get('location'), '/login');
     assert.equal((await app.get('/style.css')).status, 200);
     assert.deepEqual(await (await app.get('/health')).json(), { status: 'ok' });
+    assert.equal((await app.get('/register')).headers.get('referrer-policy'), 'same-origin');
+    assert.equal((await app.api('/register', account)).status, 403);
+    assert.equal((await app.post('/register', account, '', 'null')).status, 403);
     assert.equal((await app.post('/register', account, '', 'https://other.example')).status, 403);
     const ana = session(await app.post('/register', account));
     assert.equal((await app.post('/register', account)).status, 409);
@@ -74,7 +81,16 @@ test('cadastro, canais, mensagens, isolamento, autenticação e revogação', as
     assert.equal((await app.post('/messages', message, other)).status, 404);
     assert.doesNotMatch(await (await app.get('/', other)).text(), /rascunho|> produto</);
 
+    const token = ana.split('=')[1];
+    const viewer = await getViewer(db, token);
+    assert(viewer);
+    const workspace = viewer.access[0].workspace_id;
+    assert.equal(await sendChannelMessage(db, workspace, viewer.id, other.split('=')[1], channel, 'foreign'), false);
     assert.equal((await app.post('/logout', {}, ana)).status, 303);
+    assert.equal(await sendChannelMessage(db, workspace, viewer.id, token, channel, 'stale'), false);
+    assert.equal(await createChannel(db, workspace, viewer.id, token, 'stale'), undefined);
+    assert.deepEqual((await db.query("SELECT id FROM channel WHERE name='stale'")).rows, []);
+    assert.deepEqual((await db.query('SELECT body FROM message WHERE channel_id=$1', [channel])).rows, [{ body: message.body }]);
     assert.equal((await app.get('/', ana)).headers.get('location'), '/login');
     assert.equal((await app.post('/login', { ...account, password: 'incorrecta' })).status, 401);
     const renewed = session(await app.post('/login', account));
@@ -276,6 +292,10 @@ test('mensagens diretas são privadas, paginadas e encerram o SSE após revogaç
     assert.equal(starts[1].headers.get('location'), location);
     const conversation = new URL(location, app.origin).searchParams.get('conversation');
     assert(conversation);
+    const wrongSession = admin.split('=')[1];
+    assert.equal(await startDirect(db, workspace, memberId, wrongSession, ownerId), undefined);
+    assert.equal(await sendDirect(db, workspace, memberId, wrongSession, conversation, 'blocked'), false);
+    assert.deepEqual((await db.query('SELECT id FROM direct_message')).rows, []);
     const events = `/direct/events${scope}&conversation=${conversation}`;
     assert.equal((await app.get(location, admin)).status, 404);
     assert.equal((await app.get(events, admin)).status, 404);
@@ -357,6 +377,123 @@ test('mensagens diretas são privadas, paginadas e encerram o SSE após revogaç
   }
 });
 
+test('threads de canal paginam respostas, respeitam papéis e encerram o SSE ao revogar acesso', { timeout: 15000 }, async () => {
+  const db = await openDatabase();
+  const app = await start(db);
+  try {
+    const owner = session(await app.post('/register', account));
+    const member = session(await app.post('/register', { ...account, email: 'thread-member@example.test' }));
+    const guest = session(await app.post('/register', { ...account, email: 'thread-guest@example.test' }));
+    const outsider = session(await app.post('/register', { ...account, email: 'thread-outsider@example.test' }));
+    const home = await (await app.get('/', owner)).text();
+    const workspace = home.match(/\/access\?workspace=([\w-]+)/)?.[1];
+    const channel = home.match(/name="channel" value="([\w-]+)"/)?.[1];
+    assert(workspace && channel);
+    for (const [cookie, role] of [[member, 'member'], [guest, 'guest']]) {
+      const invite = await app.post(`/access/invites?workspace=${workspace}`, { role }, owner);
+      const code = (await invite.text()).match(/name="invite-code" readonly value="([\w-]+)"/)?.[1];
+      assert(code);
+      assert.equal((await app.post('/invites/accept', { code }, cookie)).status, 303);
+    }
+    const sibling = (await app.post('/channels', { name: 'outro' }, owner)).headers.get('location');
+    assert(sibling);
+    const siblingId = new URL(sibling, app.origin).searchParams.get('channel');
+    assert(siblingId);
+    assert.equal((await app.post('/messages', { channel, body: 'Mensagem original do canal' }, owner)).status, 303);
+    const timeline = await (await app.get('/', owner)).text();
+    const parent = timeline.match(/&amp;message=(\d+)">Abrir thread/)?.[1];
+    assert(parent);
+    assert.match(timeline, /data-thread-base="\/threads\?/);
+    const scope = `?workspace=${workspace}&channel=${channel}&message=${parent}`;
+    const thread = '/threads' + scope;
+    const events = '/threads/events' + scope;
+    const submit = (body: string, cookie: string, origin?: string) => app.post('/threads/reply' + scope, { body }, cookie, origin);
+    assert.equal((await app.get(thread)).status, 401);
+    assert.equal((await app.get(thread, outsider)).status, 404);
+    assert.equal((await app.get(events, outsider)).status, 404);
+    assert.equal((await submit('Não autorizado', outsider)).status, 404);
+    assert.equal((await app.get(thread.replace(channel, siblingId), owner)).status, 404);
+    assert.equal((await app.get(events.replace(channel, siblingId), owner)).status, 404);
+    assert.equal((await submit('Sem permissão de escrita', guest)).status, 403);
+    assert.equal((await submit('Origem inválida', member, 'https://other.example')).status, 403);
+    for (const invalid of ['  ', 'a\0b', 'a'.repeat(2001)]) {
+      assert.equal((await submit(invalid, member)).status, 400);
+    }
+    const guestPage = await (await app.get(thread, guest)).text();
+    assert.match(guestPage, /Mensagem original do canal/);
+    assert.doesNotMatch(guestPage, /id="composer"/);
+
+    const live = await fetch(app.origin + events, { headers: { Cookie: member }, signal: AbortSignal.timeout(6500) });
+    assert.equal(live.status, 200);
+    assert.match(live.headers.get('content-type') ?? '', /^text\/event-stream/);
+    const stream = live.body!.getReader();
+    let frames = '';
+    async function waitFor(pattern: RegExp) {
+      while (!pattern.test(frames)) {
+        const frame = await stream.read();
+        assert(!frame.done, `Evento ausente: ${pattern}`);
+        frames += Buffer.from(frame.value).toString();
+      }
+    }
+    assert.equal((await submit('<b>Primeira resposta</b>', owner)).headers.get('location'), thread + '#composer');
+    await waitFor(/Primeira resposta/);
+    const cursor = frames.match(/^id: (\d+)$/m)?.[1];
+    assert(cursor);
+    assert.equal((await submit('Segunda resposta', member)).status, 303);
+    const current = await (await app.get(thread, owner)).text();
+    assert.match(current, /data-reply-count="2"/);
+    assert.match(current, /&lt;b&gt;Primeira resposta&lt;\/b&gt;/);
+    assert.match(current, /Segunda resposta/);
+    assert.doesNotMatch(await (await app.get('/', owner)).text(), /Primeira resposta|Segunda resposta/);
+    const resumed = await fetch(app.origin + events, {
+      headers: { Cookie: owner, 'Last-Event-ID': cursor }, signal: AbortSignal.timeout(6500)
+    });
+    const resumeReader = resumed.body!.getReader();
+    let resumedFrames = '';
+    while (!resumedFrames.includes('Segunda resposta')) {
+      const frame = await resumeReader.read();
+      assert(!frame.done);
+      resumedFrames += Buffer.from(frame.value).toString();
+    }
+    assert.doesNotMatch(resumedFrames, /Primeira resposta/);
+    await resumeReader.cancel();
+
+    await db.query(`
+      INSERT INTO channel_reply (parent_id, author_id, body)
+      SELECT m.id, m.author_id, 'Histórico ' || i FROM message m CROSS JOIN generate_series(1, 50) i
+      WHERE m.id = $1
+    `, [parent]);
+    const latest = await (await app.get(thread, owner)).text();
+    assert.match(latest, /data-reply-count="52"/);
+    assert.doesNotMatch(latest, /Primeira resposta|Segunda resposta/);
+    const before = latest.match(/before=(\d+)">Respostas anteriores/)?.[1];
+    assert(before);
+    const archived = await (await app.get(`${thread}&before=${before}`, owner)).text();
+    assert.match(archived, /&lt;b&gt;Primeira resposta&lt;\/b&gt;[\s\S]*Segunda resposta/);
+    assert.doesNotMatch(archived, /Histórico 1|data-events|id="composer"/);
+    assert.equal((await app.get(`${thread}&before=9223372036854775808`, owner)).status, 400);
+    assert.equal((await app.get(`${events}&after=9223372036854775808`, owner)).status, 400);
+
+    const { rows: [memberAccount] } = await db.query<{ id: string }>(
+      'SELECT id FROM account WHERE email = $1', ['thread-member@example.test']);
+    assert.equal((await app.post(`/access/revoke-member?workspace=${workspace}`, { id: memberAccount.id }, owner)).status, 303);
+    assert.equal((await submit('Depois da revogação', owner)).status, 303);
+    await waitFor(/event: revoked/);
+    assert.doesNotMatch(frames, /Depois da revogação/);
+    assert.equal((await stream.read()).done, true);
+    assert.equal((await app.get(thread, member)).status, 404);
+    assert.equal((await app.get(events, member)).status, 404);
+    assert.equal((await submit('Sem participação', member)).status, 404);
+
+    await db.query('DELETE FROM message WHERE id = $1', [parent]);
+    assert.equal((await app.get(thread, owner)).status, 404);
+    assert.deepEqual((await db.query('SELECT id FROM channel_reply WHERE parent_id = $1', [parent])).rows, []);
+  } finally {
+    await app.close();
+    await db.close();
+  }
+});
+
 test('Bridge local pareia e confirma ou recusa uma solicitação antes da revogação', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'talkbyte-bridge-'));
   const db = await openDatabase();
@@ -375,6 +512,18 @@ test('Bridge local pareia e confirma ou recusa uma solicitação antes da revoga
     assert.equal(page.status, 201);
     const pairCode = (await page.text()).match(/name="pairing-code" readonly value="([\w-]+)"/)?.[1];
     assert(pairCode);
+    const state = '/devices/pair-state' + scope;
+    assert.equal((await app.post(state, { code: pairCode }, outsider)).status, 404);
+    assert.equal((await app.post(state, { code: pairCode }, owner, 'https://other.example')).status, 403);
+    const waiting = await (await app.post(state, { code: pairCode }, owner)).json();
+    assert(waiting.remaining > 0 && waiting.remaining <= 600);
+    assert.deepEqual(Object.keys(waiting), ['remaining']);
+    const another = await app.post('/devices/pair' + scope, {}, owner);
+    const expired = (await another.text()).match(/name="pairing-code" readonly value="([\w-]+)"/)?.[1];
+    assert(expired);
+    await db.query("UPDATE device_pairing SET expires_at=now()-interval '1 second' WHERE token_hash=$1", [hashToken(expired)]);
+    assert((await (await app.post(state, { code: expired }, owner)).json()).remaining <= 0);
+    assert.equal((await app.api('/api/bridge/v1/pair', { code: expired, name: 'Expirado' })).status, 404);
     async function cli(args: string[], input = '') {
       const processHandle = spawn(process.execPath, ['apps/bridge/bridge.mjs', ...args], {
         env: { ...process.env, TALKBYTE_BRIDGE_DIR: directory }, stdio: ['pipe', 'pipe', 'pipe']
@@ -386,6 +535,7 @@ test('Bridge local pareia e confirma ou recusa uma solicitação antes da revoga
       return exit;
     }
     assert.equal(await cli(['pair', app.origin, 'Notebook de teste'], pairCode + '\n'), 0);
+    assert.deepEqual(await (await app.post(state, { code: pairCode }, owner)).json(), { remaining: null });
     assert.equal(await cli(['connect', '--once']), 0);
     assert.equal((await app.api('/api/bridge/v1/pair', { code: pairCode, name: 'Duplicado' })).status, 404);
     assert.equal((await app.api('/api/bridge/v1/heartbeat', {}, 'Bearer invalid')).status, 401);
@@ -471,9 +621,14 @@ test('migração registra o esquema legado sem perder o workspace existente', as
       assert.deepEqual((await updated.query('SELECT body FROM message')).rows, [{ body: 'Mensagem antiga' }]);
       assert.deepEqual((await updated.query('SELECT role FROM workspace_access')).rows, [{ role: 'owner' }]);
       assert.equal((await updated.query('SELECT workspace_id FROM organization')).rows.length, 1);
+      const { rows: [legacyAccount] } = await updated.query<{ username: string; public_code: string; discoverable: boolean }>(
+        "SELECT username,public_code,discoverable FROM account WHERE name='Legado' AND email='legacy@example.test'");
+      assert.match(legacyAccount.username, /^dev-[a-z0-9]{11}$/);
+      assert.match(legacyAccount.public_code, /^[A-Z0-9]{11}$/);
+      assert.equal(legacyAccount.discoverable, false);
       const { rows: versions } = await updated.query<{ version: number }>('SELECT version FROM talkbyte_migration');
       assert.deepEqual(versions.map(item => item.version).sort((a, b) => a - b),
-        [...migrations.map((_, index) => index + 1), 1001, 1002]);
+        [...migrations.map((_, index) => index + 1), 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011]);
     } finally {
       await updated.close();
     }
@@ -560,6 +715,26 @@ test('geração remota transmite, cancela e revoga com o adaptador em transporte
       assert.equal((await request('next', { model })).status, 204);
       const selection = `${device}|${model}`;
       if (mode === 'complete') {
+        const privateRoom = await (await app.get('/agent' + scope + '&room=' + encodeURIComponent(selection), owner)).text();
+        assert.match(privateRoom, /fixture-local/);
+        assert.match(privateRoom, /name="prompt"/);
+        const notices = '/agent/limits' + scope;
+        const sample = { provider: 'fixture', model, cycle: '1', state: 'limited', observedAt: String(Date.now() - 500) };
+        assert.equal((await app.api('/api/bridge/v1/agent/limit', sample)).status, 401);
+        assert.equal((await request('limit', sample)).status, 204);
+        assert.deepEqual(await (await app.get(notices, owner)).json(), []);
+        const ready = { ...sample, state: 'available', observedAt: String(Date.now()) };
+        assert.equal((await request('limit', ready)).status, 204);
+        assert.equal((await request('limit', ready)).status, 400);
+        const inbox = await (await app.get(notices, owner)).json();
+        assert.equal(inbox.length, 1);
+        assert.equal(inbox[0].unread, true);
+        assert.equal((await app.get(notices, other)).status, 404);
+        const room = await (await app.get('/agent' + scope + '&room=limits', owner)).text();
+        assert.match(room, /limite restabelecido/);
+        assert.doesNotMatch(room, /name="prompt"|data-agent-events/);
+        assert.equal((await app.post('/agent/read' + scope, { id: inbox[0].id }, owner)).status, 303);
+        assert.equal((await (await app.get(notices, owner)).json())[0].unread, false);
         assert.match(await (await app.get('/agent' + scope, owner)).text(), /fixture-local/);
         assert.equal((await request('next', { model: 'fixture-replacement' })).status, 204);
         const stale = await app.post('/agent/start' + scope, { selection, prompt: 'Texto de teste' }, owner);
@@ -577,6 +752,7 @@ test('geração remota transmite, cancela e revoga com o adaptador em transporte
       let opened = false;
       const adapter = createOllamaAdapter({
         transport: async (url: URL, options: RequestInit) => {
+          if (url.pathname === '/api/tags') return Response.json({ models: [localModel(model)] });
           assert.equal(url.pathname, '/api/chat');
           opened = true;
           return new Response(new ReadableStream({
@@ -613,6 +789,9 @@ test('geração remota transmite, cancela e revoga com o adaptador em transporte
           ? await app.post('/agent/cancel' + scope, { id }, owner)
           : await app.post('/devices/revoke' + scope, { id: device }, owner);
         assert.equal(action.status, 303);
+        if (mode === 'cancel') {
+          assert.equal((await request('event', { id, action: 'cancelled_before_provider' })).status, 409);
+        }
         assert.equal(await worker, mode === 'cancel' ? 'cancelled' : 'unavailable');
         assert(abortedAt !== undefined);
         t.diagnostic(`${mode}: abortamento observado em ${Math.round(abortedAt - before)} ms`);
@@ -666,8 +845,14 @@ test('auditoria sobrevive ao reinício sem retomar a geração ou persistir cont
     const id = new URL(starts.find(response => response.status === 303)!.headers.get('location')!, app.origin)
       .searchParams.get('session')!;
     const event = (action: string, payload: Record<string, string> = {}) => call('event', { id, action, ...payload });
-    const approvals = await Promise.all([event('approve'), event('approve')]);
-    assert.deepEqual(approvals.map(response => response.status).sort(), [204, 409]);
+    const grantScope = (id: string) => ({ id, operation: 'agent.text.generate', model });
+    const issue = (id: string) => call('grant', grantScope(id));
+    const dispatch = (id: string, token: string) => call('dispatch', { ...grantScope(id), token });
+    const approvals = await Promise.all([issue(id), issue(id)]);
+    assert.deepEqual(approvals.map(response => response.status).sort(), [200, 409]);
+    const grant = await approvals.find(response => response.ok)!.json();
+    assert.equal((await event('text', { sequence: '3', text: 'cedo' })).status, 409);
+    assert.equal((await dispatch(id, grant.token)).status, 204);
     assert.equal((await event('text', { sequence: '4', text: 'fora-de-ordem' })).status, 409);
     assert.equal((await event('text', { sequence: '3', text: 'resposta-efêmera' })).status, 204);
     assert.equal((await event('text', { sequence: '3', text: 'replay' })).status, 409);
@@ -695,7 +880,9 @@ test('auditoria sobrevive ao reinício sem retomar a geração ou persistir cont
 
     const next = await app.post('/agent/start' + scope, { selection, prompt: 'outro pedido' }, owner);
     const nextId = new URL(next.headers.get('location')!, app.origin).searchParams.get('session')!;
-    assert.equal((await call('event', { id: nextId, action: 'approve' })).status, 204);
+    const secondGrant = await issue(nextId);
+    assert.equal(secondGrant.status, 200);
+    assert.equal((await dispatch(nextId, (await secondGrant.json()).token)).status, 204);
     const race = await Promise.all([
       app.post('/agent/cancel' + scope, { id: nextId }, owner),
       call('event', { id: nextId, action: 'completed' })
@@ -708,12 +895,20 @@ test('auditoria sobrevive ao reinício sem retomar a geração ou persistir cont
       const { rows: [final] } = await db.query('SELECT end_reason FROM agent_job WHERE id = $1', [nextId]);
       assert.equal(final.end_reason, 'transport_aborted');
     }
+    const waiting = await app.post('/agent/start' + scope, { selection, prompt: 'aguardando despacho' }, owner);
+    const waitingId = new URL(waiting.headers.get('location')!, app.origin).searchParams.get('session')!;
+    assert.equal((await issue(waitingId)).status, 200);
+    assert.equal((await app.post('/agent/cancel' + scope, { id: waitingId }, owner)).status, 303);
+    assert.equal((await call('event', { id: waitingId, action: 'cancelled_before_provider' })).status, 409);
+    assert.equal((await call('event', { id: waitingId, action: 'cancelled_before_dispatch' })).status, 204);
+    assert.equal((await call('event', { id: waitingId, action: 'completed' })).status, 409);
+    assert.match(await (await app.get(`/agent/events${scope}&session=${waitingId}`, owner)).text(), /bridge_reported_not_started/);
     const expired = await app.post('/agent/start' + scope, { selection, prompt: 'expiração' }, owner);
     assert.equal(expired.status, 303);
     const expiredId = new URL(expired.headers.get('location')!, app.origin).searchParams.get('session')!;
     await db.query("UPDATE agent_job SET expires_at = now() - interval '1 second' WHERE id = $1", [expiredId]);
     assert.equal((await call('next', { model })).status, 204);
-    assert.equal((await call('event', { id: expiredId, action: 'approve' })).status, 409);
+    assert.equal((await issue(expiredId)).status, 409);
     assert.match(await (await app.get(`/agent/events${scope}&session=${expiredId}`, owner)).text(), /deadline_elapsed/);
   } finally {
     await app.close();
@@ -813,5 +1008,287 @@ test('Feed Atom importa links alternativos, filtra por categoria e exporta favor
   } finally {
     await app.close();
     await db.close();
+  }
+});
+
+test('concessão de despacho é vinculada, curta e consumida uma única vez pelo Bridge', { timeout: 30_000 }, async () => {
+  const { pathToFileURL } = await import('node:url');
+  const adapterPath = join(process.cwd(), 'apps/bridge/adapters/remote-agent.mjs');
+  const { executeRemoteAgent } = await import(pathToFileURL(adapterPath).href);
+  const folder = await mkdtemp(join(tmpdir(), 'talkbyte-grant-'));
+  const path = join(folder, 'postgres');
+  let db = await openDatabase(path);
+  let app = await start(db);
+  try {
+    const owner = session(await app.post('/register', account));
+    const workspace = (await (await app.get('/', owner)).text()).match(/\/devices\?workspace=([\w-]+)/)?.[1];
+    assert(workspace);
+    const scope = '?workspace=' + workspace;
+    async function pair(name: string) {
+      const page = await app.post('/devices/pair' + scope, {}, owner);
+      const code = (await page.text()).match(/name="pairing-code" readonly value="([\w-]+)"/)?.[1];
+      assert(code);
+      return (await app.api('/api/bridge/v1/pair', { code, name })).json();
+    }
+    let device = await pair('A');
+    const other = await pair('B');
+    const model = 'fixture-local';
+    const call = (endpoint: string, fields: Record<string, string>, bearer = device.token) =>
+      app.api('/api/bridge/v1/agent/' + endpoint, fields, 'Bearer ' + bearer);
+    let previousId = '';
+    for (const mode of [
+      'race', 'expire', 'restart', 'cancel-at-dispatch', 'cancel-after-consumption',
+      'cancel-at-completion', 'revoke', 'revoke-after-consumption'
+    ]) {
+      await call('next', { model });
+      const queued = await app.post('/agent/start' + scope, { selection: device.id + '|' + model, prompt: 'fixture' }, owner);
+      assert.equal(queued.status, 303);
+      const job = await (await call('next', { model })).json();
+      const fields = { id: job.id, operation: job.operation, model };
+      let calls = 0;
+      let approvals = 0;
+      let issued: Promise<{ token: string; expiresAt: number }> | undefined;
+      const consumeStatuses: number[] = [];
+      const bothReady = Promise.withResolvers<void>();
+      let waiting = 0;
+      const request = async (endpoint: string, payload: Record<string, string>) => {
+        // Deliver identical issuance to both clients to race a replay at the database boundary.
+        if (endpoint === 'next') return Response.json(job);
+        if (endpoint === 'grant') {
+          assert(approvals > 0);
+          issued ??= (async () => {
+            const response = await call('grant', fields);
+            assert.equal(response.status, 200);
+            const grant = await response.json();
+            assert(grant.expiresAt > Date.now() && grant.expiresAt <= Date.now() + 5000);
+            const valid = { ...fields, token: grant.token };
+            assert.equal((await call('dispatch', { ...valid, model: 'other' })).status, 409);
+            assert.equal((await call('dispatch', { ...valid, operation: 'unsupported' })).status, 400);
+            assert.equal((await call('dispatch', { ...valid, token: 'z'.repeat(43) })).status, 409);
+            assert.equal((await call('dispatch', valid, other.token)).status, 404);
+            if (previousId) assert.equal((await call('dispatch', { ...valid, id: previousId })).status, 409);
+            return grant;
+          })();
+          return Response.json(await issued);
+        }
+        if (endpoint === 'dispatch') {
+          if (mode === 'race') {
+            if (++waiting === 2) bothReady.resolve();
+            await bothReady.promise;
+          } else if (mode === 'expire') {
+            await db.query("UPDATE agent_job SET dispatch_expires_at = now() - interval '1 second' WHERE id = $1", [job.id]);
+          } else if (mode === 'cancel-at-dispatch') {
+            assert.equal((await app.post('/agent/cancel' + scope, { id: job.id }, owner)).status, 303);
+          } else if (mode === 'restart') {
+            await app.close();
+            await db.close();
+            db = await openDatabase(path);
+            app = await start(db);
+          } else if (mode === 'revoke') {
+            assert.equal((await app.post('/devices/revoke' + scope, { id: device.id }, owner)).status, 303);
+          }
+          const response = await call(endpoint, payload);
+          consumeStatuses.push(response.status);
+          // Hold the successful response until the owner has withdrawn permission.
+          if (mode === 'cancel-after-consumption') {
+            assert.equal((await app.post('/agent/cancel' + scope, { id: job.id }, owner)).status, 303);
+          } else if (mode === 'revoke-after-consumption') {
+            assert.equal((await app.post('/devices/revoke' + scope, { id: device.id }, owner)).status, 303);
+          }
+          return response;
+        }
+        if (mode === 'cancel-at-completion' && payload.action === 'completed') {
+          assert.equal((await app.post('/agent/cancel' + scope, { id: job.id }, owner)).status, 303);
+        }
+        return call(endpoint, payload);
+      };
+      const worker = () => executeRemoteAgent({ request, model, approve: () => { approvals++; return true; },
+        adapter: { async *streamText() { calls++; yield { type: 'text', text: 'synthetic' }; } } });
+      if (mode === 'race') {
+        assert.deepEqual((await Promise.all([worker(), worker()])).sort(), ['completed', 'unavailable']);
+        assert.deepEqual(consumeStatuses.sort(), [204, 409]);
+        assert.equal(calls, 1);
+      } else if (mode === 'cancel-at-completion') {
+        assert.equal(await worker(), 'cancelled');
+        assert.equal(calls, 1);
+        const timeline = await (await app.get(`/agent/events${scope}&session=${job.id}`, owner)).text();
+        assert.match(timeline, /transport_abort_unconfirmed/);
+        assert.doesNotMatch(timeline, /transport_aborted/);
+      } else {
+        const result = await worker();
+        assert.equal(calls, 0, mode);
+        assert.equal(result, mode.startsWith('cancel') ? 'cancelled' : 'unavailable');
+        const expectedStatus = mode.endsWith('after-consumption') ? 204 : mode === 'revoke' ? 401 : 409;
+        assert.deepEqual(consumeStatuses, [expectedStatus]);
+        if (mode === 'cancel-after-consumption') {
+          const timeline = await (await app.get(`/agent/events${scope}&session=${job.id}`, owner)).text();
+          assert.match(timeline, /bridge_stopped_before_provider/);
+          assert.doesNotMatch(timeline, /transport_aborted/);
+          assert.equal((await call('event', { id: job.id, action: 'cancelled_before_provider' })).status, 409);
+        }
+        if (mode === 'revoke') device = await pair('C');
+      }
+      if (mode === 'expire') {
+        await app.post('/agent/cancel' + scope, { id: job.id }, owner);
+        await call('event', { id: job.id, action: 'cancelled_before_dispatch' });
+      }
+      previousId = mode === 'revoke' ? '' : job.id;
+    }
+  } finally {
+    await app.close();
+    await db.close();
+    await rm(folder, { recursive: true, force: true });
+  }
+});
+
+test('perfil tem código estável, nome único e busca optativa', async () => {
+  const db = await openDatabase();
+  const app = await start(db);
+  try {
+    const owner = session(await app.post('/register', { ...account, username: 'Dev_test' }));
+    const peer = session(await app.post('/register', { ...account, email: 'peer@example.test' }));
+    const profile = await (await app.get('/profile', owner)).text();
+    const code = profile.match(/readonly value="([A-Z0-9]{11})"/)?.[1];
+    assert(code);
+    const search = async (q: string) => (await app.get('/profile?' + q, peer)).text();
+    assert.equal((await app.get('/profile?q=dev_test')).status, 401);
+    assert.doesNotMatch(await search('q=dev_test'), /@dev_test/);
+    assert.doesNotMatch(await search('by=code&q=' + code), /@dev_test/);
+    const fields = { name: account.name, username: 'DEV_TEST', visible: 'on' };
+    assert.equal((await app.post('/profile', fields, peer)).status, 409);
+    assert.equal((await app.post('/profile', { ...fields, name: 'p.0.r.r.a' }, owner)).status, 400);
+    assert.equal((await app.post('/profile', fields, owner)).status, 303);
+    for (const q of ['q=dev', 'q=dev_tes%', 'by=code&q=' + code.slice(0, 10)]) {
+      assert.doesNotMatch(await search(q), /@dev_test/);
+    }
+    for (const q of ['q=dev_test', 'by=code&q=' + code]) {
+      const result = await search(q);
+      assert.match(result, /@dev_test/);
+      assert(!result.includes(account.email));
+    }
+    assert.equal((await app.post('/profile', { name: 'Ana', username: 'dev_test' }, owner)).status, 303);
+    assert.doesNotMatch(await search('by=code&q=' + code), /@dev_test/);
+    for (let i = 8; i < 15; i++) assert.equal((await app.get('/profile?q=dev_test', peer)).status, 200);
+    assert.equal((await app.get('/profile?q=dev_test', peer)).status, 429);
+  } finally {
+    await app.close();
+    await db.close();
+  }
+});
+
+test('cadastros simultâneos com o mesmo usuário normalizado criam uma só conta e um workspace', async () => {
+  const db = await openDatabase();
+  const app = await start(db);
+  try {
+    const attempts = await Promise.all([
+      app.post('/register', { ...account, username: 'Ｄｅｖ_Ｔｅｓｔ' }),
+      app.post('/register', { ...account, username: 'Dev_Test', email: 'peer@example.test' })
+    ]);
+    assert.deepEqual(attempts.map(response => response.status).sort(), [303, 409]);
+    const winner = session(attempts.find(response => response.status === 303)!);
+    const lost = attempts.find(response => response.status === 409)!;
+    assert.equal(lost.headers.has('set-cookie'), false);
+    assert.deepEqual((await db.query('SELECT username,discoverable FROM account')).rows,
+      [{ username: 'dev_test', discoverable: false }]);
+    assert.deepEqual((await db.query('SELECT count(*)::int AS total FROM workspace')).rows, [{ total: 1 }]);
+    const peer = { ...account, email: 'third@example.test', username: 'r0bo' };
+    assert.equal((await app.post('/register', { ...peer, name: 'Sh!t' })).status, 400);
+    assert.equal((await app.post('/register', { ...peer, username: 'rоbo' })).status, 400); // Cyrillic о
+    session(await app.post('/register', peer));
+    assert.equal((await app.post('/profile', { name: 'Ana', username: 'ROBO' }, winner)).status, 409);
+    assert.equal((await app.post('/profile', { name: 'Ana', username: 'Ｎｏｖｏ' }, winner)).status, 303);
+    assert.deepEqual((await db.query('SELECT username FROM account ORDER BY username')).rows,
+      [{ username: 'novo' }, { username: 'r0bo' }]);
+  } finally {
+    await app.close();
+    await db.close();
+  }
+});
+
+test('admin limitado, troca de papel, saída e readmissão invalidam os contextos anteriores', async () => {
+  const db = await openDatabase();
+  const app = await start(db);
+  try {
+    const owner = session(await app.post('/register', account));
+    const admin = session(await app.post('/register', { ...account, email: 'admin@example.test' }));
+    const member = session(await app.post('/register', { ...account, email: 'member@example.test' }));
+    const current = async (cookie: string) => (await getViewer(db, cookie.split('=')[1]))!;
+    const space = (await current(owner)).active!.workspace_id;
+    const scope = '?workspace=' + space;
+    const invite = async (who: string, role: string) => {
+      const response = await app.post('/access/invites' + scope, { role }, who);
+      assert.equal(response.status, 201);
+      return (await response.text()).match(/name="invite-code" readonly value="([\w-]+)"/)![1];
+    };
+    const accept = (who: string, code: string) => app.post('/invites/accept', { code }, who);
+    assert.equal((await accept(admin, await invite(owner, 'administrator'))).status, 303);
+    assert.equal((await app.post('/access/invites' + scope, { role: 'administrator' }, admin)).status, 404);
+    assert.equal((await app.get('/devices' + scope, admin)).status, 404);
+    assert.equal((await accept(member, await invite(admin, 'member'))).status, 303);
+    const target = (await current(member)).id;
+    const change = (actor: string, id: string, role: string) => app.post('/access/role' + scope, { id, role }, actor);
+    assert.equal((await change(admin, target, 'administrator')).status, 404);
+    const { rows: [channel] } = await db.query<{id:string}>('SELECT id FROM channel WHERE workspace_id=$1', [space]);
+    const actor = await current(member);
+    const revision = hashToken(actor.scope + ':' + actor.active!.access_version);
+    const old = '/events' + scope + '&channel=' + channel.id + '&v=' + revision;
+    const response = await fetch(app.origin + old, { headers: { Cookie: member }, signal: AbortSignal.timeout(5000) });
+    assert.equal(response.status, 200);
+    assert.equal((await change(admin, target, 'guest')).status, 303);
+    assert.match(await response.text(), /event: revoked/);
+    assert.equal((await app.get(old, member)).status, 404);
+    assert.equal((await app.post('/messages' + scope, {channel:channel.id,body:'recusada'}, member)).status, 403);
+    const pending = await invite(admin, 'guest');
+    assert.equal((await change(owner, (await current(admin)).id, 'member')).status, 303);
+    assert.equal((await app.post('/workspaces/leave' + scope, {}, member)).status, 303);
+    assert.equal((await accept(member, pending)).status, 404);
+    assert.equal((await accept(member, await invite(owner, 'member'))).status, 303);
+    assert.equal((await app.get(old, member)).status, 404);
+    assert.equal((await app.post('/workspaces/leave' + scope, {}, owner)).status, 403);
+    assert.equal((await app.post('/workspaces/create', { name: 'Outro' }, owner)).status, 303);
+    assert.equal((await app.get('/' + scope, owner)).status, 404);
+    assert.equal((await app.post('/messages' + scope, {channel:channel.id,body:'antiga'}, owner)).status, 404);
+  } finally {
+    await app.close();
+    await db.close();
+  }
+});
+
+test('configurações: tema privado por conta persiste na reabertura e exige sessão válida', async () => {
+  const path = await mkdtemp(join(tmpdir(), 'tb-theme-'));
+  let db = await openDatabase(path);
+  let app = await start(db);
+  try {
+    const first = session(await app.post('/register', account));
+    const other = session(await app.post('/register', { ...account, email: 'other@example.test' }));
+    assert.equal((await app.get('/settings')).status, 401);
+    assert.equal((await app.post('/settings', { theme: 'light' }, first, 'null')).status, 403);
+    assert.equal((await app.post('/settings', { theme: '__proto__' }, first)).status, 400);
+    assert.equal((await app.post('/settings', { theme: 'orbit' }, first)).status, 303);
+    await app.close();
+    await db.close();
+    db = await openDatabase(path);
+    app = await start(db);
+    for (const route of ['/', '/profile', '/feed', '/settings', '/devices']) {
+      const [one,two] = await Promise.all([app.get(route, first), app.get(route, other)]);
+      assert.match(await one.text(), /<html lang="pt-BR" data-theme="orbit">/);
+      assert.match(await two.text(), /<html lang="pt-BR" data-theme="classic">/);
+    }
+    await app.post('/logout', {}, first);
+    assert.equal((await app.post('/settings', { theme: 'light' }, first)).status, 401);
+    assert.match(await (await app.get('/login')).text(), /data-theme="classic"/);
+    const fresh = session(await app.post('/login', account));
+    assert.match(await (await app.get('/settings', fresh)).text(), /value="orbit" required checked/);
+    assert.equal((await app.post('/settings', { theme: 'system' }, fresh)).status, 303);
+    const settings = await (await app.get('/settings', fresh)).text();
+    assert.match(settings, /value="system" required checked/);
+    assert.match(settings, /system-theme\.js[\s\S]*style\.css/);
+    assert.doesNotMatch(await (await app.get('/settings', other)).text(), /system-theme\.js/);
+    const fallback = await app.get('/manifest.webmanifest?theme=__proto__');
+    assert.equal((await fallback.json()).theme_color, '#09090B');
+  } finally {
+    await app.close();
+    await db.close();
+    await rm(path, { recursive: true, force: true });
   }
 });

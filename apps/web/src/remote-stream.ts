@@ -1,3 +1,4 @@
+import { currentStream } from './workspace-events.ts';
 import type { ServerResponse } from 'node:http';
 import type { Database } from './database.ts';
 import { readRemoteEvents } from './remote-sessions.ts';
@@ -5,7 +6,10 @@ import { readRemoteEvents } from './remote-sessions.ts';
 export async function streamRemoteSession(
   db: Database, res: ServerResponse, token: string, workspace: string, id: string, cursor: number
 ) {
-  const read = () => readRemoteEvents(db, token, workspace, id, cursor);
+  const read = async () => {
+    const events = await readRemoteEvents(db, token, workspace, id, cursor);
+    return await currentStream(res) ? events : [];
+  };
   const initial = await read();
   if (!initial.length) return false;
   if (res.destroyed) return true;

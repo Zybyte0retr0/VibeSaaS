@@ -1,6 +1,8 @@
 # TalkByte
 
-Leia docs/PROJECT_STATE.md e docs/ROADMAP.md antes de alterar funcionalidades. Use o checkout existente no Codex Cloud. Preserve alterações locais. Nunca versione credenciais, logs, arquivos de configuração privados ou dados locais. Execute lint, análise de tipos, testes e verificações de segredos antes de preparar alterações para revisão.
+Retome pelo [handoff](HANDOFF.md), pelo [protocolo de execução v8.0](docs/PROTOCOL_V80.md) e pelo [estado do projeto](docs/PROJECT_STATE.md).
+
+Consulte docs/PROJECT_STATE.md e a fila atual em docs/CLAUDE_ROADMAP.md antes de alterar funcionalidades. Use o checkout existente no Codex Cloud. Preserve alterações locais. Nunca versione credenciais, logs, arquivos de configuração privados ou dados locais. Execute lint, análise de tipos, testes e verificações de segredos antes de preparar alterações para revisão.
 
 Para alterações do Bridge, consulte docs/REMOTE_PROTOCOL.md e execute os testes HTTP de sessão e revogação.
 
@@ -9,3 +11,11 @@ Ao verificar adaptadores, diferencie testes de contrato do uso de um modelo real
 Os testes executam os arquivos TypeScript da branch atual. Artefatos antigos em dist ficam fora da descoberta da suíte.
 
 Mantenha prompts e respostas fora da auditoria persistida. Valide a recuperação com um banco temporário reaberto e preserve a distinção entre aborto do transporte e parada da inferência.
+
+## Prévia obrigatória por entrega
+
+Prepare uma única **release em rascunho** no GitHub privado por entrega, inclusive documental. Consulte tags e releases, incluindo rascunhos, e escolha o próximo número livre crescente. Alinhe as branches de origem e base e a versão em `.github/workflows/desktop.yml`, `scripts/desktop/stage.mjs`, `windows.nsi` e `linux.sh`. Inclua a documentação antes de fechar o SHA.
+
+Use PR em rascunho. Confira se o SHA remoto do PR, a CI, o empacotamento e o alvo do rascunho coincidem. Exija sucesso de todos os jobs, baixe o EXE, o DEB, o AppImage e `SHA256SUMS.txt` e verifique os hashes. Registre a evidência no PR e no rascunho. Informe as limitações de assinatura e de testes nativos. Em caso de falha, mantenha o rascunho e corrija. Nunca versione binários, credenciais ou dados privados.
+
+**Só publique como pré-lançamento privado após o sim explícito do dono neste chat para a versão e o SHA verificados.** Autorizações anteriores, CI verde e pedidos de push ou PR não autorizam publicação. Se o SHA mudar, repita as verificações e obtenha novo sim. Até lá, mantenha a release em rascunho, sem criar tag. Após aprovação, nunca marque como estável ou latest. Confira tag, commit e anexos e preserve as versões anteriores.

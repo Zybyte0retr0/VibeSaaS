@@ -14,14 +14,14 @@ export function createLocalAgentSession(adapter, { model, prompt, approved, expi
     operation: 'agent.text.generate',
     cancel,
     revoke: cancel,
-    async *run() {
+    async *run({ beforeSend } = {}) {
       if (consumed || expiresAt <= Date.now() || controller.signal.aborted) {
         throw new Error('A autorização venceu, foi revogada ou já foi usada.');
       }
       consumed = true;
       const timer = setTimeout(cancel, Math.min(expiresAt - Date.now(), 60_000));
       try {
-        for await (const event of adapter.streamText({ model, prompt, signal: controller.signal })) {
+        for await (const event of adapter.streamText({ model, prompt, signal: controller.signal, beforeSend })) {
           controller.signal.throwIfAborted();
           yield { ...event, sessionId: id };
         }

@@ -1,3 +1,10 @@
+import { isTheme, saveTheme, themes } from './themes.ts';
+import { workspaceEvents, currentStream } from './workspace-events.ts';
+import { insertWorkspace, selectWorkspace } from './workspaces.ts';
+import { findProfile, editProfile, insertAccount, normalizeUsername, PublicCodeExhausted, validNickname, type Profile } from './identity.ts';
+import { profilePage, settingsPage, workspacesPage } from './views.ts';
+import { AgentNotices } from './agent-notices.ts';
+import { DatabaseUnavailable } from './database.ts';
 import { createFeedSource, exportFeedFavorites, importFeed, InvalidFeed, listFeed, parseAtom, parseRss, removeFeedSource, setFeedFavorite } from './feed.ts';
 import { cancelRemoteSession, createRemoteSession, isRemoteAction, listRemoteSessions, remoteDeviceSession, transitionRemoteSession } from './remote-sessions.ts';
 import { streamRemoteSession } from './remote-stream.ts';
@@ -5,13 +12,15 @@ import { cancelBridgeRequest, decideBridgeRequest, listBridgeRequests, nextBridg
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { listDirect, readDirect, sendDirect, startDirect, streamDirect } from './direct.ts';
-import { directPage } from './views.ts';
+import { directPage, threadPage } from './views.ts';
+import { readChannelThread, sendChannelReply, streamChannelThread } from './threads.ts';
+import { createChannel, sendChannelMessage } from './messages.ts';
 import { createSession, getViewer, hashPassword, hashToken, verifyPassword, permits, roles, type InviteRole } from './auth.ts';
 import type { Database } from './database.ts';
 import { AgentSessions, streamAgentSession, validLocalModel } from './agent-sessions.ts';
 import { getBridgeIdentity, heartbeat, listDevices, newPairing, pairDevice, revokeDevice } from './bridge.ts';
 import { openStream, validCursor } from './live.ts';
-import { acceptInvite, createInvite, listCollaboration } from "./collaboration.ts";
+import { acceptInvite, changeMember, createInvite, listCollaboration, revokeAccess } from "./collaboration.ts";
 import { agentPage, accessPage, authPage, devicesPage, feedPage, remotePage, workspacePage, type Channel, type Message } from './views.ts';
 
 const publicDirectory = new URL(
@@ -20,7 +29,18 @@ const publicDirectory = new URL(
 );
 const assets = new Map([
   ['/style.css', ['style.css', 'text/css']],
+  ['/manifest.webmanifest', ['manifest.webmanifest', 'application/manifest+json']],
+  ['/system-theme.js', ['system-theme.js', 'text/javascript']],
+  ['/pwa-client.js', ['pwa-client.js', 'text/javascript']],
+  ['/pwa-offline.js', ['pwa-offline.js', 'text/javascript']],
+  ['/pwa/offline.html', ['pwa/offline.html', 'text/html']],
+  ['/pwa/offline.css', ['pwa/offline.css', 'text/css']],
+  ['/pwa/icon-180.png', ['pwa/icon-180.png', 'image/png']],
+  ['/pwa/icon-192.png', ['pwa/icon-192.png', 'image/png']],
+  ['/pwa/icon-512.png', ['pwa/icon-512.png', 'image/png']],
+  ['/panels.js', ['panels.js', 'text/javascript']],
   ['/live.js', ['live.js', 'text/javascript']],
+  ['/limits.js', ['limits.js', 'text/javascript']],
   ['/agent.js', ['agent.js', 'text/javascript']],
   ['/remote.js', ['remote.js', 'text/javascript']]
 ]);
@@ -32,10 +52,6 @@ class HttpError extends Error {
 
 function redirect(res: ServerResponse, location: string) {
   res.writeHead(303, { Location: location }).end();
-}
-
-function html(res: ServerResponse, content: string, status = 200) {
-  res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8' }).end(content);
 }
 
 function sessionCookie(value: string, maxAge: number, secure: boolean) {
@@ -60,8 +76,10 @@ function isUniqueViolation(error: unknown) {
   return typeof error === 'object' && error !== null && 'code' in error && error.code === '23505';
 }
 
-export function createTalkByteServer(db: Database, publicOrigin?: string) {
+export function createTalkByteServer(db: Database, publicOrigin?: string, desktopKey?: string) {
   const agents = new AgentSessions(db);
+  const notices = new AgentNotices();
+  const bindStream = workspaceEvents(db);
   const streams = new Map<string, number>();
   const attempts = new Map<string, { count: number; until: number }>();
   function reserveMessageStream(account: string, res: ServerResponse) {
@@ -86,9 +104,15 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
   const dummyPassword = hashPassword('dummy-password-for-timing');
   const server = createServer(async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
+    if (desktopKey && (req.headers['x-talkbyte-desktop'] !== desktopKey ||
+        req.headers.host !== `127.0.0.1:${req.socket.localPort}`)) {
+      res.writeHead(403).end();
+      return;
+    }
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Referrer-Policy', 'no-referrer');
-    res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+    // Native form POSTs must retain their same-origin Origin for CSRF validation.
+    res.setHeader('Referrer-Policy', 'same-origin');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; worker-src 'self'; manifest-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
     try {
       const origin = publicOrigin ?? `http://${req.headers.host}`;
       const url = new URL(req.url ?? '/', origin);
@@ -100,7 +124,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
         '/api/bridge/v1/requests/next', '/api/bridge/v1/requests/decide',
         '/api/bridge/v1/sessions/next', '/api/bridge/v1/sessions/transition'
       ].includes(path);
-      const agentApi = ['/api/bridge/v1/agent/next', '/api/bridge/v1/agent/state', '/api/bridge/v1/agent/event'].includes(path);
+      const agentApi = ['/api/bridge/v1/agent/limit', '/api/bridge/v1/agent/next', '/api/bridge/v1/agent/state', '/api/bridge/v1/agent/event',
+        '/api/bridge/v1/agent/grant', '/api/bridge/v1/agent/dispatch'].includes(path);
       if (method === 'POST' && !bridgeApi && !agentApi && req.headers.origin !== origin) {
         throw new HttpError(403, 'Origem do formulário inválida.');
       }
@@ -108,7 +133,15 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
       if (method === 'GET' && asset) {
         const [file, contentType] = asset;
         const body = await readFile(new URL(file, publicDirectory));
-        res.writeHead(200, { 'Content-Type': contentType + '; charset=utf-8' }).end(body);
+        if (path === '/manifest.webmanifest') {
+          const choice = url.searchParams.get('theme');
+          const canvas = themes[isTheme(choice) ? choice : 'classic'].canvas;
+          res.writeHead(200, { 'Content-Type': contentType }).end(JSON.stringify({
+            ...JSON.parse(body.toString()), theme_color: canvas, background_color: canvas
+          }));
+          return;
+        }
+        res.writeHead(200, { 'Content-Type': contentType.startsWith('image/') ? contentType : contentType + '; charset=utf-8' }).end(body);
         return;
       }
       if (method === 'GET' && path === '/health') {
@@ -122,6 +155,11 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
         const credential = req.headers.authorization?.match(/^Bearer ([\w-]{43})$/)?.[1];
         const device = credential && await getBridgeIdentity(db, credential);
         if (!device) throw new HttpError(401, 'Dispositivo indisponível.');
+        if (path.endsWith('/limit')) {
+          if (!notices.report(device.id, fields)) throw new HttpError(400, 'Observação de limite recusada.');
+          res.writeHead(204).end();
+          return;
+        }
         if (path.endsWith('/next')) {
           const model = fields.get('model') ?? '';
           if (!validLocalModel(model)) throw new HttpError(400, 'Modelo inválido.');
@@ -134,6 +172,23 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
         const id = fields.get('id') ?? '';
         const state = uuid.test(id) && await agents.state(id, device.id);
         if (!state) throw new HttpError(404, 'Sessão indisponível.');
+        if (path.endsWith('/grant') || path.endsWith('/dispatch')) {
+          const operation = fields.get('operation') ?? '';
+          const model = fields.get('model') ?? '';
+          if (operation !== 'agent.text.generate' || !validLocalModel(model)) throw new HttpError(400, 'Escopo inválido.');
+          if (path.endsWith('/grant')) {
+            const grant = await agents.issueDispatchGrant(id, device.id, operation, model);
+            if (!grant) throw new HttpError(409, 'Concessão recusada.');
+            res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(grant));
+          } else {
+            const token = fields.get('token') ?? '';
+            if (!/^[\w-]{43}$/.test(token) || !await agents.consumeDispatchGrant(id, device.id, operation, model, token)) {
+              throw new HttpError(409, 'Despacho recusado.');
+            }
+            res.writeHead(204).end();
+          }
+          return;
+        }
         if (path.endsWith('/state')) {
           res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ state }));
         } else {
@@ -208,10 +263,14 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
 
       const token = req.headers.cookie?.match(/(?:^|;\s*)tb_session=([\w-]{43})(?:;|$)/)?.[1] ?? '';
       const viewer = await getViewer(db, token);
+      const html = (render: ReturnType<typeof authPage>, status = 200) => {
+        const content = render(viewer?.theme ?? 'classic');
+        res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8' }).end(content);
+      };
       if (path === '/login' || path === '/register') {
         const mode = path === '/login' ? 'login' : 'register';
         if (viewer) return redirect(res, '/');
-        if (method === 'GET') return html(res, authPage(mode));
+        if (method === 'GET') return html(authPage(mode));
         if (method === 'POST') {
           limitAuth(req.socket.remoteAddress ?? 'unknown');
           const fields = await form(req);
@@ -221,36 +280,34 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
           if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254 ||
               !password || password.length > 128 ||
               (mode === 'register' && (!name || name.length > 60 || password.length < 12))) {
-            return html(res, authPage(mode, 'Confira os dados do formulário.'), 400);
+            return html(authPage(mode, 'Confira os dados do formulário.'), 400);
           }
           let accountId: string;
           if (mode === 'register') {
+            const username = (fields.get('username') ?? '').trim();
+            if ((username && !normalizeUsername(username)) || !validNickname(name)) {
+              return html(authPage(mode, 'Revise o apelido ou o nome de usuário.'), 400);
+            }
             const passwordHash = await hashPassword(password);
             try {
               accountId = await db.transaction(async tx => {
-                const account = await tx.query<{ id: string }>(
-                  'INSERT INTO account (email, name, password) VALUES ($1, $2, $3) RETURNING id',
-                  [email, name, passwordHash]
-                );
-                const id = account.rows[0].id;
-                const workspace = await tx.query<{ id: string }>(
-                  'INSERT INTO workspace (owner_id, name) VALUES ($1, $2) RETURNING id',
-                  [id, `Workspace de ${name}`]
-                );
-                await tx.query("INSERT INTO organization (workspace_id) VALUES ($1)", [workspace.rows[0].id]);
-                await tx.query("INSERT INTO channel (workspace_id, name) VALUES ($1, 'geral')", [workspace.rows[0].id]);
+                const id = await insertAccount(tx, email, name, passwordHash, username, fields.has('visible'));
+                await insertWorkspace(tx, id, `Workspace de ${name}`);
                 return id;
               });
             } catch (error) {
+              if (error instanceof PublicCodeExhausted) {
+                return html(authPage(mode, 'Não foi possível criar a conta agora. Tente novamente.'), 503);
+              }
               if (!isUniqueViolation(error)) throw error;
-              return html(res, authPage(mode, 'Não foi possível criar a conta com esses dados.'), 409);
+              return html(authPage(mode, 'Não foi possível criar a conta com esses dados.'), 409);
             }
           } else {
             const { rows: [account] } = await db.query<{ id: string; password: string }>(
               'SELECT id, password FROM account WHERE email = $1', [email]
             );
             const matches = await verifyPassword(password, account?.password ?? await dummyPassword);
-            if (!account || !matches) return html(res, authPage(mode, 'E-mail ou senha inválidos.'), 401);
+            if (!account || !matches) return html(authPage(mode, 'E-mail ou senha inválidos.'), 401);
             accountId = account.id;
           }
           const newToken = await createSession(db, accountId);
@@ -263,9 +320,39 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
         throw new HttpError(401, 'Entre para continuar.');
       }
       if (method === 'POST' && path === '/logout') {
-        await db.query('DELETE FROM session WHERE token_hash = $1', [hashToken(token)]);
+        await db.query("DELETE FROM session WHERE token_hash = $1 RETURNING pg_notify('talkbyte_access',scope_version::text)", [hashToken(token)]);
         res.setHeader('Set-Cookie', sessionCookie('', 0, secure));
         return redirect(res, '/login');
+      }
+
+      if (path === '/settings') {
+        if (method === 'GET') return html(settingsPage(viewer.theme, url.searchParams.get('saved') === viewer.theme));
+        if (method === 'POST') {
+          const theme = (await form(req)).get('theme');
+          if (!isTheme(theme)) throw new HttpError(400, 'Tema inválido.');
+          if (!await saveTheme(db, viewer.id, hashToken(token), theme)) throw new HttpError(403, 'Sessão inválida.');
+          return redirect(res, '/settings?saved=' + theme);
+        }
+      }
+
+      if (path === '/profile') {
+        if (method === 'POST') {
+          const fields = await form(req);
+          try {
+            if (!await editProfile(db, viewer.id, token, (fields.get('username') ?? '').trim(),
+              (fields.get('name') ?? '').trim(), fields.has('visible'))) throw new HttpError(400, 'Revise o apelido, o usuário e a sessão.');
+          } catch (error) {
+            if (isUniqueViolation(error)) throw new HttpError(409, 'Usuário indisponível.');
+            throw error;
+          }
+          return redirect(res, '/profile');
+        }
+        if (method === 'GET') {
+          const { rows: [me] } = await db.query<Profile>('SELECT username,name,public_code,discoverable FROM account WHERE id=$1', [viewer.id]);
+          const q = url.searchParams.get('q')?.trim();
+          if (q) limitAuth('profile:' + viewer.id);
+          return html(profilePage(me, q ? await findProfile(db, q, url.searchParams.get('by') === 'code') ?? null : undefined));
+        }
       }
 
       if (path === '/feed' || path.startsWith('/feed/')) {
@@ -276,7 +363,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
           page: /^[1-9]\d{0,3}$/.test(url.searchParams.get('page') ?? '') ? Number(url.searchParams.get('page')) : 1
         };
         const showFeed = async (status = '', responseStatus = 200) =>
-          html(res, feedPage(await listFeed(db, viewer.id, filter), filter, status), responseStatus);
+          html(feedPage(await listFeed(db, viewer.id, filter), filter, status, Boolean(desktopKey)), responseStatus);
 
         if (method === 'GET' && path === '/feed/favorites.json') {
           const after = (url.searchParams.get('after') ?? '').replaceAll('\0', '').slice(0, 2048);
@@ -333,32 +420,74 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
 
       if (method === 'POST' && path === '/invites/accept') {
         const code = ((await form(req)).get('code') ?? '').trim();
-        const workspace = /^[\w-]{43}$/.test(code) && await acceptInvite(db, viewer.id, code);
+        const workspace = /^[\w-]{43}$/.test(code) && await acceptInvite(db, viewer.id, token, code);
         if (!workspace) throw new HttpError(404, 'Convite indisponível.');
         return redirect(res, `/?workspace=${workspace}`);
       }
 
       const selectedWorkspace = url.searchParams.get('workspace');
-      const access = selectedWorkspace === null ? viewer.access[0] :
-        viewer.access.find(item => item.workspace_id === selectedWorkspace);
-      if (!access) throw new HttpError(404, 'Workspace indisponível.');
+      if (method === 'POST' && (path === '/workspaces/create' || path === '/workspaces/select')) {
+        const fields = await form(req);
+        const id = fields.get('workspace') ?? '';
+        const create = path === '/workspaces/create';
+        if (!create && !uuid.test(id)) throw new HttpError(404, 'Workspace indisponível.');
+        const target = await selectWorkspace(db, viewer.id, token, create
+          ? { create: fields.get('name') ?? '' } : { select: id });
+        if (!target) throw new HttpError(create ? 400 : 404, create ? 'Nome inválido.' : 'Workspace indisponível.');
+        return redirect(res, '/?workspace=' + target);
+      }
+      const access = viewer.active;
+      if (method === 'GET' && (path === '/workspaces' || (!access && path === '/' && !selectedWorkspace))) {
+        return html(workspacesPage(viewer));
+      }
+      if (!access || (selectedWorkspace !== null && selectedWorkspace !== access.workspace_id)) {
+        throw new HttpError(404, 'Workspace indisponível.');
+      }
+      const revision = hashToken(viewer.scope + ':' + access.access_version);
+      if (url.searchParams.has('v') && url.searchParams.get('v') !== revision) {
+        throw new HttpError(404, 'Acesso desatualizado.');
+      }
       const workspaceId = access.workspace_id;
       const workspaceQuery = selectedWorkspace ? `&workspace=${workspaceId}` : '';
       const accessLocation = `/access?workspace=${workspaceId}`;
       const accountId = viewer.id;
+      if (method === 'GET' && (path === '/events' || path.endsWith('/events'))) {
+        const conversation = url.searchParams.get('conversation') ?? '';
+        if (path === '/direct/events' && !uuid.test(conversation)) throw new HttpError(404, 'Conversa indisponível.');
+        if (!await bindStream(res, viewer, access, token, path === '/direct/events' ? conversation : undefined)) {
+          throw new HttpError(404, 'Acesso indisponível.');
+        }
+      }
+      if (method === 'POST' && path === '/workspaces/leave') {
+        if (!await changeMember(db, workspaceId, accountId, token, accountId, 'leave')) {
+          throw new HttpError(403, 'Não foi possível sair.');
+        }
+        return redirect(res, '/');
+      }
 
       if (path === '/agent' || path.startsWith('/agent/')) {
         if (!permits(access.role, 'manage')) throw new HttpError(404, 'Página indisponível.');
         const location = `/agent?workspace=${workspaceId}`;
-        if (method === 'GET' && path === '/agent') {
-          const devices = (await listDevices(db, workspaceId, accountId))
-            .filter(device => !device.revoked_at)
-            .flatMap(device => {
-              const model = agents.model(device.id);
-              return model ? [{ id: device.id, name: device.name, model }] : [];
-            });
+        if (path === '/agent/limits' || path === '/agent/read' || (method === 'GET' && path === '/agent')) {
+          const paired = (await listDevices(db, workspaceId, accountId)).filter(device => !device.revoked_at);
+          const visible = new Set(paired.map(device => device.id));
+          if (method === 'POST' && path === '/agent/read') {
+            if (!notices.read(visible, (await form(req)).get('id') ?? '')) throw new HttpError(404, 'Aviso indisponível.');
+            return redirect(res, location + '&room=limits');
+          }
+          const alerts = notices.list(visible);
+          if (method === 'GET' && path === '/agent/limits') {
+            res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(alerts.map(({ id, unread }) => ({ id, unread }))));
+            return;
+          }
+          if (path !== '/agent') throw new HttpError(404, 'Página indisponível.');
+          const devices = paired.flatMap(device => {
+            const model = agents.model(device.id);
+            return model ? [{ id: device.id, name: device.name, model }] : [];
+          });
           const job = await agents.forOwner(url.searchParams.get('session') ?? '', accountId, workspaceId);
-          return html(res, agentPage(location, devices, await agents.history(accountId, workspaceId), job?.id));
+          const selected = job ? job.device + '|' + job.model : url.searchParams.get('room');
+          return html(agentPage(location, devices, await agents.history(accountId, workspaceId), alerts, selected, revision, job?.id));
         }
         if (method === 'POST' && path === '/agent/start') {
           const fields = await form(req);
@@ -393,10 +522,12 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
             if (remaining) streams.set(accountId, remaining);
             else streams.delete(accountId);
           });
+          if (!await currentStream(res)) throw new HttpError(404, 'Sessão indisponível.');
           streamAgentSession(res, job, Number(cursor), async () => {
             const viewer = await getViewer(db, token);
             if (viewer?.id !== accountId || !viewer.access.some(item => item.workspace_id === workspaceId && permits(item.role, 'manage'))) return;
-            return await agents.forOwner(id, accountId, workspaceId);
+            const currentJob = await agents.forOwner(id, accountId, workspaceId);
+            return await currentStream(res) ? currentJob : undefined;
           });
           return;
         }
@@ -406,8 +537,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
         if (!permits(access.role, 'manage')) throw new HttpError(404, 'Página indisponível.');
         const location = `/remote?workspace=${workspaceId}`;
         if (method === 'GET' && path === '/remote') {
-          return html(res, remotePage(access, await listDevices(db, workspaceId, accountId),
-            await listRemoteSessions(db, workspaceId, accountId), url.searchParams.get('session')));
+          return html(remotePage(access, await listDevices(db, workspaceId, accountId),
+            await listRemoteSessions(db, workspaceId, accountId), url.searchParams.get('session'), revision));
         }
         if (method === 'POST' && path === '/remote/start') {
           const id = (await form(req)).get('id') ?? '';
@@ -445,11 +576,24 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
 
       if (path === '/devices' || path.startsWith('/devices/')) {
         if (!permits(access.role, 'manage')) throw new HttpError(404, 'Página indisponível.');
-        const renderDevices = async (code?: string) => html(res, devicesPage(
-          access, await listDevices(db, workspaceId, accountId), await listBridgeRequests(db, workspaceId, accountId), code
+        const renderDevices = async (code?: Awaited<ReturnType<typeof newPairing>>) => html(devicesPage(
+          access, await listDevices(db, workspaceId, accountId), await listBridgeRequests(db, workspaceId, accountId), code, Boolean(desktopKey)
         ), code ? 201 : 200);
         if (method === 'GET' && path === '/devices') return await renderDevices();
+        if (method === 'POST' && path === '/devices/pair-state') {
+          const code = (await form(req)).get('code') ?? '';
+          if (!/^[\w-]{43}$/.test(code)) throw new HttpError(400, 'Código inválido.');
+          // Only a successful pair consumes a previously issued code. No tokens in URLs.
+          const { rows: [pair] } = await db.query<{ remaining: number | null }>(`
+            SELECT ceil(extract(epoch FROM p.expires_at - clock_timestamp()))::int AS remaining
+            FROM workspace w LEFT JOIN device_pairing p ON p.workspace_id=w.id AND p.token_hash=$3
+            WHERE w.id=$1 AND w.owner_id=$2`, [workspaceId, accountId, hashToken(code)]);
+          if (!pair) throw new HttpError(404, 'Workspace indisponível.');
+          res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(pair));
+          return;
+        }
         if (method === 'POST' && path === '/devices/pair') {
+          if (desktopKey) throw new HttpError(403, 'Gere o código no servidor web do Bridge.');
           const code = await newPairing(db, workspaceId, accountId);
           if (!code) throw new HttpError(404, 'Workspace indisponível.');
           return await renderDevices(code);
@@ -467,37 +611,40 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
           if (!revokedJobs) {
             throw new HttpError(404, 'Dispositivo indisponível.');
           }
+          notices.forget(id);
           agents.forgetDevice(id, revokedJobs);
           return redirect(res, `/devices?workspace=${workspaceId}`);
         }
       }
 
       if (path === '/access' || path.startsWith('/access/')) {
-        if (!permits(access.role, 'manage')) throw new HttpError(404, 'Página indisponível.');
+        if (!permits(access.role, 'members')) throw new HttpError(404, 'Página indisponível.');
+        if (method === 'POST' && path === '/access/role') {
+          const fields = await form(req);
+          const id = fields.get('id') ?? '';
+          const role = fields.get('role') as InviteRole;
+          if (!roles.includes(role) || !uuid.test(id) || !await changeMember(db, workspaceId, accountId, token, id, role)) {
+            throw new HttpError(404, 'Alteração indisponível.');
+          }
+          return redirect(res, accessLocation);
+        }
         if (method === 'GET' && path === '/access') {
-          return html(res, accessPage(access, await listCollaboration(db, workspaceId, accountId)));
+          return html(accessPage(access, revision, await listCollaboration(db, workspaceId, accountId)));
         }
         if (method === 'POST' && path === '/access/invites') {
           const role = (await form(req)).get('role') as InviteRole;
           if (!roles.includes(role)) throw new HttpError(400, 'Papel inválido.');
-          const code = await createInvite(db, workspaceId, accountId, role);
+          const code = await createInvite(db, workspaceId, accountId, token, role);
           if (!code) throw new HttpError(404, 'Workspace indisponível.');
-          return html(res, accessPage(access, await listCollaboration(db, workspaceId, accountId), code), 201);
+          return html(accessPage(access, revision, await listCollaboration(db, workspaceId, accountId), code), 201);
         }
         if (method === 'POST' && (path === '/access/revoke-invite' || path === '/access/revoke-member')) {
           const id = (await form(req)).get('id') ?? '';
           if (!uuid.test(id)) throw new HttpError(404, 'Recurso indisponível.');
-          const result = path === '/access/revoke-invite' ? await db.query(`
-            UPDATE invitation SET revoked_at = now()
-            FROM workspace WHERE invitation.workspace_id = workspace.id AND workspace.id = $1
-              AND workspace.owner_id = $2 AND invitation.id = $3
-              AND revoked_at IS NULL AND used_at IS NULL AND expires_at > now()
-          `, [workspaceId, accountId, id]) : await db.query(`
-            DELETE FROM membership USING workspace
-            WHERE membership.workspace_id = workspace.id AND workspace.id = $1
-              AND workspace.owner_id = $2 AND membership.account_id = $3
-          `, [workspaceId, accountId, id]);
-          if (!result.affectedRows) throw new HttpError(404, 'Recurso indisponível.');
+          const target = path === '/access/revoke-invite' ? 'invite' : 'member';
+          if (!await revokeAccess(db, workspaceId, accountId, token, target, id)) {
+            throw new HttpError(404, 'Recurso indisponível.');
+          }
           return redirect(res, accessLocation);
         }
       }
@@ -505,7 +652,9 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
       const signedInViewer = viewer;
       async function renderWorkspace(selected: string | null, error = '', status = 200) {
         const { rows: channels } = await db.query<Channel>(
-          `SELECT channel.id, channel.name FROM channel
+          `SELECT channel.id, channel.name,
+            (SELECT m.id::text FROM message m WHERE m.channel_id = channel.id ORDER BY m.id DESC LIMIT 1) AS latest
+            FROM channel
             JOIN workspace_access ON workspace_access.workspace_id = channel.workspace_id
             WHERE channel.workspace_id = $1 AND account_id = $2 ORDER BY (channel.name = 'geral') DESC, channel.name`,
           [workspaceId, accountId]
@@ -513,13 +662,45 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
         const active = selected ? channels.find(channel => channel.id === selected) : channels[0];
         if (!active) throw new HttpError(404, 'Canal indisponível.');
         const { rows: messages } = await db.query<Message>(`
-          SELECT recent.id::text AS id, account.name AS author, recent.body, recent.created_at
+          SELECT recent.id::text AS id, account.name AS author, recent.author_id, recent.body, recent.created_at
           FROM (SELECT message.* FROM message JOIN channel ON channel.id = message.channel_id
             JOIN workspace_access ON workspace_access.workspace_id = channel.workspace_id
             WHERE channel_id = $1 AND account_id = $2 ORDER BY message.id DESC LIMIT 100) AS recent
           JOIN account ON account.id = recent.author_id ORDER BY recent.id
         `, [active.id, accountId]);
-        html(res, workspacePage(signedInViewer, access!, channels, active, messages, error), status);
+        html(workspacePage(signedInViewer, access!, channels, active, messages, error, revision), status);
+      }
+
+      if (path === '/threads' || path.startsWith('/threads/')) {
+        const channel = url.searchParams.get('channel') ?? '';
+        const parent = url.searchParams.get('message') ?? '';
+        const threadUrl = `/threads?workspace=${workspaceId}&channel=${channel}&message=${parent}`;
+        if (!uuid.test(channel) || !validCursor(parent)) throw new HttpError(404, 'Thread indisponível.');
+        if (method === 'GET' && path === '/threads') {
+          const before = url.searchParams.get('before');
+          if (before !== null && !validCursor(before)) throw new HttpError(400, 'Cursor inválido.');
+          const thread = await readChannelThread(db, workspaceId, accountId, channel, parent, before);
+          if (!thread) throw new HttpError(404, 'Thread indisponível.');
+          return html(threadPage(access, thread, before !== null, revision));
+        }
+        if (method === 'POST' && path === '/threads/reply') {
+          if (!permits(access.role, 'write')) throw new HttpError(403, 'Sem permissão para responder.');
+          const body = ((await form(req)).get('body') ?? '').trim();
+          if (!body || body.length > 2000 || body.includes('\0')) throw new HttpError(400, 'Resposta inválida.');
+          if (!await sendChannelReply(db, workspaceId, accountId, token, channel, parent, body)) {
+            throw new HttpError(404, 'Thread indisponível.');
+          }
+          return redirect(res, threadUrl + '#composer');
+        }
+        if (method === 'GET' && path === '/threads/events') {
+          const cursor = req.headers['last-event-id'] ?? url.searchParams.get('after') ?? '0';
+          if (typeof cursor !== 'string' || !validCursor(cursor)) throw new HttpError(400, 'Cursor inválido.');
+          reserveMessageStream(accountId, res);
+          if (!await streamChannelThread(db, res, token, workspaceId, channel, parent, cursor)) {
+            throw new HttpError(404, 'Thread indisponível.');
+          }
+          return;
+        }
       }
 
       if (path === '/direct' || path.startsWith('/direct/')) {
@@ -533,14 +714,14 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
           if (filter.includes('\0')) throw new HttpError(400, 'Busca inválida.');
           const thread = conversation && uuid.test(conversation)
             ? await readDirect(db, workspaceId, accountId, conversation, before) : undefined;
-          if (conversation !== null && !thread) throw new HttpError(404, 'Conversa indisponível.');
+          if (conversation !== null && (!selectedWorkspace || !thread)) throw new HttpError(404, 'Conversa indisponível.');
           const { contacts, conversations } = await listDirect(db, workspaceId, accountId, filter);
-          return html(res, directPage(access, contacts, conversations, filter,
+          return html(directPage(access, contacts, conversations, filter, revision,
             thread && conversation ? { ...thread, id: conversation, archive: before !== null } : undefined));
         }
         if (method === 'POST' && path === '/direct/start') {
           const peer = (await form(req)).get('peer') ?? '';
-          const id = uuid.test(peer) && await startDirect(db, workspaceId, accountId, peer);
+          const id = uuid.test(peer) && await startDirect(db, workspaceId, accountId, token, peer);
           if (!id) throw new HttpError(404, 'Conversa indisponível.');
           return redirect(res, `${directUrl}&conversation=${id}`);
         }
@@ -549,7 +730,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
           const id = fields.get('conversation') ?? '';
           const body = (fields.get('body') ?? '').trim();
           if (!body || body.length > 2000 || body.includes('\0')) throw new HttpError(400, 'Mensagem inválida.');
-          if (!uuid.test(id) || !await sendDirect(db, workspaceId, accountId, id, body)) {
+          if (!uuid.test(id) || !await sendDirect(db, workspaceId, accountId, token, id, body)) {
             throw new HttpError(404, 'Conversa indisponível.');
           }
           return redirect(res, `${directUrl}&conversation=${id}#composer`);
@@ -586,14 +767,9 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
           return await renderWorkspace(null, 'Use até 40 letras, números ou hífens.', 400);
         }
         try {
-          const { rows: [channel] } = await db.query<Channel>(
-            `INSERT INTO channel (workspace_id, name)
-              SELECT workspace_id, $2 FROM workspace_access
-              WHERE workspace_id = $1 AND account_id = $3 AND role IN ('owner', 'administrator')
-              RETURNING id`, [workspaceId, name, accountId]
-          );
+          const channel = await createChannel(db, workspaceId, accountId, token, name);
           if (!channel) throw new HttpError(404, 'Workspace indisponível.');
-          return redirect(res, `/?channel=${channel.id}${workspaceQuery}`);
+          return redirect(res, `/?channel=${channel}${workspaceQuery}`);
         } catch (error) {
           if (!isUniqueViolation(error)) throw error;
           return await renderWorkspace(null, 'Já existe um canal com esse nome.', 409);
@@ -608,18 +784,18 @@ export function createTalkByteServer(db: Database, publicOrigin?: string) {
         if (!body || body.length > 2000 || body.includes('\0')) {
           return await renderWorkspace(channel, 'Digite uma mensagem com até 2.000 caracteres.', 400);
         }
-        const result = await db.query(`
-          INSERT INTO message (channel_id, author_id, body)
-          SELECT channel.id, $3, $4 FROM channel
-          JOIN workspace_access ON workspace_access.workspace_id = channel.workspace_id
-          WHERE channel.id = $1 AND channel.workspace_id = $2 AND account_id = $3
-            AND role IN ('owner', 'administrator', 'member')
-        `, [channel, workspaceId, accountId, body]);
-        if (!result.affectedRows) throw new HttpError(404, 'Canal indisponível.');
+        if (!await sendChannelMessage(db, workspaceId, accountId, token, channel, body)) {
+          throw new HttpError(404, 'Canal indisponível.');
+        }
         return redirect(res, `/?channel=${channel}${workspaceQuery}#composer`);
       }
       throw new HttpError(404, 'Página não encontrada.');
     } catch (error) {
+      if (res.headersSent) { res.end(); return; }
+      if (error instanceof DatabaseUnavailable) {
+        res.writeHead(503, { "Content-Type": "text/plain; charset=utf-8" }).end(error.message);
+        return;
+      }
       const status = error instanceof HttpError ? error.status : 500;
       if (status === 500) console.error('Falha interna ao processar requisição.');
       res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8' })

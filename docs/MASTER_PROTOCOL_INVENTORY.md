@@ -49,8 +49,8 @@ Consulte as bases e verificações em [Plano de integração](PR_INTEGRATION_PLA
 
 | Etapa | Estado | Evidência e limite |
 | --- | --- | --- |
-| 021 — DEFINIR A DIREÇÃO ARTÍSTICA | Implemented | A interface utiliza superfícies escuras, hierarquia de leitura e verde para ações e estados. |
-| 022 — ESTABELECER A PALETA OFICIAL | Implemented | Variáveis CSS para preto, cinza, verde e branco. A paleta permanece parcial. |
+| 021 — DEFINIR A DIREÇÃO ARTÍSTICA | Implemented | A interface utiliza superfícies escuras, texto branco, amarelo em ações e vermelho em detalhes. |
+| 022 — ESTABELECER A PALETA OFICIAL | Implemented | Tokens de superfície, texto, controles, ações, foco e alertas em style.css. |
 | 023 — CRIAR A IDENTIDADE DA MARCA | In Progress | Wordmark textual aplicado. Ícones do aplicativo, Bridge e PWA pendentes. |
 | 024 — IMPLEMENTAR O DESIGN SYSTEM | In Progress | Tokens de cor e padrões CSS reutilizados. Tipografia, animação, elevação e catálogo ainda precisam de consolidação. |
 | 025 — DESENVOLVER COMPONENTES ESSENCIAIS | In Progress | Formulários, navegação, avatar, estados vazios, erros e status existem. O catálogo completo não foi entregue. |

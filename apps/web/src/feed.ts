@@ -100,8 +100,8 @@ export async function setFeedFavorite(db: Database, account: string, url: string
 }
 
 export async function listFeed(db: Database, account: string, filter: FeedFilter) {
-  const { rows } = await db.query<FeedEntry & { favorite: boolean; source_name: string | null }>(`
-    SELECT feed_entry.url, feed_entry.title, feed_entry.favorite, feed_source.name AS source_name
+  const { rows } = await db.query<FeedEntry & { favorite: boolean; imported_at: Date; source_name: string | null }>(`
+    SELECT feed_entry.url, feed_entry.title, feed_entry.favorite, feed_entry.imported_at, feed_source.name AS source_name
     FROM feed_entry LEFT JOIN feed_source ON feed_source.id = feed_entry.source_id
       AND feed_source.account_id = feed_entry.account_id
     WHERE feed_entry.account_id = $1 AND (NOT $2::boolean OR favorite)

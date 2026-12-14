@@ -36,3 +36,13 @@ export const agentAuditMigration = {
     );
   `
 } as const;
+
+export const dispatchGrantMigration = {
+  version: 1005,
+  sql: `
+    ALTER TABLE agent_job
+      ADD COLUMN dispatch_hash text,
+      ADD COLUMN dispatch_expires_at timestamptz,
+      ADD COLUMN dispatched_at timestamptz;
+  `
+} as const;

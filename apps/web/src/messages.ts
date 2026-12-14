@@ -1,0 +1,49 @@
+import { hashToken } from './auth.ts';
+import { accessLockError, denyConflict, lockSession } from './access-lock.ts';
+import type { Database, Queryable } from './database.ts';
+
+export async function sendChannelMessage(db: Database, workspace: string, account: string, token: string, channel: string, body: string) {
+  const tokenHash = hashToken(token);
+  return db.transaction(async tx => {
+    if (!await lockSession(tx, account, tokenHash, workspace)) return false;
+    await lockMembership(tx, workspace, account);
+    // Allocate IDs only after earlier writers in this channel commit or roll back.
+    const { rows: [allowed] } = await tx.query(`
+      SELECT channel.id FROM channel
+      JOIN workspace_access ON workspace_access.workspace_id = channel.workspace_id
+      WHERE channel.id = $1 AND channel.workspace_id = $2 AND account_id = $3
+        AND role IN ('owner', 'administrator', 'member')
+      FOR UPDATE OF channel
+    `, [channel, workspace, account]);
+    if (!allowed) return false;
+    const result = await tx.query(
+      `INSERT INTO message (channel_id, author_id, body)
+       SELECT $1, $2, $3 FROM session
+       WHERE account_id = $2 AND token_hash = $4 AND expires_at > clock_timestamp()`,
+      [channel, account, body, tokenHash]
+    );
+    return Boolean(result.affectedRows);
+  }).catch(denyConflict(false));
+}
+
+function lockMembership(tx: Queryable, workspace: string, account: string) {
+  return tx.query('SELECT account_id FROM membership WHERE workspace_id = $1 AND account_id = $2 FOR SHARE',
+    [workspace, account]).catch(accessLockError);
+}
+
+export async function createChannel(db: Database, workspace: string, account: string, token: string, name: string) {
+  const tokenHash = hashToken(token);
+  return db.transaction(async tx => {
+    if (!await lockSession(tx, account, tokenHash, workspace)) return;
+    await lockMembership(tx, workspace, account);
+    const { rows: [channel] } = await tx.query<{ id: string }>(`
+      INSERT INTO channel (workspace_id, name)
+      SELECT access.workspace_id, $2 FROM workspace_access access
+      JOIN session ON session.account_id = access.account_id
+      WHERE access.workspace_id = $1 AND access.account_id = $3 AND access.role IN ('owner', 'administrator')
+        AND session.token_hash = $4 AND session.expires_at > clock_timestamp()
+      RETURNING id
+    `, [workspace, name, account, tokenHash]);
+    return channel?.id;
+  }).catch(denyConflict(undefined));
+}

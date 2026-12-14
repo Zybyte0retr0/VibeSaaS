@@ -1,8 +1,11 @@
-import { agentAuditMigration } from './agent-migration.ts';
+import { reserveProfile } from './profile-lock.ts';
+import { orderedMigrations, prepareMigration } from './migration-plan.ts';
 import { interruptAgentJobs } from './agent-sessions.ts';
 import { PGlite } from '@electric-sql/pglite';
-import { migrations } from './migrations.ts';
-import { dmMigration } from './dm-migration.ts';
+
+export class DatabaseUnavailable extends Error {
+  constructor() { super("Banco temporariamente indisponível. Confira o resultado antes de repetir a operação."); }
+}
 
 type Result<T> = { rows: T[]; affectedRows?: number };
 export interface Queryable {
@@ -10,27 +13,17 @@ export interface Queryable {
   exec(sql: string): Promise<unknown>;
 }
 export interface Database extends Queryable {
+  watchAccess?(receive: (version: string) => void): Promise<void>;
   transaction<T>(operation: (tx: Queryable) => Promise<T>): Promise<T>;
   close(): Promise<void>;
 }
 
 export async function migrate(db: Database) {
   await db.transaction(async tx => {
-    await tx.exec(`CREATE TABLE IF NOT EXISTS talkbyte_migration (
-      version integer PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now()
-    )`);
-    await tx.exec('LOCK TABLE talkbyte_migration IN EXCLUSIVE MODE');
-    // Earlier previews used slot 6 for agent audit, which the Feed also uses.
-    await tx.query(`
-      UPDATE talkbyte_migration SET version = $1
-      WHERE version = 6 AND to_regclass('public.agent_job') IS NOT NULL
-        AND to_regclass('public.feed_source') IS NULL
-        AND NOT EXISTS (SELECT 1 FROM talkbyte_migration WHERE version = $1)
-    `, [agentAuditMigration.version]);
+    await tx.exec(prepareMigration);
     const { rows } = await tx.query<{ version: number }>('SELECT version FROM talkbyte_migration');
     const applied = new Set(rows.map(row => row.version));
-    const ordered = [...migrations.map((sql, index) => ({ version: index + 1, sql })), agentAuditMigration, dmMigration];
-    for (const { version, sql } of ordered) {
+    for (const { version, sql } of orderedMigrations) {
       if (applied.has(version)) continue;
       await tx.exec(sql);
       await tx.query('INSERT INTO talkbyte_migration (version) VALUES ($1)', [version]);
@@ -39,13 +32,26 @@ export async function migrate(db: Database) {
 }
 
 export async function openDatabase(path = 'memory://'): Promise<Database> {
-  const db = new PGlite(path);
+  const release = await reserveProfile(path);
+  let db: PGlite | undefined;
   try {
+    db = new PGlite(path);
     await migrate(db);
     await interruptAgentJobs(db);
-    return db;
+
+    const client = db;
+    let closing: Promise<void> | undefined;
+    return {
+      async watchAccess(receive) { await client.listen('talkbyte_access', receive); },
+      query: client.query.bind(client),
+      exec: client.exec.bind(client),
+      transaction: client.transaction.bind(client),
+      // Fail closed if closing the database fails. The OS releases the name on exit.
+      close: () => closing ??= client.close().then(release)
+    };
   } catch (error) {
-    await db.close();
+    await db?.close();
+    await release?.();
     throw error;
   }
 }

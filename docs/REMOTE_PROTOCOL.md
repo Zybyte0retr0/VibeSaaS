@@ -46,7 +46,7 @@ O dispositivo consulta `POST /api/bridge/v1/sessions/next` e informa o ID, a rev
 
 Execute `node apps/bridge/bridge.mjs agent-remote MODELO` em terminal local com um modelo que já apareça no Ollama em loopback. O Bridge anuncia um modelo por vez. No navegador, o proprietário abre Geração remota, seleciona o dispositivo e escreve uma solicitação. A operação fixa `agent.text.generate` usa aprovação interativa e concessão local de uso único. O cliente apresenta dispositivo, sessão, modelo, texto, prazo e limites antes de confirmar. A aprovação não atesta presença física.
 
-`POST /api/bridge/v1/agent/next` anuncia disponibilidade por dez segundos e consulta a fila. `state` acompanha cancelamento, expiração ou perda de autorização a cada 250 ms, com timeout de rede de um segundo. `event` recebe aprovações, resultados e texto ordenado. O SSE retoma a partir de `Last-Event-ID`. Cancelamento em andamento exige confirmação do Bridge após abortar o transporte. Um dispositivo revogado perde acesso imediatamente no backend. O Bridge interrompe o transporte após detectar o bloqueio.
+`POST /api/bridge/v1/agent/next` anuncia disponibilidade por dez segundos e consulta a fila. `state` acompanha cancelamento, expiração ou perda de autorização a cada 250 ms, com timeout de rede de um segundo. `event` recebe aprovações, resultados e texto ordenado. O SSE retoma a partir de `Last-Event-ID`. O Bridge informa o resultado observável do cancelamento. Um dispositivo revogado perde acesso imediatamente no backend. O Bridge interrompe o transporte após detectar o bloqueio.
 
 Há uma sessão ativa por conta e por dispositivo, com até 128 sessões recentes por processo. Prompts têm até 4 KiB, o adaptador limita a geração a 256 tokens, contexto 2048 e 60 segundos, e o servidor limita texto a 64 KiB e até 512 eventos antes da transição final. A sessão expira após 90 segundos. O prompt é descartado no início ou encerramento. Eventos de resposta ficam em memória por até cinco minutos após o prazo da sessão. Reiniciar o backend perde a fila e o histórico recente. Dados não são gravados no banco ou em logs pela aplicação.
 
@@ -63,3 +63,36 @@ As transições gravam estado e evento na mesma transação. O histórico distin
 Ao abrir o banco após reinício, sessões ativas viram interrompidas com motivo backend_restarted. O histórico pode ser consultado por cursor, sem repetir inferência. A topologia atual exige um backend por banco. Réplicas PostgreSQL precisam de identidade e lease por instância para recuperação seletiva.
 
 A migração de auditoria usa o identificador 1001 para preservar a migração 6 do Feed. Bancos da primeira revisão do PR, que aplicaram a auditoria no identificador 6 sem o Feed, têm o marcador corrigido durante a abertura. As tabelas e os dados existentes são reaproveitados.
+
+## Concessão de despacho da geração de texto
+
+O envelope de trabalho passou à versão 2. Atualize backend e Bridge juntos para usar geração remota. O namespace HTTP continua em `/api/bridge/v1/agent/`. Depois da aprovação local, o Bridge envia `POST grant` com sessão, operação e modelo. O backend autentica o dispositivo, confere o escopo persistido e muda a sessão de pendente para em execução na mesma operação que registra a aprovação. Uma única resposta contém o segredo aleatório de 256 bits. O banco guarda o hash. A concessão vale por até cinco segundos, limitada também pelo vencimento da sessão.
+
+Antes de chamar o adaptador, o Bridge confirma o estado e usa `POST dispatch` com o mesmo escopo e segredo. Um UPDATE condicional consome o hash, registra o instante de despacho e exige dispositivo vigente, sessão em execução e prazo válido. Apenas um consumidor recebe 204. O Bridge precisa receber essa confirmação dentro da validade. Reiniciar o backend interrompe sessões ativas. Se a confirmação se perder após o consumo, a execução pode ficar sem iniciar e o segredo não pode ser reaproveitado. Uma nova execução exige nova sessão e nova aprovação.
+
+Depois do 204, o Bridge consulta `state` novamente. O adaptador confere a origem do modelo e o Bridge revalida `state` e o prazo após essa consulta. Só envia com `running` e concessão vigente. Falha de rede, JSON inválido ou perda da autorização impedem o envio. Atualize o backend e o Bridge juntos. Um cliente antigo não faz a leitura final.
+
+| Situação | Ação do Bridge | Motivo na auditoria |
+| --- | --- | --- |
+| Cancelamento antes do consumo | `cancelled_before_dispatch` | `bridge_reported_not_started` |
+| Consumo confirmado, cancelamento antes da chamada | `cancelled_before_provider` | `bridge_stopped_before_provider` |
+| Monitor detectou cancelamento e o fluxo lançou AbortError | `cancelled` | `transport_aborted` |
+| Cancelamento disputou a conclusão ou faltou evidência de aborto | `cancelled_unconfirmed` | `transport_abort_unconfirmed` |
+
+Essas ações exigem o estado `cancelling` e o dispositivo autenticado da sessão. A segunda exige despacho e zero bytes de saída. A auditoria registra o que o Bridge informou. A leitura final ainda pode preceder uma revogação enquanto a resposta viaja até o Bridge ou durante a chamada ao provedor. Durante a execução, o Bridge consulta o estado a cada 250 ms após a consulta anterior e a requisição de estado tem timeout de um segundo. O agendamento, a rede e o provedor influenciam o atraso observado. Abortar o transporte não comprova que o provedor parou de processar.
+
+## Origem do modelo Ollama · CRITICAL-13
+
+A descoberta inicial serve para seleção. Em cada execução local, remota ou de diagnóstico, após aprovação, o adaptador consulta `GET /api/tags` em `127.0.0.1:11434` sem prompt, cache ou redirecionamento. A consulta tem limite de dois segundos e 64 KiB e recebe o sinal de cancelamento. Exige HTTP 200 e inventário JSON íntegro.
+
+O nome selecionado precisa coincidir exatamente com `name` e `model` numa única entrada. A verificação de colisões considera caixa, namespace padrão e tag implícita. O Bridge requer tamanho inteiro positivo, digest de 64 dígitos hexadecimais e formato `gguf` ou `safetensors`. Recusa marcadores remotos, mesmo vazios, seletores de origem fornecidos pelo usuário, aliases de nuvem e entradas ambíguas. Um modelo local fora desse contrato fica indisponível.
+
+No `POST /api/chat`, o Bridge acrescenta o seletor de origem `:local` à referência com tag. Para uma referência sem tag, explicita `:latest` antes do seletor. Não tenta novamente sem a restrição. O [parser oficial](https://github.com/ollama/ollama/blob/v0.40.22/internal/modelref/modelref.go) e o [ChatHandler](https://github.com/ollama/ollama/blob/v0.40.22/server/routes.go#L3117-L3174) do Ollama v0.40.22 implementam essa restrição no próprio servidor. Os campos do inventário seguem [model_list.go](https://github.com/ollama/ollama/blob/v0.40.22/server/model_list.go#L184-L204).
+
+Use uma instalação local confiável com suporte ao seletor. A consulta do catálogo e a inferência são separadas. A proteção contra uma troca para a nuvem nesse intervalo depende do servidor respeitar `:local`. O digest é validado quanto ao formato. Não há garantia de imutabilidade dos pesos locais. O Bridge não baixa modelos.
+
+## Registro local e sala de limites
+
+`apps/bridge/adapters/registry.mjs` aceita fábricas revisadas no código do Bridge. A execução v2 permanece restrita ao adaptador Ollama. Integrações com `readLimit(model)` podem enviar uma observação oficial normalizada via POST autenticado em `/api/bridge/v1/agent/limit`. Os cinco campos são provider, model, state (limited ou available), cycle (inteiro positivo crescente para cada novo esgotamento) e observedAt (milissegundos UTC crescentes, no máximo um minuto de atraso). Não derivar disponibilidade de um relógio ou estimativa. A confiança termina no dispositivo pareado. O servidor não consulta o fornecedor.
+
+Um retorno exige observação limited seguida de available no mesmo ciclo. Eventos não concedem permissão de execução. A sala do proprietário agrega apenas dispositivos não revogados do workspace. Avisos em memória visíveis por até 24 horas, limitados aos últimos 512 no processo. Reiniciar perde estados. O navegador consulta a cada 15 s na central e solicita consentimento para notificar na página aberta. Não há push em segundo plano. Nenhum provedor de cota real foi habilitado. Cada chat identifica dispositivo e modelo Ollama e mostra sessões recentes independentes, sem persistir perguntas ou respostas.
