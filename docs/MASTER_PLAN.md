@@ -410,8 +410,8 @@ Do mais difícil para o mais fácil. Cada etapa tem uma migração própria quan
 | 5 | A4 · Avisos de limite e notificações | Etapa 4 | 1013 | Alta |
 | 6 | D · Comunidades e Dev com SI · **feito** | Etapa 5 | 1016 | Alta |
 | 7 | G · Feed do X | Etapa 6 | 1015 | Alta (depende de custo) |
-| 8 | E · Feed próprio do TalkByte | Etapa 7 | 1016 | Média |
-| 9 | F · Repertório de skills | Etapa 8 | 1018 (a 1017 é de pastas e aprovações) | Média |
+| 8 | E · Feed próprio do TalkByte | Etapa 7 | 1018 (1016 é de Comunidades) | Média |
+| 9 | F · Repertório de skills | Etapa 8 | 1019 (1017 pastas e aprovações, 1018 Feed) | Média |
 | 10 | Nos temas, falta apenas a opção “Só neste aparelho” | Etapa 9 | A migração 1018 não é mais necessária para o tema | Média e baixa |
 | 11 | Adaptadores extras (Cursor, v0) | Etapa 10 | — | Média |
 | 12 | Auditoria final e release 1.0 | Etapa 11 | — | Alta |
@@ -587,7 +587,7 @@ O Codex pode adiantar partes da etapa 10 no PR #49, como já fez com o Temas 1. 
 
 **Arquivos.** Novo `apps/web/src/skills.ts`, `server.ts`, `views.ts`, novo `tests/skills.test.ts`. Atualizar `docs/SKILLS_INVENTORY.md`.
 
-**Dados (1018, pois a 1017 é de pastas e aprovações).**
+**Dados (1019; 1017 é de pastas e aprovações e 1018 do Feed).**
 - `skill (id, owner_id, slug, name, description, license, targets text[], visibility, created_at)`.
 - `skill_version (id, skill_id, version, content, sha256, created_at)`, único por `(skill_id, version)`.
 - `skill_share (skill_id, workspace_id NULL, community_id NULL, account_id NULL)`.

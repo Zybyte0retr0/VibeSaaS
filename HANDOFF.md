@@ -14,7 +14,7 @@ O TalkByte integra comunicação empresarial, comunidades de devs, Feed privado 
 
 ## 3. Decisões
 
-- 1012–1015 ficam reservadas para #51–#54, Comunidades usam 1016 e pastas e aprovações 1017. Skills passam a 1018.
+- 1012–1015 ficam reservadas para #51–#54, Comunidades usam 1016 e pastas e aprovações 1017. Feed usa 1018 e skills 1019.
 - O servidor nunca recebe caminho. O gateway só entra em modo pasta na partida, então adicionar pasta exige reiniciar o gateway.
 - `approval.relay` só é anunciada para versões listadas em `TALKBYTE_VERIFIED_RELAYS` (ex.: `claude-code@X,codex@Y`).
 - `.gitleaksignore` registra um falso positivo revisado (senha sintética de teste).
