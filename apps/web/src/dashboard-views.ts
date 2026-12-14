@@ -1,4 +1,4 @@
-import { avatar, brand, closeMenu, dateFormatter, escapeHtml, icon, jump, menu, page, roleLabels, sidebarFooter, toolsDetails, topNav } from './views.ts';
+import { avatar, brand, closeMenu, dateFormatter, escapeHtml, icon, jump, menu, page, roleLabels, sidebarFooter, topNav, workspaceTools } from './views.ts';
 import { topicLabels } from './posts.ts';
 import type { Access, Viewer } from './auth.ts';
 import type { Dashboard, Unread } from './dashboard.ts';
@@ -57,12 +57,12 @@ export function dashboardPage(viewer: Viewer, access: Access | undefined, data: 
         <a href="/workspaces">${icon('grid')}Trocar de workspace</a>
         <a href="/settings">${icon('gear')}Tela inicial e temas</a>
       </nav>
-      ${access ? toolsDetails(access) : ''}
+      ${access ? workspaceTools(access) : ''}
       </div>
       ${sidebarFooter(viewer)}
     </aside>
     <main id="main-content" tabindex="-1" class="conversation">
-      <header>${menu}<h1>Dashboard</h1>${access ? topNav(access, '/dashboard') : ''}</header>
+      <header>${menu}<h1>Dashboard</h1>${access ? topNav(access, 'dashboard') : ''}</header>
       ${error ? `<p class="error" role="alert">${escapeHtml(error)}</p>` : ''}
       ${status ? `<p role="status">${escapeHtml(status)}</p>` : ''}
       <div class="history dashboard" tabindex="0" role="region" aria-label="Resumo do que mudou">

@@ -41,6 +41,7 @@ import type { Database } from './database.ts';
 import { AgentSessions, streamAgentSession, validLocalModel } from './agent-sessions.ts';
 import { getBridgeIdentity, heartbeat, listDevices, newPairing, pairDevice, revokeDevice } from './bridge.ts';
 import { openStream, validCursor } from './live.ts';
+import { sendStatic } from './static-files.ts';
 import { acceptInvite, changeMember, createInvite, listCollaboration, revokeAccess } from "./collaboration.ts";
 import { agentPage, accessPage, authPage, devicesPage, feedPage, remotePage, workspacePage, type Channel, type Message } from './views.ts';
 
@@ -187,16 +188,17 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       const asset = assets.get(path);
       if (method === 'GET' && asset) {
         const [file, contentType] = asset;
-        const body = await readFile(new URL(file, publicDirectory));
-        if (path === '/manifest.webmanifest') {
-          const choice = url.searchParams.get('theme');
-          const canvas = themes[isTheme(choice) ? choice : 'classic'].canvas;
-          res.writeHead(200, { 'Content-Type': contentType }).end(JSON.stringify({
-            ...JSON.parse(body.toString()), theme_color: canvas, background_color: canvas
-          }));
+        // O manifesto muda com o tema escolhido: continua sob demanda e sem cache (Cache-Control: no-store global).
+        if (path !== '/manifest.webmanifest') {
+          await sendStatic(req, res, new URL(file, publicDirectory), contentType);
           return;
         }
-        res.writeHead(200, { 'Content-Type': contentType.startsWith('image/') ? contentType : contentType + '; charset=utf-8' }).end(body);
+        const body = await readFile(new URL(file, publicDirectory));
+        const choice = url.searchParams.get('theme');
+        const canvas = themes[isTheme(choice) ? choice : 'classic'].canvas;
+        res.writeHead(200, { 'Content-Type': contentType }).end(JSON.stringify({
+          ...JSON.parse(body.toString()), theme_color: canvas, background_color: canvas
+        }));
         return;
       }
       if (method === 'GET' && logo && path === '/brand/cezbyte.png') {
@@ -807,7 +809,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
               const room = (await listRooms(db, id)).find(item => item.id === send[1]);
               if (!messages || !room) return fail(error);
               if (error.retryAfter) res.setHeader('Retry-After', String(error.retryAfter));
-              return html(roomPage(viewer.id, community, membership, await listRooms(db, id), room, messages,
+              return html(roomPage(viewer, community, membership, await listRooms(db, id), room, messages,
                 await myReports(db, viewer.id, id), error.message, true), error.status);
             }
           }
@@ -842,7 +844,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         const rooms = await listRooms(db, id);
         const room = rooms.find(item => item.id === roomId)!;
         const messages = (await history(db, viewer.id, id, roomId))!;
-        return html(roomPage(viewer.id, community, membership, rooms, room, messages, await myReports(db, viewer.id, id),
+        return html(roomPage(viewer, community, membership, rooms, room, messages, await myReports(db, viewer.id, id),
           url.searchParams.has('reported') ? 'Denúncia registrada. Quem denunciou não é exibido.' : ''));
       }
 
@@ -1119,7 +1121,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           if (before !== null && !validCursor(before)) throw new HttpError(400, 'Cursor inválido.');
           const thread = await readChannelThread(db, workspaceId, accountId, channel, parent, before);
           if (!thread) throw new HttpError(404, 'Thread indisponível.');
-          return html(threadPage(access, thread, before !== null, revision));
+          return html(threadPage(viewer, access, thread, before !== null, revision));
         }
         if (method === 'POST' && path === '/threads/reply') {
           if (!permits(access.role, 'write')) throw new HttpError(403, 'Sem permissão para responder.');
@@ -1158,7 +1160,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             await markRead(db, workspaceId, accountId, token, 'direct', conversation, thread.messages[thread.messages.length - 1].id);
           }
           const { contacts, conversations } = await listDirect(db, workspaceId, accountId, filter);
-          return html(directPage(access, contacts, conversations, filter, revision,
+          return html(directPage(viewer, access, contacts, conversations, filter, revision,
             thread && conversation ? { ...thread, id: conversation, archive: before !== null } : undefined));
         }
         if (method === 'POST' && path === '/direct/start') {

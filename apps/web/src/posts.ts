@@ -142,7 +142,6 @@ export async function listPosts(db: Queryable, viewer: string, tab: Tab, topic =
   const params: unknown[] = [viewer];
   const where = [visiblePost];
   const from = tab === 'salvos' ? 'post p JOIN post_save sv ON sv.post_id=p.id AND sv.account_id=$1' : 'post p';
-  if (tab === 'seguindo') where.push('EXISTS (SELECT 1 FROM account_follow f WHERE f.follower_id=$1 AND f.followed_id=p.author_id)');
   if (tab === 'topicos' && topic) {
     if (!(postTopics as readonly string[]).includes(topic)) return { items: [] as PostItem[], next: null };
     params.push(topic);
@@ -150,13 +149,26 @@ export async function listPosts(db: Queryable, viewer: string, tab: Tab, topic =
   }
   const match = cursor.match(cursorPattern);
   if (cursor && !match) return { items: [] as PostItem[], next: null };
+  let paging = '';
   if (match) {
     params.push(match[1], match[2]);
-    where.push(`(p.created_at, p.id) < ($${params.length - 1}::timestamp AT TIME ZONE 'UTC', $${params.length}::bigint)`);
+    paging = `(p.created_at, p.id) < ($${params.length - 1}::timestamp AT TIME ZONE 'UTC', $${params.length}::bigint)`;
+    where.push(paging);
   }
-  const { rows } = await db.query<PostItem>(`
-    SELECT ${select} FROM ${from} JOIN account a ON a.id=p.author_id
-    WHERE ${where.join(' AND ')} ORDER BY p.created_at DESC, p.id DESC LIMIT ${pageSize + 1}`, params);
+  const order = 'ORDER BY p.created_at DESC, p.id DESC LIMIT ' + (pageSize + 1);
+  // A página sai primeiro, só com as colunas do post: contagens, curtidas e o resto são calculados depois do LIMIT,
+  // para as 21 linhas devolvidas (antes o planejador varria post_like inteira a cada página).
+  // "Seguindo" parte das pessoas seguidas (no máximo 500) e usa post_by_author: custo limitado, sem varrer o Feed todo.
+  // Bloqueio e suspensão dependem só do autor e são aplicados antes, às pessoas seguidas (mesma regra de visiblePost).
+  const page = tab === 'seguindo'
+    ? 'SELECT p.* FROM (SELECT f.followed_id FROM account_follow f WHERE f.follower_id=$1' +
+      ' AND NOT EXISTS (SELECT 1 FROM account_block b WHERE b.blocker_id=$1 AND b.blocked_id=f.followed_id)' +
+      ' AND (f.followed_id=$1 OR NOT EXISTS (SELECT 1 FROM account_feed_suspension s WHERE s.account_id=f.followed_id AND s.until > clock_timestamp()))) fw' +
+      ' CROSS JOIN LATERAL (SELECT p.* FROM post p WHERE p.author_id=fw.followed_id AND p.removed_at IS NULL' +
+      (paging ? ' AND ' + paging : '') + ' ' + order + ') p ' + order
+    : 'SELECT p.* FROM ' + from + ' WHERE ' + where.join(' AND ') + ' ' + order;
+  const sql = 'SELECT ' + select + ' FROM (' + page + ') p JOIN account a ON a.id=p.author_id ORDER BY p.created_at DESC, p.id DESC';
+  const { rows } = await db.query<PostItem>(sql, params);
   const items = rows.slice(0, pageSize);
   return { items, next: rows.length > pageSize ? items[items.length - 1].cursor : null };
 }

@@ -621,8 +621,8 @@ body:has(.community-space) { height: 100dvh; display: flex; flex-direction: colu
 .communities blockquote { margin: var(--space-1) 0; padding-left: var(--space-3); border-left: 2px solid var(--border); color: var(--text); white-space: pre-wrap; }
 .communities .pager { display: flex; gap: var(--space-4); }
 @media (max-width: 45rem) {
-  .community-space { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-  .community-space aside { display: grid; max-height: 34dvh; overflow: hidden; border-right: 0; border-bottom: 1px solid var(--border); }
+  .community-space { grid-template-columns: minmax(0, 1fr); }
+  .community-space .options a, .community-space .options summary { min-height: var(--control-h); }
   .community-history { padding: var(--space-2); }
   .community-history article { gap: var(--space-2); }
 }
@@ -763,6 +763,18 @@ aside footer > a:first-child { flex: 1; min-width: 0; }
 aside footer { border-top: 1px solid var(--border); }
 aside footer > a:first-child > span:not(.avatar) { min-width: 0; overflow: hidden; }
 aside footer > a:first-child small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Ajustes de polimento: mensagem vazia alinhada ao recuo da lateral, nome do rodapé em uma linha, ferramentas das telas centrais. */
+.options .side-empty { margin: var(--space-2); color: var(--muted); font-size: var(--fs-sm); }
+aside footer > a:first-child .name { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.access-panel > .tools { margin: var(--space-2) 0 var(--space-4); }
+.access-panel > .tools > summary { color: var(--muted); font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .07em; font-weight: 700; cursor: pointer; min-height: var(--control-h-sm); display: flex; align-items: center; }
+.access-panel > .tools > nav { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
+.access-panel > .tools > nav a { display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-h-sm); padding: var(--space-1) var(--space-2); color: var(--text); font-size: var(--fs-sm); font-weight: 600; text-decoration: none; border-radius: var(--radius); }
+.access-panel > .tools > nav a:hover { background: var(--raised); }
+.access-panel > .tools svg { flex: none; color: var(--muted); }
+.access-panel > .tools > summary::before { content: '+'; width: 1.25rem; margin-right: var(--space-1); text-align: center; font-size: var(--fs-md); }
+.access-panel > .tools[open] > summary::before { content: '\2212'; }
 
 /* Dashboard: cartões densos, só com as variáveis de cor dos temas. */
 .dashboard { display: grid; align-content: start; gap: var(--space-4); }
