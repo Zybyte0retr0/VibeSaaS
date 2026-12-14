@@ -627,7 +627,7 @@ O Codex pode adiantar partes da etapa 10 no PR #49, como já fez com o Temas 1. 
 
 **Testes nativos (feitos pelo dono).** Instalar no Windows e no Linux reais, vincular um celular real e seguir o roteiro "pronto" da seção 1.
 
-**Andamento.** Auditoria da parte web da `main` feita em 14/12/2026: ver [SECURITY_AUDIT.md](SECURITY_AUDIT.md) (6 achados corrigidos, nenhum crítico ou alto). Faltam Bridge, desempenho, acessibilidade, Trivy, OSV e o roteiro nativo.
+**Andamento.** Auditoria da parte web da `main` feita em 14/12/2026: ver [SECURITY_AUDIT.md](SECURITY_AUDIT.md) (6 achados corrigidos, nenhum crítico ou alto). Testes da etapa feitos: matriz de rotas (`tests/route-matrix.test.ts`) e ensaio PostgreSQL de 27 escritas com permissão (`tests/permission-writes-postgres.test.ts`), com o achado 7 (Baixa) corrigido. Faltam Bridge, desempenho, acessibilidade, Trivy, OSV e o roteiro nativo.
 
 **Pronto quando.** Nenhum achado crítico ou alto aberto, roteiro nativo aprovado pelo dono, e a release 1.0 preparada em rascunho. Publicar exige o sim do dono.
 
