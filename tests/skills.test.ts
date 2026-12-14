@@ -75,13 +75,18 @@ test('validação: binário, UTF-8, extensão, caminhos, limites e duplicatas', 
 });
 
 test('frontmatter estrito', () => {
-  assert.deepEqual(parseFrontmatter(skillMd('a-b1')), { name: 'a-b1', description: 'Revisa código com cuidado' });
-  assert.deepEqual(parseFrontmatter("---\nname: x\ndescription: 'um dois'\n---\n"), { name: 'x', description: 'um dois' });
-  assert.deepEqual(parseFrontmatter('---\r\nname: x\r\ndescription: y\r\n---\r\ncorpo'), { name: 'x', description: 'y' });
+  assert.deepEqual(parseFrontmatter(skillMd('a-b1')), { name: 'a-b1', description: 'Revisa código com cuidado', license: undefined, compatibility: undefined });
+  assert.deepEqual(parseFrontmatter("---\nname: x\ndescription: 'um dois'\n---\n"), { name: 'x', description: 'um dois', license: undefined, compatibility: undefined });
+  assert.deepEqual(parseFrontmatter('---\r\nname: x\r\ndescription: y\r\n---\r\ncorpo'), { name: 'x', description: 'y', license: undefined, compatibility: undefined });
   const failures = ['sem frontmatter', '---\nname: x\n', '---\nname: X\ndescription: y\n---', '---\nname: ' + 'a'.repeat(65) + '\ndescription: y\n---',
     '---\nname: x\n---', '---\nname: x\ndescription:\n---', '---\nname: x\ndescription: ' + 'y'.repeat(1025) + '\n---',
-    '---\nname: x\ndescription: y\nallowed-tools: Bash\n---', '---\nname: x\nname: y\ndescription: z\n---', '---\nname: x\ndescription: |\n  bloco\n---',
+    '---\nname: x\ndescription: y\nallowed-tools: Bash\n---', '---\nname: x\ndescription: y\nmetadata:\n  a: b\n---',
+    '---\nname: x\ndescription: y\ncompatibility: ' + 'z'.repeat(501) + '\n---', '---\nname: x\ndescription: y\ncompatibility:\n---', '---\nname: x\ndescription: y\nlicense:\n---', '---\nname: x\nname: y\ndescription: z\n---', '---\nname: x\ndescription: |\n  bloco\n---',
     '---\nname: x\ndescription: [a, b]\n---', '---\nname: x\ndescription: "aberto\n---', '---\nname: x\ndescription: y\n  continuação\n---', '---\nname: a_b\ndescription: y\n---'];
+  const parsed = parseFrontmatter('---\nname: x\ndescription: y\nlicense: MIT\ncompatibility: "Precisa de git"\n---\n');
+  assert.deepEqual(parsed, { name: 'x', description: 'y', license: 'MIT', compatibility: 'Precisa de git' });
+  assert.throws(() => parseFrontmatter('---\nname: x\ndescription: y\nallowed-tools: Bash\n---'), /pré-aprova/);
+  assert.throws(() => parseFrontmatter('---\nname: x\ndescription: y\nmetadata:\n  a: b\n---'), /mapa aninhado/);
   for (const value of failures) assert.throws(() => parseFrontmatter(value), SkillError, value);
 });
 
@@ -107,8 +112,11 @@ function suite(label: string, open: () => Promise<Opened>, skip = false) {
       await rejects(createSkill(db, a.id, a.token, input({ targets: [] })), 400);
       await rejects(createSkill(db, a.id, a.token, input({ targets: ['cursor'] })), 400);
       await rejects(createSkill(db, a.id, a.token, input({ visibility: 'todos' })), 400);
+      const withLicense = (license: string) => [{ path: 'SKILL.md', content: `---\nname: lic\ndescription: d\nlicense: ${license}\ncompatibility: precisa de git\n---\ncorpo` }];
+      await rejects(createSkill(db, a.id, a.token, input({}, withLicense('Apache-2.0'))), 400);
+      await createSkill(db, a.id, a.token, input({}, withLicense('MIT')));
       await rejects(createSkill(db, a.id, 'x'.repeat(43), input()), 403);
-      assert.equal((await db.query<{ n: number }>('SELECT count(*)::int AS n FROM skill_version')).rows[0].n, 0);
+      assert.equal((await db.query<{ n: number }>('SELECT count(*)::int AS n FROM skill_version')).rows[0].n, 1);
     } finally { await close(); }
   });
 

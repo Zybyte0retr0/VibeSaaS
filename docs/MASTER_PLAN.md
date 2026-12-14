@@ -578,7 +578,7 @@ O Codex pode adiantar partes da etapa 10 no PR #49, como já fez com o Temas 1. 
 
 ### Etapa 9 · F · Repertório de skills
 
-**Objetivo.** Catálogo de skills para Claude e Codex (seção 6.3). **Feito em 14/12/2026** com a migração 1019 (não 1017), em `skills.ts`, `skill-views.ts`, `skill-migration.ts` e rotas `/skills`. Diferenças do plano: sem `skill_share` (a visibilidade `private`, `link` ou `public` faz o papel, sem acoplar a workspaces e comunidades); `skill_file` guarda cada arquivo com sha256; `skill_report` e moderação por `TALKBYTE_FEED_MODERATORS`; sem `name` separado (o slug é o `name` do SKILL.md). A confirmação do formato do Codex na documentação oficial continua pendente e vai para o teste do dono.
+**Objetivo.** Catálogo de skills para Claude e Codex (seção 6.3). **Feito em 14/12/2026** com a migração 1019 (não 1017), em `skills.ts`, `skill-views.ts`, `skill-migration.ts` e rotas `/skills`. Diferenças do plano: sem `skill_share` (a visibilidade `private`, `link` ou `public` faz o papel, sem acoplar a workspaces e comunidades); `skill_file` guarda cada arquivo com sha256; `skill_report` e moderação por `TALKBYTE_FEED_MODERATORS`; sem `name` separado (o slug é o `name` do SKILL.md). O Claude Code foi confirmado na documentação oficial (`.claude/skills/<nome>/`). Para o Codex a exportação indica `.agents/skills/<nome>/` ou `~/.agents/skills/<nome>/` (documentação da OpenAI vista por busca); caminho a confirmar no teste do dono. O frontmatter aceita também `license` (igual à do formulário) e `compatibility`; `allowed-tools` e `metadata` são recusados.
 
 **Antes de codar.** Confirmar na documentação oficial o formato de skill do Claude Code e o do Codex.
 

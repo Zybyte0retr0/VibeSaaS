@@ -59,7 +59,9 @@ test('Skills pelas rotas: recusas, escape, exportação idêntica, privacidade, 
       [{ ...good, path: ['a.md', 'A.md'], content: ['x', 'y'] }, /repetido/i],
       [{ ...good, path: ['a.md'], content: ['x\0y'] }, /binário/],
       [{ ...good, skill_md: 'sem frontmatter' }, /frontmatter/],
-      [{ ...good, skill_md: '---\nname: x\ndescription: y\nallowed-tools: Bash\n---\n' }, /apenas/]
+      [{ ...good, skill_md: '---\nname: x\ndescription: y\nallowed-tools: Bash\n---\n' }, /pré-aprova/],
+      [{ ...good, skill_md: '---\nname: x\ndescription: y\nmetadata:\n  a: b\n---\n' }, /metadata/],
+      [{ ...good, skill_md: '---\nname: x\ndescription: y\nlicense: Apache-2.0\n---\n' }, /igual à licença/]
     ];
     for (const [data, message] of refusals) {
       const response = await post('/skills', data, ana.cookie);
@@ -89,8 +91,9 @@ test('Skills pelas rotas: recusas, escape, exportação idêntica, privacidade, 
     assert.match(html, /<pre[^>]*><code>[^]*&lt;\/pre&gt;&lt;img/);
     const versionHtml = await (await get(`${location}/v/1`, ana.cookie)).text();
     assert.match(versionHtml, /\.claude\/skills\/revisor\//);
-    assert.match(versionHtml, /~\/\.codex\/skills\/revisor\//);
-    assert.match(versionHtml, /confirmação na documentação oficial/);
+    assert.match(versionHtml, /\.agents\/skills\/revisor\//);
+    assert.match(versionHtml, /~\/\.claude\/skills\/revisor\/SKILL\.md/);
+    assert.match(versionHtml, /Caminho a confirmar no teste do dono/);
 
     const expected = new Map([['SKILL.md', markdown('revisor', hostile)], ['ref/guia.md', '# Guia <i>x</i>\nlinha']]);
     for (const [path, content] of expected) {

@@ -72,7 +72,7 @@ export function newSkillPage(moderator: boolean, draft: SkillDraft = emptyDraft,
     ${header(moderator)}
     <h1>Nova skill</h1>
     <p class="feed-info">Formato de Agent Skills: uma pasta com <code>SKILL.md</code> (frontmatter com <code>name</code> e <code>description</code>, depois o corpo em Markdown) e arquivos de texto de apoio.
-      O frontmatter aceita só essas duas chaves. O nome do arquivo e o hash de cada versão ficam registrados e imutáveis.</p>
+      O frontmatter aceita <code>name</code>, <code>description</code>, <code>license</code> (igual à licença escolhida) e <code>compatibility</code>. O nome do arquivo e o hash de cada versão ficam registrados e imutáveis.</p>
     ${status(message, error)}
     ${skillForm('/skills', draft, 'Publicar skill', true)}
   </main>`);
@@ -128,8 +128,8 @@ export function versionPage(moderator: boolean, detail: VersionDetail, message =
     <section aria-labelledby="skill-export"><h2 id="skill-export">Exportar</h2>
       <p>Baixe cada arquivo exatamente como foi enviado e copie para a pasta da ferramenta. Nada é instalado ou executado pelo TalkByte.</p>
       <ul>
-        <li>Claude Code: copie para <code>.claude/skills/${e(name)}/</code> (projeto) ou <code>~/.claude/skills/${e(name)}/</code>.</li>
-        <li>Codex: copie para <code>~/.codex/skills/${e(name)}/</code>. O formato do Codex ainda precisa de confirmação na documentação oficial.</li>
+        <li>Claude Code: copie para <code>.claude/skills/${e(name)}/SKILL.md</code> (projeto) ou <code>~/.claude/skills/${e(name)}/SKILL.md</code> (pessoal), com os demais arquivos na mesma pasta.</li>
+        <li>Codex: copie para <code>.agents/skills/${e(name)}/</code> (no repositório) ou <code>~/.agents/skills/${e(name)}/</code>. Caminho a confirmar no teste do dono.</li>
       </ul>
       <p>Para conferir, rode <code>sha256sum</code> em cada arquivo e compare com o <a href="${base}/manifest.json">manifest.json</a>.</p>
       <ul class="skill-downloads">

@@ -9,9 +9,9 @@ import { skillLicenses, skillTargets, skillVisibilities } from './skill-migratio
 // arquivos de texto de apoio. Este módulo só guarda e entrega texto: não executa, não instala e não grava
 // em disco (sem módulos de processo nem de arquivos aqui). Ordem de travas: sessão → taxa (advisory) → skill → o resto.
 //
-// FORMATO A CONFIRMAR NO TESTE DO DONO: o layout `.claude/skills/<nome>/SKILL.md` (Claude Code) e
-// `~/.codex/skills/<nome>/SKILL.md` (Codex) vem da documentação conhecida, mas a do Codex ainda precisa ser
-// conferida na documentação oficial vigente antes de afirmar compatibilidade.
+// Claude Code (confirmado na documentação oficial): `.claude/skills/<nome>/SKILL.md` (projeto) ou
+// `~/.claude/skills/<nome>/SKILL.md` (pessoal). Codex: `.agents/skills/<nome>/` (repositório) ou
+// `~/.agents/skills/<nome>/` segundo a documentação da OpenAI vista por busca; CAMINHO A CONFIRMAR NO TESTE DO DONO.
 
 export { skillLicenses, skillTargets, skillVisibilities };
 export type SkillTarget = typeof skillTargets[number];
@@ -114,9 +114,9 @@ export function packageHash(files: { path: string; size: number; sha256: string 
   return sha256([...files].sort((a, b) => a.path < b.path ? -1 : 1).map(file => `${file.sha256} ${file.size} ${file.path}\n`).join(''));
 }
 
-// Frontmatter mínimo e estrito, sem biblioteca de YAML: só `name: valor` e `description: valor`, uma por linha,
-// valor simples ou entre aspas. Qualquer outra chave, bloco, lista ou continuação é recusado (inclusive
-// `allowed-tools`, para a skill nunca pedir permissões por conta própria).
+// Frontmatter mínimo e estrito, sem biblioteca de YAML. Aceita `name`, `description`, `license` e `compatibility`
+// (uma linha cada, valor simples ou entre aspas). `allowed-tools` é recusado porque pré-aprova ferramentas na
+// máquina de quem baixa; `metadata` é um mapa aninhado que este parser não aceita. Qualquer outra chave também.
 export function parseFrontmatter(markdown: string) {
   const lines = markdown.split(/\r?\n/);
   if (lines[0] !== '---') reject('SKILL.md precisa começar com um frontmatter entre linhas "---".');
@@ -125,9 +125,13 @@ export function parseFrontmatter(markdown: string) {
   const found: Record<string, string> = {};
   for (const line of lines.slice(1, end)) {
     if (!line.trim()) continue;
-    const match = line.match(/^([a-z][a-z-]*):[ \t]+(.*)$/);
-    if (!match || (match[1] !== 'name' && match[1] !== 'description')) {
-      reject('O frontmatter aceita apenas as linhas "name: ..." e "description: ...".');
+    const match = line.match(/^([a-z][a-z-]*):(?:[ \t]+(.*))?$/);
+    if (match?.[1] === 'allowed-tools') {
+      reject('A chave allowed-tools é recusada: ela pré-aprova ferramentas na máquina de quem baixa a skill.');
+    }
+    if (match?.[1] === 'metadata') reject('A chave metadata é recusada: é um mapa aninhado e o TalkByte só aceita linhas "chave: valor" simples.');
+    if (!match || !['name', 'description', 'license', 'compatibility'].includes(match[1]) || match[2] === undefined) {
+      reject('O frontmatter aceita apenas as linhas "name", "description", "license" e "compatibility", cada uma como "chave: valor" em uma linha.');
     }
     if (match[1] in found) reject(`Chave repetida no frontmatter: ${match[1]}.`);
     let value = match[2].trim();
@@ -140,10 +144,12 @@ export function parseFrontmatter(markdown: string) {
     }
     found[match[1]] = value;
   }
-  const { name, description } = found;
+  const { name, description, license, compatibility } = found;
   if (!name || !/^[a-z0-9-]{1,64}$/.test(name)) reject('name deve ter de 1 a 64 caracteres entre a-z, 0-9 e hífen.');
   if (!description || description.length > 1024) reject('description deve ter de 1 a 1024 caracteres.');
-  return { name, description };
+  if ('license' in found && (!license || license.length > 100)) reject('license do frontmatter deve ter de 1 a 100 caracteres.');
+  if ('compatibility' in found && (!compatibility || compatibility.length > 500)) reject('compatibility deve ter de 1 a 500 caracteres.');
+  return { name, description, license, compatibility };
 }
 
 export type SkillInput = {
@@ -155,7 +161,8 @@ function validate(input: SkillInput) {
   const targets = [...new Set(input.targets)].filter((item): item is SkillTarget => (skillTargets as readonly string[]).includes(item));
   if (!targets.length || targets.length !== new Set(input.targets).size) reject('Escolha ao menos uma ferramenta: Claude Code ou Codex.');
   const files = checkFiles(input.files);
-  const { name, description } = parseFrontmatter(files.find(file => file.path === 'SKILL.md')!.content);
+  const { name, description, license } = parseFrontmatter(files.find(file => file.path === 'SKILL.md')!.content);
+  if (license !== undefined && license !== input.license) reject('A license do frontmatter deve ser igual à licença escolhida no formulário.');
   return { files, name, description, targets: skillTargets.filter(item => targets.includes(item)) };
 }
 

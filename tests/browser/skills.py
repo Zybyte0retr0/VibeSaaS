@@ -86,7 +86,7 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT,
 
         beto.get_by_role("link", name="Exportar esta versão").click()
         expect(beto.get_by_text(".claude/skills/revisor/").first).to_be_visible()
-        expect(beto.get_by_text("~/.codex/skills/revisor/").first).to_be_visible()
+        expect(beto.get_by_text(".agents/skills/revisor/").first).to_be_visible()
         no_horizontal_scroll(beto)
         with beto.expect_download() as download:
             beto.get_by_role("link", name="SKILL.md", exact=True).first.click()
