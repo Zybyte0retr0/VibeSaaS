@@ -1,4 +1,5 @@
-import { avatar, brand, escapeHtml, icon, page } from './views.ts';
+import type { Viewer } from './auth.ts';
+import { avatar, brand, closeMenu, escapeHtml, icon, jump, menu, page, sidebarFooter, toolsDetails, topNav } from './views.ts';
 import { authorGroup } from './live.ts';
 import {
   reportReasons, type CatalogFilter, type Community, type CommunityMessage, type CommunityRole, type Membership,
@@ -109,7 +110,7 @@ function messageArticle(message: CommunityMessage, base: string, viewer: string,
   </article>`;
 }
 
-export function roomPage(viewer: string, community: Community, membership: Membership, rooms: Room[], room: Room,
+export function roomPage(viewer: Viewer, community: Community, membership: Membership, rooms: Room[], room: Room,
   messages: CommunityMessage[], reports: { reason: keyof typeof reportReasons; state: string; created_at: Date }[], message = '', error = false) {
   const role = membership.role!;
   const base = `/communities/${community.id}`;
@@ -117,15 +118,13 @@ export function roomPage(viewer: string, community: Community, membership: Membe
   const muted = membership.muted_until && membership.muted_until > new Date() ? membership.muted_until : null;
   return page(`${community.name} · #${room.name}`, `<div class="community-space">
     <aside id="sidebar" aria-label="Navegação da comunidade">
-      <div class="side-title">${brand}</div>
+      <div class="side-title">${brand}${closeMenu}</div>
       <div class="options" tabindex="0" role="region" aria-label="Opções da comunidade">
+      ${jump}
       <div class="workspace-label">${e(community.name)} · ${roleLabels[role]}</div>
       <nav aria-label="Atalhos">
-        <a href="/communities">${icon('people')}Comunidades</a>
         <a href="${base}/members">${icon('people')}Membros</a>
         ${role !== 'member' ? `<a href="${base}/moderation">${icon('screen')}Moderação</a>` : ''}
-        <a href="/community-blocks">${icon('close')}Bloqueados</a>
-        <a href="/">${icon('chat')}Workspace</a>
       </nav>
       <nav aria-label="Salas"><h2>Salas</h2><ul class="channels">
         ${rooms.map(item => `<li><a href="${base}/rooms/${item.id}" ${item.id === room.id ? 'aria-current="page"' : ''}>#${e(item.name)}</a></li>`).join('')}
@@ -139,15 +138,21 @@ export function roomPage(viewer: string, community: Community, membership: Membe
         <button class="secondary">Salvar</button></form>` : `<form method="post" action="${base}/leave" data-confirm="Sair desta comunidade?"><button class="secondary">Sair da comunidade</button></form>`}
       ${reports.length ? `<details><summary>Minhas denúncias</summary><ul>${reports.map(item =>
         `<li>${reportReasons[item.reason]} · ${item.state === 'open' ? 'em análise' : 'concluída'}</li>`).join('')}</ul></details>` : ''}
+      ${toolsDetails(`<nav aria-label="Mais ferramentas">
+        <a href="/community-blocks">${icon('close')}Bloqueados</a>
+        <a href="/feed">${icon('rss')}Leitor RSS</a>
+        <a href="/">${icon('chat')}Workspace</a>
+      </nav>`)}
       </div>
+      ${sidebarFooter(viewer)}
     </aside>
     <main id="main-content" tabindex="-1" class="conversation">
-      <header><h1><span>#</span> ${e(room.name)}</h1></header>
+      <header>${menu}<h1><span>#</span> ${e(room.name)}</h1>${topNav(undefined, 'communities')}</header>
       ${status(message, error)}
       <div class="live-status community-status" role="status" aria-live="polite"></div>
       <section tabindex="0" class="community-history" aria-label="Mensagens da sala" aria-live="polite"
-        data-community-events="${roomBase}/events?after=${messages.at(-1)?.id ?? '0'}" data-base="${base}" data-viewer="${viewer}" data-role="${role}">
-        ${messages.length ? messages.map(item => messageArticle(item, base, viewer, role)).join('')
+        data-community-events="${roomBase}/events?after=${messages.at(-1)?.id ?? '0'}" data-base="${base}" data-viewer="${viewer.id}" data-role="${role}">
+        ${messages.length ? messages.map(item => messageArticle(item, base, viewer.id, role)).join('')
           : '<div class="empty"><span aria-hidden="true">#</span><h2>Comece a conversa</h2><p>Envie a primeira mensagem nesta sala.</p></div>'}
       </section>
       ${muted ? `<p class="read-only" role="status">Você está silenciado até ${dateFormatter.format(muted)}. A leitura continua liberada.</p>` : `
