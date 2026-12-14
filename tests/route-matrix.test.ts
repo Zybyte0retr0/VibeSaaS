@@ -1,0 +1,391 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { readFileSync } from 'node:fs';
+import { after, before, test } from 'node:test';
+import { openDatabase, type Database } from '../apps/web/src/database.ts';
+import { createTalkByteServer } from '../apps/web/src/server.ts';
+
+// Matriz de rotas da Etapa 12 (docs/SECURITY_AUDIT.md). Duas garantias:
+//  1. O teste varre server.ts atrás de literais de rota e exige que todos estejam classificados em ROUTES
+//     (e que ROUTES não cite rota que sumiu): criar rota sem classificá-la falha aqui.
+//  2. Para cada entrada, a matriz gerada confere sem sessão, Origin, método errado, outra conta e papel.
+// Dados sintéticos, banco em memória. Nenhuma resposta pode ser 5xx.
+
+type RouteClass = 'public' | 'session' | 'bridge' | 'mobile' | 'desktop';
+type Fixtures = {
+  A: string; B: string; C: string; D: string; ws: string; aId: string; bId: string; channel: string; message: string; conversation: string;
+  community: string; room: string; post: string; comment: string; skill: string; source: string; invite: string; fake: string;
+};
+type Entry = {
+  method: 'GET' | 'POST';
+  path: (f: Fixtures) => string;
+  cls: RouteClass;
+  covers: string[];
+  body?: (f: Fixtures) => Record<string, string>;
+  /** Sem sessão em rota pública: status esperado. Padrão 200. */
+  anon?: number;
+  /** Rota de recurso alheio: outra conta recebe 403/404 e nunca o conteúdo do dono. */
+  cross?: boolean;
+  /** Status extra aceito para outra conta (denúncia inexistente responde 409 antes do papel; ver SECURITY_AUDIT). */
+  crossAlso?: number[];
+  /** Dentro de um workspace: a mesma rota com ?workspace= de outra conta dá 404. */
+  workspace?: boolean;
+  /** Papel mínimo; um convidado (guest) recebe 403/404. */
+  need?: 'write' | 'channels' | 'members' | 'manage';
+  /** A mesma rota também responde a GET (pula a troca de método). */
+  alsoGet?: boolean;
+  /** Fluxo SSE: só sondagens que terminam (sem sessão, outra conta). */
+  sse?: boolean;
+};
+
+const post = (path: string, covers: string[], more: Partial<Entry> = {}): Entry =>
+  ({ method: 'POST', path: () => path, cls: 'session', covers, ...more });
+const get = (path: string, covers: string[], more: Partial<Entry> = {}): Entry =>
+  ({ method: 'GET', path: () => path, cls: 'session', covers, ...more });
+const pub = (path: string, covers: string[] = [path]): Entry => get(path, covers, { cls: 'public' });
+
+const assetPaths = ['/style.css', '/manifest.webmanifest', '/system-theme.js', '/appearance.js', '/settings-device.js', '/pwa-client.js',
+  '/pwa-offline.js', '/pwa/offline.html', '/pwa/offline.css', '/pwa/icon-180.png', '/pwa/icon-192.png', '/pwa/icon-512.png', '/panels.js',
+  '/live.js', '/limits.js', '/agent.js', '/remote.js', '/community.js'];
+const bridgePaths = ['/api/bridge/v1/pair', '/api/bridge/v1/heartbeat', '/api/bridge/v1/requests/next', '/api/bridge/v1/requests/decide',
+  '/api/bridge/v1/sessions/next', '/api/bridge/v1/sessions/transition', '/api/bridge/v1/agent/limit', '/api/bridge/v1/agent/next',
+  '/api/bridge/v1/agent/state', '/api/bridge/v1/agent/event', '/api/bridge/v1/agent/grant', '/api/bridge/v1/agent/dispatch'];
+
+const skillMarkdown = '---\nname: revisor\ndescription: Resumo\n---\nCorpo\n';
+const secret = 'segredo-da-conta-A';
+
+export const ROUTES: Entry[] = [
+  // Públicas
+  pub('/login'), pub('/register'), pub('/health'), pub('/brand/cezbyte.png'),
+  ...assetPaths.map(path => pub(path)),
+  { ...post('/login', []), cls: 'public', anon: 400, body: () => ({ email: 'x', password: 'x' }), alsoGet: true },
+  { ...post('/register', []), cls: 'public', anon: 400, body: () => ({ email: 'x', password: 'x' }), alsoGet: true },
+  // Bridge e agentes: credencial própria no cabeçalho, sem Origin
+  ...bridgePaths.map(path => post(path, [path], { cls: 'bridge' })),
+  // Conta
+  get('/', ['/']), post('/logout', ['/logout']), get('/settings', ['/settings'], { alsoGet: true }),
+  post('/settings', [], { body: () => ({ theme: 'classic' }), alsoGet: true }),
+  get('/profile', ['/profile']), post('/profile', [], { body: f => ({ username: '', name: 'A', visible: f.fake }), alsoGet: true }),
+  // Workspaces, acesso, convites
+  get('/workspaces', ['/workspaces']), post('/workspaces/create', ['/workspaces/create'], { body: () => ({ name: 'Novo' }) }),
+  post('/workspaces/select', ['/workspaces/select'], { body: f => ({ workspace: f.ws }), cross: true }),
+  post('/workspaces/leave', ['/workspaces/leave'], { workspace: true }),
+  post('/invites/accept', ['/invites/accept'], { body: () => ({ code: 'x'.repeat(43) }) }),
+  get('/access', ['/access', '^/access/'], { need: 'members', workspace: true }),
+  post('/access/role', ['/access/role'], { need: 'members', workspace: true, cross: true, body: f => ({ id: f.aId, role: 'member' }) }),
+  post('/access/invites', ['/access/invites'], { need: 'members', workspace: true, body: () => ({ role: 'guest' }) }),
+  post('/access/revoke-invite', ['/access/revoke-invite'], { need: 'members', workspace: true, cross: true, body: f => ({ id: f.invite }) }),
+  post('/access/revoke-member', ['/access/revoke-member'], { need: 'members', workspace: true, cross: true, body: f => ({ id: f.bId }) }),
+  // Canais, threads, DM
+  { ...get('/', []), path: f => `/?channel=${f.channel}`, cross: true, workspace: true },
+  post('/channels', ['/channels'], { need: 'channels', workspace: true, body: () => ({ name: 'novo' }) }),
+  { ...post('/messages', ['/messages']), need: 'write', workspace: true, cross: true, body: f => ({ channel: f.channel, body: 'olá' }) },
+  { ...get('/threads', ['/threads', '^/threads/']), path: f => `/threads?channel=${f.channel}&message=${f.message}`, cross: true, workspace: true },
+  { ...post('/threads/reply', ['/threads/reply']), path: f => `/threads/reply?channel=${f.channel}&message=${f.message}`, need: 'write', cross: true,
+    workspace: true, body: () => ({ body: 'resposta' }) },
+  { ...get('/threads/events', ['/threads/events']), path: f => `/threads/events?channel=${f.channel}&message=${f.message}`, cross: true, workspace: true, sse: true },
+  { ...get('/events', ['/events']), path: f => `/events?channel=${f.channel}`, cross: true, workspace: true, sse: true },
+  get('/direct', ['/direct', '^/direct/'], { need: 'write', workspace: true }),
+  post('/direct/start', ['/direct/start'], { need: 'write', workspace: true, cross: true, body: f => ({ peer: f.bId }) }),
+  post('/direct/send', ['/direct/send'], { need: 'write', workspace: true, cross: true, body: f => ({ conversation: f.conversation, body: 'oi' }) }),
+  { ...get('/direct/events', ['/direct/events']), path: f => `/direct/events?conversation=${f.conversation}`, need: 'write', cross: true, workspace: true, sse: true },
+  // Bridge pela interface (somente quem gerencia)
+  get('/agent', ['/agent', '^/agent/'], { need: 'manage', workspace: true }),
+  get('/agent/limits', ['/agent/limits'], { need: 'manage', workspace: true }),
+  post('/agent/read', ['/agent/read'], { need: 'manage', workspace: true, body: f => ({ id: f.fake }) }),
+  post('/agent/start', ['/agent/start'], { need: 'manage', workspace: true, body: f => ({ device: f.fake, model: 'x', text: 'x' }) }),
+  post('/agent/cancel', ['/agent/cancel'], { need: 'manage', workspace: true, body: f => ({ id: f.fake }) }),
+  get('/agent/events', ['/agent/events'], { need: 'manage', workspace: true, sse: true }),
+  get('/remote', ['/remote', '^/remote/'], { need: 'manage', workspace: true }),
+  post('/remote/start', ['/remote/start'], { need: 'manage', workspace: true, body: f => ({ device: f.fake }) }),
+  post('/remote/cancel', ['/remote/cancel'], { need: 'manage', workspace: true, body: f => ({ id: f.fake }) }),
+  get('/remote/events', ['/remote/events'], { need: 'manage', workspace: true, sse: true }),
+  get('/devices', ['/devices', '^/devices/'], { need: 'manage', workspace: true }),
+  post('/devices/pair-state', ['/devices/pair-state'], { need: 'manage', workspace: true }),
+  post('/devices/pair', ['/devices/pair'], { need: 'manage', workspace: true }),
+  post('/devices/status', ['/devices/status'], { need: 'manage', workspace: true, body: f => ({ id: f.fake }) }),
+  post('/devices/cancel-request', ['/devices/cancel-request'], { need: 'manage', workspace: true, body: f => ({ id: f.fake }) }),
+  post('/devices/revoke', ['/devices/revoke'], { need: 'manage', workspace: true, body: f => ({ id: f.fake }) }),
+  // Feed RSS
+  get('/feed', ['/feed', '^/feed/'], { alsoGet: true }),
+  post('/feed', [], { body: () => ({ rss: '<rss version="2.0"><channel></channel></rss>' }), alsoGet: true }),
+  get('/feed/favorites.json', ['/feed/favorites.json']),
+  post('/feed/sources', ['/feed/sources'], { body: () => ({ name: 'Fonte', category: 'x' }) }),
+  post('/feed/remove-source', ['/feed/remove-source'], { cross: true, body: f => ({ id: f.source }) }),
+  post('/feed/favorite', ['/feed/favorite'], { body: () => ({ url: 'https://example.test/a', favorite: '1' }) }),
+  // Posts
+  get('/posts', ['/posts', '^/posts/'], { alsoGet: true }),
+  post('/posts', [], { body: () => ({ topic: 'ia', body: 'texto', language: '', code: '' }), alsoGet: true }),
+  get('/posts/saved', ['/posts/saved']), get('/posts/people', ['/posts/people']), get('/posts/moderation', ['/posts/moderation']),
+  post('/posts/follow', ['/posts/follow'], { body: f => ({ account: f.aId, action: 'follow' }) }),
+  { ...get('/posts/1', ['re:/^\\/posts\\/(\\d{1,18})$/']), path: f => `/posts/${f.post}` },
+  ...(['like', 'unlike', 'save', 'unsave', 'report', 'comments'] as const).map(verb => ({
+    ...post('', verb === 'like' ? ['re:/^\\/posts\\/(\\d{1,18})\\/(like|unlike|save|unsave|report|remove|comments)$/'] : []),
+    path: (f: Fixtures) => `/posts/${f.post}/${verb}`, body: () => ({ reason: 'spam', body: 'comentário' })
+  })),
+  { ...post('', []), path: f => `/posts/${f.post}/remove`, cross: true },
+  { ...post('', ['re:/^\\/posts\\/comments\\/(\\d{1,18})\\/remove$/']), path: f => `/posts/comments/${f.comment}/remove`, cross: true },
+  { ...post('', ['re:/^\\/posts\\/moderation\\/([0-9a-f-]{36})$/']), path: f => `/posts/moderation/${f.fake}`, body: () => ({ decision: 'dismiss' }) },
+  // Skills
+  get('/skills', ['/skills', '^/skills/'], { alsoGet: true }),
+  post('/skills', [], { body: () => ({ license: 'MIT', target: 'claude', visibility: 'private', skill_md: skillMarkdown }), alsoGet: true }),
+  get('/skills/new', ['/skills/new']), get('/skills/moderation', ['/skills/moderation']),
+  { ...post('', ['re:/^\\/skills\\/moderation\\/([0-9a-f-]{36})$/']), path: f => `/skills/moderation/${f.fake}`, body: () => ({ decision: 'dismiss' }) },
+  { ...get('', ['re:/^\\/skills\\/([0-9a-f-]{36})(?:\\/(versions|visibility|remove|report|diff|v\\/(\\d{1,6})(?:\\/(manifest\\.json)|\\/raw\\/(.+))?))?$/']),
+    path: f => `/skills/${f.skill}`, cross: true, alsoGet: true },
+  ...['v/1', 'v/1/manifest.json', 'v/1/raw/SKILL.md', 'diff?from=1&to=1'].map(part => ({ ...get('', []), path: (f: Fixtures) => `/skills/${f.skill}/${part}`, cross: true })),
+  ...(['versions', 'visibility', 'remove', 'report'] as const).map(part => ({ ...post('', []), path: (f: Fixtures) => `/skills/${f.skill}/${part}`,
+    cross: true, alsoGet: true, body: () => ({ visibility: 'public', reason: 'spam', license: 'MIT', target: 'claude', skill_md: skillMarkdown }) })),
+  // Comunidades
+  get('/communities', ['/communities', '^/communities/'], { alsoGet: true }),
+  post('/communities', [], { body: () => ({ name: 'Outra', topic: 't', language: 'l', locale: 'p', description: '', visibility: 'approval' }), alsoGet: true }),
+  get('/community-blocks', ['/community-blocks'], { alsoGet: true }),
+  post('/community-blocks', [], { body: f => ({ account: f.aId, action: 'block' }), alsoGet: true }),
+  { ...get('', ['re:/^\\/communities\\/([0-9a-f-]{36}|[a-z0-9-]{2,48})(?:\\/(.*))?$/']), path: f => `/communities/${f.community}`, alsoGet: true },
+  ...['members', 'moderation'].map(part => ({ ...get('', part === 'members' ? ['rest:members'] : ['rest:moderation']), path: (f: Fixtures) => `/communities/${f.community}/${part}`, cross: true })),
+  { ...get('', ['re:/^rooms\\/([0-9a-f-]{36})(\\/events)?$/', 'rest:rooms']), path: f => `/communities/${f.community}/rooms/${f.room}`, cross: true },
+  { ...get('', []), path: f => `/communities/${f.community}/rooms/${f.room}/events`, cross: true, sse: true },
+  ...(['join', 'leave', 'visibility', 'reports', 'rooms', 'moderation'] as const).map(part => ({
+    ...post('', part === 'join' ? ['rest:join'] : part === 'leave' ? ['rest:leave'] : part === 'reports' ? ['rest:reports'] : []),
+    path: (f: Fixtures) => `/communities/${f.community}/${part}`, alsoGet: part === 'moderation',
+    cross: part === 'visibility' || part === 'rooms' || part === 'moderation',
+    body: (f: Fixtures) => ({ visibility: 'public', name: 'sala', target: f.fake, action: 'mute', message: '1', reason: 'spam' })
+  })),
+  { ...post('', ['re:/^reports\\/([0-9a-f-]{36})\\/decision$/']), path: f => `/communities/${f.community}/reports/${f.fake}/decision`, cross: true, crossAlso: [409],
+    body: () => ({ decision: 'dismiss' }) },
+  { ...post('', ['re:/^messages\\/(\\d{1,18})\\/remove$/']), path: f => `/communities/${f.community}/messages/1/remove`, cross: true },
+  { ...post('', ['re:/^rooms\\/([0-9a-f-]{36})\\/messages$/']), path: f => `/communities/${f.community}/rooms/${f.room}/messages`, cross: true,
+    body: () => ({ body: 'oi' }) }
+];
+
+// Coberturas implícitas: literais que só existem como prefixo ou ramo interno dentro de um bloco já classificado.
+const implicit = new Set([
+  '/', '/posts', '/skills', '/communities', '/feed', '/threads', '/direct', '/access', '/agent', '/remote', '/devices', '/settings', '/profile',
+  '/login', '/register', '/logout', '/workspaces', '/events', '/channels', '/messages'
+]);
+
+/** Extrai os literais de roteamento de server.ts: caminhos, prefixos, sufixos, ramos `rest ===` e regexes de rota. */
+export function scanRoutes(source: string) {
+  const found = new Set<string>();
+  for (const raw of source.split('\n')) {
+    let line = raw.trim();
+    if (line.startsWith('//') || !(/\b(?:path|rest)\b/.test(line) || /\/api\/bridge\//.test(line) || /^\['\//.test(line))) continue;
+    if (/^(?:const|let) \w+ = \w+\.get\(/.test(line)) continue;
+    for (const m of line.matchAll(/\.match\((\/\^.*?\$\/)\)/g)) found.add('re:' + m[1]);
+    line = line.replace(/\.match\(\/\^.*?\$\/\)/g, '');
+    for (const m of line.matchAll(/\brest\s*===\s*'([^']*)'/g)) found.add('rest:' + m[1]);
+    for (const m of line.matchAll(/\.startsWith\('([^']*)'\)/g)) found.add('^' + m[1]);
+    for (const m of line.matchAll(/\.endsWith\('([^']*)'\)/g)) found.add('~' + m[1]);
+    line = line.replace(/\.(?:startsWith|endsWith)\('[^']*'\)/g, '');
+    for (const m of line.matchAll(/'(\/[^']*)'/g)) found.add(m[1]);
+  }
+  return found;
+}
+
+const source = readFileSync(new URL('../apps/web/src/server.ts', import.meta.url), 'utf8');
+const scanned = scanRoutes(source);
+const declared = new Set(ROUTES.flatMap(entry => entry.covers));
+const suffixes = ['/limit', '/next', '/state', '/grant', '/dispatch', '/pair', '/decide', '/status', '/events'];
+const internal = new Set([...suffixes.map(suffix => '~' + suffix), 'rest:diff', 'rest:remove', 'rest:report', 'rest:versions', 'rest:visibility',
+  'rest:moderation', 'rest:rooms', 'rest:members', 'rest:join', 'rest:leave', 'rest:reports']);
+
+test('todo literal de rota do server.ts está classificado na matriz (e a matriz não cita rota que sumiu)', () => {
+  const unclassified = [...scanned].filter(token => !declared.has(token) && !implicit.has(token) && !internal.has(token) && !token.startsWith('^'));
+  assert.deepEqual(unclassified, [], 'Rota nova no server.ts sem classe em tests/route-matrix.test.ts (public|session|bridge|mobile|desktop)');
+  const gone = [...declared].filter(token => !scanned.has(token) && !token.startsWith('^'));
+  assert.deepEqual(gone, [], 'Matriz cita rota que não existe mais no server.ts');
+  const prefixes = [...scanned].filter(token => token.startsWith('^')).map(token => token.slice(1)).sort();
+  assert.deepEqual(prefixes, ['/access/', '/agent/', '/communities/', '/devices/', '/direct/', '/feed/', '/posts/', '/remote/', '/skills/', '/threads/'],
+    'Prefixo novo no server.ts: classifique o bloco');
+  for (const token of [...declared].filter(token => token.startsWith('^'))) assert.ok(scanned.has(token), token);
+});
+
+test('o escaneamento acha as rotas conhecidas e ignora comentários', () => {
+  const found = scanRoutes("// path === '/oculta'\nif (path === '/a') {}\nif (path.startsWith('/b/')) {}\nconst m = path.match(/^\\/c\\/(\\d+)$/);");
+  assert.deepEqual([...found].sort(), ['/a', '^/b/', 're:/^\\/c\\/(\\d+)$/']);
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+let db: Database;
+let base = '';
+let origin = '';
+let close = async () => {};
+let f: Fixtures;
+const statuses: number[] = [];
+
+async function call(method: string, path: string, options: { cookie?: string; origin?: string | null; body?: Record<string, string>; bearer?: string } = {}) {
+  const headers: Record<string, string> = {};
+  if (options.cookie) headers.Cookie = options.cookie;
+  if (options.origin !== null) headers.Origin = options.origin ?? origin;
+  if (options.bearer) headers.Authorization = 'Bearer ' + options.bearer;
+  let body: URLSearchParams | undefined;
+  if (method === 'POST') {
+    body = new URLSearchParams(options.body ?? {});
+    headers['Content-Type'] = 'application/x-www-form-urlencoded';
+  }
+  const response = await fetch(base + path, { method, headers, body, redirect: 'manual', signal: AbortSignal.timeout(8000) });
+  const text = await response.text();
+  statuses.push(response.status);
+  assert.ok(response.status < 500, `${method} ${path} respondeu ${response.status}`);
+  return { status: response.status, text, location: response.headers.get('location') ?? '' };
+}
+
+before(async () => {
+  db = await openDatabase();
+  const server = createTalkByteServer(db);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const address = server.address();
+  assert(address && typeof address !== 'string');
+  base = `http://127.0.0.1:${address.port}`;
+  origin = base;
+  close = async () => { server.close(); server.closeAllConnections(); await db.close(); };
+  const register = async (name: string) => {
+    const response = await call('POST', '/register', { body: { name, email: `${name.toLowerCase()}@matrix.test`, password: 'test-only-passphrase' } });
+    assert.equal(response.status, 303);
+    const { rows: [row] } = await db.query<{ id: string }>('SELECT id FROM account WHERE email=$1', [`${name.toLowerCase()}@matrix.test`]);
+    const cookie = (await fetch(base + '/login', { method: 'POST', redirect: 'manual', headers: { Origin: origin, 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ email: `${name.toLowerCase()}@matrix.test`, password: 'test-only-passphrase' }) })).headers.get('set-cookie')!.split(';')[0];
+    return { cookie, id: row.id };
+  };
+  const a = await register('Dona');
+  const b = await register('Convidado');
+  const c = await register('Intrusa');
+  const d = await register('Visitante');
+  const { rows: [workspace] } = await db.query<{ id: string }>('SELECT id FROM workspace WHERE owner_id=$1', [a.id]);
+  const { rows: [channel] } = await db.query<{ id: string }>('SELECT id FROM channel WHERE workspace_id=$1 ORDER BY (name = $2) DESC, id LIMIT 1', [workspace.id, 'geral']);
+  // B (membro) e D (convidado) entram no workspace de A pelo fluxo real de convite e o selecionam.
+  const join = async (account: { cookie: string }, role: string) => {
+    const invited = await call('POST', `/access/invites?workspace=${workspace.id}`, { cookie: a.cookie, body: { role } });
+    const code = /name="invite-code" readonly value="([\w-]{43})"/.exec(invited.text)?.[1];
+    assert.ok(code, 'código do convite');
+    assert.equal((await call('POST', '/invites/accept', { cookie: account.cookie, body: { code } })).status, 303);
+    assert.equal((await call('POST', '/workspaces/select', { cookie: account.cookie, body: { workspace: workspace.id } })).status, 303);
+  };
+  await join(b, 'member');
+  await join(d, 'guest');
+  // Conteúdo de A
+  await db.query('INSERT INTO message (channel_id, author_id, body) VALUES ($1,$2,$3)', [channel.id, a.id, secret]);
+  const { rows: [message] } = await db.query<{ id: string }>('SELECT id::text FROM message WHERE channel_id=$1 ORDER BY id DESC LIMIT 1', [channel.id]);
+  // DM entre A e B exige B com escrita: promove B a membro só para criar a conversa e volta a convidado.
+  const started = await call('POST', `/direct/start?workspace=${workspace.id}`, { cookie: a.cookie, body: { peer: b.id } });
+  const conversation = /conversation=([0-9a-f-]{36})/.exec(started.location)?.[1];
+  assert.ok(conversation, 'conversa direta');
+  assert.equal((await call('POST', `/direct/send?workspace=${workspace.id}`, { cookie: a.cookie, body: { conversation, body: secret } })).status, 303);
+  const created = await call('POST', '/communities', { cookie: a.cookie, body: { name: 'Fechada', topic: 't', language: 'l', locale: 'p', description: secret, visibility: 'approval' } });
+  const community = created.location.split('/').at(-1)!;
+  const { rows: [room] } = await db.query<{ id: string }>('SELECT id FROM community_room WHERE community_id=$1 LIMIT 1', [community]);
+  assert.equal((await call('POST', `/communities/${community}/rooms/${room.id}/messages`, { cookie: a.cookie, body: { body: secret } })).status, 303);
+  assert.equal((await call('POST', '/posts', { cookie: a.cookie, body: { topic: 'ia', body: secret, language: '', code: '' } })).status, 303);
+  const { rows: [postRow] } = await db.query<{ id: string }>('SELECT id::text FROM post WHERE author_id=$1 LIMIT 1', [a.id]);
+  assert.equal((await call('POST', `/posts/${postRow.id}/comments`, { cookie: a.cookie, body: { body: secret } })).status, 303);
+  const { rows: [commentRow] } = await db.query<{ id: string }>('SELECT id::text FROM post_comment WHERE author_id=$1 LIMIT 1', [a.id]);
+  const skillCreated = await call('POST', '/skills', { cookie: a.cookie, body: { license: 'MIT', target: 'claude', visibility: 'private', skill_md: skillMarkdown + secret } });
+  assert.equal(skillCreated.status, 303);
+  const skill = skillCreated.location.split('/').at(-1)!;
+  assert.equal((await call('POST', '/feed/sources', { cookie: a.cookie, body: { name: secret, category: 'x' } })).status, 303);
+  const { rows: [source] } = await db.query<{ id: string }>('SELECT id FROM feed_source WHERE account_id=$1 LIMIT 1', [a.id]);
+  const { rows: [invite] } = await db.query<{ id: string }>('SELECT id FROM invitation WHERE workspace_id=$1 ORDER BY created_at DESC LIMIT 1', [workspace.id]);
+  f = { A: a.cookie, B: b.cookie, C: c.cookie, D: d.cookie, ws: workspace.id, aId: a.id, bId: b.id, channel: channel.id, message: message.id, conversation, community,
+    room: room.id, post: postRow.id, comment: commentRow.id, skill, source: source.id, invite: invite.id, fake: '00000000-0000-4000-8000-000000000000' };
+});
+after(async () => { await close(); });
+
+const label = (entry: Entry) => `${entry.cls.padEnd(7)} ${entry.method.padEnd(4)} ${entry.path({ ...({} as Fixtures), ...Object.fromEntries(
+  ['A', 'B', 'C', 'D', 'ws', 'aId', 'bId', 'channel', 'message', 'conversation', 'community', 'room', 'post', 'comment', 'skill', 'source', 'invite', 'fake']
+    .map(key => [key, ':' + key])) } as Fixtures)}`;
+
+const wrongOrigins = ['https://evil.test', 'null', ''];
+
+for (const entry of ROUTES) {
+  test(label(entry), { timeout: 60000 }, async () => {
+    const path = entry.path(f);
+    const body = entry.body?.(f);
+    const secretLeak = (text: string) => assert.ok(!text.includes(secret), `${path}: vazou conteúdo de outra conta`);
+
+    // 1. Sem sessão
+    if (entry.cls === 'public') {
+      const result = await call(entry.method, path, { body, cookie: '' });
+      if (entry.method === 'GET') assert.equal(result.status, entry.anon ?? 200, path);
+      else assert.equal(result.status, entry.anon, path);
+    } else if (entry.cls === 'bridge') {
+      const result = await call('POST', path, { origin: null, body });
+      assert.ok([400, 401, 404, 429].includes(result.status), `${path} sem credencial: ${result.status}`);
+      const bad = await call('POST', path, { origin: null, body, bearer: 'x'.repeat(43) });
+      assert.ok([400, 401, 404, 429].includes(bad.status), `${path} credencial inválida: ${bad.status}`);
+      const wrongMethod = await call('GET', path);
+      assert.ok([401, 404, 405].includes(wrongMethod.status), `GET ${path}: ${wrongMethod.status}`);
+      return;
+    } else {
+      const result = await call(entry.method, path, { body });
+      if (entry.method === 'GET' && path.split('?')[0] === '/') assert.equal(result.location, '/login');
+      else assert.equal(result.status, 401, `${entry.method} ${path} sem sessão`);
+    }
+
+    // 2. POST com Origin errado ou ausente: 403 antes de qualquer outra coisa (com e sem sessão)
+    if (entry.method === 'POST') {
+      for (const cookie of ['', f.A]) {
+        for (const wrong of wrongOrigins) {
+          const result = await call('POST', path, { body, cookie, origin: wrong === '' ? null : wrong });
+          assert.equal(result.status, 403, `${path} origem ${wrong || 'ausente'} ${cookie ? 'com' : 'sem'} sessão`);
+        }
+      }
+    }
+
+    // 3. Método errado: DELETE sem efeito algum
+    const anonDelete = await call('DELETE', path, { origin: null });
+    assert.ok([401, 404, 405].includes(anonDelete.status), `DELETE ${path} anônimo: ${anonDelete.status}`);
+    if (entry.cls === 'session') {
+      const sessionDelete = await call('DELETE', path, { cookie: f.A });
+      assert.ok([404, 405].includes(sessionDelete.status), `DELETE ${path}: ${sessionDelete.status}`);
+      if (entry.method === 'POST' && !entry.alsoGet && !path.startsWith('/threads/reply') && !path.startsWith('/direct/send')) {
+        const swapped = await call('GET', path, { cookie: f.A });
+        assert.ok([404, 405].includes(swapped.status), `GET ${path} em rota de escrita: ${swapped.status}`);
+      }
+      if (entry.method === 'GET') {
+        const swapped = await call('PUT', path, { cookie: f.A });
+        assert.ok([404, 405].includes(swapped.status), `PUT ${path}: ${swapped.status}`);
+      }
+    }
+    if (entry.cls !== 'session') return;
+
+    // 4. Outra conta sobre recurso alheio
+    if (entry.cross) {
+      const result = await call(entry.method, path, { cookie: f.C, body });
+      secretLeak(result.text);
+      assert.ok([403, 404, ...(entry.crossAlso ?? [])].includes(result.status), `${entry.method} ${path} por outra conta: ${result.status}`);
+    }
+    if (entry.workspace) {
+      const separator = path.includes('?') ? '&' : '?';
+      const result = await call(entry.method, `${path}${separator}workspace=${f.ws}`, { cookie: f.C, body });
+      assert.equal(result.status, 404, `${path} com ?workspace= de outra conta`);
+      secretLeak(result.text);
+    }
+
+    // 5. Papel: convidado (guest) em workspace alheio
+    if (entry.need && !entry.sse) {
+      const result = await call(entry.method, path, { cookie: f.D, body });
+      assert.ok([403, 404].includes(result.status), `${entry.method} ${path} como guest: ${result.status}`);
+      secretLeak(result.text);
+    }
+  });
+}
+
+test('matriz: nenhuma resposta 5xx e a cobertura mínima foi exercitada', () => {
+  assert.ok(statuses.length > 800, `requisições: ${statuses.length}`);
+  assert.equal(statuses.filter(status => status >= 500).length, 0);
+  const classes = new Set(ROUTES.map(entry => entry.cls));
+  for (const cls of ['public', 'session', 'bridge'] as const) assert.ok(classes.has(cls), cls);
+  assert.ok(ROUTES.length >= 130, `rotas: ${ROUTES.length}`);
+});
+
+test('controle positivo: a dona vê o próprio conteúdo nas páginas que a matriz nega a outras contas', async () => {
+  const pages = [`/?channel=${f.channel}`, `/threads?channel=${f.channel}&message=${f.message}`, `/direct?conversation=${f.conversation}&workspace=${f.ws}`,
+    `/communities/${f.community}/rooms/${f.room}`, `/skills/${f.skill}`, `/skills/${f.skill}/v/1/raw/SKILL.md`, `/posts/${f.post}`];
+  for (const path of pages) {
+    const result = await call('GET', path, { cookie: f.A });
+    assert.equal(result.status, 200, path);
+    assert.ok(result.text.includes(secret) || path.includes('/threads') || path.includes('/skills/'), path);
+  }
+  assert.ok((await call('GET', `/skills/${f.skill}/v/1/raw/SKILL.md`, { cookie: f.A })).text.includes(secret));
+});
