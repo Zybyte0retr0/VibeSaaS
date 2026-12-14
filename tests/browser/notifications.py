@@ -23,7 +23,7 @@ def verify():
                   window.requests++;
                   return this.permission = window.answer || 'denied';
                 }
-                constructor(title, options) { window.alerts.push({title, options}); }
+                constructor(title, options) { window.alerts.push({title, options}); (window.shown ||= []).push(this); }
                 close() {}
               };
             """)
@@ -77,7 +77,6 @@ def verify():
             notice = "00000000-0000-4000-8000-000000000003"
             duplicate.evaluate("refreshNotices()")
             assert duplicate.evaluate("alerts.length") == 1
-            duplicate.close()
             limits.uncheck()
             save = page.get_by_role("button", name="Salvar preferências")
             save.click()
@@ -103,6 +102,11 @@ def verify():
             assert response.value.status == 403
             assert other.request.get(origin + "/api/notification-preferences").json()["limitNotices"]
             assert page.evaluate("alerts.length") == 0
+            # A notification shown to the first account must not open the new account's notices.
+            before = duplicate.url
+            duplicate.evaluate("shown[0].onclick()")
+            expect(duplicate.locator("[data-alerts]")).to_have_text("Reabra a sala para validar sua sessão.")
+            assert duplicate.url == before
             browser.close()
             print("Chromium: permissão, alerta genérico, desativação, persistência e troca de conta OK.")
         finally:
