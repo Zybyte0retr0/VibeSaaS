@@ -1,3 +1,4 @@
+import { deliverDue, parseSubscription, subscribe, unsubscribe, type PushConfig, type Transport } from './web-push.ts';
 import { notificationPreferences, parsePreferences, savePreferences } from './notifications.ts';
 import { purgeChatBatch, readChat, setRetention } from './agent-chats.ts';
 import { askPermission, takePermission, pendingCards, decidePermission } from './agent-approvals.ts';
@@ -87,7 +88,8 @@ function isUniqueViolation(error: unknown) {
   return typeof error === 'object' && error !== null && 'code' in error && error.code === '23505';
 }
 
-export function createTalkByteServer(db: Database, publicOrigin?: string, desktopKey?: string, verifiedRelays:ReadonlySet<string>=new Set(), verifiedMeters:ReadonlySet<string>=new Set()) {
+export function createTalkByteServer(db: Database, publicOrigin?: string, desktopKey?: string, verifiedRelays:ReadonlySet<string>=new Set(), verifiedMeters:ReadonlySet<string>=new Set(),
+  push?: PushConfig, pushTransport?: Transport) {
   const agents = new AgentSessions(db);
   const notices = new AgentNotices(db,verifiedMeters);
   const bindStream = workspaceEvents(db, id=>agents.forgetLink(id));
@@ -363,12 +365,33 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       }
       // Bind open tabs to the original login. The opaque context cannot authenticate a request.
       const noticeScope=hashToken('notification-scope:'+token);
-      if (path==='/api/notification-preferences' || path==='/api/limit-notices') {
+      if (path==='/api/notification-preferences' || path==='/api/limit-notices' || path.startsWith('/api/push/')) {
         const expected=req.headers['x-notification-scope'];
         if ((expected!==undefined || method==='PUT') && expected!==noticeScope) {
           throw new HttpError(403,'Sessão alterada. Reabra os avisos.');
         }
         res.setHeader('X-Notification-Scope',noticeScope);
+      }
+      if (path.startsWith('/api/push/')) {
+        // Without a private key file, only push is disabled; the notice room keeps working.
+        if (!push) throw new HttpError(404,'Notificações push indisponíveis neste servidor.');
+        if (method==='GET' && path==='/api/push/config') {
+          res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({ publicKey:push.publicKey }));
+          return;
+        }
+        if (method==='POST' && path==='/api/push/subscribe') {
+          const value=parseSubscription(await form(req));
+          if (!value) throw new HttpError(400,'Inscrição recusada.');
+          if (!await subscribe(db,push,viewer.id,token,value)) throw new HttpError(403,'Sessão indisponível.');
+          res.writeHead(204).end();
+          return;
+        }
+        if (method==='POST' && path==='/api/push/unsubscribe') {
+          if (!await unsubscribe(db,viewer.id,token,(await form(req)).get('installation') ?? '')) throw new HttpError(403,'Sessão indisponível.');
+          res.writeHead(204).end();
+          return;
+        }
+        throw new HttpError(404,'Página não encontrada.');
       }
       if (path==='/api/notification-preferences') {
         if (method==='GET') {
@@ -1014,5 +1037,15 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
     finally { sweeping = false; }
   }, 1000).unref();
   server.once('close', () => clearInterval(cleanup));
+  if (push) {
+    let delivering = false;
+    const deliveries = setInterval(async () => {
+      if (delivering) return;
+      delivering = true;
+      try { await deliverDue(db, push, pushTransport); } catch { console.error('Falha ao entregar notificações push.'); }
+      finally { delivering = false; }
+    }, 5000).unref();
+    server.once('close', () => clearInterval(deliveries));
+  }
   return server;
 }

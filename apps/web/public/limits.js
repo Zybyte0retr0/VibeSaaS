@@ -9,6 +9,45 @@ let latest = inbox.dataset.latest;
 let accountAlerts = false;
 // Desktop app: one native channel per installation, decided by the main process.
 const desktop = window.talkbyteDesktop;
+const pushKey = 'talkbyte.push';
+const installKey = 'talkbyte.installation';
+
+// Web Push (installed PWA or browser with a service worker): one channel per installation.
+function pushActive() {
+  try { return !desktop && localStorage.getItem(pushKey) === noticeScope; } catch { return false; }
+}
+async function pushRegistration() {
+  if (desktop || !('serviceWorker' in navigator)) return;
+  const config = await fetch('/api/push/config', { headers: { 'X-Notification-Scope': noticeScope }, redirect: 'error',
+    signal: AbortSignal.timeout(4000) });
+  if (!config.ok) return;
+  const registration = await Promise.race([navigator.serviceWorker.ready,
+    new Promise((_, reject) => setTimeout(() => reject(new Error('sw')), 5000))]);
+  return registration.pushManager ? { registration, key: (await config.json()).publicKey } : undefined;
+}
+function installation() {
+  let id = localStorage.getItem(installKey);
+  if (!id) localStorage.setItem(installKey, id = crypto.randomUUID());
+  return id;
+}
+async function startPush() {
+  const push = await pushRegistration().catch(() => undefined);
+  if (!push) return;
+  const raw = Uint8Array.from(atob(push.key.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+  const subscription = await push.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: raw });
+  const { endpoint, keys } = subscription.toJSON();
+  await noticeRequest('/api/push/subscribe', { method: 'POST',
+    body: new URLSearchParams({ installation: installation(), endpoint, p256dh: keys.p256dh, auth: keys.auth }) });
+  localStorage.setItem(pushKey, noticeScope);
+}
+async function stopPush() {
+  if (localStorage.getItem(pushKey) === null) return;
+  localStorage.removeItem(pushKey);
+  const push = await pushRegistration().catch(() => undefined);
+  await (await push?.registration.pushManager.getSubscription())?.unsubscribe();
+  await noticeRequest('/api/push/unsubscribe', { method: 'POST', body: new URLSearchParams({ installation: installation() }) })
+    .catch(() => {});
+}
 
 async function noticeRequest(path, options = {}) {
   const response = await fetch(path, {
@@ -79,12 +118,14 @@ if (preferenceForm) {
     try {
       if (browserEnabled()) {
         localStorage.removeItem(channelKey);
+        await stopPush();
       } else if (desktop) {
         if ((await loadPreferences()).limitNotices) localStorage.setItem(channelKey, noticeScope);
       } else {
         const permission = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
         if (permission === 'granted' && (await loadPreferences()).limitNotices) {
           localStorage.setItem(channelKey, noticeScope);
+          await startPush().catch(() => { permissionStatus.textContent = 'Push indisponível; alertas só com a sala aberta.'; });
         }
       }
       showPermission();
@@ -103,6 +144,7 @@ async function alertOnce(id) {
     const prefs = await loadPreferences();
     if (!prefs.limitNotices || !browserEnabled() || latest !== id) return;
     localStorage.setItem(lastKey, id);
+    if (pushActive()) return;
     if (desktop) {
       desktop.notify(id);
       return;

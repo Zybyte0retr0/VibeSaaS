@@ -10,9 +10,16 @@ function positive(value:string|null) {
 }
 
 async function insertNotice(tx:Queryable,source:Source,cycle:number,kind:'confirmed'|'estimated') {
+  // Queue one push per active subscription in the same transaction; the worker revalidates before sending.
   await tx.query(`
-    INSERT INTO limit_notice(owner_id,connection_id,model,cycle,kind)
-    VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING
+    WITH notice AS (
+      INSERT INTO limit_notice(owner_id,connection_id,model,cycle,kind)
+      VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING RETURNING id, owner_id
+    )
+    INSERT INTO notification_delivery(notice_id,subscription_id,account_id)
+    SELECT n.id, p.id, n.owner_id FROM notice n
+    JOIN push_subscription p ON p.account_id=n.owner_id AND p.revoked_at IS NULL
+    JOIN notification_pref f ON f.account_id=n.owner_id AND f.limit_notices
   `,[source.owner_id,source.id,source.model,cycle,kind]);
 }
 
