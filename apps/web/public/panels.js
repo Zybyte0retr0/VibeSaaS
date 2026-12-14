@@ -169,3 +169,16 @@ document.addEventListener('toggle', event => {
   if (!key || event.target.tagName !== 'DETAILS') return;
   try { localStorage.setItem(key, event.target.open ? '1' : '0'); } catch { /* storage blocked */ }
 }, true);
+
+// Escape fecha o <details> aberto que contém o foco e devolve o foco ao summary. Grupos estruturais (canais, arquivos
+// de skill) ficam de fora. Em captura, para que a gaveta lateral não feche junto com o menu.
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
+  const open = document.activeElement?.closest?.('details[open]:not(.channel-group):not(.skill-file)');
+  const summary = open && [...open.children].find(child => child.tagName === 'SUMMARY');
+  if (!open || !summary) return;
+  open.open = false;
+  summary.focus();
+  event.preventDefault();
+  event.stopImmediatePropagation();
+}, true);

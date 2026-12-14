@@ -1,5 +1,11 @@
 # Alterações
 
+## Ainda sem versão · IP atrás de proxy, bidi em mensagens e Escape em details
+
+- **Limite de login por IP atrás de proxy.** Nova variável opcional `TALKBYTE_TRUSTED_PROXIES` (IPs/CIDR IPv4 e IPv6). Padrão vazio: só o endereço da conexão, `X-Forwarded-For` ignorado. Com proxy confiável, vale o endereço mais à direita do cabeçalho que não seja proxy confiável; `::ffff:` normalizado; valor inválido impede a inicialização. Código: `apps/web/src/client-ip.ts`. Testes: `tests/client-ip.test.ts`. Documentado em `docs/PRIVATE_SETUP.md`.
+- **Bidi e controles em mensagens.** Canal, thread, DM e sala de comunidade removem U+061C, U+200E/F, U+202A–202E, U+2066–2069 e C0/C1 (exceto `\n` e `\t`); preservam acentos, emoji e ZWJ. Mensagem que fica vazia é recusada. Código: `apps/web/src/message-text.ts`. Testes: `tests/message-text.test.ts`.
+- **Escape fecha `<details>`.** Com o foco dentro de um `<details>` aberto (exceto grupos de canais e arquivos de skill), Escape fecha e devolve o foco ao `summary` (`apps/web/public/panels.js`). Teste: `tests/browser/keyboard.py`.
+
 ## Ainda sem versão · Lease dos jobs de agente (migração 1028)
 
 `interruptAgentJobs` interrompia todas as gerações ativas ao abrir o banco: com dois processos no mesmo PostgreSQL, abrir o segundo derrubava os jobs do primeiro. Agora cada `openPostgres` tem um id de instância aleatório e cada job guarda `owner_instance`, `lease_until` (30 s) e `epoch` (migração aditiva 1028). O servidor renova o lease dos próprios jobs a cada 10 s (timer sem segurar o processo; sob pressão do pool pula só enquanto sobrar mais da metade do lease; não ressuscita lease perdido). Ao abrir, só jobs sem dono, com lease vencido ou da própria instância são interrompidos; a varredura periódica recupera jobs de instância morta (`lease_expired`, `epoch` + 1). Fencing: emissão e consumo da concessão e toda escrita de resultado conferem dono e lease na mesma UPDATE; quem perdeu o lease não grava e a escrita não é repetida. PGlite (processo único) mantém o comportamento anterior: abertura interrompe tudo, sem lease. Protocolo v2, aprovação e concessão inalterados. Testes: `tests/agent-lease.test.ts`.
