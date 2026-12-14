@@ -38,6 +38,7 @@ import type { Database } from './database.ts';
 import { AgentSessions, streamAgentSession, validLocalModel } from './agent-sessions.ts';
 import { getBridgeIdentity, heartbeat, listDevices, newPairing, pairDevice, revokeDevice } from './bridge.ts';
 import { openStream, validCursor } from './live.ts';
+import { sendStatic } from './static-files.ts';
 import { acceptInvite, changeMember, createInvite, listCollaboration, revokeAccess } from "./collaboration.ts";
 import { agentPage, accessPage, authPage, devicesPage, feedPage, remotePage, workspacePage, type Channel, type Message } from './views.ts';
 
@@ -184,16 +185,17 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       const asset = assets.get(path);
       if (method === 'GET' && asset) {
         const [file, contentType] = asset;
-        const body = await readFile(new URL(file, publicDirectory));
-        if (path === '/manifest.webmanifest') {
-          const choice = url.searchParams.get('theme');
-          const canvas = themes[isTheme(choice) ? choice : 'classic'].canvas;
-          res.writeHead(200, { 'Content-Type': contentType }).end(JSON.stringify({
-            ...JSON.parse(body.toString()), theme_color: canvas, background_color: canvas
-          }));
+        // O manifesto muda com o tema escolhido: continua sob demanda e sem cache (Cache-Control: no-store global).
+        if (path !== '/manifest.webmanifest') {
+          await sendStatic(req, res, new URL(file, publicDirectory), contentType);
           return;
         }
-        res.writeHead(200, { 'Content-Type': contentType.startsWith('image/') ? contentType : contentType + '; charset=utf-8' }).end(body);
+        const body = await readFile(new URL(file, publicDirectory));
+        const choice = url.searchParams.get('theme');
+        const canvas = themes[isTheme(choice) ? choice : 'classic'].canvas;
+        res.writeHead(200, { 'Content-Type': contentType }).end(JSON.stringify({
+          ...JSON.parse(body.toString()), theme_color: canvas, background_color: canvas
+        }));
         return;
       }
       if (method === 'GET' && logo && path === '/brand/cezbyte.png') {

@@ -10,6 +10,7 @@ SELECT EXISTS (SELECT 1 FROM talkbyte_migration WHERE version = ${version}) AS a
 \\if :applied
 \\else
 ${sql}
+;
 INSERT INTO talkbyte_migration(version) VALUES (${version});
 \\endif
 `);
