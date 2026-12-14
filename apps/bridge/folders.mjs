@@ -15,6 +15,17 @@ const same = (a, b) => fold(a) === fold(b);
 const within = (root, target) => same(root, target) ||
   fold(target).startsWith(fold(root.endsWith(sep) ? root : root + sep));
 
+// Data of TalkByte itself (Bridge, desktop profile) and well-known credential stores: never shareable with an AI,
+// whatever the caller passes. The home itself is already refused above.
+function sensitivePaths(home) {
+  const desktop = ['.config', 'Library/Application Support'].map(base => join(home, base, 'TalkByte'));
+  for (const base of [process.env.APPDATA, process.env.XDG_CONFIG_HOME]) if (base && isAbsolute(base)) desktop.push(join(base, 'TalkByte'));
+  const credentials = ['.ssh', '.gnupg', '.aws', '.claude', '.codex'].map(name => join(home, name));
+  const bridge = [join(home, '.talkbyte-bridge'), ...(process.env.TALKBYTE_BRIDGE_DIR && isAbsolute(process.env.TALKBYTE_BRIDGE_DIR)
+    ? [process.env.TALKBYTE_BRIDGE_DIR] : [])];
+  return [...bridge, ...desktop, ...credentials];
+}
+
 async function canonical(path) {
   try { return await realpath(path); } catch { return resolve(path); }
 }
@@ -32,7 +43,7 @@ export async function validateFolder(input, { home = homedir(), protectedPaths =
   if (parse(real).root === real) throw new FolderError('Não é permitido autorizar a raiz do sistema.');
   const personal = await canonical(home);
   if (within(real, personal)) throw new FolderError('Não é permitido autorizar a pasta pessoal nem uma pasta que a contenha.');
-  for (const item of protectedPaths) {
+  for (const item of [...protectedPaths, ...sensitivePaths(home)]) {
     const protectedPath = await canonical(item);
     if (within(real, protectedPath) || within(protectedPath, real)) {
       throw new FolderError('Esta pasta se sobrepõe a dados protegidos do TalkByte.');
@@ -44,6 +55,8 @@ export async function validateFolder(input, { home = homedir(), protectedPaths =
 
 export async function inside(root, target) {
   if (typeof target !== 'string' || !target || target.includes('\0') || target.length > 4096) return false;
+  // The CLI may expand a leading ~ to the home directory. Never treat it as a literal folder name.
+  if (target.startsWith('~')) return false;
   const full = isAbsolute(target) ? resolve(target) : resolve(root, target);
   if (!within(root, full) && !isAbsolute(target)) return false;
   const parts = [];

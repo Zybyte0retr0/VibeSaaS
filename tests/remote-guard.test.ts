@@ -262,6 +262,35 @@ function suite(label: string, open: () => Promise<Opened>, skip = false) {
       assert.equal((await get(path, phone.token, { 'X-Forwarded-For': '203.0.113.9' })).status, 200);
     } finally { restore(); server.closeAllConnections(); server.close(); }
   }));
+
+  test(`${label}: o histórico do chat também respeita o modo entre redes desligado`, { skip }, () => scenario(async (w, db) => {
+    const server = createTalkByteServer(db, undefined, undefined, relays);
+    let remote = '127.0.0.1';
+    server.prependListener('request', req => Object.defineProperty(req.socket, 'remoteAddress', { value: remote, configurable: true }));
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const address = server.address();
+    assert(address && typeof address !== 'string');
+    const origin = `http://127.0.0.1:${address.port}`;
+    const restore = withEnv({ TALKBYTE_REMOTE_CROSS_NETWORK: '0' });
+    try {
+      const phone = await w.phone();
+      const { rows: [chat] } = await db.query<{ id: string }>('SELECT id FROM agent_chat WHERE connection_id=$1', [w.connection]);
+      const path = `/agent/history?workspace=${w.workspace}&chat=${chat.id}`;
+      const read = () => fetch(origin + path, { redirect: 'manual', headers: { Cookie: 'tb_session=' + phone.token } });
+      assert.equal((await read()).status, 200);
+      const change = () => fetch(origin + path, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ days: '7' }),
+        headers: { Origin: origin, Cookie: 'tb_session=' + phone.token } });
+      remote = '203.0.113.9';
+      assert.equal((await read()).status, 403);
+      assert.equal((await change()).status, 403);
+      const { rows: [policy] } = await db.query<{ keep_history: boolean }>('SELECT keep_history FROM agent_chat WHERE id=$1', [chat.id]);
+      assert.equal(policy.keep_history, false);
+      // The desktop session of the owner is not a phone and keeps working.
+      const owner = await fetch(origin + path, { redirect: 'manual', headers: { Cookie: 'tb_session=' + w.desktop.token } });
+      assert.equal(owner.status, 200);
+    } finally { restore(); server.closeAllConnections(); server.close(); }
+  }));
 }
 
 suite('PGlite', pglite);

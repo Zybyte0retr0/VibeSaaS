@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { isTheme, saveTheme, themes } from './themes.ts';
 import {
   CommunityError, createCommunity, createRoom, decideReport, getCommunity, history, joinCommunity, leaveCommunity, listBlocks,
@@ -124,10 +125,14 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
     attempts.set(ip, entry);
   }
 
+  // Constant-time check of the ephemeral desktop credential (digests have equal length).
+  const desktopDigest = desktopKey ? createHash('sha256').update(desktopKey).digest() : undefined;
+  const desktopKeyMatches = (given: string | string[] | undefined) => Boolean(desktopDigest) && typeof given === 'string' &&
+    timingSafeEqual(createHash('sha256').update(given).digest(), desktopDigest!);
   const dummyPassword = hashPassword('dummy-password-for-timing');
   const server = createServer(async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    if (desktopKey && (req.headers['x-talkbyte-desktop'] !== desktopKey ||
+    if (desktopKey && (!desktopKeyMatches(req.headers['x-talkbyte-desktop']) ||
         req.headers.host !== `127.0.0.1:${req.socket.localPort}`)) {
       res.writeHead(403).end();
       return;
@@ -759,6 +764,11 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         return redirect(res, '/');
       }
 
+      // Cross-network control stays off until the owner decides. Only the socket address counts.
+      if (!remoteOriginAllowed(req.socket.remoteAddress, req.headers) && ((viewer.mobile && (path==='/agent/events' || path==='/agent/history' || path==='/mobile' || path.startsWith('/mobile/')))
+          || path==='/mobile/redeem')) {
+        throw new HttpError(403,'O controle remoto fora da rede local está desativado.');
+      }
       if (path==='/agent/history' && access.role==='owner') {
         const principal = {owner:accountId,workspace:workspaceId,hash:hashToken(token)};
         const chat = url.searchParams.get('chat') ?? '';
@@ -779,11 +789,6 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(data));
           return;
         }
-      }
-      // Cross-network control stays off until the owner decides. Only the socket address counts.
-      if (!remoteOriginAllowed(req.socket.remoteAddress, req.headers) && ((viewer.mobile && (path==='/agent/events' || path==='/mobile' || path.startsWith('/mobile/')))
-          || path==='/mobile/redeem')) {
-        throw new HttpError(403,'O controle remoto fora da rede local está desativado.');
       }
       if (viewer.mobile && path!=='/agent/events' && path!=='/agent/close' && /^\/(agent|integrations|devices|remote)(\/|$)/.test(path)) {
         throw new HttpError(403,'Use Meus computadores.');
