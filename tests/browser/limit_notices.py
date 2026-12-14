@@ -17,8 +17,9 @@ await db.exec(`
     FROM device d JOIN workspace w ON w.id=d.workspace_id;
   INSERT INTO limit_meter(connection_id,owner_id,model,cycle,state,observation_seq,observed_at,reset_at)
     SELECT id,owner_id,model,22,'limited',1,now(),date_trunc('second',now())+interval '1 hour' FROM agent_connection;
-  INSERT INTO limit_notice(owner_id,connection_id,model,cycle,kind)
-    SELECT owner_id,id,model,n,'confirmed' FROM agent_connection,generate_series(1,21) n;
+  INSERT INTO limit_notice(owner_id,connection_id,model,cycle,kind,created_at)
+    SELECT owner_id,id,model,n,CASE WHEN n=21 THEN 'estimated' ELSE 'confirmed' END,
+      now() - (21-n)*interval '1 second' FROM agent_connection,generate_series(1,21) n;
 `);
 const app =""")
 
@@ -42,6 +43,9 @@ def verify():
                 tab.goto(origin + "/notices")
                 expect(tab.locator("[data-unread]")).to_have_text("21")
                 expect(tab.locator(".notice-list li")).to_have_count(20)
+                labels = tab.locator(".notice-list strong")
+                expect(labels.first).to_have_text("Estimado · confira a cota")
+                expect(labels.nth(1)).to_have_text("Confirmado · limite restabelecido")
                 expect(tab.locator("textarea, [data-agent-events], [name=prompt]")).to_have_count(0)
                 assert tab.evaluate("document.documentElement.scrollWidth <= innerWidth")
             assert first.request.put(origin + "/api/limit-reminders", headers={"Origin": "https://other.invalid"},
