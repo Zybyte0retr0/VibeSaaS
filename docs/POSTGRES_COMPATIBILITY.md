@@ -15,6 +15,8 @@ A execução de referência usou PostgreSQL 17.6 Debian em contêiner sem rede e
 
 A composição v6.6 confirmou os identificadores 1 a 6, 1001 e 1002 em PostgreSQL 17.6. O dump de esquema foi restaurado em um banco distinto, e a verificação detectou as migrações aplicadas e passou novamente.
 
+Cada migração escrita em linha precisa terminar em instrução completa: o verificador acrescenta um `;` após o SQL de cada versão. Na Etapa 12 a base de referência passou a ter 22 versões (1021 cria `community_by_name`). O ensaio de desempenho (`tests/perf-budget.test.ts`) e o de equivalência (`tests/perf-equivalence.test.ts`) também rodam em PostgreSQL: crie um banco próprio vazio `perf_<número>` e defina `TALKBYTE_PERF_SOCKET` (diretório do socket) e `TALKBYTE_PERF_DATABASE`. Não use os bancos fixos dos outros ensaios.
+
 ## Composição de checkpoints
 
 `apps/web/src/migration-plan.ts` define a preparação transacional e o registro comum. Para reproduzir a primeira instalação concorrente, use um banco novo chamado `pristine` em PostgreSQL 17 descartável. Defina `PG_CONTAINER` para o contêiner local sem portas publicadas e execute em Bash.

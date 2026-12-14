@@ -5,14 +5,20 @@ export type CatalogFilter = { q: string; topic: string; language: string; locale
 
 export async function listCommunities(db: Queryable, account: string, filter: CatalogFilter) {
   const like = (value: string) => '%' + value.replace(/[\\%_]/g, character => '\\' + character) + '%';
+  // A página (filtros, ordem, LIMIT e OFFSET) é escolhida primeiro, só com ids e o índice community_by_name;
+  // contagem de membros e estado da pessoa são calculados depois, para as 21 linhas devolvidas.
   const { rows } = await db.query<Community & { state: MemberState | null }>(`
     SELECT c.id, c.slug, c.name, c.description, c.topic, c.language, c.locale, c.visibility, c.owner_id,
       (SELECT count(*)::int FROM community_member a WHERE a.community_id=c.id AND a.state='active') AS members,
       m.state
-    FROM community c LEFT JOIN community_member m ON m.community_id=c.id AND m.account_id=$1
-    WHERE ($2='' OR c.name ILIKE $2 OR c.description ILIKE $2)
-      AND ($3='' OR lower(c.topic)=lower($3)) AND ($4='' OR lower(c.language)=lower($4)) AND ($5='' OR lower(c.locale)=lower($5))
-    ORDER BY lower(c.name), c.id LIMIT 21 OFFSET $6
+    FROM (
+      SELECT c.id FROM community c
+      WHERE ($2='' OR c.name ILIKE $2 OR c.description ILIKE $2)
+        AND ($3='' OR lower(c.topic)=lower($3)) AND ($4='' OR lower(c.language)=lower($4)) AND ($5='' OR lower(c.locale)=lower($5))
+      ORDER BY lower(c.name), c.id LIMIT 21 OFFSET $6
+    ) page JOIN community c ON c.id=page.id
+    LEFT JOIN community_member m ON m.community_id=c.id AND m.account_id=$1
+    ORDER BY lower(c.name), c.id
   `, [account, filter.q ? like(filter.q) : '', filter.topic, filter.language, filter.locale, (filter.page - 1) * 20]);
   return { items: rows.slice(0, 20), more: rows.length > 20 };
 }
