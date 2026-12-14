@@ -611,7 +611,7 @@ body:has(.community-space) { height: 100dvh; display: flex; flex-direction: colu
 .feed-title nav { display: flex; flex-wrap: wrap; gap: .9rem; }
 @media (max-width: 720px) {
   .community-space { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-  .community-space aside { display: block; max-height: 34dvh; overflow: auto; border-right: 0; border-bottom: 1px solid var(--border); }
+  .community-space aside { display: grid; max-height: 34dvh; overflow: hidden; border-right: 0; border-bottom: 1px solid var(--border); }
   .community-history { padding: .5rem; }
   .community-history article { gap: .5rem; }
 }
