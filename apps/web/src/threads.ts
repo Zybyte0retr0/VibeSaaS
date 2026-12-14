@@ -1,4 +1,5 @@
 import { accessLockError, denyConflict, lockSession } from './access-lock.ts';
+import { wakeLive } from './live-wake.ts';
 import type { ServerResponse } from 'node:http';
 import { hashToken } from './auth.ts';
 import type { Database } from './database.ts';
@@ -74,6 +75,7 @@ export async function sendChannelReply(
       SELECT $1, $2, $3 FROM session
       WHERE account_id = $2 AND token_hash = $4 AND expires_at > clock_timestamp()
     `, [parent, account, body, tokenHash]);
+    if (result.affectedRows) await wakeLive(tx, 'thread', parent);
     return Boolean(result.affectedRows);
   }).catch(denyConflict(false));
 }

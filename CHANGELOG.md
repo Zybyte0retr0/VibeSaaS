@@ -1,5 +1,9 @@
 # Alterações
 
+## Ainda sem versão · Despertador LISTEN/NOTIFY do LiveHub
+
+Novidades ao vivo (canal, thread, DM, sala de comunidade e remoções) deixam de esperar o tick de 1 s: após o INSERT de mensagem, resposta, DM, mensagem de comunidade e após a remoção, a própria transação emite `pg_notify('talkbyte_live', '<tipo>:<id do alvo>')` (`apps/web/src/live-wake.ts`), entregue só após o commit. O LiveHub apenas antecipa o próximo tick (no máximo um início a cada 100 ms, coalescendo rajadas); o payload nunca é entregue e não contém corpo nem dados pessoais: a entrega segue pela consulta em lote com revalidação. Reaproveita a conexão LISTEN dedicada já usada por `talkbyte_access` (fora do pool de consultas), com backoff de 1 s a 30 s e um despertar ao reconectar; se cair, vale o tick de 1 s. No PGlite usa `listen` em processo. Sem migração. Testes: `tests/live-notify.test.ts` (PGlite e PostgreSQL) e `tests/sse-scale.test.ts` (p95 com e sem NOTIFY).
+
 ## Ainda sem versão · Índices de busca (migração 1026)
 
 A busca por trecho (`ILIKE '%x%'`) de comunidades e skills varria a tabela inteira. A migração aditiva 1026 cria `pg_trgm` e quatro índices GIN (`community.name/description`, `skill.slug/description`). Sem permissão para criar a extensão, segue sem índices e avisa. PGlite carrega o `pg_trgm` do próprio pacote. Em 200 000 linhas no PostgreSQL 16, a busca caiu de 55-67 ms para 0,5-6 ms (p50); termos com menos de 3 caracteres mantêm o comportamento. Novo `tests/search-index.test.ts` (equivalência com e sem índice; medição opt-in com `TALKBYTE_PERF=1`).
