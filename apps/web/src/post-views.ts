@@ -8,14 +8,14 @@ const e = escapeHtml;
 const dateFormatter = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' });
 const tabs: [Tab, string][] = [['seguindo', 'Seguindo'], ['topicos', 'Tópicos'], ['recentes', 'Recentes']];
 
-function header(moderator: boolean, current = '/posts') {
+export function header(moderator: boolean, current = '/posts') {
   const link = (href: string, label: string) => `<a href="${href}"${href === current ? ' aria-current="page"' : ''}>${label}</a>`;
   return `<header class="feed-title">${brand}<nav aria-label="Feed">
-    ${link('/posts', 'Feed')}${link('/posts/saved', 'Salvos')}${link('/posts/people', 'Pessoas')}
+    ${link('/posts', 'Feed')}${link('/posts/saved', 'Salvos')}${link('/posts/people', 'Pessoas')}${link('/posts/profile', 'Meu perfil')}
     ${moderator ? link('/posts/moderation', 'Moderação') : ''}${link('/feed', 'Leitor RSS')}${link('/', 'Voltar ao workspace')}</nav></header>`;
 }
 
-function status(text?: string, error = false) {
+export function status(text?: string, error = false) {
   return text ? `<p class="${error ? 'error' : 'notice'}" role="${error ? 'alert' : 'status'}">${e(text)}</p>` : '';
 }
 
@@ -29,12 +29,12 @@ function codeBlock(item: PostItem) {
     <pre tabindex="0" aria-label="Bloco de código"><code>${e(item.code)}</code></pre></figure>` : '';
 }
 
-function postArticle(item: PostItem, viewer: string, moderator: boolean, detail: boolean) {
+export function postArticle(item: PostItem, viewer: string, moderator: boolean, detail: boolean) {
   const own = item.author_id === viewer;
   const act = (path: string, label: string, pressed?: boolean, danger = false) =>
     `<form method="post" action="/posts/${item.id}/${path}"><button class="secondary${danger ? ' danger' : ''}"${pressed === undefined ? '' : ` aria-pressed="${pressed}"`}>${label}</button></form>`;
   return `<article class="post-card" data-post="${item.id}" aria-labelledby="post-${item.id}-author">
-    <div class="post-head">${avatar(item.author)}<div><strong id="post-${item.id}-author">${e(item.author)}</strong>
+    <div class="post-head">${avatar(item.author)}<div><strong id="post-${item.id}-author">${item.author_username ? `<a href="/posts/u/${e(item.author_username)}">${e(item.author)}</a>` : e(item.author)}</strong>
       <small><time datetime="${item.created_at.toISOString()}">${dateFormatter.format(item.created_at)}</time> · ${e(topicLabels[item.topic] ?? item.topic)}</small></div></div>
     <p class="post-body">${e(item.body)}</p>
     ${codeBlock(item)}
