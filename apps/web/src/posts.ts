@@ -79,7 +79,14 @@ async function hourly(tx: Queryable, table: 'post' | 'post_comment', account: st
   }
 }
 
+// A suspensão é uma linha nova (INSERT ... ON CONFLICT), que FOR SHARE não consegue travar enquanto não existe.
+// Quem escreve toma esta trava compartilhada ANTES de ler a suspensão; quem suspende toma a exclusiva da conta alvo.
+// Assim nenhuma escrita confirma depois de a suspensão tomar efeito (ordem: sessão → taxa → suspensão → recurso).
+const suspensionLock = (tx: Queryable, account: string) =>
+  tx.query("SELECT pg_advisory_xact_lock_shared(hashtext('talkbyte.post.suspension'), hashtext($1))", [account]);
+
 async function notSuspended(tx: Queryable, account: string) {
+  await suspensionLock(tx, account);
   const { rows: [row] } = await tx.query<{ until: Date }>(
     'SELECT until FROM account_feed_suspension WHERE account_id=$1 AND until > clock_timestamp() FOR SHARE', [account]).catch(accessLockError);
   if (row) throw new PostError(403, `Sua conta está suspensa do Feed até ${row.until.toISOString()}.`);
@@ -178,6 +185,9 @@ export async function getPost(db: Queryable, viewer: string, id: string) {
 // Trava a linha do post (visível) até o fim da transação.
 async function lockVisible(tx: Queryable, viewer: string, id: string) {
   if (!/^\d{1,18}$/.test(id)) throw unavailable();
+  // O autor pode ser suspenso agora mesmo: trava compartilhada antes de testar a visibilidade.
+  const { rows: [owner] } = await tx.query<{ author_id: string }>('SELECT author_id FROM post WHERE id=$1::bigint', [id]);
+  if (owner) await suspensionLock(tx, owner.author_id);
   const { rows: [row] } = await tx.query<{ id: string; author_id: string }>(
     `SELECT p.id::text, p.author_id FROM post p WHERE p.id=$2::bigint AND ${visiblePost} FOR SHARE OF p`, [viewer, id]).catch(accessLockError);
   if (!row) throw unavailable();
@@ -315,6 +325,8 @@ export async function decideReport(db: Database, actor: string, token: string, r
       "SELECT post_id::text, target_id FROM post_report WHERE id=$1 AND state='open' AND target_id<>$2 FOR UPDATE", [report, actor]).catch(accessLockError);
     if (!row) throw new PostError(409, 'Denúncia inexistente ou já decidida.');
     if (decision === 'suspend' && isModerator(row.target_id)) throw new PostError(403, 'Contas de moderação não são suspensas aqui.');
+    // Antes de qualquer UPDATE: quem escreve segura a trava compartilhada e depois espera linhas de post e denúncia.
+    if (decision === 'suspend') await tx.query("SELECT pg_advisory_xact_lock(hashtext('talkbyte.post.suspension'), hashtext($1))", [row.target_id]);
     const state = decision === 'dismiss' ? 'dismissed' : 'actioned';
     if (decision === 'dismiss') {
       await tx.query("UPDATE post_report SET state=$2, decision=$3, handled_by=$4, decided_at=clock_timestamp() WHERE id=$1", [report, state, decision, actor]);
