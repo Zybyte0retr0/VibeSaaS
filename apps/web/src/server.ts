@@ -42,6 +42,7 @@ import { AgentSessions, streamAgentSession, validLocalModel } from './agent-sess
 import { getBridgeIdentity, heartbeat, listDevices, newPairing, pairDevice, revokeDevice } from './bridge.ts';
 import { openStream, validCursor } from './live.ts';
 import { createGate } from './live-hub.ts';
+import { startSessionCleanup } from './session-cleanup.ts';
 import { sendStatic } from './static-files.ts';
 import { acceptInvite, changeMember, createInvite, listCollaboration, revokeAccess } from "./collaboration.ts";
 import { agentPage, accessPage, authPage, devicesPage, feedPage, remotePage, workspacePage, type Channel, type Message } from './views.ts';
@@ -1264,6 +1265,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
     try { await agents.sweep(); } catch { console.error('Falha ao expirar sessões de agente.'); }
     finally { sweeping = false; }
   }, 1000).unref();
-  server.once('close', () => clearInterval(cleanup));
+  const stopSessionCleanup = startSessionCleanup(db);
+  server.once('close', () => { clearInterval(cleanup); stopSessionCleanup(); });
   return server;
 }
