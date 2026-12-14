@@ -121,11 +121,16 @@ A [Preview 6](https://github.com/Zybyte0retr0/VibeSaaS/pull/46#issuecomment-7661
 
 ## 5. Próximo Passo Exato
 
+**Decisões do fundador · 14/12/2026**
+
+1. **Merge na main (D1).** O fundador autoriza integrar todo PR com alteração boa e útil, 100% concluído, CI verde no commit final, sem regressão conhecida nem segredos e com conflitos resolvidos sem force push. Evitar acumular rascunhos prontos. Deixar de fora e listar, com o motivo, cada PR que ainda depende de teste real exclusivo do fundador. Releases e instalação de skills continuam exigindo o sim explícito dele.
+2. **Partes difíceis primeiro.** Quando o limite renovar, priorizar o trabalho mais difícil do plano antes de documentação ou acabamento. Começar pela [integração da pilha](docs/PR_INTEGRATION_PLAN.md) na main em ordem de dependência, aplicando os critérios acima. Resolver o conflito do #17 com a main e conciliar as migrações 1009 a 1011 entre #49 e #54. Depois integrar a A4 5/8 de `wip/limit-notices-a4-5` e seguir para [Comunidades](docs/COMMUNITIES_PLAN.md).
+
 **Checkpoint V3 · T1 validada no [PR #54](https://github.com/Zybyte0retr0/VibeSaaS/pull/54).** A [A3](docs/AGENT_CHATS_PLAN.md) terminou em `5ec8bbe`. A [A4](docs/LIMIT_NOTICES_PLAN.md) chegou a **4/8** em `product/limit-notices-a4` sobre o #53. O avanço rápido preservou `wip/limit-notices-a4` em `a8c7700`. O commit `4a2324c` verifica que “Estimado” e “Confirmado” são distintos. [CI da T1](https://github.com/Zybyte0retr0/VibeSaaS/actions/runs/49192975842). Não reaplicar o WIP.
 
 **Evidência.** Lint, tipos, build e 78 testes padrão passaram. Em PostgreSQL 17.6 sem rede passaram os 17 opcionais, a migração 1015 e 11 testes de avisos, vínculo e histórico. Para reproduzir, rode `node --experimental-transform-types --test tests/agent-notices.test.ts` em PGlite e depois com `TALKBYTE_TEST_SOCKET` apontando para o socket descartável de um `pool_test` vazio, conforme `scripts/test-postgres-pool.sh`. Rode o script completo separadamente. Após o build, use `python3 -B tests/browser/limit_notices.py` para validar os rótulos e duas abas. Somente fontes sintéticas.
 
-**Próxima tarefa de produto · A4 5/8, preferências e navegador.** Confira `git status -sb`, `gh pr view 54 --json headRefOid,baseRefName,isDraft` e `gh pr checks 54`. Reutilize `notification_pref` da 1015. A 1016 está proposta para comunidades e deve ser reconferida antes de uso.
+**Após a pilha · A4 5/8, preferências e navegador.** Retomar a WIP em `d320fa0` e conferir os itens abaixo sem refazer o que já existe. Confira `git status -sb`, `gh pr view 54 --json headRefOid,baseRefName,isDraft` e `gh pr checks 54`. Reutilize `notification_pref` da 1015. A 1016 está proposta para comunidades e deve ser reconferida antes de uso.
 
 1. Criar `tests/notifications.test.ts` com duas contas. Verificar os padrões (limites, respostas e menções ligados, feeds desligados), persistência, isolamento, sessão revogada e origem inválida.
 2. Implementar GET e PUT em `/api/notification-preferences` com `notifications.ts` e `server.ts`. Em `views.ts` e `limits.js`, separar preferência da conta e permissão do aparelho. A ponta do #54 ainda não contém a tela de configurações da ponta do #49. Conferir essa diferença antes de definir a navegação. Não alterar temas.
@@ -145,7 +150,7 @@ A [Preview 6](https://github.com/Zybyte0retr0/VibeSaaS/pull/46#issuecomment-7661
 | #53 | `product/agent-chats-a3` | #52 | A3 · Chat por IA concluído |
 | #54 | `product/limit-notices-a4` | #53 | A4 · Esquema, confirmações, sala privada e lembretes (4/8) |
 
-Reservar ao dono as decisões D1 (integração) e D2 (servidor), as sondas reais de Claude Code e Codex e o teste com celular físico. O ensaio móvel da A2 usou Chromium emulado a 390 px.
+Reservar ao dono a decisão D2 (servidor), as sondas reais de Claude Code e Codex e o teste com celular físico. O ensaio móvel da A2 usou Chromium emulado a 390 px.
 
 ### Referência da Parte B
 
@@ -157,7 +162,7 @@ Rode `npm ci`, `npm run lint`, `npm run typecheck` e `npm test`. Depois, com Chr
 
 Confira `gh pr checks 46`, `gh pr view 46 --json headRefOid` e os hashes no comentário do #46. Repita o [teste offline](docs/TESTES_DESKTOP.md) com o DEB verificado. Em Windows x64 nativo, use o instalador da Preview 7 do rascunho privado se tiver acesso autorizado. Siga o roteiro abaixo, teste reinstalação, desinstalação e preservação do perfil. Verifique o menu com touchpad físico. O teste em Chromium não cobre esses cenários. Não abra o mesmo perfil com outra versão durante o ensaio.
 
-Mantenha as Previews 5, 6 e 7 em rascunho. A última publicada é a 4. A publicação de cada versão e o [plano de integração](docs/PR_INTEGRATION_PLAN.md) dependem de decisões explícitas separadas do dono.
+Mantenha as Previews 5, 6 e 7 em rascunho. A última publicada é a 4. A publicação de cada versão exige autorização explícita do dono.
 
 **Referência histórica da Preview 2.** A branch `docs/preview-2-validation` parte do [#40](https://github.com/Zybyte0retr0/VibeSaaS/pull/40) (`39263e0`). Em 12/12/2026, a [pilha #19 a #40](docs/PR_INTEGRATION_PLAN.md) tinha CI verde. Apenas documentos mudaram entre o #38 e o #40. O Cloud disponível é Linux x86_64. A instalação e todos os cenários interativos abaixo continuam pendentes.
 
