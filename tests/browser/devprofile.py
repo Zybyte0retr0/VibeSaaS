@@ -84,8 +84,19 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT,
         expect(beto.locator(".dev-languages li")).to_have_text(["Rust", "SQL"])
         no_horizontal_scroll(beto)
         beto.get_by_role("button", name="Seguir", exact=True).first.click()
-        expect(beto.get_by_text("1 seguidores")).to_be_visible()
+        expect(beto.get_by_text("1 seguidor", exact=True)).to_be_visible()
         expect(beto.get_by_role("button", name="Deixar de seguir").first).to_be_visible()
+        # Barra do Feed: todo link visível dentro da viewport (a barra quebra linha), sem rolagem horizontal.
+        links = beto.locator("header.feed-title nav a")
+        assert links.count() >= 6
+        for i in range(links.count()):
+            box = links.nth(i).bounding_box()
+            assert box and box["x"] >= 0 and box["x"] + box["width"] <= 390, (links.nth(i).inner_text(), box)
+        # Botões de ação do post alinhados: mesma altura e mesmo centro vertical.
+        tools = beto.locator(".post-tools").first
+        boxes = [tools.locator(sel).first.bounding_box() for sel in ("button:has-text('Curtir')", "a:has-text('Comentários')", "button:has-text('Salvar')")]
+        assert all(b["height"] == boxes[0]["height"] for b in boxes), boxes
+        assert all(abs((b["y"] + b["height"] / 2) - (boxes[0]["y"] + boxes[0]["height"] / 2)) < 1 for b in boxes if abs(b["y"] - boxes[0]["y"]) < 2), boxes
         shot(beto, "02-perfil-390")
         ana.goto(origin + f"/posts/u/{username}")
         shot(ana, "03-perfil-1280")

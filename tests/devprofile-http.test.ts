@@ -54,6 +54,7 @@ test('Perfil de dev: edição, escape, privacidade, origem, seguir e voltar ao p
     assert.doesNotMatch(html, /<script>alert/);
     assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
     assert.match(html, /<strong>0<\/strong> seguidores/);
+    assert.doesNotMatch(html, /1 seguidores/);
     assert.equal((await get('/posts/u/nao-existe', beto.cookie)).status, 404);
     assert.equal((await get('/posts/u/A%27%20OR%201=1', beto.cookie)).status, 404);
 
@@ -63,7 +64,13 @@ test('Perfil de dev: edição, escape, privacidade, origem, seguir e voltar ao p
       body: new URLSearchParams({ account: ana.id, action: 'follow', back: `/posts/u/${ana.username}` }),
       headers: { Origin: origin, Cookie: beto.cookie, 'Content-Type': 'application/x-www-form-urlencoded' } });
     assert.equal(follow.headers.get('location'), `/posts/u/${ana.username}`);
-    assert.match(await (await get(`/posts/u/${ana.username}`, beto.cookie)).text(), /<strong>1<\/strong> seguidores[\s\S]*Deixar de seguir/);
+    assert.match(await (await get(`/posts/u/${ana.username}`, beto.cookie)).text(), /<strong>1<\/strong> seguidor[^e][\s\S]*Deixar de seguir/);
+
+    const caio = await register('Caio');
+    await post('/posts/profile', form, caio.cookie);
+    await fetch(origin + '/posts/follow', { method: 'POST', redirect: 'manual', body: new URLSearchParams({ account: ana.id, action: 'follow' }),
+      headers: { Origin: origin, Cookie: caio.cookie, 'Content-Type': 'application/x-www-form-urlencoded' } });
+    assert.match(await (await get(`/posts/u/${ana.username}`, beto.cookie)).text(), /<strong>2<\/strong> seguidores/);
 
     // Publicação aparece no perfil e o nome do autor leva ao perfil (só se for público).
     assert.equal((await post('/posts', { topic: 'ia', body: 'ola do perfil', language: '', code: '' }, ana.cookie)).status, 303);

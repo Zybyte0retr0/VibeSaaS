@@ -22,7 +22,7 @@ export function devProfilePage(viewer: string, moderator: boolean, profile: DevP
       ${profile.bio ? `<p class="post-body">${e(profile.bio)}</p>` : profile.is_self ? '<p><small>Você ainda não escreveu uma bio.</small></p>' : ''}
       ${profile.languages.length ? `<ul class="dev-languages" aria-label="Linguagens">${profile.languages.map(item =>
         `<li>${e(languageLabels[item] ?? item)}</li>`).join('')}</ul>` : ''}
-      <p class="dev-counts"><span><strong>${profile.followers}</strong> seguidores</span> · <span><strong>${profile.following}</strong> seguindo</span></p>
+      <p class="dev-counts"><span><strong>${profile.followers}</strong> ${profile.followers === 1 ? 'seguidor' : 'seguidores'}</span> · <span><strong>${profile.following}</strong> seguindo</span></p>
       ${profile.is_self && !profile.discoverable ? '<p class="notice">Só você vê este perfil. Para outras pessoas encontrarem, marque “Permitir que outras contas encontrem meu perfil” em <a href="/profile">Perfil</a>.</p>' : ''}
       ${action}
     </section>
