@@ -2,6 +2,7 @@ import { mkdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { openDatabase } from './database.ts';
 import { createTalkByteServer } from './server.ts';
+import { loadPushConfig } from './web-push.ts';
 
 import { desktopData } from './desktop.ts';
 
@@ -16,7 +17,9 @@ const socket = process.env.TALKBYTE_PG_SOCKET;
 if (socket === undefined) await mkdir(dirname(path), { recursive: true, mode: 0o700 });
 const db = socket === undefined ? await openDatabase(path)
   : await (await import('./postgres.ts')).openPostgres(socket, process.env.PGDATABASE ?? '', process.env.PGUSER ?? '');
-const server = createTalkByteServer(db, origin);
+const push = await loadPushConfig();
+if (process.env.TALKBYTE_PUSH_KEYS && !push) console.error('Chaves de push inválidas: notificações push desativadas.');
+const server = createTalkByteServer(db, origin, undefined, undefined, undefined, push);
 let closing = false;
 async function closeDatabase() {
   try {

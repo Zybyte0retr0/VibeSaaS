@@ -34,3 +34,25 @@ self.addEventListener('fetch', event => {
     )());
   }
 });
+
+// A4 8/8 · Push carries no payload: show a fixed text and never cache private pages.
+self.addEventListener('push', event => {
+  event.waitUntil(self.registration.showNotification('TalkByte', {
+    body: 'Há um novo aviso das IAs', tag: 'talkbyte-notices', icon: '/pwa/icon-192.png'
+  }));
+});
+
+// The server authenticates /notices with the current session; a stale login lands on /login.
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  event.waitUntil((async () => {
+    const target = new URL('/notices', self.location.origin).href;
+    for (const client of await self.clients.matchAll({ type: 'window', includeUncontrolled: true })) {
+      if (new URL(client.url).origin === self.location.origin) {
+        await client.navigate(target).catch(() => {});
+        return client.focus();
+      }
+    }
+    return self.clients.openWindow(target);
+  })());
+});

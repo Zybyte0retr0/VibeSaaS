@@ -51,6 +51,8 @@ export async function revokeDevice(db: Database, workspace: string, owner: strin
         AND device.id = $3 AND revoked_at IS NULL
     `, [workspace, owner, device]);
     if (!result.affectedRows) return;
+    await tx.query(`UPDATE limit_meter m SET reminder_requested=false FROM agent_connection c
+      WHERE m.connection_id=c.id AND c.device_id=$1 AND m.reminder_requested`,[device]);
     const linked = await retireLinks(tx,{device});
     const { rows } = await tx.query<{ session_id: string }>(`
       WITH changed AS (

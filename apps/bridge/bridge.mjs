@@ -183,7 +183,7 @@ async function remoteAgent(model, provider) {
     const deadline = Date.now() + 60_000;
     while (Date.now() < deadline) {
       if (failed) throw new Error('Conexão interrompida.');
-      if (!provider) await connection.reportLimit(submit);
+      await connection.reportLimit(submit, instance);
       const result = await executeRemoteAgent({
         request: (path, data) => {
           if (failed) throw new Error('Conexão interrompida.');

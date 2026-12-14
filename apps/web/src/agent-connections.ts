@@ -14,7 +14,7 @@ export async function announce(db: Database, device: string, fields: URLSearchPa
       !/^[\w][\w./:-]{0,99}$/.test(model) || model.toLowerCase().endsWith('-cloud') ||
       !['ok','missing','unknown'].includes(auth) || !capabilities.includes('detect') ||
       new Set(capabilities).size !== capabilities.length ||
-      capabilities.some(c => !['detect','auth.status','chat.text','cancel','models.list','approval.relay'].includes(c)) ||
+      capabilities.some(c => !['detect','auth.status','chat.text','cancel','models.list','approval.relay','limit.read'].includes(c)) ||
       (capabilities.includes('approval.relay') && !verifiedRelays.has(adapter+'@'+get('version'))) ||
       (adapter === 'ollama' ? !capabilities.includes('models.list') || auth !== 'unknown' :
         capabilities.includes('chat.text') && (!capabilities.includes('auth.status') || auth !== 'ok'))) return;
@@ -68,6 +68,7 @@ export async function manageConnection(db: Database, owner: string, workspace: s
     [id,action==='connect',action==='revoke']);
     if (!updated.affectedRows) return;
     if (action==='connect') return [];
+    await tx.query('UPDATE limit_meter SET reminder_requested=false WHERE connection_id=$1 AND reminder_requested',[id]);
     const result = await tx.query<{session_id:string}>(`
       WITH stopped AS (
         UPDATE agent_job SET state='revoked', sequence=sequence+1, dispatch_hash=NULL,

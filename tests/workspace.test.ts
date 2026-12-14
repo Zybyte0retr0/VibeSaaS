@@ -12,8 +12,8 @@ import { test } from 'node:test';
 import { openDatabase } from '../apps/web/src/database.ts';
 import { createTalkByteServer } from '../apps/web/src/server.ts';
 
-async function start(db: Awaited<ReturnType<typeof openDatabase>>) {
-  const server = createTalkByteServer(db);
+async function start(db: Awaited<ReturnType<typeof openDatabase>>, meters?:ReadonlySet<string>) {
+  const server = createTalkByteServer(db,undefined,undefined,undefined,meters);
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const address = server.address();
@@ -628,7 +628,7 @@ test('migração registra o esquema legado sem perder o workspace existente', as
       assert.equal(legacyAccount.discoverable, false);
       const { rows: versions } = await updated.query<{ version: number }>('SELECT version FROM talkbyte_migration');
       assert.deepEqual(versions.map(item => item.version).sort((a, b) => a - b),
-        [...migrations.map((_, index) => index + 1), 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1012, 1013, 1014]);
+        [...migrations.map((_, index) => index + 1), 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1012, 1013, 1014, 1015]);
     } finally {
       await updated.close();
     }
@@ -693,7 +693,7 @@ test('geração remota transmite, cancela e revoga com o adaptador em transporte
   const { executeRemoteAgent } = await import(module('remote-agent.mjs'));
   const { createOllamaAdapter } = await import(module('ollama.mjs'));
   const db = await openDatabase();
-  const app = await start(db);
+  const app = await start(db,new Set(['codex@fixture']));
   try {
     const owner = session(await app.post('/register', account));
     const other = session(await app.post('/register', { ...account, email: 'independent@example.test' }));
@@ -719,17 +719,27 @@ test('geração remota transmite, cancela e revoga com o adaptador em transporte
         assert.match(privateRoom, /fixture-local/);
         assert.match(privateRoom, /name="prompt"/);
         const notices = '/agent/limits' + scope;
-        const sample = { provider: 'fixture', model, cycle: '1', state: 'limited', observedAt: String(Date.now() - 500) };
+        const {connection} = await (await request('announce',{adapter:'codex',model,auth:'ok',contractVersion:'3',
+          version:'fixture',instance:'fixture',capabilities:'detect,auth.status,chat.text,limit.read'})).json();
+        assert.equal((await app.post('/integrations'+scope,{id:connection,action:'connect'},owner)).status,303);
+        const sample = { connection, sequence:'1', cycle: '1', state: 'limited', observedAt: String(Date.now() - 500) };
+        assert.equal((await request('limit',{...sample,provider:'spoofed'})).status,400);
         assert.equal((await app.api('/api/bridge/v1/agent/limit', sample)).status, 401);
         assert.equal((await request('limit', sample)).status, 204);
         assert.deepEqual(await (await app.get(notices, owner)).json(), []);
-        const ready = { ...sample, state: 'available', observedAt: String(Date.now()) };
+        const ready = { ...sample, sequence:'2', state: 'available', observedAt: String(Date.now()) };
         assert.equal((await request('limit', ready)).status, 204);
         assert.equal((await request('limit', ready)).status, 400);
         const inbox = await (await app.get(notices, owner)).json();
         assert.equal(inbox.length, 1);
         assert.equal(inbox[0].unread, true);
         assert.equal((await app.get(notices, other)).status, 404);
+        const api='/api/limit-notices';
+        await db.query(`INSERT INTO membership(workspace_id,account_id,role)
+          SELECT $1,id,'member' FROM account WHERE email='independent@example.test'`,[workspace]);
+        assert.equal((await (await app.get(api,other)).json()).unread,0);
+        assert.equal((await app.post(api+'/read',{id:inbox[0].id},other)).status,404);
+        assert.equal((await app.get(api)).status,401);
         const room = await (await app.get('/agent' + scope + '&room=limits', owner)).text();
         assert.match(room, /limite restabelecido/);
         assert.doesNotMatch(room, /name="prompt"|data-agent-events/);

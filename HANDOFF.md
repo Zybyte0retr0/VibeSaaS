@@ -1,6 +1,8 @@
 # Handoff do TalkByte
 
-**Retomada atual · PR #53.** Comece pelo [Próximo Passo Exato](#5-próximo-passo-exato). A tabela antiga de próximas partes é histórica. A ordem atual está no [plano mestre](docs/MASTER_PLAN.md).
+**Retomada atual · PR #54.** Comece pelo [Próximo Passo Exato](#5-próximo-passo-exato). A tabela antiga de próximas partes é histórica. A ordem atual está no [plano mestre](docs/MASTER_PLAN.md).
+
+**Decisão do fundador · 14/12/2026.** Manter a identidade do PR #49 com preto como cor principal, detalhes amarelos e vermelhos e texto branco. Esta orientação substitui a paleta da etapa 48 do V3. Consulte o [resumo do protocolo](AGENTS.md#protocolo-de-engenharia-v3) e o [tema padrão](docs/MASTER_PLAN.md#71-tema-padrão-talkbyte).
 
 ## 1. Resumo do App
 
@@ -38,7 +40,7 @@ CRITICAL-14 verificada em `69c4624`. O único workflow (`quality.yml`) já limit
 
 **B · Identidade** · [PR #48](https://github.com/Zybyte0retr0/VibeSaaS/pull/48) em `product/identity-b`. O checkpoint #35 já veio no #46. A 1006 preenche contas antigas e a 1007 protege grafias semelhantes. Perfis ficam ocultos por padrão.
 
-**Desktop · Primeira execução privada** · `desktop/local-runtime`. O servidor desktop usa o diretório TalkByte no perfil de dados do usuário, banco PGlite e porta dinâmica em loopback. Cada execução exige uma credencial efêmera injetada pelo processo da janela. C a G pausadas.
+**Desktop · Primeira execução privada** · `desktop/local-runtime`. O servidor desktop usa o diretório TalkByte no perfil de dados do usuário, banco PGlite e porta dinâmica em loopback. Cada execução exige uma credencial efêmera injetada pelo processo da janela.
 
 **Cadastro · Nome de exibição** · `desktop/registration-label`. Rótulo do apelido no cadastro restaurado como Nome de exibição (apelido), mantendo o nome acessível aos leitores de tela e a identificação do campo original.
 
@@ -78,7 +80,7 @@ Após G, auditar segurança, testes e qualidade. Plugins do TalkByte para Claude
 
 ## Regra permanente de publicação
 
-Prepare a release em rascunho privado conforme [AGENTS.md](AGENTS.md). Confira CI e empacotamento verdes no mesmo SHA do PR e do rascunho, baixe os anexos e valide o manifesto SHA-256. Registre o resultado no PR. **Publicar como pré-lançamento privado exige o sim explícito do dono neste chat para essa versão e SHA.** Sem o sim, mantenha o rascunho sem criar tag. Nunca publique como latest ou estável.
+Quando solicitada, prepare a Preview somente em rascunho privado conforme [AGENTS.md](AGENTS.md). Confira CI e empacotamento verdes no mesmo SHA do PR e do rascunho, baixe os anexos e valide o manifesto SHA-256. Registre o resultado no PR. **Publicar como pré-lançamento privado exige o sim explícito do dono neste chat para essa versão e SHA.** Sem o sim, mantenha o rascunho sem criar tag. Nunca publique como latest ou estável.
 
 **A última prévia publicada é a Preview 4** (`77206a3`). A Preview 5 (`b686bb7`) permanece em rascunho aguardando o sim do dono. [Verificação dos anexos no PR #45](https://github.com/Zybyte0retr0/VibeSaaS/pull/45#issuecomment-7660992589).
 
@@ -119,15 +121,19 @@ A [Preview 6](https://github.com/Zybyte0retr0/VibeSaaS/pull/46#issuecomment-7661
 
 ## 5. Próximo Passo Exato
 
-**Continuar a A3 pela parte 2 no [PR #53](https://github.com/Zybyte0retr0/VibeSaaS/pull/53), branch `product/agent-chats-a3`.** Confira `git status -sb`, `git log -1 --oneline` e `gh pr view 53 --json baseRefName,headRefName,headRefOid,isDraft`. A parte 1 está em `fdb4a48`. A migração 1014 já cria um chat por conexão v3 e as novas tentativas recebem o vínculo. O histórico permanece desligado. **1015 é a próxima versão livre** nesta pilha. Reconfira antes de reservar uma migração. A retomada do SSE usa o esquema existente.
+**A4 5/8 no #54.** A WIP `wip/limit-notices-a4-5` (`d320fa0`) foi integrada no #54 em 14/12/2026; a branch WIP fica preservada. API em `f3a7abb`, interface em `6c85617`, teste de duas abas em `9f16520`. A conta conserva quatro preferências em `notification_pref`. Só limites geram alertas. O consentimento local exige clique e vale para a sessão atual com a sala ou um chat aberto. Não há permissão automática ao trocar de conta.
 
-Siga o [plano A3](docs/AGENT_CHATS_PLAN.md) em três entregas independentes, com testes sintéticos, Semgrep, Gitleaks, commit e push por parte.
+**Validação local.** Lint, tipos, build, 79 testes padrão aprovados e 17 opcionais pulados. Cinco testes dirigidos passaram em PostgreSQL 17.6 descartável sem rede (avisos e preferências). Semgrep e Gitleaks sem achados. Após o build, executar `python3 -B tests/browser/notifications.py` no Chromium com permissão e avisos sintéticos. Passaram também os roteiros de sala, vínculo e chat. Sem teste nativo, CI da WIP ou entrega externa.
 
-2. **SSE.** Isolar cada tentativa por dono, conexão e chat. Revalidar o acesso na reconexão e por lote. Testar duas IAs simultâneas, a mesma IA em dois computadores, lacunas, duplicatas e revogação. Retomar do último evento aplicado sem repetir a geração nem gravar texto.
-3. **Interface.** Lateral e conversa no desktop e celular, com estado, aprovações e parada. Testar troca de chat durante a resposta.
-4. **Histórico opcional.** Consentimento por chat, sem retroatividade. Testar exclusão, gravações tardias e vencimento em 7, 30 e 90 dias, independentemente da limpeza da auditoria.
+**Próximo passo exato.** Revisar na WIP a troca de conta com uma notificação já aberta e testar o clique após logout. Verificar que a sessão antiga não abre a sala da nova conta. O passo 6 (Electron) não foi iniciado.
 
-### Pilha de rascunhos #46 a #53
+**Checkpoint V3 · T1 validada no [PR #54](https://github.com/Zybyte0retr0/VibeSaaS/pull/54).** A [A3](docs/AGENT_CHATS_PLAN.md) terminou em `5ec8bbe`. A [A4](docs/LIMIT_NOTICES_PLAN.md) chegou a **4/8** em `product/limit-notices-a4` sobre o #53. O avanço rápido preservou `wip/limit-notices-a4` em `a8c7700`. O commit `4a2324c` verifica que “Estimado” e “Confirmado” são distintos. [CI da T1](https://github.com/Zybyte0retr0/VibeSaaS/actions/runs/49192975842). Não reaplicar o WIP.
+
+**Evidência.** Lint, tipos, build e 78 testes padrão passaram. Em PostgreSQL 17.6 sem rede passaram os 17 opcionais, a migração 1015 e 11 testes de avisos, vínculo e histórico. Para reproduzir, rode `node --experimental-transform-types --test tests/agent-notices.test.ts` em PGlite e depois com `TALKBYTE_TEST_SOCKET` apontando para o socket descartável de um `pool_test` vazio, conforme `scripts/test-postgres-pool.sh`. Rode o script completo separadamente. Após o build, use `python3 -B tests/browser/limit_notices.py` para validar os rótulos e duas abas. Somente fontes sintéticas.
+
+A 1016 segue proposta para comunidades. A ponta do #54 ainda não contém a tela de configurações da ponta do #49. A WIP oferece o acesso pelo perfil e pela sala de avisos, sem alterações de tema.
+
+### Pilha de rascunhos #46 a #54
 
 | PR | Branch | Base | Entrega |
 | --- | --- | --- | --- |
@@ -138,9 +144,10 @@ Siga o [plano A3](docs/AGENT_CHATS_PLAN.md) em três entregas independentes, com
 | #50 | `docs/master-plan` | #49 | Plano mestre |
 | #51 | `product/ai-gateway-a1` | #50 | A1 · Gateway e adaptadores |
 | #52 | `product/device-link-a2` | #51 | A2 · Vínculo local e controle remoto |
-| #53 | `product/agent-chats-a3` | #52 | A3 · Dados, parte 1 de 4 |
+| #53 | `product/agent-chats-a3` | #52 | A3 · Chat por IA concluído |
+| #54 | `product/limit-notices-a4` | #53 | A4 · Esquema, confirmações, sala privada e lembretes (4/8) |
 
-Reservar ao dono as decisões D1 (integração) e D2 (servidor), as sondas reais de Claude Code e Codex e o teste com celular físico. O ensaio móvel da A2 usou Chromium emulado a 390 px.
+Reservar ao dono a decisão D2 (servidor), as sondas reais de Claude Code e Codex e o teste com celular físico. O ensaio móvel da A2 usou Chromium emulado a 390 px.
 
 ### Referência da Parte B
 
@@ -152,7 +159,7 @@ Rode `npm ci`, `npm run lint`, `npm run typecheck` e `npm test`. Depois, com Chr
 
 Confira `gh pr checks 46`, `gh pr view 46 --json headRefOid` e os hashes no comentário do #46. Repita o [teste offline](docs/TESTES_DESKTOP.md) com o DEB verificado. Em Windows x64 nativo, use o instalador da Preview 7 do rascunho privado se tiver acesso autorizado. Siga o roteiro abaixo, teste reinstalação, desinstalação e preservação do perfil. Verifique o menu com touchpad físico. O teste em Chromium não cobre esses cenários. Não abra o mesmo perfil com outra versão durante o ensaio.
 
-Mantenha as Previews 5, 6 e 7 em rascunho. A última publicada é a 4. A publicação de cada versão e o [plano de integração](docs/PR_INTEGRATION_PLAN.md) dependem de decisões explícitas separadas do dono. C a G pausadas.
+Mantenha as Previews 5, 6 e 7 em rascunho. A última publicada é a 4. A publicação de cada versão exige autorização explícita do dono.
 
 **Referência histórica da Preview 2.** A branch `docs/preview-2-validation` parte do [#40](https://github.com/Zybyte0retr0/VibeSaaS/pull/40) (`39263e0`). Em 12/12/2026, a [pilha #19 a #40](docs/PR_INTEGRATION_PLAN.md) tinha CI verde. Apenas documentos mudaram entre o #38 e o #40. O Cloud disponível é Linux x86_64. A instalação e todos os cenários interativos abaixo continuam pendentes.
 

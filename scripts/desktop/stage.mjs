@@ -8,6 +8,7 @@ for (const source of ['dist/apps/web/src', 'apps/web/public', 'node_modules/@ele
   await cp(source, join(app, source), { recursive: true });
 }
 await cp('scripts/desktop/main.mjs', join(app, 'main.mjs'));
+await cp('scripts/desktop/preload.cjs', join(app, 'preload.cjs'));
 await writeFile(join(app, 'package.json'), JSON.stringify({
   name: 'talkbyte', productName: 'TalkByte', version: '0.1.0-preview.7', type: 'module', main: 'main.mjs'
 }));

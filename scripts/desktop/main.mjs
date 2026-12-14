@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
-import { app, BrowserWindow, dialog } from 'electron';
+import { fileURLToPath } from 'node:url';
+import { app, BrowserWindow, dialog, ipcMain, Notification } from 'electron';
 import { launchBackend, bounded, StartupFailure } from './dist/apps/web/src/desktop-host.js';
+import { createDesktopAlerts, desktopAlertText } from './dist/apps/web/src/desktop-alerts.js';
 
 app.setName('TalkByte');
 const title = 'TalkByte · ' + app.getVersion();
@@ -15,10 +17,35 @@ let backend;
 let window;
 let quitting = false;
 let recovering = false;
+let connection;
+
+// Only the trusted window, on the local origin, may ask for one fixed-text alert per notice.
+const alerts = createDesktopAlerts({
+  trusted: () => window && !window.isDestroyed() && connection && !quitting
+    ? { id: window.webContents.id, origin: connection.origin } : undefined,
+  show: () => {
+    if (!Notification.isSupported()) return false;
+    const note = new Notification({ title: 'TalkByte', body: desktopAlertText });
+    note.on('click', () => {
+      if (quitting || !window || window.isDestroyed()) return;
+      if (window.isMinimized()) window.restore();
+      window.show();
+      window.focus();
+      window.webContents.send('talkbyte:open-notices');
+    });
+    note.show();
+    return true;
+  }
+});
+ipcMain.on('talkbyte:notice', (event, id) => {
+  alerts.handle({ sender: event.sender.id, mainFrame: event.senderFrame === event.sender.mainFrame,
+    url: event.senderFrame?.url ?? '', id });
+});
 
 async function shutdown(restart = false) {
   if (quitting) return;
   quitting = true;
+  alerts.close();
   if (window && !window.isDestroyed()) window.hide();
   if (backend) {
     const closing = backend.close();
@@ -61,10 +88,10 @@ async function start() {
     title, width: 1180, height: 800, minWidth: 400, minHeight: 500,
     backgroundColor: '#09090B', autoHideMenuBar: true,
     webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true,
-      webSecurity: true, webviewTag: false, devTools: false, partition: 'talkbyte-preview' }
+      webSecurity: true, webviewTag: false, devTools: false, partition: 'talkbyte-preview',
+      preload: fileURLToPath(new URL('./preload.cjs', import.meta.url)) }
   });
   const contents = window.webContents;
-  let connection;
   const local = url => connection && url.startsWith(connection.origin + '/');
   contents.setWindowOpenHandler(() => ({ action: 'deny' }));
   contents.on('will-navigate', (event, url) => { if (!local(url)) event.preventDefault(); });

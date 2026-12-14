@@ -1,7 +1,9 @@
+import { deliverDue, parseSubscription, subscribe, unsubscribe, type PushConfig, type Transport } from './web-push.ts';
+import { notificationPreferences, parsePreferences, savePreferences } from './notifications.ts';
 import { purgeChatBatch, readChat, setRetention } from './agent-chats.ts';
 import { askPermission, takePermission, pendingCards, decidePermission } from './agent-approvals.ts';
 import { retireLinks, issueLink, redeemLink, linkedDevices, revokeLink, pendingLink, confirmLink } from './device-link.ts';
-import { mobilePage } from './views.ts';
+import { noticesPage, mobilePage } from './views.ts';
 import { announce, listConnections, manageConnection } from './agent-connections.ts';
 import { workspaceEvents, currentStream } from './workspace-events.ts';
 import { insertWorkspace, selectWorkspace } from './workspaces.ts';
@@ -86,9 +88,10 @@ function isUniqueViolation(error: unknown) {
   return typeof error === 'object' && error !== null && 'code' in error && error.code === '23505';
 }
 
-export function createTalkByteServer(db: Database, publicOrigin?: string, desktopKey?: string, verifiedRelays:ReadonlySet<string>=new Set()) {
+export function createTalkByteServer(db: Database, publicOrigin?: string, desktopKey?: string, verifiedRelays:ReadonlySet<string>=new Set(), verifiedMeters:ReadonlySet<string>=new Set(),
+  push?: PushConfig, pushTransport?: Transport) {
   const agents = new AgentSessions(db);
-  const notices = new AgentNotices();
+  const notices = new AgentNotices(db,verifiedMeters);
   const bindStream = workspaceEvents(db, id=>agents.forgetLink(id));
   const streams = new Map<string, number>();
   const attempts = new Map<string, { count: number; until: number }>();
@@ -137,7 +140,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       ].includes(path);
       const agentApi = ['/api/bridge/v1/agent/approval','/api/bridge/v1/agent/decision','/api/bridge/v1/agent/announce', '/api/bridge/v1/agent/limit', '/api/bridge/v1/agent/next', '/api/bridge/v1/agent/state', '/api/bridge/v1/agent/event',
         '/api/bridge/v1/agent/grant', '/api/bridge/v1/agent/dispatch'].includes(path);
-      if (method === 'POST' && !bridgeApi && !agentApi && req.headers.origin !== origin) {
+      if ((method === 'PUT' || (method === 'POST' && !bridgeApi && !agentApi)) && req.headers.origin !== origin) {
         throw new HttpError(403, 'Origem do formulário inválida.');
       }
       const asset = assets.get(path);
@@ -159,7 +162,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         const device = credential && await getBridgeIdentity(db, credential);
         if (!device) throw new HttpError(401, 'Dispositivo indisponível.');
         if (path.endsWith('/limit')) {
-          if (!notices.report(device.id, fields)) throw new HttpError(400, 'Observação de limite recusada.');
+          if (!await notices.report(device.id, fields)) throw new HttpError(400, 'Observação de limite recusada.');
           res.writeHead(204).end();
           return;
         }
@@ -359,6 +362,72 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       if (!viewer) {
         if (method === 'GET' && path === '/') return redirect(res, '/login');
         throw new HttpError(401, 'Entre para continuar.');
+      }
+      // Bind open tabs to the original login. The opaque context cannot authenticate a request.
+      const noticeScope=hashToken('notification-scope:'+token);
+      if (path==='/api/notification-preferences' || path==='/api/limit-notices' || path.startsWith('/api/push/')) {
+        const expected=req.headers['x-notification-scope'];
+        if ((expected!==undefined || method==='PUT') && expected!==noticeScope) {
+          throw new HttpError(403,'Sessão alterada. Reabra os avisos.');
+        }
+        res.setHeader('X-Notification-Scope',noticeScope);
+      }
+      if (path.startsWith('/api/push/')) {
+        // Without a private key file, only push is disabled; the notice room keeps working.
+        if (!push) throw new HttpError(404,'Notificações push indisponíveis neste servidor.');
+        if (method==='GET' && path==='/api/push/config') {
+          res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({ publicKey:push.publicKey }));
+          return;
+        }
+        if (method==='POST' && path==='/api/push/subscribe') {
+          const value=parseSubscription(await form(req));
+          if (!value) throw new HttpError(400,'Inscrição recusada.');
+          if (!await subscribe(db,push,viewer.id,token,value)) throw new HttpError(403,'Sessão indisponível.');
+          res.writeHead(204).end();
+          return;
+        }
+        if (method==='POST' && path==='/api/push/unsubscribe') {
+          if (!await unsubscribe(db,viewer.id,token,(await form(req)).get('installation') ?? '')) throw new HttpError(403,'Sessão indisponível.');
+          res.writeHead(204).end();
+          return;
+        }
+        throw new HttpError(404,'Página não encontrada.');
+      }
+      if (path==='/api/notification-preferences') {
+        if (method==='GET') {
+          const preferences=await notificationPreferences(db,viewer.id,hashToken(token));
+          if (!preferences) throw new HttpError(401,'Entre para continuar.');
+          res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(preferences));
+          return;
+        }
+        if (method==='PUT') {
+          const values=parsePreferences(await form(req));
+          if (!values) throw new HttpError(400,'Preferências inválidas.');
+          if (!await savePreferences(db,viewer.id,hashToken(token),values)) throw new HttpError(403,'Sessão indisponível.');
+          res.writeHead(204).end();
+          return;
+        }
+        throw new HttpError(405,'Método indisponível.');
+      }
+      if (method==='GET' && (path==='/notices' || path==='/api/limit-notices')) {
+        const inbox=await notices.page(viewer.id,url.searchParams.get('before'));
+        if (path==='/notices') return html(res,noticesPage(inbox,noticeScope));
+        res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(inbox));
+        return;
+      }
+      if (method==='PUT' && path==='/api/limit-reminders') {
+        if (!await notices.remind(viewer.id,hashToken(token),await form(req))) {
+          throw new HttpError(404,'Estimativa indisponível.');
+        }
+        res.writeHead(204).end();
+        return;
+      }
+      if (method==='POST' && path==='/api/limit-notices/read') {
+        if (!await notices.read(viewer.id,(await form(req)).get('id') ?? '',hashToken(token))) {
+          throw new HttpError(404,'Aviso indisponível.');
+        }
+        res.writeHead(204).end();
+        return;
       }
       if (method === 'POST' && path === '/logout') {
         const stopped = await db.transaction(async tx => {
@@ -624,14 +693,13 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         }
         if (path === '/agent/limits' || path === '/agent/read' || (method === 'GET' && path === '/agent')) {
           const paired = (await listDevices(db, workspaceId, accountId)).filter(device => !device.revoked_at);
-          const visible = new Set(paired.map(device => device.id));
           if (method === 'POST' && path === '/agent/read') {
-            if (!notices.read(visible, (await form(req)).get('id') ?? '')) throw new HttpError(404, 'Aviso indisponível.');
+            if (!await notices.read(accountId, (await form(req)).get('id') ?? '', hashToken(token))) throw new HttpError(404, 'Aviso indisponível.');
             return redirect(res, location + '&room=limits');
           }
-          const alerts = notices.list(visible);
+          const alerts = await notices.page(accountId);
           if (method === 'GET' && path === '/agent/limits') {
-            res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(alerts.map(({ id, unread }) => ({ id, unread }))));
+            res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(alerts.items.map(({ id, unread }) => ({ id, unread }))));
             return;
           }
           if (path !== '/agent') throw new HttpError(404, 'Página indisponível.');
@@ -645,7 +713,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           });
           const job = await readJob(url.searchParams.get('session') ?? '');
           const selected = job ? job.device + '|' + job.model + (job.connection ? '|' + job.connection : '') : url.searchParams.get('room');
-          return html(res, agentPage(location, devices, await agents.history(accountId, workspaceId), alerts, selected, job));
+          return html(res, agentPage(location, devices, await agents.history(accountId, workspaceId), alerts, noticeScope, selected, job));
         }
         if (method === 'POST' && path === '/agent/start') {
           const fields = await form(req);
@@ -762,7 +830,6 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           if (!revokedJobs) {
             throw new HttpError(404, 'Dispositivo indisponível.');
           }
-          notices.forget(id);
           agents.forgetDevice(id, revokedJobs);
           return redirect(res, `/devices?workspace=${workspaceId}`);
         }
@@ -960,6 +1027,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
     sweeping = true;
     try {
       await agents.sweep();
+      await notices.sweep();
       if (Date.now() >= nextPurge) {
         nextPurge = Date.now() + 60_000;
         const count = await purgeChatBatch(db);
@@ -969,5 +1037,15 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
     finally { sweeping = false; }
   }, 1000).unref();
   server.once('close', () => clearInterval(cleanup));
+  if (push) {
+    let delivering = false;
+    const deliveries = setInterval(async () => {
+      if (delivering) return;
+      delivering = true;
+      try { await deliverDue(db, push, pushTransport); } catch { console.error('Falha ao entregar notificações push.'); }
+      finally { delivering = false; }
+    }, 5000).unref();
+    server.once('close', () => clearInterval(deliveries));
+  }
   return server;
 }
