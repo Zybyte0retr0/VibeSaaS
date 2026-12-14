@@ -1,6 +1,7 @@
 import { hashToken } from './auth.ts';
 import { accessLockError, denyConflict, lockSession } from './access-lock.ts';
 import type { Database, Queryable } from './database.ts';
+import { countLinks } from './communities.ts';
 import { normalizeUsername } from './identity.ts';
 import { postLanguages, postTopics } from './post-migration.ts';
 
@@ -90,13 +91,14 @@ const visiblePost = `p.removed_at IS NULL
   AND NOT EXISTS (SELECT 1 FROM account_block b WHERE b.blocker_id=$1 AND b.blocked_id=p.author_id)`;
 
 export async function createPost(db: Database, account: string, token: string, input: PostInput) {
-  const body = text(input.body, 4000);
+  const body = text(input.body, 2000);
   const snippet = code(input.code ?? '');
   const language = input.language ?? '';
   if (!body || !(postTopics as readonly string[]).includes(input.topic) || snippet === undefined ||
       (snippet && !(postLanguages as readonly string[]).includes(language))) {
-    throw new PostError(400, 'Escolha um tópico, escreva até 4000 caracteres e, se houver código, uma linguagem e até 8000 caracteres.');
+    throw new PostError(400, 'Escolha um tópico, escreva até 2000 caracteres e, se houver código, uma linguagem e até 8000 caracteres.');
   }
+  if (countLinks(body) > 4) throw new PostError(400, 'Use no máximo 4 links por publicação.');
   const limit = postLimit();
   return run(db, async tx => {
     await session(tx, account, token);

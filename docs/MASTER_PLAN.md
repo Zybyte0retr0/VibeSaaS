@@ -558,7 +558,7 @@ O Codex pode adiantar partes da etapa 10 no PR #49, como já fez com o Temas 1. 
 
 ### Etapa 8 · E · Feed próprio do TalkByte
 
-**Objetivo.** Rede social para devs dentro do app (seção 6.1). **Feito em 14/12/2026** com a migração 1018, em `posts.ts` e rotas `/posts` (publicação até 4000 caracteres, moderação por `TALKBYTE_FEED_MODERATORS`, suspensão do Feed, limites por hora). O RSS não mudou.
+**Objetivo.** Rede social para devs dentro do app (seção 6.1). **Feito em 14/12/2026** com a migração 1018, em `posts.ts` e rotas `/posts` (publicação até 2000 caracteres e 4 links, moderação por `TALKBYTE_FEED_MODERATORS`, suspensão do Feed, limites por hora). O RSS não mudou.
 
 **Arquivos.** Novo `apps/web/src/social.ts`, `server.ts`, `views.ts`, `style.css`, novo `tests/social.test.ts`, novo `tests/browser/social.py`. O Feed RSS/Atom atual (`feed.ts`) não muda.
 

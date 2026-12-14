@@ -80,12 +80,17 @@ function suite(label: string, open: () => Promise<Opened>, skip = false) {
       await assert.rejects(db.query("INSERT INTO post (author_id, topic, body, code) VALUES ($1,'ia','x','y')", [a.id]));
       await assert.rejects(db.query('INSERT INTO account_follow (follower_id, followed_id) VALUES ($1,$1)', [a.id]));
       await rejects(publish(db, a, ''), 400);
-      await rejects(publish(db, a, 'x'.repeat(4001)), 400);
+      await rejects(publish(db, a, 'x'.repeat(2001)), 400);
+      await publish(db, a, 'x'.repeat(2000));
+      await publish(db, a, 'a.com b.dev https://c.io/x www.d.net');
+      await rejects(publish(db, a, 'a.com b.dev https://c.io/x www.d.net e.org'), 400);
+      await rejects(publish(db, a, 'hxxp://a hxxp://b exemplo[.]com exemplo (dot) com ｗｗｗ.x.com'), 400);
+      await assert.rejects(db.query("INSERT INTO post (author_id, topic, body) VALUES ($1,'ia',$2)", [a.id, 'x'.repeat(2001)]));
       await rejects(createPost(db, a.id, a.token, { topic: 'astrologia', body: 'x' }), 400);
       await rejects(createPost(db, a.id, a.token, { ...base, code: 'let a', language: 'cobol' }), 400);
       await rejects(createPost(db, a.id, a.token, { ...base, code: 'x'.repeat(8001), language: 'rust' }), 400);
       await rejects(createPost(db, a.id, 'x'.repeat(43), base), 403);
-      await createPost(db, a.id, a.token, { ...base, body: 'x'.repeat(4000), code: 'x'.repeat(8000), language: 'rust' });
+      await createPost(db, a.id, a.token, { ...base, body: 'x'.repeat(2000), code: 'x'.repeat(8000), language: 'rust' });
     } finally {
       await close();
     }

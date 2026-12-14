@@ -74,7 +74,7 @@ export function feedPage(viewer: string, moderator: boolean, tab: Tab, topic: st
     ${tab === 'salvos' || suspendedUntil ? '' : `<form class="post-compose" method="post" action="/posts">
       <h2>Nova publicação</h2>
       <div class="field"><label for="post-topic">Tópico</label><select id="post-topic" name="topic" required>${topicOptions(composer.topic)}</select></div>
-      <label class="wide">Texto<textarea name="body" required maxlength="4000" rows="3">${e(composer.body)}</textarea></label>
+      <label class="wide">Texto<textarea name="body" required maxlength="2000" rows="3">${e(composer.body)}</textarea></label>
       <details class="wide"${composer.code ? ' open' : ''}><summary>Adicionar bloco de código</summary>
         <div class="field"><label for="post-language">Linguagem</label><select id="post-language" name="language">${postLanguages.map(item =>
     `<option value="${item}"${item === composer.language ? ' selected' : ''}>${e(languageLabels[item])}</option>`).join('')}</select></div>

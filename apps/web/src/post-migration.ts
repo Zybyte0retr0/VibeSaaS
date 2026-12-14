@@ -12,7 +12,7 @@ export const postMigration = {
       id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
       author_id uuid NOT NULL REFERENCES account(id) ON DELETE CASCADE,
       topic text NOT NULL CHECK (topic IN (${list(postTopics)})),
-      body text CHECK (body IS NULL OR length(body) BETWEEN 1 AND 4000),
+      body text CHECK (body IS NULL OR length(body) BETWEEN 1 AND 2000),
       code_language text CHECK (code_language IS NULL OR code_language IN (${list(postLanguages)})),
       code text CHECK (code IS NULL OR length(code) BETWEEN 1 AND 8000),
       created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
