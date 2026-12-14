@@ -8,7 +8,7 @@ Cada etapa da seção 8 traz arquivos, dados, telas, testes e critério de pront
 
 ---
 
-> **Auditoria de erros (14/12/2026).** Antes de novos recursos, a fila de correções conferidas está em [HANDOFF](../HANDOFF.md#próximas-correções-auditoria-14122026): auditoria do Bridge, lease de instância para jobs, limite de login atrás de proxy, restauração PostgreSQL, TLS do Feed e scanners, nessa ordem.
+> **Auditoria de erros (14/12/2026).** Antes de novos recursos, a fila de correções conferidas está em [HANDOFF](../HANDOFF.md#próximas-correções-auditoria-14122026): auditoria do Bridge, lease de instância para jobs, limite de login atrás de proxy, restauração PostgreSQL (resolvida: ensaio de dump/restauração e carga em `scripts/postgres-restore-drill.mjs`), TLS do Feed e scanners, nessa ordem.
 
 ## 0. Onde estamos hoje
 

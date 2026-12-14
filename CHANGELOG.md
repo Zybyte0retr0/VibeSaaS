@@ -1,5 +1,9 @@
 # Alterações
 
+## Ainda sem versão · Ensaio de restauração e carga no PostgreSQL
+
+Novo `scripts/postgres-restore-drill.mjs`: gera dados sintéticos em dois bancos descartáveis, faz `pg_dump -Fc` e `pg_restore`, compara tabelas (contagem e checksum), sequências, índices, restrições e gatilhos, abre o app sobre a restauração sem reaplicar migrações e mede p50/p95 de envio, histórico, DM, Feed e busca de comunidades no pool. Perfil `medium` (462.775 linhas): restauração idêntica, 2.598 ops/s, zero erros. Testes em `tests/postgres-restore-drill.test.ts`. Nada é versionado: dump e bancos são apagados ao fim.
+
 ## Ainda sem versão · Auditoria do Bridge (14/12/2026)
 
 Auditoria de segurança de `apps/bridge` e das rotas `/api/bridge/v1/*`, `/agent`, `/remote` e `/devices` (relatório em `docs/SECURITY_AUDIT.md`, seção "Bridge · 14/12/2026"). Corrigidos, cada um com teste que falhava antes (`tests/bridge-audit.test.ts`): no máximo 5 códigos de pareamento em aberto (vencidos são apagados) e 10 dispositivos ativos por workspace (429; a recusa não gasta o código); no máximo 5 solicitações de status pendentes por dispositivo e expurgo com mais de 7 dias; o texto remoto mostrado na aprovação local sai escapado (controles C1, bidi, largura zero) e o `device` do job é validado; o Bridge recusa job com validade acima de 10 min e HTTPS com `NODE_TLS_REJECT_UNAUTHORIZED=0`. Protocolo v2, aprovação e concessão inalterados; sem migração.
