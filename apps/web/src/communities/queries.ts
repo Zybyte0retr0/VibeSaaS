@@ -1,0 +1,85 @@
+import type { Queryable } from '../database.ts';
+import type { Community, CommunityMessage, CommunityRole, Membership, MemberState, Room } from './shared.ts';
+
+export type CatalogFilter = { q: string; topic: string; language: string; locale: string; page: number };
+
+export async function listCommunities(db: Queryable, account: string, filter: CatalogFilter) {
+  const like = (value: string) => '%' + value.replace(/[\\%_]/g, character => '\\' + character) + '%';
+  const { rows } = await db.query<Community & { state: MemberState | null }>(`
+    SELECT c.id, c.slug, c.name, c.description, c.topic, c.language, c.locale, c.visibility, c.owner_id,
+      (SELECT count(*)::int FROM community_member a WHERE a.community_id=c.id AND a.state='active') AS members,
+      m.state
+    FROM community c LEFT JOIN community_member m ON m.community_id=c.id AND m.account_id=$1
+    WHERE ($2='' OR c.name ILIKE $2 OR c.description ILIKE $2)
+      AND ($3='' OR lower(c.topic)=lower($3)) AND ($4='' OR lower(c.language)=lower($4)) AND ($5='' OR lower(c.locale)=lower($5))
+    ORDER BY lower(c.name), c.id LIMIT 21 OFFSET $6
+  `, [account, filter.q ? like(filter.q) : '', filter.topic, filter.language, filter.locale, (filter.page - 1) * 20]);
+  return { items: rows.slice(0, 20), more: rows.length > 20 };
+}
+
+// Um texto em formato de UUID só vale como id: um endereço (slug) igual ao UUID de outra comunidade não a sequestra.
+export async function getCommunity(db: Queryable, account: string, id: string) {
+  const { rows: [row] } = await db.query<Community & Membership>(`
+    SELECT c.id, c.slug, c.name, c.description, c.topic, c.language, c.locale, c.visibility, c.owner_id,
+      (SELECT count(*)::int FROM community_member a WHERE a.community_id=c.id AND a.state='active') AS members,
+      m.state, m.muted_until, m.access_version,
+      CASE WHEN c.owner_id=$2 THEN 'owner' WHEN m.state='active' THEN m.role END AS role
+    FROM community c LEFT JOIN community_member m ON m.community_id=c.id AND m.account_id=$2
+    WHERE CASE WHEN $1 ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' THEN c.id::text=$1 ELSE c.slug=$1 END
+  `, [id, account]);
+  if (!row) return;
+  const { state, role, muted_until, access_version, ...community } = row;
+  return { community: community as Community, membership: { state, role, muted_until, access_version } as Membership };
+}
+
+// Reads require an active membership; returns undefined otherwise (indistinguishable from absence).
+export async function readable(db: Queryable, account: string, community: string, room?: string) {
+  const { rows: [row] } = await db.query<{ ok: boolean; room: string | null }>(`
+    SELECT true AS ok, r.id AS room FROM community_member m
+    LEFT JOIN community_room r ON r.community_id=m.community_id AND (r.id::text=$3 OR ($3='' AND r.position=1))
+    WHERE m.community_id=$1 AND m.account_id=$2 AND m.state='active'
+  `, [community, account, room ?? '']);
+  if (!row || !row.room) return;
+  return row.room;
+}
+
+export async function listRooms(db: Queryable, community: string) {
+  const { rows } = await db.query<Room>('SELECT id, name, position FROM community_room WHERE community_id=$1 ORDER BY position', [community]);
+  return rows;
+}
+
+const visibleMessages = `
+  SELECT msg.id::text AS id, a.name AS author, msg.author_id, msg.body, msg.created_at, msg.removed_at IS NOT NULL AS removed
+  FROM community_message msg JOIN account a ON a.id=msg.author_id
+  WHERE msg.room_id=$1 AND NOT EXISTS (SELECT FROM account_block b WHERE b.blocker_id=$2 AND b.blocked_id=msg.author_id)`;
+
+export async function history(db: Queryable, account: string, community: string, room: string) {
+  if (!await readable(db, account, community, room)) return;
+  const { rows } = await db.query<CommunityMessage>(`SELECT * FROM (${visibleMessages} ORDER BY msg.id DESC LIMIT 50) recent ORDER BY id::bigint`,
+    [room, account]);
+  return rows;
+}
+
+export async function messagesAfter(db: Queryable, account: string, room: string, after: string) {
+  const { rows } = await db.query<CommunityMessage>(`${visibleMessages} AND msg.id > $3::bigint ORDER BY msg.id LIMIT 100`,
+    [room, account, after]);
+  return rows;
+}
+
+export async function listMembers(db: Queryable, account: string, community: string) {
+  if (!await readable(db, account, community)) return;
+  const { rows } = await db.query<{ account_id: string; name: string; role: CommunityRole }>(`
+    SELECT m.account_id, a.name, CASE WHEN c.owner_id=m.account_id THEN 'owner' ELSE m.role END AS role
+    FROM community_member m JOIN account a ON a.id=m.account_id JOIN community c ON c.id=m.community_id
+    WHERE m.community_id=$1 AND m.state='active'
+      AND NOT EXISTS (SELECT FROM account_block b WHERE b.blocker_id=$2 AND b.blocked_id=m.account_id)
+    ORDER BY (c.owner_id=m.account_id) DESC, m.role DESC, lower(a.name), m.account_id LIMIT 500`, [community, account]);
+  return rows;
+}
+
+export async function listBlocks(db: Queryable, account: string) {
+  const { rows } = await db.query<{ account_id: string; name: string }>(`
+    SELECT b.blocked_id AS account_id, a.name FROM account_block b JOIN account a ON a.id=b.blocked_id
+    WHERE b.blocker_id=$1 ORDER BY lower(a.name), b.blocked_id`, [account]);
+  return rows;
+}

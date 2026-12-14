@@ -1,5 +1,9 @@
 # Alterações
 
+## Ainda sem versão · Refatoração de Comunidades
+
+`apps/web/src/communities.ts` virou um barril que reexporta os mesmos nomes de `apps/web/src/communities/` (`shared`, `rules`, `queries`, `membership`, `rooms`, `moderation`). Código movido sem reescrita: mesmo SQL parametrizado, mesma ordem de travas e mesmas mensagens; nenhum import externo mudou.
+
 ## Ainda sem versão · Temas: Só neste aparelho, Terminal e assinatura Cezbyte
 
 Configurações ganha a seção "Só neste aparelho": tema, tamanho da fonte (padrão, grande, maior), densidade (confortável, compacta) e animações (seguir o sistema ou reduzir), guardados só no navegador (`localStorage`, nada vai ao servidor) e com botão "Voltar a seguir a conta". `appearance.js` roda no `<head>` antes do CSS (sem script inline, compatível com a CSP) e valida tudo contra listas fixas. Novo tema Terminal (preto puro, amarelo e vermelho, fonte monoespaçada) com migração 1020 apenas para a restrição `account_theme_check`. Teste de contraste WCAG para os 8 temas concretos (`tests/theme-contrast.test.ts`), roteiro Chromium de zoom de 200% e 390 px. Rodapé "Feito por Cezbyte" com a logo em `apps/web/public/brand/cezbyte.png`, servida e exibida só se o arquivo existir, sobre selo claro para manter o contraste nos temas escuros.
