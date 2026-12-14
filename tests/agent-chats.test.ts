@@ -12,7 +12,7 @@ const socket = process.env.TALKBYTE_TEST_SOCKET;
 function open() {
   if (!socket) return openDatabase();
   assert.match(socket,/^\/tmp\/talkbyte-pg\.[a-zA-Z0-9]{8}$/);
-  return openPostgres(socket,'pool_test','postgres');
+  return openPostgres(socket,'agent_chats_test','postgres');
 }
 
 async function setup(db:Database) {

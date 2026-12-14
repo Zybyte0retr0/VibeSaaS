@@ -15,7 +15,7 @@ const sources=new Set(['codex@fixture']);
 function open(path?:string) {
   if (!socket) return openDatabase(path);
   assert.match(socket,/^\/tmp\/talkbyte-pg\.[a-zA-Z0-9]{8}$/);
-  return openPostgres(socket,'pool_test','postgres');
+  return openPostgres(socket,'agent_notices_test','postgres');
 }
 
 async function setup(db:Database) {
