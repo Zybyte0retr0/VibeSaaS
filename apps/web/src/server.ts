@@ -38,6 +38,7 @@ import type { Database } from './database.ts';
 import { AgentSessions, streamAgentSession, validLocalModel } from './agent-sessions.ts';
 import { getBridgeIdentity, heartbeat, listDevices, newPairing, pairDevice, revokeDevice } from './bridge.ts';
 import { openStream, validCursor } from './live.ts';
+import { createGate } from './live-hub.ts';
 import { sendStatic } from './static-files.ts';
 import { acceptInvite, changeMember, createInvite, listCollaboration, revokeAccess } from "./collaboration.ts";
 import { agentPage, accessPage, authPage, devicesPage, feedPage, remotePage, workspacePage, type Channel, type Message } from './views.ts';
@@ -153,7 +154,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
   }
 
   const dummyPassword = hashPassword('dummy-password-for-timing');
-  const server = createServer(async (req, res) => {
+  const handle = async (req: IncomingMessage, res: ServerResponse) => {
     res.setHeader('Cache-Control', 'no-store');
     if (desktopKey && (req.headers['x-talkbyte-desktop'] !== desktopKey ||
         req.headers.host !== `127.0.0.1:${req.socket.localPort}`)) {
@@ -1205,6 +1206,17 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8' })
         .end(error instanceof HttpError ? error.message : 'Erro interno.');
     }
+  };
+  // Aberturas de stream entram em fila (2 por vez): uma rajada de reconexões não estoura a fila do pool com 503.
+  const openGate = createGate(2, 2000, 15_000);
+  const server = createServer(async (req, res) => {
+    if (req.method !== 'GET' || !(req.url ?? '').split('?')[0].endsWith('/events')) return handle(req, res);
+    const release = await openGate();
+    if (!release) {
+      res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8', 'Retry-After': '2' }).end('Servidor ocupado. Tente novamente.');
+      return;
+    }
+    try { if (!req.destroyed) await handle(req, res); } finally { release(); }
   });
   let sweeping = false;
   const cleanup = setInterval(async () => {

@@ -1,15 +1,11 @@
-import { currentStream } from './workspace-events.ts';
+import { currentStream, streamBinding } from './workspace-events.ts';
+import { authorGroup, liveHub, type WorkspaceConn } from './live-hub.ts';
 import type { ServerResponse } from 'node:http';
 import { hashToken } from './auth.ts';
 import type { Database } from './database.ts';
-import { createHmac, randomBytes } from 'node:crypto';
 import type { Message } from './views.ts';
 
-// Short-lived grouping key. Identical display names must not merge different authors.
-const groupingKey = randomBytes(32);
-export function authorGroup(id?: string) {
-  return id ? createHmac('sha256', groupingKey).update(id).digest('hex').slice(0, 20) : '';
-}
+export { authorGroup } from './live-hub.ts';
 
 export function validCursor(value: string) {
   return /^\d{1,19}$/.test(value) && BigInt(value) <= 9223372036854775807n;
@@ -19,7 +15,7 @@ export async function openStream(
   db: Database, response: ServerResponse, token: string, workspace: string, channel: string, cursor: string
 ) {
   const params = [hashToken(token), workspace, channel];
-  return streamMessages(response, cursor, after => db.query<Message | { id: null }>(`
+  return streamMessages(db, response, cursor, { kind: 'channel', workspace, target: channel, parent: null, tokenHash: params[0] }, after => db.query<Message | { id: null }>(`
     WITH allowed AS (
       SELECT channel.id FROM session
       JOIN workspace_access access ON access.account_id = session.account_id
@@ -37,8 +33,12 @@ export async function openStream(
   `, [...params, after]));
 }
 
+export type StreamSpec = Pick<WorkspaceConn, 'kind' | 'workspace' | 'target' | 'parent' | 'tokenHash'>;
+
+// A primeira leitura (e a checagem de acesso) é feita aqui, por conexão. As seguintes ficam com o agendador central.
 export async function streamMessages(
-  response: ServerResponse, cursor: string, read: (after: string) => Promise<{ rows: (Message | { id: null })[] }>
+  db: Database, response: ServerResponse, cursor: string, spec: StreamSpec,
+  read: (after: string) => Promise<{ rows: (Message | { id: null })[] }>
 ) {
   const initial = await read(cursor);
   if (!initial.rows.length || !await currentStream(response)) return false;
@@ -49,39 +49,21 @@ export async function streamMessages(
     'Cache-Control': 'no-store, no-transform'
   });
   response.write('retry: 2000\n\n');
-
-  let timer: NodeJS.Timeout;
-  function write(data: string) {
-    if (response.destroyed || response.writableEnded) return false;
-    if (response.write(data)) return true;
-    response.end();
-    return false;
-  }
-  function pump(rows: (Message | { id: null })[]) {
-    if (response.destroyed || response.writableEnded) return;
-    if (!rows.length) {
-      write('event: revoked\ndata: {}\n\n');
+  for (const message of initial.rows) {
+    if (!message.id) {
+      response.write(': heartbeat\n\n');
+      continue;
+    }
+    if (!response.write(`id: ${message.id}\nevent: message\ndata: ${JSON.stringify({ ...message, group: authorGroup(message.author_id), author_id: undefined })}\n\n`)) {
       response.end();
-      return;
+      return true;
     }
-    for (const message of rows) {
-      if (!message.id) {
-        if (!write(': heartbeat\n\n')) return;
-        continue;
-      }
-      if (!write(`id: ${message.id}\nevent: message\ndata: ${JSON.stringify({ ...message, group: authorGroup(message.author_id), author_id: undefined })}\n\n`)) return;
-      cursor = message.id;
-    }
-    timer = setTimeout(async () => {
-      try {
-        const batch = await read(cursor);
-        pump(await currentStream(response) ? batch.rows : []);
-      } catch {
-        response.end();
-      }
-    }, 1000);
+    cursor = message.id;
   }
-  response.once('close', () => clearTimeout(timer));
-  pump(initial.rows);
+  const binding = streamBinding(response);
+  liveHub(db).add({
+    ...spec, res: response, after: cursor, validatedAt: Date.now(),
+    scope: binding?.scope ?? null, version: binding?.version ?? null, peer: binding?.peer ?? null
+  });
   return true;
 }

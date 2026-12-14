@@ -106,7 +106,7 @@ export async function sendDirect(db: Database, workspace: string, account: strin
 export function streamDirect(
   db: Database, response: ServerResponse, token: string, workspace: string, conversation: string, cursor: string
 ) {
-  return streamMessages(response, cursor, after => db.query<Message | { id: null }>(`
+  return streamMessages(db, response, cursor, { kind: 'direct', workspace, target: conversation, parent: null, tokenHash: hashToken(token) }, after => db.query<Message | { id: null }>(`
     WITH allowed AS (
       SELECT access.id FROM session
       JOIN direct_access access ON access.account_id = session.account_id
