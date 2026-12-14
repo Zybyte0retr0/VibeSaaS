@@ -781,7 +781,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         }
       }
       // Cross-network control stays off until the owner decides. Only the socket address counts.
-      if (!remoteOriginAllowed(req.socket.remoteAddress) && ((viewer.mobile && (path==='/agent/events' || path==='/mobile' || path.startsWith('/mobile/')))
+      if (!remoteOriginAllowed(req.socket.remoteAddress, req.headers) && ((viewer.mobile && (path==='/agent/events' || path==='/mobile' || path.startsWith('/mobile/')))
           || path==='/mobile/redeem')) {
         throw new HttpError(403,'O controle remoto fora da rede local está desativado.');
       }

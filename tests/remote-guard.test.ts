@@ -258,8 +258,15 @@ function suite(label: string, open: () => Promise<Opened>, skip = false) {
       assert.equal(redeem.status, 403);
       // The owner at the desktop session is not a phone and is not blocked.
       assert.equal((await get(path, w.desktop.token)).status, 200);
+      // Loopback with any forwarding header, whatever its value, is treated as not local.
+      remote = '127.0.0.1';
+      assert.equal((await get(path, phone.token)).status, 200);
+      for (const name of ['Forwarded', 'X-Forwarded-For', 'X-Forwarded-Host', 'X-Real-IP', 'CF-Connecting-IP', 'True-Client-IP', 'Via']) {
+        assert.equal((await get(path, phone.token, { [name]: '127.0.0.1' })).status, 403, name);
+      }
       process.env.TALKBYTE_REMOTE_CROSS_NETWORK = '1';
       assert.equal((await get(path, phone.token)).status, 200);
+      assert.equal((await get(path, phone.token, { 'X-Forwarded-For': '203.0.113.9' })).status, 200);
     } finally { restore(); server.closeAllConnections(); server.close(); }
   }));
 }
@@ -277,6 +284,8 @@ test('endereços locais, padrões e limites das configurações', () => {
   const restore = withEnv({ TALKBYTE_REMOTE_CROSS_NETWORK: '' });
   try {
     assert.equal(remoteOriginAllowed('203.0.113.9'), false);
+    assert.equal(remoteOriginAllowed('127.0.0.1', {}), true);
+    assert.equal(remoteOriginAllowed('127.0.0.1', { via: '' }), false);
     process.env.TALKBYTE_REMOTE_CROSS_NETWORK = 'true';
     assert.equal(remoteOriginAllowed('203.0.113.9'), false);
     process.env.TALKBYTE_REMOTE_CROSS_NETWORK = '1';

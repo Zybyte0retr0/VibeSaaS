@@ -40,7 +40,11 @@ export function localAddress(address: string | undefined) {
   return false;
 }
 
-export const remoteOriginAllowed = (address: string | undefined) => crossNetworkEnabled() || localAddress(address);
+// Any forwarding header means a proxy or tunnel sits in front. Only its presence counts, never its value.
+const forwarding = ['forwarded', 'x-forwarded-for', 'x-forwarded-host', 'x-real-ip', 'cf-connecting-ip', 'true-client-ip', 'via'];
+export const forwarded = (headers: Record<string, unknown> = {}) => forwarding.some(name => headers[name] !== undefined);
+export const remoteOriginAllowed = (address: string | undefined, headers: Record<string, unknown> = {}) =>
+  crossNetworkEnabled() || (localAddress(address) && !forwarded(headers));
 
 // Revokes phone links idle past the limit and stops their attempts and pending approvals,
 // through the same path as a manual revocation. Authorizing queries also test the idle time themselves.
