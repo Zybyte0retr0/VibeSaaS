@@ -210,6 +210,9 @@ function listen() {
 function mount() {
   const aside = document.querySelector('#sidebar');
   const main = document.querySelector('.conversation');
+  // "Mais ferramentas" remembers its state on this device only.
+  const tools = aside.querySelector('details[data-remember]');
+  try { if (tools && localStorage.getItem(tools.dataset.remember) === '1') tools.open = true; } catch { /* storage blocked */ }
   const toggle = main.querySelector('.drawer-open');
   const close = aside.querySelector('.drawer-close');
   const small = matchMedia('(max-width: 720px)');

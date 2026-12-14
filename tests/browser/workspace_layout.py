@@ -205,6 +205,8 @@ with (
         p.get_by_text("Voltar ao workspace").click()
         p.wait_for_selector('.conversation h1:has-text("geral")')
         check()
+        if not p.locator("details.tools").evaluate("e => e.open"):
+            p.get_by_text("Mais ferramentas", exact=True).click()
         p.locator('a[href="/feed"]').click()
         p.locator("[name=rss]").fill("<rss/>")
         p.locator(".publish button").click()

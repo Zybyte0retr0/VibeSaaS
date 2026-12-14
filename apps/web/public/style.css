@@ -270,7 +270,8 @@ select { font: inherit; background: var(--panel); color: var(--text); border: 1p
   border-bottom: 1px solid var(--border);
 }
 @media (prefers-reduced-motion: no-preference) {
-  button, nav a { transition: background-color .15s ease; }
+  button { transition: background-color .15s ease; }
+  nav a { transition: background-color .15s ease, color .15s ease, box-shadow .15s ease, border-color .15s ease; }
 }
 /* Preferências só deste aparelho (appearance.js): fonte, densidade e animações. */
 :root[data-size="large"] { font-size: 112.5%; }
@@ -726,3 +727,39 @@ legend { font-size: var(--fs-sm); padding-inline: var(--space-1); }
   .theme-choice:last-child:nth-child(odd) { grid-column: 1 / -1; }
   h1 { font-size: var(--fs-xl); }
 }
+
+/* Barra superior com os atalhos essenciais; o resto fica em "Mais ferramentas". */
+.conversation header h1 { min-width: 0; }
+.top-nav { display: flex; gap: var(--space-1); margin-left: auto; align-items: center; }
+.top-nav + .connected, .top-nav + .unread { margin-left: var(--space-3); }
+.top-nav a {
+  display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-h-sm); padding: var(--space-1) var(--space-3);
+  color: var(--muted); text-decoration: none; font-size: var(--fs-sm); font-weight: 600; white-space: nowrap;
+  border-radius: var(--radius); border: 1px solid transparent;
+}
+.top-nav a:hover { background: var(--raised); color: var(--text); border-color: var(--border); }
+.top-nav a[aria-current="page"] { color: var(--text); border-color: var(--highlight); background: var(--selected); }
+.top-nav svg { flex: none; }
+@media (max-width: 56rem) {
+  .top-nav a { width: var(--control-h); min-height: var(--control-h); padding: 0; justify-content: center; }
+  .top-nav .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+@media (max-width: 45rem) {
+  .top-nav { gap: 0; }
+  .conversation h1 { flex: 1 1 0; min-width: 0; }
+  .conversation h1 { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; display: block; }
+  .drawer-open { padding-inline: var(--space-2); }
+}
+/* Sidebar: canais primeiro, ferramentas recolhidas, engrenagem no rodapé. */
+.options .tools { border-bottom: 0; margin-top: var(--space-4); border-top: 1px solid var(--border); padding-top: var(--space-2); }
+.options .tools > summary { color: var(--muted); font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .07em; font-weight: 700; cursor: pointer; }
+.options .tools[open] > summary::before { content: '\2212'; }
+.options .tools .invite { border-bottom: 0; padding-bottom: 0; }
+.options .tools .invite > summary::before { content: none; }
+.options .tools .invite > summary { cursor: pointer; }
+aside footer .gear { flex: none; display: grid; place-items: center; min-width: var(--control-h-sm); min-height: var(--control-h-sm); padding: 0; color: var(--muted); border-radius: var(--radius); }
+aside footer .gear:hover { color: var(--text); }
+aside footer > a:first-child { flex: 1; min-width: 0; }
+aside footer { border-top: 1px solid var(--border); }
+aside footer > a:first-child > span:not(.avatar) { min-width: 0; overflow: hidden; }
+aside footer > a:first-child small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

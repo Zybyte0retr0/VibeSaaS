@@ -162,3 +162,10 @@ if (copyProfile) {
     }
   });
 }
+
+// Collapsible sidebar sections remember open/closed state on this device only.
+document.addEventListener('toggle', event => {
+  const key = event.target.dataset?.remember;
+  if (!key || event.target.tagName !== 'DETAILS') return;
+  try { localStorage.setItem(key, event.target.open ? '1' : '0'); } catch { /* storage blocked */ }
+}, true);

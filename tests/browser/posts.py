@@ -38,6 +38,7 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT,
         beto = register(browser, origin, "Beto", "beto@example.test", {"width": 390, "height": 780}, external)
 
         # Menu: Feed próprio e leitor RSS com nomes distintos.
+        ana.get_by_text("Mais ferramentas", exact=True).click()
         expect(ana.get_by_role("link", name="Leitor RSS")).to_be_visible()
         ana.get_by_role("link", name="Feed", exact=True).click()
         expect(ana.get_by_role("heading", name="Feed", exact=True)).to_be_visible()
