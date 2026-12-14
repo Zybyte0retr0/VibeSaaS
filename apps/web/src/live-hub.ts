@@ -1,6 +1,8 @@
 import type { ServerResponse } from 'node:http';
 import { createHmac, randomBytes } from 'node:crypto';
 import type { Database } from './database.ts';
+import { permits } from './auth.ts';
+import { settleRemote } from './remote-sessions.ts';
 
 // Chave curta de agrupamento. Nomes iguais não podem juntar autores diferentes.
 const groupingKey = randomBytes(32);
@@ -8,7 +10,7 @@ export function authorGroup(id?: string) {
   return id ? createHmac('sha256', groupingKey).update(id).digest('hex').slice(0, 20) : '';
 }
 
-// Agendador central das conexões ao vivo (SSE) de canal, thread, conversa direta e sala de comunidade.
+// Agendador central das conexões ao vivo (SSE) de canal, thread, conversa direta, sala de comunidade, sessão de agente e sessão remota.
 // A cada tick (1 s) faz, por processo e não por conexão: uma consulta de novidades por tipo de alvo
 // (com todos os alvos abertos, a partir do menor cursor de cada alvo) e uma consulta de revalidação por tipo
 // (sessão e associação atuais de todas as conexões). Nenhuma consulta usa mais de uma vaga do pool por vez.
@@ -22,7 +24,18 @@ export type CommunityConn = Base & {
   kind: 'community'; account: string; community: string; room: string; version: string;
   after: string; cursor: string; since: string; sinceId: string;
 };
-export type Conn = WorkspaceConn | CommunityConn;
+// Sessão de agente (/agent/events): só o dono do workspace (ação manage). O texto vem da memória do processo (nunca do banco).
+export type AgentConn = Base & {
+  kind: 'agent'; account: string; workspace: string; job: string; cursor: number;
+  text: (state: string, sequence: number) => string | undefined;
+};
+// Sessão de Remote Control (/remote/events): diagnóstico, protocolo v2 intacto.
+export type RemoteConn = Base & { kind: 'remote'; workspace: string; job: string; cursor: number };
+export type Conn = WorkspaceConn | CommunityConn | AgentConn | RemoteConn;
+type Held = AgentConn | RemoteConn;
+const manageRoles = (['owner', 'administrator', 'member', 'guest'] as const).filter(role => permits(role, 'manage'));
+const activeAgent = new Set(['pending', 'running', 'cancelling']);
+const activeRemote = new Set(['pending', 'running']);
 
 export type HubStats = {
   connections: number; ticks: number; skipped: number; failed: number; queries: number; deliveries: number;
@@ -117,13 +130,95 @@ export class LiveHub {
 
   private async cycle() {
     const all = [...this.conns].filter(conn => open(conn.res));
-    const workspace = all.filter((conn): conn is WorkspaceConn => conn.kind !== 'community');
+    const workspace = all.filter((conn): conn is WorkspaceConn => conn.kind === 'channel' || conn.kind === 'thread' || conn.kind === 'direct');
     const community = all.filter((conn): conn is CommunityConn => conn.kind === 'community');
+    const agent = all.filter((conn): conn is AgentConn => conn.kind === 'agent');
+    const remote = all.filter((conn): conn is RemoteConn => conn.kind === 'remote');
     for (const kind of ['channel', 'thread', 'direct'] as const) {
       const group = workspace.filter(conn => conn.kind === kind);
       if (group.length) await this.workspaceCycle(kind, group);
     }
     if (community.length) await this.communityCycle(community);
+    if (agent.length) await this.agentCycle(agent);
+    if (remote.length) await this.remoteCycle(remote);
+  }
+
+  // ---- Sessões de agente e remotas ----
+  // Uma consulta por tick valida (sessão, dono, papel, sessão de agente do dono) e traz os eventos novos.
+  // Sem linha = acesso perdido: "closed" (mesmo contrato de antes).
+  private async agentCycle(conns: AgentConn[]) {
+    for (const part of chunks(conns, connectionsPerQuery)) {
+      const rows = await this.query<{ n: number; job_state: string; sequence: number | null; state: string; kind: string; reason: string | null }>(`
+        SELECT t.n::int AS n, j.state AS job_state, e.sequence, e.state, e.kind, e.reason
+        FROM unnest($1::text[], $2::uuid[], $3::uuid[], $4::uuid[], $5::int[])
+          WITH ORDINALITY AS t(token_hash, account, workspace, job, after, n)
+        JOIN session s ON s.token_hash = t.token_hash AND s.expires_at > clock_timestamp() AND s.account_id = t.account
+        JOIN workspace_access a ON a.account_id = s.account_id AND a.workspace_id = t.workspace AND a.role::text = ANY($6::text[])
+        JOIN agent_job j ON j.id = t.job AND j.owner_id = t.account AND j.workspace_id = t.workspace
+        LEFT JOIN LATERAL (
+          SELECT sequence, state, kind, reason FROM agent_job_event
+          WHERE session_id = j.id AND sequence > t.after ORDER BY sequence LIMIT ${pageSize}
+        ) e ON true
+        ORDER BY t.n, e.sequence`, [
+        part.map(conn => conn.tokenHash), part.map(conn => conn.account), part.map(conn => conn.workspace),
+        part.map(conn => conn.job), part.map(conn => conn.cursor), manageRoles
+      ]);
+      this.deliverHeld(part, rows, activeAgent, (conn, row) => {
+        const event = { sequence: row.sequence, state: row.state, kind: row.kind, reason: row.reason,
+          ...(row.kind === 'text' && conn.text(row.job_state, row.sequence!) !== undefined ? { text: conn.text(row.job_state, row.sequence!) } : {}) };
+        return `id: ${row.sequence}\nevent: output\ndata: ${JSON.stringify(event)}\n\n`;
+      }, true);
+    }
+  }
+
+  private async remoteCycle(conns: RemoteConn[]) {
+    // Expira sessões remotas vencidas ou de dispositivos revogados dos workspaces abertos (uma escrita por tick).
+    await settleRemote(this.db, [...new Set(conns.map(conn => conn.workspace))], null);
+    for (const part of chunks(conns, connectionsPerQuery)) {
+      const rows = await this.query<{ n: number; session_state: string; sequence: number | null; state: string; created_at: Date; job_state?: string }>(`
+        SELECT t.n::int AS n, rs.state AS session_state, ev.sequence, ev.state, ev.created_at
+        FROM unnest($1::text[], $2::uuid[], $3::uuid[], $4::int[]) WITH ORDINALITY AS t(token_hash, workspace, job, after, n)
+        JOIN session s ON s.token_hash = t.token_hash AND s.expires_at > now()
+        JOIN workspace w ON w.owner_id = s.account_id AND w.id = t.workspace
+        JOIN device d ON d.workspace_id = w.id
+        JOIN remote_session rs ON rs.device_id = d.id AND rs.id = t.job
+        LEFT JOIN remote_session_event ev ON ev.session_id = rs.id AND ev.sequence > t.after
+        ORDER BY t.n, ev.sequence`, [
+        part.map(conn => conn.tokenHash), part.map(conn => conn.workspace), part.map(conn => conn.job), part.map(conn => conn.cursor)
+      ]);
+      for (const row of rows) row.job_state = row.session_state;
+      this.deliverHeld(part, rows, activeRemote, (_conn, row) =>
+        `id: ${row.sequence}\nevent: stage\ndata: ${JSON.stringify({ session_state: row.session_state, sequence: row.sequence, state: row.state, created_at: row.created_at })}\n\n`, false);
+    }
+  }
+
+  private deliverHeld<C extends Held, R extends { n: number; job_state?: string; sequence: number | null }>(
+    part: C[], rows: R[], activeStates: Set<string>, frame: (conn: C, row: R & { job_state: string }) => string, paged: boolean
+  ) {
+    const byConn = new Map<number, R[]>();
+    for (const row of rows) {
+      const list = byConn.get(row.n);
+      if (list) list.push(row); else byConn.set(row.n, [row]);
+    }
+    part.forEach((conn, index) => {
+      if (!open(conn.res)) return;
+      const own = byConn.get(index + 1);
+      if (!own) { this.conns.delete(conn); conn.res.end('event: closed\ndata: {}\n\n'); return; }
+      conn.validatedAt = Date.now();
+      let sent = 0;
+      for (const row of own) {
+        if (row.sequence === null) continue;
+        if (!this.write(conn, frame(conn, row as R & { job_state: string }))) return;
+        conn.cursor = row.sequence;
+        sent++;
+        this.stats.deliveries++;
+      }
+      // Termina só depois de entregar tudo (lote cheio continua no próximo tick).
+      if (!activeStates.has(own[0].job_state!) && !(paged && sent >= pageSize)) {
+        this.conns.delete(conn);
+        conn.res.end('event: closed\ndata: {}\n\n');
+      } else if (!sent) this.write(conn, ': heartbeat\n\n');
+    });
   }
 
   // ---- Canal, thread e conversa direta ----

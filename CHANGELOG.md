@@ -1,5 +1,9 @@
 # Alterações
 
+## Ainda sem versão · Sessões de agente e remotas no LiveHub
+
+`/agent/events` e `/remote/events` faziam polling por conexão (250 ms e 1 s, com revalidação e leitura a cada volta; no remoto, ainda a escrita de expiração). Passaram para o agendador central `live-hub.ts`: no tick de 1 s, uma consulta por tipo valida (sessão, dono, papel `manage`, sessão de agente ou remota do dono) e traz os eventos novos de todas as conexões (agente: 1 consulta; remoto: 1 escrita de expiração por workspace aberto, em lote, mais 1 leitura). Contratos mantidos: eventos `output`, `stage` e `closed`, `retry`, ids de evento, limite de 4 conexões por conta (429), texto do agente só da memória, protocolo v2, aprovação local e concessão de uso único intocados. Perda de acesso fecha só a conexão afetada com `closed`; conexão sem revalidação por 15 s fecha; pool cheio pula o tick. Mudança visível: a latência do texto do agente passa de ~250 ms para até 1 s. Testes: `tests/live-hub-agents.test.ts`.
+
 ## Ainda sem versão · Remoções ao vivo com cursor composto
 
 Nas salas de comunidade ao vivo, as remoções eram acompanhadas por `removed_at > since` com `since` truncado em milissegundos: duas remoções no mesmo milissegundo (ou no mesmo instante do cursor) podiam deixar a segunda sem entrega. Agora o cursor por conexão é `(removed_at, id)`, com o instante em UTC com microssegundos, e a consulta usa `(removed_at, id) > ($since, $id)` ordenada por `(removed_at, id)`, parametrizada e com o índice existente `community_message_removed`; sem migração. Canais, threads e conversas diretas não têm edição nem remoção no LiveHub (só `id > cursor`), então não tinham o problema. Teste: `tests/live-hub.test.ts`.

@@ -962,11 +962,9 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             else streams.delete(accountId);
           });
           if (!await currentStream(res)) throw new HttpError(404, 'Sessão indisponível.');
-          streamAgentSession(res, job, Number(cursor), async () => {
-            const viewer = await getViewer(db, token);
-            if (viewer?.id !== accountId || !viewer.access.some(item => item.workspace_id === workspaceId && permits(item.role, 'manage'))) return;
-            const currentJob = await agents.forOwner(id, accountId, workspaceId);
-            return await currentStream(res) ? currentJob : undefined;
+          streamAgentSession(db, res, job, Number(cursor), {
+            tokenHash: hashToken(token), account: accountId, workspace: workspaceId,
+            text: (state, sequence) => agents.textOf(id, state, sequence)
           });
           return;
         }
