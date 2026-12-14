@@ -2,6 +2,7 @@ import { reserveProfile } from './profile-lock.ts';
 import { orderedMigrations, prepareMigration } from './migration-plan.ts';
 import { interruptAgentJobs } from './agent-sessions.ts';
 import { PGlite } from '@electric-sql/pglite';
+import { pg_trgm } from '@electric-sql/pglite/contrib/pg_trgm';
 
 export class DatabaseUnavailable extends Error {
   constructor() { super("Banco temporariamente indisponível. Confira o resultado antes de repetir a operação."); }
@@ -39,7 +40,7 @@ export async function openDatabase(path = 'memory://'): Promise<Database> {
   const release = await reserveProfile(path);
   let db: PGlite | undefined;
   try {
-    db = new PGlite(path);
+    db = new PGlite(path, { extensions: { pg_trgm } });
     await migrate(db);
     await interruptAgentJobs(db, undefined);
 
