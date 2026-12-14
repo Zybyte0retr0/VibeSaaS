@@ -1,10 +1,29 @@
 # >_TalkByte · Manual do Claude Code Desktop
 
-## Retomada em 12/12/2026 · Preview 7
+## Retomada em 13/12/2026 · Workspaces e aparência
 
-Leia o [próximo passo](HANDOFF.md#5-próximo-passo-exato). O [PR #46](https://github.com/Zybyte0retr0/VibeSaaS/pull/46) reúne as alterações do desktop. As referências do [backup #47](https://github.com/Zybyte0retr0/VibeSaaS/pull/47) são apenas para recuperação. A Preview 4 é a última publicada. Use a Preview 7 para testes, pois a 6 falhou ao abrir o cadastro. Mantenha as Previews 5, 6 e 7 em rascunho até o sim explícito do dono neste chat para cada SHA validado, conforme [AGENTS.md](AGENTS.md).
+O [PR #50](https://github.com/Zybyte0retr0/VibeSaaS/pull/50) (`docs/master-plan`) contém o [plano mestre](docs/MASTER_PLAN.md). O código mais recente desta pilha está no [PR #49](https://github.com/Zybyte0retr0/VibeSaaS/pull/49) (`product/workspaces-c`, sobre o #48). A base do #49 avançou depois da criação do #50. O [HANDOFF do #49](https://github.com/Zybyte0retr0/VibeSaaS/blob/product/workspaces-c/HANDOFF.md#5-próximo-passo-exato) já registra a conclusão da Parte C. A pausa descrita no HANDOFF local do #50 é anterior a essa entrega.
 
-Repita os [testes do desktop](docs/TESTES_DESKTOP.md). Valide instalação e remoção em Windows x64 com perfil de teste. C a G seguem pausadas.
+Antes de retomar, confira `git status -sb`, `git log -1 --oneline` e `gh pr view 49 --json baseRefName,headRefName,headRefOid,isDraft`. Compare o SHA com o checkout usado nos testes. Consulte `gh pr checks 49` para o resultado atual da CI. Se houver alterações locais, preserve-as antes de trocar de branch.
+
+### Parte C · O que preservar no PR #49
+
+- **[Workspaces](https://github.com/Zybyte0retr0/VibeSaaS/blob/product/workspaces-c/docs/WORKSPACES_PLAN.md)** · A migração 1008 (`deaf531`) separa a preferência para o próximo login do espaço ativo em cada sessão. A autorização (`5fbc2cc`) e a interface (`62e8c67`) já foram implementadas. Ao trocar de espaço, descarte os rascunhos e cursores da tela anterior. Ao mudar o papel ou revogar o acesso, encerre os streams antigos e revalide a autorização antes do próximo lote.
+- **[Aparência](https://github.com/Zybyte0retr0/VibeSaaS/blob/product/workspaces-c/docs/THEMES.md)** · A migração 1009 cria `account.theme` (`d7dda3b`), a 1010 amplia a escolha para sete paletas (`367c939`) e a 1011 aceita `system` (`ee28534`). A escolha em **Configurações → Aparência** vale para toda a conta. Na etapa 10 resta “Só neste aparelho”. A migração 1018 é desnecessária para o tema.
+
+### Próxima verificação · PWA instalada
+
+1. Em dois aparelhos com a mesma conta de teste, use um sistema em modo claro e outro em modo escuro. Salve “Seguir o sistema” e recarregue a página no segundo aparelho.
+2. Confira se ambos continuam com a opção automática selecionada. O primeiro deve exibir Claro e o segundo, TalkByte. Inverta o modo de um aparelho e confira se só a paleta desse aparelho muda.
+3. Compare a barra da PWA com a página ao abrir, trocar de modo e reabrir. Registre sistema, navegador e divergências sem dados pessoais. A validação nativa continua pendente.
+
+Para reproduzir a cobertura automatizada no checkout do #49, após a suíte padrão, use Playwright e Chromium com `python3 -B tests/browser/workspaces.py`, `python3 -B tests/browser/workspace_layout.py` e `python3 -B tests/browser/themes.py`. O teste em Chromium não verifica a barra da PWA instalada em um aparelho real.
+
+## Desktop · Preview 7
+
+O [PR #46](https://github.com/Zybyte0retr0/VibeSaaS/pull/46) reúne as alterações do desktop. As referências do [backup #47](https://github.com/Zybyte0retr0/VibeSaaS/pull/47) são apenas para recuperação. A Preview 4 é a última publicada. Use a Preview 7 para testes, pois a 6 falhou ao abrir o cadastro. Mantenha as Previews 5, 6 e 7 em rascunho até o sim explícito do dono neste chat para cada SHA validado, conforme [AGENTS.md](AGENTS.md).
+
+Repita os [testes do desktop](docs/TESTES_DESKTOP.md). Valide instalação e remoção em Windows x64 com perfil de teste. As partes D a G seguem pausadas.
 
 ## Como reproduzir o empacotamento histórico da Preview 2
 
@@ -22,7 +41,7 @@ Rótulo do apelido no cadastro restaurado como Nome de exibição (apelido), man
 
 ## Desktop · Primeira execução privada
 
-O servidor desktop usa o diretório TalkByte no perfil de dados do usuário, banco PGlite e porta dinâmica em loopback. Cada execução exige uma credencial efêmera injetada pelo processo da janela. C a G pausadas.
+O servidor desktop usa o diretório TalkByte no perfil de dados do usuário, banco PGlite e porta dinâmica em loopback. Cada execução exige uma credencial efêmera injetada pelo processo da janela.
 
 ## B · Identidade
 
