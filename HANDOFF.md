@@ -2,6 +2,8 @@
 
 **Retomada atual · PR #54.** Comece pelo [Próximo Passo Exato](#5-próximo-passo-exato). A tabela antiga de próximas partes é histórica. A ordem atual está no [plano mestre](docs/MASTER_PLAN.md).
 
+**Decisão do fundador · 14/12/2026.** Manter a identidade do PR #49 com preto como cor principal, detalhes amarelos e vermelhos e texto branco. Esta orientação substitui a paleta da etapa 48 do V3. Consulte o [resumo do protocolo](AGENTS.md#protocolo-de-engenharia-v3) e o [tema padrão](docs/MASTER_PLAN.md#71-tema-padrão-talkbyte).
+
 ## 1. Resumo do App
 
 O TalkByte integra comunicação empresarial, Feed privado e controle autorizado de agentes. O backend Node.js 24 e TypeScript entrega HTML e eventos SSE. Usa PGlite com um processo por banco e Bridge local com conexões de saída. A correção de cursor está em `critical-10/channel-sse` sobre o PR #21 (`70923be`). A base da CRITICAL-10 está em `critical-10/postgres-concurrency`, criada a partir de `f256c23` com PR em rascunho sobre `integration/v70-checkpoints`. A branch `integration/v70-checkpoints` parte de `f39c201` em `v70-core`, PR #19 em rascunho sobre `release-platforms-v66` (#18, `a60fe77`), com a main `08e21cf` reconciliada. Confira o HEAD antes de editar. Leia [CLAUDE.md](CLAUDE.md) e consulte somente os documentos do incremento.

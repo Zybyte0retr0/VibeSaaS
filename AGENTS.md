@@ -15,6 +15,7 @@ Mantenha prompts e respostas fora da auditoria persistida. Valide a recuperaçã
 ## Protocolo de engenharia V3
 
 - **Papéis.** O fundador decide a visão e as ações irreversíveis. Claude supervisiona, prioriza, revisa e acompanha o limite. Codex implementa, testa e registra evidências.
+- **Identidade visual · decisão do fundador de 14/12/2026.** Prevalece o padrão do [PR #49](https://github.com/Zybyte0retr0/VibeSaaS/pull/49), com preto como cor principal, amarelo e vermelho nos detalhes e texto branco. Esta decisão substitui a paleta da etapa 48 do protocolo V3.
 - **Tarefa.** Registre ID, objetivo, prioridade P0–P3, dependências, arquivos, escopo, critérios de aceite, testes, evidência e checkpoint.
 - **Ciclo.** Escolha a tarefa de maior impacto, implemente, valide, faça commit e push, atualize o HANDOFF e siga para a próxima tarefa autorizada. Preserve o trabalho ao atingir o limite.
 - **Pronto.** Exija integração na base de trabalho, persistência e permissões verificadas, erros tratados, testes aprovados, documentação atualizada e evidência reproduzível. Compilar é só uma verificação.

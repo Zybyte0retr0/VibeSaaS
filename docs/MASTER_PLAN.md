@@ -375,7 +375,7 @@ Descrição de cada tema:
 - **Claro**: fundo branco e texto preto, mantendo o vermelho e o dourado nos detalhes.
 - **Grafite**: cinza-escuro neutro com âmbar, mais suave para longas horas.
 - **Meia-noite**: azul-marinho com ciano.
-- **Terminal**: a paleta verde antiga do protocolo v7, para quem gosta.
+- **Terminal** permanece planejado como tema opcional inspirado na paleta histórica do protocolo v7. A identidade padrão segue a seção 7.1.
 - **Alto contraste**: preto puro, branco e amarelo forte, para baixa visão.
 
 ### 7.4 Como a escolha funciona
@@ -393,7 +393,7 @@ Descrição de cada tema:
 - Componentes do design system: botão (principal, secundário, perigo, fantasma), campo, seleção, alternador, abas, menu, modal, gaveta, cartão, selo, avatar, tooltip, aviso, estado vazio, estado de erro, carregando, mensagem de chat, cartão de aprovação, bloco de código e indicador de streaming.
 - Tipografia: fonte do sistema para texto e uma monoespaçada para código e para a marca `>_`. Sem fonte baixada de fora.
 - Animações discretas, de até 200 ms.
-- Conferir que o CLAUDE.md e o PRODUCT_SPEC não falam mais em "preto, cinza e verde".
+- Conferir que CLAUDE.md e PRODUCT_SPEC.md seguem a identidade do PR #49, confirmada pelo fundador em 14/12/2026 em substituição à paleta da etapa 48 do V3.
 
 ---
 
