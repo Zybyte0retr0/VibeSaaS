@@ -121,6 +121,8 @@ A [Preview 6](https://github.com/Zybyte0retr0/VibeSaaS/pull/46#issuecomment-7661
 
 ## 5. Próximo Passo Exato
 
+**WIP A4 5/8 · base `31a4e13`.** Trabalhar só em `wip/limit-notices-a4-5`, sem alterar o PR #54. Primeiro salvar testes de duas contas e consentimento no navegador. Depois ligar GET/PUT à `notification_pref` existente, com sessão válida, origem verificada e quatro valores booleanos. Por fim, conectar Configurações → Notificações à sala e validar em PGlite, PostgreSQL descartável e Chromium. A permissão do aparelho exige clique e o alerta nunca leva conteúdo privado.
+
 **Checkpoint V3 · T1 validada no [PR #54](https://github.com/Zybyte0retr0/VibeSaaS/pull/54).** A [A3](docs/AGENT_CHATS_PLAN.md) terminou em `5ec8bbe`. A [A4](docs/LIMIT_NOTICES_PLAN.md) chegou a **4/8** em `product/limit-notices-a4` sobre o #53. O avanço rápido preservou `wip/limit-notices-a4` em `a8c7700`. O commit `4a2324c` verifica que “Estimado” e “Confirmado” são distintos. [CI da T1](https://github.com/Zybyte0retr0/VibeSaaS/actions/runs/49192975842). Não reaplicar o WIP.
 
 **Evidência.** Lint, tipos, build e 78 testes padrão passaram. Em PostgreSQL 17.6 sem rede passaram os 17 opcionais, a migração 1015 e 11 testes de avisos, vínculo e histórico. Para reproduzir, rode `node --experimental-transform-types --test tests/agent-notices.test.ts` em PGlite e depois com `TALKBYTE_TEST_SOCKET` apontando para o socket descartável de um `pool_test` vazio, conforme `scripts/test-postgres-pool.sh`. Rode o script completo separadamente. Após o build, use `python3 -B tests/browser/limit_notices.py` para validar os rótulos e duas abas. Somente fontes sintéticas.
