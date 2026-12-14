@@ -13,6 +13,8 @@ export interface Queryable {
   exec(sql: string): Promise<unknown>;
 }
 export interface Database extends Queryable {
+  // Pressão do pool (só PostgreSQL). O agendador de SSE pula o tick quando não há vaga sobrando.
+  pressure?(): { busy: number; waiting: number; capacity: number };
   watchAccess?(receive: (version: string) => void): Promise<void>;
   transaction<T>(operation: (tx: Queryable) => Promise<T>): Promise<T>;
   close(): Promise<void>;

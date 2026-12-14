@@ -11,6 +11,10 @@ export function invalidate(tx: Queryable, version: string) {
 
 type Check = () => Promise<boolean>;
 const checks = new WeakMap<ServerResponse, Check>();
+// Versões do vínculo de cada stream, lidas pelo agendador central para revalidar todas as conexões em lote.
+const bindings = new WeakMap<ServerResponse, { scope: string; version: string; peer: string | null }>();
+export function streamBinding(response: ServerResponse) { return bindings.get(response); }
+
 export async function currentStream(response: ServerResponse) {
   const check = checks.get(response);
   return !response.destroyed && !response.writableEnded && (!check || await check());
@@ -49,6 +53,7 @@ export function workspaceEvents(db: Database) {
     if (res.destroyed) return false;
     open.set(res, versions);
     checks.set(res, check);
+    bindings.set(res, { scope: viewer.scope, version: access.access_version, peer: versions[2] ?? null });
     res.once('close', () => open.delete(res));
     return check();
   };

@@ -84,6 +84,7 @@ export async function openPostgres(socket: string, database: string, user: strin
   }
 
   const db: Database & { stats(): { peak: number; waiting: number; maxWaitMs: number } } = {
+    pressure: () => ({ busy: pool.totalCount - pool.idleCount, waiting: pool.waitingCount, capacity }),
     stats: () => ({ peak, waiting: pool.waitingCount, maxWaitMs }),
     query: <T>(sql: string, params?: unknown[]) => use(client => connection(client).query<T>(sql, params)),
     exec: sql => use(client => connection(client).exec(sql)),

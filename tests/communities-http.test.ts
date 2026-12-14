@@ -76,7 +76,9 @@ test('Dev com SI pela tela: entrada, SSE, remoção, bloqueio, expulsão e isola
     // Removal reaches open screens and history never returns the text again.
     const watch = await get(events.replace(/after=\d+/, 'after=' + messageId), member);
     assert.equal((await post(`${base}/messages/${messageId}/remove`, {}, owner)).status, 303);
-    assert.match(await frames(watch, text => text.includes('event: removed')), /event: removed/);
+    // Espera vários ticks: a remoção chega uma única vez (o `since` truncado em ms não a reenvia).
+    const removedFrames = await frames(watch, text => text.split('event: removed').length > 2, 4500);
+    assert.equal(removedFrames.split('event: removed').length - 1, 1);
     assert.doesNotMatch(await (await get(roomPath, member)).text(), /primeira mensagem/);
 
     // Report hides the reporter; the moderation page never lists who reported.
