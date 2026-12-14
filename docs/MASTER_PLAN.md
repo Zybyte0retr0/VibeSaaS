@@ -311,6 +311,17 @@ Uma rede social para devs dentro do app, separada do RSS/Atom que já existe e d
 - O TalkByte **nunca executa** o conteúdo de uma skill, nem scripts ou hooks que venham junto. Arquivos que não sejam Markdown ou texto são recusados no 1.0.
 - O hash é conferido ao baixar. Conteúdo alterado é recusado.
 
+### Música no desktop
+
+- Só no app desktop (Windows e Linux). Celular, PWA e web não têm player.
+- O TalkByte detecta o app **oficial** instalado e só então mostra o serviço: Spotify (Windows e Linux) e Apple Music (só Windows). Vários instalados aparecem juntos; nenhum instalado, nada de música.
+- Cada pessoa entra com a própria conta no app oficial. O TalkByte não toca áudio, não altera anúncios e não usa API, chave nem serviço pago. Controla a sessão de mídia do sistema (MPRIS no Linux, SMTC e sessão de áudio do próprio app no Windows).
+- Controles: play/pausa, próxima, anterior, volume +/− e velocidade +/− (estes dois só se o app suportar; `status` devolve `capabilities`). Volume em passos de 10% (0–100) e velocidade em 0.75/1/1.25/1.5 dentro do mínimo/máximo do app. O volume geral do sistema nunca é alterado.
+- **SoundCloud fora por decisão do dono: risco de direitos autorais.**
+- **Playlists fora por decisão do dono: música totalmente gratuita, sem API.** Sem busca nem links; a pessoa escolhe o que tocar no próprio app.
+- Segurança: IPC em canal único, mesma barreira de origem das pastas, listas fechadas, `execFile` sem shell, tempo limite de 2 s, nada no servidor e nada de título ou artista em log.
+- **A confirmar no teste real:** filtros de sessão e esquema de abertura do Apple Music; volume por processo no Windows; suporte a velocidade pelo Spotify; tempo de partida do PowerShell.
+
 ---
 
 ## 7. Visual e temas

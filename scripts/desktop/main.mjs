@@ -1,11 +1,13 @@
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { app, BrowserWindow, dialog, ipcMain, Notification } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Notification, shell } from 'electron';
 import { launchBackend, bounded, StartupFailure } from './dist/apps/web/src/desktop-host.js';
 import { createDesktopAlerts, desktopAlertText } from './dist/apps/web/src/desktop-alerts.js';
 import { createDesktopFolders } from './dist/apps/web/src/desktop-folders.js';
+import { createDesktopMusic } from './dist/apps/web/src/desktop-music.js';
 import { bridgeDirectory } from './apps/bridge/private-device.mjs';
 import { folderStore, FolderError } from './apps/bridge/folders.mjs';
+import { handleMusic } from './apps/bridge/music.mjs';
 
 app.setName('TalkByte');
 const title = 'TalkByte · ' + app.getVersion();
@@ -68,11 +70,28 @@ ipcMain.handle('talkbyte:folders', async (event, request) => {
   }
 });
 
+// Music: only detects and opens the official apps and drives the OS media session. No audio, no service API.
+const musicGate = createDesktopMusic({
+  trusted: () => window && !window.isDestroyed() && connection && !quitting
+    ? { id: window.webContents.id, origin: connection.origin } : undefined
+});
+ipcMain.handle('talkbyte:music', async (event, request) => {
+  const call = musicGate.authorize({ sender: event.sender.id, mainFrame: event.senderFrame === event.sender.mainFrame,
+    url: event.senderFrame?.url ?? '', action: request?.action, provider: request?.provider,
+    control: request?.control });
+  if (!call) return { error: 'Solicitação não autorizada.' };
+  try {
+    return await handleMusic(call, { openExternal: uri => shell.openExternal(uri),
+      psScript: fileURLToPath(new URL('./media-session.ps1', import.meta.url)) });
+  } catch { return { state: 'unavailable' }; }
+});
+
 async function shutdown(restart = false) {
   if (quitting) return;
   quitting = true;
   alerts.close();
   folderGate.close();
+  musicGate.close();
   if (window && !window.isDestroyed()) window.hide();
   if (backend) {
     const closing = backend.close();
