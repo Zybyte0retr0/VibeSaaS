@@ -1,5 +1,9 @@
 # Alterações
 
+## Ainda sem versão · Índices de busca (migração 1026)
+
+A busca por trecho (`ILIKE '%x%'`) de comunidades e skills varria a tabela inteira. A migração aditiva 1026 cria `pg_trgm` e quatro índices GIN (`community.name/description`, `skill.slug/description`). Sem permissão para criar a extensão, segue sem índices e avisa. PGlite carrega o `pg_trgm` do próprio pacote. Em 200 000 linhas no PostgreSQL 16, a busca caiu de 55-67 ms para 0,5-6 ms (p50); termos com menos de 3 caracteres mantêm o comportamento. Novo `tests/search-index.test.ts` (equivalência com e sem índice; medição opt-in com `TALKBYTE_PERF=1`).
+
 ## Ainda sem versão · Limpeza de sessões vencidas (migração 1024)
 
 A tabela `session` acumulava sessões vencidas (a saída do usuário já apagava a linha). Novo `apps/web/src/session-cleanup.ts`: apaga em lotes de 500 (`DELETE ... WHERE token_hash IN (SELECT ... ORDER BY expires_at LIMIT $2 FOR UPDATE SKIP LOCKED)`, parametrizado, no máximo 20 lotes por passada) as sessões vencidas há mais de 1 hora; sessão válida ou recém-vencida nunca é apagada. Cada lote é uma transação curta com `pg_try_advisory_xact_lock(hashtext('talkbyte.session.cleanup'), 1)`, então nunca há duas limpezas ao mesmo tempo (nem em processos diferentes) e nenhuma trava longa; pool sob pressão (`Database.pressure?()`) adia a passada. O servidor roda uma vez na abertura e a cada 10 minutos (timer sem segurar o processo). Migração aditiva 1024: `session_by_expiry` em `session(expires_at)`. Conexões ao vivo não mudam: toda revalidação já exige `expires_at > now()`. Testes: `tests/session-cleanup.test.ts` (PGlite e PostgreSQL) e as listas de versões dos testes de migração.
