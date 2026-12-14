@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { hashToken } from './auth.ts';
 import type { ServerResponse } from 'node:http';
 import type { Database } from './database.ts';
+import { liveHub, type AgentConn } from './live-hub.ts';
 
 const active = new Set(['pending', 'running', 'cancelling']);
 
@@ -183,6 +184,11 @@ export class AgentSessions {
     })) };
   }
 
+  // Texto em memória de um evento (nunca de sessão revogada ou interrompida).
+  textOf(id: string, state: string, sequence: number) {
+    return state === 'revoked' || state === 'interrupted' ? undefined : this.payloads.get(id)?.text.get(sequence);
+  }
+
   async history(owner: string, workspace: string) {
     const { rows } = await this.db.query<{ id: string; device_id: string; model: string; state: State; created_at: Date }>(`
       SELECT id, device_id, model, state, created_at FROM agent_job
@@ -304,23 +310,19 @@ export class AgentSessions {
   }
 }
 
+// A primeira leitura (já autorizada pela rota) é entregue aqui. As seguintes ficam com o agendador central (LiveHub).
 export function streamAgentSession(
-  res: ServerResponse, initial: Session, cursor: number, authorize: () => Promise<Session | undefined>
+  db: Database, res: ServerResponse, initial: Session, cursor: number,
+  spec: { tokenHash: string; account: string; workspace: string; text: AgentConn['text'] }
 ) {
   res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'X-Accel-Buffering': 'no' });
   res.write('retry: 1000\n\n');
-  let timer: NodeJS.Timeout;
-  function send(job: Session | undefined) {
-    if (res.destroyed || res.writableEnded) return;
-    if (!job) return res.end('event: closed\ndata: {}\n\n');
-    for (const event of job.events) {
-      if (event.sequence <= cursor) continue;
-      cursor = event.sequence;
-      if (!res.write(`id: ${cursor}\nevent: output\ndata: ${JSON.stringify(event)}\n\n`)) return res.end();
-    }
-    if (!active.has(job.state)) return res.end('event: closed\ndata: {}\n\n');
-    timer = setTimeout(() => { void authorize().then(send).catch(() => res.end()); }, 250);
+  if (res.destroyed || res.writableEnded) return;
+  for (const event of initial.events) {
+    if (event.sequence <= cursor) continue;
+    cursor = event.sequence;
+    if (!res.write(`id: ${cursor}\nevent: output\ndata: ${JSON.stringify(event)}\n\n`)) return void res.end();
   }
-  res.once('close', () => clearTimeout(timer));
-  send(initial);
+  if (!active.has(initial.state)) return void res.end('event: closed\ndata: {}\n\n');
+  liveHub(db).add({ kind: 'agent', res, ...spec, job: initial.id, cursor, validatedAt: Date.now() });
 }
