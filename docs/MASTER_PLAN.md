@@ -319,8 +319,8 @@ Uma rede social para devs dentro do app, separada do RSS/Atom que já existe e d
 - Controles: play/pausa, próxima, anterior, volume +/− e velocidade +/− (estes dois só se o app suportar; `status` devolve `capabilities`). Volume em passos de 10% (0–100) e velocidade em 0.75/1/1.25/1.5 dentro do mínimo/máximo do app. O volume geral do sistema nunca é alterado.
 - **SoundCloud fora por decisão do dono: risco de direitos autorais.**
 - **Playlists fora por decisão do dono: música totalmente gratuita, sem API.** Sem busca nem links; a pessoa escolhe o que tocar no próprio app.
-- Segurança: IPC em canal único, mesma barreira de origem das pastas, listas fechadas, `execFile` sem shell, tempo limite de 2 s, nada no servidor e nada de título ou artista em log.
-- **A confirmar no teste real:** filtros de sessão e esquema de abertura do Apple Music; volume por processo no Windows; suporte a velocidade pelo Spotify; tempo de partida do PowerShell.
+- Segurança: IPC em canal único, mesma barreira de origem das pastas, listas fechadas, `execFile` sem shell, no Windows, um processo PowerShell auxiliar persistente (partida 8 s, 2 s por pedido, ocioso 60 s, até 3 reinícios em 5 min, linha máxima de 16 KB); no Linux, `gdbus` com tempo limite de 2 s; nada no servidor e nada de título ou artista em log.
+- **A confirmar no teste real:** filtros de sessão e esquema de abertura do Apple Music; volume por processo no Windows; suporte a velocidade pelo Spotify; tempo real de partida do PowerShell auxiliar.
 
 ---
 

@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import {
-  ACTIONS, PROVIDERS, detectInstalled, handleMusic, mediaSession, nextRate, nextVolume, openProvider, parseGVariant,
+  ACTIONS, PROVIDERS, createMediaHelper, detectInstalled, handleMusic, mediaSession, nextRate, nextVolume, openProvider, parseGVariant,
   parseMprisMetadata, parseMprisStatus, parsePowerShell
 // @ts-expect-error módulo .mjs sem tipos
 } from '../apps/bridge/music.mjs';
@@ -165,21 +167,91 @@ test('Linux controles: métodos MPRIS fixos, volume 0-100 e velocidade nos passo
   assert.equal(nextRate(1, 1, 0.9, 1.1), undefined);
 });
 
-test('Windows: script fixo com ação e serviço de listas fechadas', async () => {
-  const f = win({ 'powershell.exe': JSON.stringify({ state: 'ok', playback: 'Playing', title: 'T', artists: ['A'], volume: 50, rateEnabled: false }) });
-  const r = await mediaSession('spotify', 'volumeUp', 'win32', f.deps);
+test('Windows: ajudante recebe só ação e serviço de listas fechadas', async () => {
+  const seen: unknown[][] = [];
+  const answer = { state: 'ok', playback: 'Playing', title: 'T', artists: ['A'], volume: 50, rateEnabled: false };
+  const helper = { request: async (...args: unknown[]) => { seen.push(args); return answer; } };
+  const r = await mediaSession('spotify', 'volumeUp', 'win32', { ...win().deps, helper });
   assert.equal(r.volume, 50);
-  assert.deepEqual(f.calls[0], { file: 'powershell.exe', args: ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', '/app/media-session.ps1', 'volumeUp', 'spotify'] });
-  const none = win({ 'powershell.exe': '{"state":"none"}' });
-  assert.deepEqual(await mediaSession('spotify', 'status', 'win32', none.deps), { state: 'unavailable' });
-  const junk = win({ 'powershell.exe': 'erro' });
-  assert.deepEqual(await mediaSession('spotify', 'status', 'win32', junk.deps), { state: 'unavailable' });
+  assert.deepEqual(seen, [['volumeUp', 'spotify']]);
+  assert.deepEqual(await mediaSession('spotify', 'status', 'win32', { ...win().deps, helper: { request: async () => ({ state: 'none' }) } }), { state: 'unavailable' });
+  assert.deepEqual(await mediaSession('spotify', 'status', 'win32', { ...win().deps, helper: { request: async () => ({ lixo: 1 }) } }), { state: 'unavailable' });
+  assert.deepEqual(await mediaSession('spotify', 'status', 'win32', { ...win().deps, helper: { request: async () => undefined } }), { state: 'unavailable' });
+  assert.deepEqual(await mediaSession('spotify', 'status; calc', 'win32', { ...win().deps, helper }), { state: 'unavailable' });
+  assert.equal(seen.length, 1);
   const script = await readFile(new URL('../scripts/desktop/media-session.ps1', import.meta.url), 'utf8');
-  assert.ok(script.includes("ValidateSet('status', 'playpause', 'next', 'previous', 'volumeUp', 'volumeDown', 'rateUp', 'rateDown')"));
-  assert.ok(script.includes("ValidateSet('spotify', 'apple-music')"));
-  for (const id of Object.keys(PROVIDERS)) assert.ok(script.includes(`'${id}'`));
-  assert.ok(script.includes(PROVIDERS.spotify.sessionMatch) && script.includes(PROVIDERS['apple-music'].sessionMatch));
-  assert.equal(/SetMasterVolume\(.*\)\s*;?.*Endpoint/.test(script), false);
+  assert.ok(script.includes("$actions = @('status', 'playpause', 'next', 'previous', 'volumeUp', 'volumeDown', 'rateUp', 'rateDown')"));
+  assert.ok(script.includes("'spotify' = 'Spotify'") && script.includes("'apple-music' = 'AppleMusic'"));
+  assert.ok(script.includes("-cnotcontains $action") && script.includes('ReadLine()') && script.includes('ready = $true'));
+  assert.equal(PROVIDERS.spotify.sessionMatch, 'Spotify');
+  assert.equal(PROVIDERS['apple-music'].sessionMatch, 'AppleMusic');
+});
+
+const fakeScript = fileURLToPath(new URL('./media-helper-fake.mjs', import.meta.url));
+function helperFor(modes: string[], extra: Record<string, unknown> = {}) {
+  const spawned: string[] = [];
+  const helper = createMediaHelper({
+    psScript: 'x.ps1', startupMs: 3000, requestMs: 1000, idleMs: 60_000,
+    spawn: () => { const mode = modes[Math.min(spawned.length, modes.length - 1)]; spawned.push(mode); return spawn(process.execPath, [fakeScript, mode], { stdio: ['pipe', 'pipe', 'ignore'] }); },
+    ...extra
+  });
+  return { helper, spawned };
+}
+
+test('ajudante: partida lenta aguarda; sem ficar pronto no prazo vira unavailable', async () => {
+  const slow = helperFor(['slow']);
+  assert.equal((await slow.helper.request('status', 'spotify'))?.title, 'status');
+  assert.equal((await slow.helper.request('next', 'spotify'))?.title, 'next');
+  assert.deepEqual(slow.spawned, ['slow']);
+  slow.helper.close();
+  const never = helperFor(['never'], { startupMs: 100 });
+  assert.equal(await never.helper.request('status', 'spotify'), undefined);
+  never.helper.close();
+});
+
+test('ajudante: resposta fora de ordem casa por id e id desconhecido é descartado', async () => {
+  const { helper } = helperFor(['order']);
+  const [a, b] = await Promise.all([helper.request('status', 'spotify'), helper.request('next', 'spotify')]);
+  assert.equal(a?.title, 'status');
+  assert.equal(b?.title, 'next');
+  helper.close();
+});
+
+test('ajudante: processo morto vira unavailable, reinicia e limita a 3 partidas por 5 min', async () => {
+  let time = 0;
+  const { helper, spawned } = helperFor(['die', 'normal'], { now: () => time });
+  assert.equal(await helper.request('next', 'spotify'), undefined);
+  assert.equal((await helper.request('status', 'spotify'))?.title, 'status');
+  assert.deepEqual(spawned, ['die', 'normal']);
+  helper.close();
+  const loop = helperFor(['die'], { now: () => time });
+  for (let i = 0; i < 3; i++) assert.equal(await loop.helper.request('next', 'spotify'), undefined);
+  assert.equal(await loop.helper.request('status', 'spotify'), undefined);
+  assert.equal(loop.spawned.length, 3);
+  time = 301_000;
+  assert.equal(await loop.helper.request('next', 'spotify'), undefined);
+  assert.equal(loop.spawned.length, 4);
+  loop.helper.close();
+});
+
+test('ajudante: linha gigante é recusada e derruba o processo', async () => {
+  const { helper, spawned } = helperFor(['giant', 'normal']);
+  assert.equal(await helper.request('status', 'spotify'), undefined);
+  assert.equal((await helper.request('status', 'spotify'))?.title, 'status');
+  assert.equal(spawned.length, 2);
+  helper.close();
+});
+
+test('ajudante: encerra por inatividade e reabre sob demanda; entrada fora da lista nem inicia', async () => {
+  const { helper, spawned } = helperFor(['normal'], { idleMs: 80 });
+  assert.equal(await helper.request('rm -rf', 'spotify'), undefined);
+  assert.equal(await helper.request('status', 'soundcloud'), undefined);
+  assert.equal(spawned.length, 0);
+  assert.ok(await helper.request('status', 'spotify'));
+  await new Promise(resolve => setTimeout(resolve, 250));
+  assert.ok(await helper.request('status', 'spotify'));
+  assert.equal(spawned.length, 2);
+  helper.close();
 });
 
 test('timeout: exec que nunca responde vira unavailable', async () => {

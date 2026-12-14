@@ -32,7 +32,7 @@ O TalkByte integra comunicação empresarial, comunidades de devs, Feed privado 
 - **Dono** · #51, #52, #53, #54, #57 e #58; Previews 5–7 em rascunho até o sim explícito.
 - **Conciliação** · #51–#54 partiram do #49 antes dos temas; ao integrar, juntar a `main` e manter 1012–1017.
 - **PRs antigos** · #1–#16 e #18–#50 abertos com bases antigas; fechar como substituídos depende do dono.
-- **Música, a confirmar no teste real (Windows)** · filtro de sessão por `Spotify`/`AppleMusic` no AUMID; esquema de abertura do Apple Music (`shell:AppsFolder\\<família>!App`); Core Audio por processo `Spotify.exe`/`AppleMusic.exe`; `TryChangePlaybackRateAsync` (provável que o Spotify não suporte velocidade; então a capacidade fica falsa); PowerShell frio pode passar do limite de 2 s. No Linux, `Volume`/`Rate` MPRIS do Spotify.
+- **Música, a confirmar no teste real (Windows)** · filtro de sessão por `Spotify`/`AppleMusic` no AUMID; esquema de abertura do Apple Music (`shell:AppsFolder\\<família>!App`); Core Audio por processo `Spotify.exe`/`AppleMusic.exe`; `TryChangePlaybackRateAsync` (provável que o Spotify não suporte velocidade; então a capacidade fica falsa); No Windows um PowerShell persistente (`media-session.ps1` em modo servidor, linhas JSON) carrega Add-Type e WinRT uma vez: partida até 8 s, 2 s por pedido, encerra após 60 s parado, no máximo 3 reinícios em 5 min; medir a partida real. No Linux, `Volume`/`Rate` MPRIS do Spotify.
 - Semgrep e Trivy não estão instalados neste ambiente.
 
 ## 5. Próximo Passo Exato

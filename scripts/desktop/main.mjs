@@ -7,7 +7,7 @@ import { createDesktopFolders } from './dist/apps/web/src/desktop-folders.js';
 import { createDesktopMusic } from './dist/apps/web/src/desktop-music.js';
 import { bridgeDirectory } from './apps/bridge/private-device.mjs';
 import { folderStore, FolderError } from './apps/bridge/folders.mjs';
-import { handleMusic } from './apps/bridge/music.mjs';
+import { closeMediaHelper, handleMusic } from './apps/bridge/music.mjs';
 
 app.setName('TalkByte');
 const title = 'TalkByte · ' + app.getVersion();
@@ -92,6 +92,7 @@ async function shutdown(restart = false) {
   alerts.close();
   folderGate.close();
   musicGate.close();
+  closeMediaHelper();
   if (window && !window.isDestroyed()) window.hide();
   if (backend) {
     const closing = backend.close();

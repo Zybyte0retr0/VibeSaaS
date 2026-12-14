@@ -1,7 +1,7 @@
 // Música no desktop (bastidor). O TalkByte só detecta o app OFICIAL instalado, abre-o e controla a sessão de mídia do
 // sistema. Não toca áudio, não usa API, chave nem conta dos serviços. Nada do que vem do renderer chega a um processo
 // sem passar por listas fechadas. Título e artista nunca vão para log, auditoria ou servidor.
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { access } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
@@ -295,13 +295,120 @@ export async function mediaSession(provider, action, platform, deps = {}) {
       ...(volume !== undefined ? { volume: Math.round(volume * 100) } : {}),
       ...(rate ? { rate: rate.rate, minRate: rate.min, maxRate: rate.max } : {}) };
   }
-  if (!d.psScript) return unavailable;
-  const out = await ok(d, 'powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', d.psScript, action, provider]);
+  if (!d.helper && !d.psScript) return unavailable;
+  const helper = d.helper ?? (sharedHelper ??= createMediaHelper({ psScript: d.psScript }));
+  const out = await helper.request(action, provider);
   if (out === undefined) return unavailable;
-  const parsed = parsePowerShell(out);
+  const parsed = parsePowerShell(JSON.stringify(out));
   if (!parsed || parsed.state === 'none') return unavailable;
   return parsed;
 }
+
+// ---------- Processo auxiliar persistente do Windows ----------
+export const HELPER = Object.freeze({ startupMs: 8000, requestMs: 2000, idleMs: 60_000, maxStarts: 3, windowMs: 300_000, maxLine: 16 * 1024 });
+
+function realSpawn(file, args) {
+  return spawn(file, args, { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true, shell: false });
+}
+
+// Mantém um único PowerShell em modo servidor. Só ação e serviço de listas fechadas viram linhas JSON; respostas
+// com id desconhecido ou linhas acima do limite são descartadas (linha gigante derruba o processo).
+export function createMediaHelper(options = {}) {
+  const config = { ...HELPER, ...options };
+  const spawnProcess = options.spawn ?? realSpawn;
+  const now = options.now ?? Date.now;
+  const starts = [];
+  let child;
+  let ready;
+  let pending = new Map();
+  let nextId = 1;
+  let idle;
+
+  function drop(proc) {
+    if (child !== proc) return;
+    child = undefined;
+    ready = undefined;
+    clearTimeout(idle);
+    const waiting = pending;
+    pending = new Map();
+    for (const entry of waiting.values()) { clearTimeout(entry.timer); entry.resolve(undefined); }
+  }
+  function kill(proc) {
+    drop(proc);
+    try { proc.kill(); } catch { /* já encerrado */ }
+  }
+  function start() {
+    const time = now();
+    while (starts.length && starts[0] <= time - config.windowMs) starts.shift();
+    if (starts.length >= config.maxStarts) return undefined;
+    starts.push(time);
+    let proc;
+    try { proc = spawnProcess('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', options.psScript]); } catch { return undefined; }
+    child = proc;
+    let buffer = '';
+    let resolveReady;
+    ready = new Promise(resolve => { resolveReady = resolve; });
+    const timer = setTimeout(() => { resolveReady(false); kill(proc); }, config.startupMs);
+    const line = text => {
+      let data;
+      try { data = JSON.parse(text); } catch { return; }
+      if (!data || typeof data !== 'object') return;
+      if (data.ready === true) { clearTimeout(timer); resolveReady(true); return; }
+      const entry = Number.isInteger(data.id) ? pending.get(data.id) : undefined;
+      if (!entry) return;
+      pending.delete(data.id);
+      clearTimeout(entry.timer);
+      const rest = { ...data };
+      delete rest.id;
+      entry.resolve(rest);
+    };
+    proc.stdout.on('data', chunk => {
+      if (child !== proc) return;
+      buffer += String(chunk);
+      for (;;) {
+        const index = buffer.indexOf('\n');
+        if (index < 0) break;
+        const text = buffer.slice(0, index);
+        buffer = buffer.slice(index + 1);
+        if (text.length > config.maxLine) { clearTimeout(timer); resolveReady(false); kill(proc); return; }
+        line(text);
+      }
+      if (buffer.length > config.maxLine) { clearTimeout(timer); resolveReady(false); kill(proc); }
+    });
+    const gone = () => { clearTimeout(timer); resolveReady(false); drop(proc); };
+    proc.on('exit', gone);
+    proc.on('error', gone);
+    return proc;
+  }
+
+  return {
+    async request(action, provider) {
+      if (!isAction(action) || !isProvider(provider) || !options.psScript) return undefined;
+      let proc = child;
+      if (!proc) proc = start();
+      if (!proc) return undefined;
+      if (!(await ready) || child !== proc) return undefined;
+      const id = nextId++;
+      clearTimeout(idle);
+      const answer = new Promise(resolve => {
+        const timer = setTimeout(() => { pending.delete(id); resolve(undefined); }, config.requestMs);
+        pending.set(id, { resolve, timer });
+      });
+      try { proc.stdin.write(JSON.stringify({ id, action, provider }) + '\n'); } catch { kill(proc); return undefined; }
+      const result = await answer;
+      if (child === proc) {
+        clearTimeout(idle);
+        idle = setTimeout(() => kill(proc), config.idleMs);
+        idle.unref?.();
+      }
+      return result;
+    },
+    close() { if (child) kill(child); }
+  };
+}
+
+let sharedHelper;
+export function closeMediaHelper() { sharedHelper?.close(); sharedHelper = undefined; }
 
 // ---------- Abertura ----------
 async function installed(provider, d) {

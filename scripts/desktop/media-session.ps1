@@ -1,13 +1,14 @@
 # Sessão de mídia do Windows (GlobalSystemMediaTransportControls) e volume da sessão de áudio do PRÓPRIO app.
 # Nunca mexe no volume geral do sistema. Entradas de listas fechadas. Saída JSON; qualquer falha encerra com erro.
 # Filtros por substring/nome de processo e o C# abaixo estão a confirmar no teste real.
-param(
-  [Parameter(Mandatory = $true)][ValidateSet('status', 'playpause', 'next', 'previous', 'volumeUp', 'volumeDown', 'rateUp', 'rateDown')][string]$Action,
-  [Parameter(Mandatory = $true)][ValidateSet('spotify', 'apple-music')][string]$Service
-)
+# Modo servidor: lê uma linha JSON por pedido no stdin ({"id":n,"action":...,"provider":...}) e responde uma linha JSON por
+# pedido no stdout. Add-Type e WinRT carregam uma vez; ao terminar imprime {"ready":true}. Ação e serviço são conferidos
+# contra listas fechadas; nenhuma outra entrada é usada.
 $ErrorActionPreference = 'Stop'
-$match = @{ 'spotify' = 'Spotify'; 'apple-music' = 'AppleMusic' }[$Service]
-$processName = @{ 'spotify' = 'Spotify'; 'apple-music' = 'AppleMusic' }[$Service]
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$actions = @('status', 'playpause', 'next', 'previous', 'volumeUp', 'volumeDown', 'rateUp', 'rateDown')
+$services = @{ 'spotify' = 'Spotify'; 'apple-music' = 'AppleMusic' }
+$maxLine = 16384
 
 Add-Type -TypeDefinition @'
 using System;
@@ -79,36 +80,62 @@ function Await($operation, $type) {
   $task.Result
 }
 $manager = Await ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
-$session = $manager.GetSessions() | Where-Object { $_.SourceAppUserModelId -like ('*' + $match + '*') } | Select-Object -First 1
-if (-not $session) { '{"state":"none"}'; exit 0 }
 
-$delta = 0
-switch ($Action) {
-  'playpause' { $null = Await ($session.TryTogglePlayPauseAsync()) ([bool]) }
-  'next' { $null = Await ($session.TrySkipNextAsync()) ([bool]) }
-  'previous' { $null = Await ($session.TrySkipPreviousAsync()) ([bool]) }
-  'volumeUp' { $delta = 0.1 }
-  'volumeDown' { $delta = -0.1 }
+function Handle([string]$Action, [string]$Service) {
+  $match = $services[$Service]
+  $processName = $services[$Service]
+  $session = $manager.GetSessions() | Where-Object { $_.SourceAppUserModelId -like ('*' + $match + '*') } | Select-Object -First 1
+  if (-not $session) { return @{ state = 'none' } }
+  $delta = 0
+  switch ($Action) {
+    'playpause' { $null = Await ($session.TryTogglePlayPauseAsync()) ([bool]) }
+    'next' { $null = Await ($session.TrySkipNextAsync()) ([bool]) }
+    'previous' { $null = Await ($session.TrySkipPreviousAsync()) ([bool]) }
+    'volumeUp' { $delta = 0.1 }
+    'volumeDown' { $delta = -0.1 }
+  }
+  $level = [AppVolume]::Adjust($processName, [single]$delta)
+  $info = $session.GetPlaybackInfo()
+  $steps = @(0.75, 1.0, 1.25, 1.5)
+  $rateEnabled = [bool]$info.Controls.IsPlaybackRateEnabled
+  $rate = 1.0
+  if ($info.PlaybackRate) { $rate = [double]$info.PlaybackRate }
+  if ($rateEnabled -and ($Action -eq 'rateUp' -or $Action -eq 'rateDown')) {
+    $target = if ($Action -eq 'rateUp') { $steps | Where-Object { $_ -gt ($rate + 0.001) } | Select-Object -First 1 }
+              else { $steps | Where-Object { $_ -lt ($rate - 0.001) } | Select-Object -Last 1 }
+    if ($null -ne $target) { $null = Await ($session.TryChangePlaybackRateAsync([double]$target)) ([bool]); $rate = [double]$target }
+  }
+  $props = Await ($session.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])
+  $names = @{ 4 = 'Playing'; 5 = 'Paused' }
+  $state = $names[[int]$info.PlaybackStatus]
+  if (-not $state) { $state = 'Stopped' }
+  $artists = @()
+  if ($props.Artist) { $artists = @([string]$props.Artist) }
+  $out = @{ state = 'ok'; playback = $state; title = [string]$props.Title; artists = $artists
+    rateEnabled = $rateEnabled; rate = $rate; minRate = 0.75; maxRate = 1.5 }
+  if ($level -ge 0) { $out.volume = [math]::Round($level * 100) }
+  return $out
 }
-$level = [AppVolume]::Adjust($processName, [single]$delta)
 
-$info = $session.GetPlaybackInfo()
-$steps = @(0.75, 1.0, 1.25, 1.5)
-$rateEnabled = [bool]$info.Controls.IsPlaybackRateEnabled
-$rate = 1.0
-if ($info.PlaybackRate) { $rate = [double]$info.PlaybackRate }
-if ($rateEnabled -and ($Action -eq 'rateUp' -or $Action -eq 'rateDown')) {
-  $target = if ($Action -eq 'rateUp') { $steps | Where-Object { $_ -gt ($rate + 0.001) } | Select-Object -First 1 }
-            else { $steps | Where-Object { $_ -lt ($rate - 0.001) } | Select-Object -Last 1 }
-  if ($null -ne $target) { $null = Await ($session.TryChangePlaybackRateAsync([double]$target)) ([bool]); $rate = [double]$target }
+function Send($object) {
+  [Console]::Out.WriteLine(($object | ConvertTo-Json -Compress))
+  [Console]::Out.Flush()
 }
-$props = Await ($session.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])
-$names = @{ 4 = 'Playing'; 5 = 'Paused' }
-$state = $names[[int]$info.PlaybackStatus]
-if (-not $state) { $state = 'Stopped' }
-$artists = @()
-if ($props.Artist) { $artists = @([string]$props.Artist) }
-$out = @{ state = 'ok'; playback = $state; title = [string]$props.Title; artists = $artists
-  rateEnabled = $rateEnabled; rate = $rate; minRate = 0.75; maxRate = 1.5 }
-if ($level -ge 0) { $out.volume = [math]::Round($level * 100) }
-$out | ConvertTo-Json -Compress
+
+Send @{ ready = $true }
+while ($null -ne ($line = [Console]::In.ReadLine())) {
+  $id = 0
+  try {
+    if ($line.Length -gt $maxLine) { throw 'long' }
+    $request = $line | ConvertFrom-Json
+    $id = [int]$request.id
+    $action = [string]$request.action
+    $service = [string]$request.provider
+    if (($actions -cnotcontains $action) -or -not $services.ContainsKey($service)) { throw 'invalid' }
+    $result = Handle $action $service
+    $result.id = $id
+    Send $result
+  } catch {
+    Send @{ id = $id; state = 'error' }
+  }
+}
