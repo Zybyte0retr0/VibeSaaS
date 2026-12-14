@@ -221,8 +221,8 @@ export function threadPage(access: Access, thread: ChannelThread, archive: boole
   return page(`Thread em #${thread.channel.name}`, `<div class="workspace">
     <aside id="sidebar" aria-label="Navegação">
       <div class="side-title">${brand}${closeMenu}</div>
-      <div class="options" tabindex="0">
-      <a href="/?workspace=${access.workspace_id}&amp;channel=${thread.channel.id}">Voltar ao canal</a>
+      <div class="options" tabindex="0" role="region" aria-label="Opções da thread">
+      <nav aria-label="Atalhos"><a href="/?workspace=${access.workspace_id}&amp;channel=${thread.channel.id}">Voltar ao canal</a></nav>
       </div>
       <footer><a href="/profile">${icon('user')}Perfil e pessoas</a></footer>
     </aside>
@@ -292,7 +292,7 @@ export function directPage(
           <label>Mensagem<textarea name="body" required maxlength="2000" rows="1" placeholder="Escreva uma mensagem"></textarea></label>
           <button>${icon('send')}Enviar</button>
         </form>`}
-      ` : '<section tabindex="0" class="history"><p>Escolha uma conversa ou abra uma com outro membro do workspace.</p></section>'}
+      ` : '<section tabindex="0" class="history" aria-label="Conversas diretas"><p>Escolha uma conversa ou abra uma com outro membro do workspace.</p></section>'}
     </main>
   </div>`);
 }
@@ -307,7 +307,7 @@ const stateLabels: Record<Invite['state'], string> = {
 export function workspacesPage(viewer: Viewer) {
   const active = viewer.active;
   return page('Workspaces', `<main id="main-content" class="access-panel spaces" tabindex="-1">
-    <header>${brand}<a href="/settings">Configurações</a></header>
+    <header>${brand}<nav aria-label="Navegação"><a href="/settings">Configurações</a></nav></header>
     <h1>Workspaces</h1>
     <p>${active ? 'Troque de espaço nesta sessão. Os outros dispositivos continuam onde estão.'
       : 'O acesso anterior terminou. Selecione um workspace para continuar.'}</p>
@@ -340,7 +340,7 @@ export function accessPage(access: Access, revision: string, data: { invites: In
     .map(role => `<option value="${role}">${roleLabels[role]}</option>`).join('');
   return page('Gerenciar acesso', `<main id="main-content" tabindex="-1" class="access-panel">
     ${brand}
-    <p><a href="/${query}">Voltar ao workspace</a></p>
+    <nav aria-label="Navegação"><p><a href="/${query}">Voltar ao workspace</a></p></nav>
     <h1>Gerenciar acesso</h1>
     <p>${escapeHtml(access.workspace_name)}</p>
     <form action="/access/invites${action}" method="post">
@@ -375,7 +375,7 @@ function revoke(kind: 'invite' | 'member', id: string, query: string) {
 export function devicesPage(access: Access, devices: Device[], requests: BridgeRequest[], pair?: { code: string; expires: number }, desktop = false) {
   const query = `?workspace=${access.workspace_id}`;
   return page('Dispositivos', `<main id="main-content" tabindex="-1" class="access-panel devices">
-    <header>${brand}<a href="/${query}">← Workspace</a></header>
+    <header>${brand}<nav aria-label="Navegação"><a href="/${query}">← Workspace</a></nav></header>
     <h1>Dispositivos</h1>
     <section class="pair-panel">
       <h2>${icon('screen')} Conectar o TalkByte Bridge</h2>
@@ -429,7 +429,7 @@ export function remotePage(access: Access, devices: Device[], sessions: RemoteSe
   const active = sessions.find(session => session.id === selected);
   return page('Remote Control', `<main id="main-content" tabindex="-1" class="access-panel">
     ${brand}
-    <p><a href="/${scope}">Voltar ao workspace</a></p>
+    <nav aria-label="Navegação"><p><a href="/${scope}">Voltar ao workspace</a></p></nav>
     <h1>Remote Control</h1>
     <p><a href="/agent${scope}">Conversas de IA e limites</a></p>
     <p>Solicite um diagnóstico de um dispositivo pareado. A operação depende da aprovação no Bridge.</p>
@@ -456,7 +456,7 @@ export function feedPage(data: Awaited<ReturnType<typeof listFeed>>, filter: Fee
     q: filter.query, category: filter.category, favorites: filter.favorite ? '1' : '0', page: String(page)
   });
   return page('Feed', `<main id="main-content" tabindex="-1" class="access-panel feed">
-    <header>${brand}<a href="/">← Workspace</a></header>
+    <header>${brand}<nav aria-label="Navegação"><a href="/">← Workspace</a></nav></header>
     <div class="feed-title"><h1>Feed</h1><a href="/feed/favorites.json">Exportar favoritos em JSON</a></div>
     <p class="feed-info">Biblioteca privada · Só você vê estas importações. Os horários indicam quando os itens foram importados.</p>
     <div class="feed-grid">
@@ -569,7 +569,7 @@ export function agentPage(location: string, devices: { id: string; name: string;
 
 export function profilePage(me: Profile, found?: Pick<Profile, 'name' | 'username' | 'public_code'> | null) {
   return page('Perfil e pessoas', `<main id="main-content" class="access-panel profile" tabindex="-1">
-    <header class="feed-title">${brand}<a href="/">Voltar ao workspace</a></header>
+    <header class="feed-title">${brand}<nav aria-label="Navegação"><a href="/">Voltar ao workspace</a></nav></header>
     <h1>Perfil e pessoas</h1><p><a href="/settings">Configurações de aparência</a></p>
     <div class="profile-grid">
       <section aria-labelledby="my-profile">
@@ -616,7 +616,7 @@ function miniature(id: string) {
 
 export function settingsPage(selected: Theme, saved: boolean, logo = false) {
   return page('Configurações', `<main id="main-content" class="access-panel settings" tabindex="-1">
-    <header>${brand}<a href="/">Voltar ao workspace</a></header>
+    <header>${brand}<nav aria-label="Navegação"><a href="/">Voltar ao workspace</a></nav></header>
     <h1>Configurações</h1>
     <form method="post" action="/settings">
       <fieldset><legend>Aparência</legend>
