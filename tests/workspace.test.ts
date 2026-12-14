@@ -628,7 +628,7 @@ test('migração registra o esquema legado sem perder o workspace existente', as
       assert.equal(legacyAccount.discoverable, false);
       const { rows: versions } = await updated.query<{ version: number }>('SELECT version FROM talkbyte_migration');
       assert.deepEqual(versions.map(item => item.version).sort((a, b) => a - b),
-        [...migrations.map((_, index) => index + 1), 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1016, 1018, 1019]);
+        [...migrations.map((_, index) => index + 1), 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1016, 1018, 1019, 1020]);
     } finally {
       await updated.close();
     }
@@ -1286,6 +1286,22 @@ test('configurações: tema privado por conta persiste na reabertura e exige ses
     assert.doesNotMatch(await (await app.get('/settings', other)).text(), /system-theme\.js/);
     const fallback = await app.get('/manifest.webmanifest?theme=__proto__');
     assert.equal((await fallback.json()).theme_color, '#09090B');
+    // Terminal e "Só neste aparelho": o servidor guarda só o tema; o resto fica no navegador.
+    assert.equal((await app.post('/settings', { theme: 'terminal' }, fresh)).status, 303);
+    const terminal = await app.get('/settings', fresh);
+    const terminalHtml = await terminal.text();
+    assert.match(terminalHtml, /<html lang="pt-BR" data-theme="terminal">/);
+    assert.match(terminalHtml, /<meta name="theme-color" content="#000000">/);
+    assert.match(terminalHtml, /appearance\.js" data-canvases="\{&quot;classic&quot;:&quot;#09090B&quot;[^"]*&quot;terminal&quot;:&quot;#000000&quot;/);
+    assert.match(terminalHtml, /appearance\.js[\s\S]*style\.css/);
+    assert.match(terminalHtml, /<section class="device-appearance" data-device-appearance hidden/);
+    assert.match(terminalHtml, /name="device-theme"[\s\S]*value="account">Seguir a conta[\s\S]*value="terminal">Terminal/);
+    assert.match(terminalHtml, /settings-device\.js/);
+    assert.match(terminal.headers.get('content-security-policy') ?? '', /script-src 'self'/);
+    assert.doesNotMatch(terminalHtml, /<script>/);
+    assert.equal((await (await app.get('/manifest.webmanifest?theme=terminal')).json()).theme_color, '#000000');
+    for (const file of ['/appearance.js', '/settings-device.js']) assert.equal((await app.get(file)).status, 200);
+    assert.doesNotMatch(await (await app.get('/login')).text(), /settings-device\.js/);
   } finally {
     await app.close();
     await db.close();

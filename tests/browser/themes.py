@@ -17,7 +17,7 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT,
         submit(page, "Criar workspace", "/register", origin)
         page.get_by_role("link", name="Configurações", exact=True).click()
         page.set_viewport_size({"width": 360, "height": 720})
-        for theme in ("light", "ocean", "orbit", "graphite", "midnight", "contrast", "classic"):
+        for theme in ("light", "ocean", "orbit", "graphite", "midnight", "contrast", "terminal", "classic"):
             choice = page.locator(f'input[value="{theme}"]')
             choice.check()
             submit(page, "Salvar tema", "/settings", origin)
@@ -30,8 +30,8 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT,
               return root.scrollWidth <= innerWidth &&
                 canvas === document.querySelector('meta[name=theme-color]').content;
             }""")
-        expect(page.locator(".theme-preview")).to_have_count(8)
-        expect(page.locator(".sample-chat")).to_have_count(9)
+        expect(page.locator(".theme-preview")).to_have_count(9)
+        expect(page.locator(".sample-chat")).to_have_count(10)
         assert page.locator(".theme-preview").evaluate_all("""cards => cards.every(card =>
           card.clientWidth >= 140 && card.clientHeight >= 64 && card.scrollWidth <= card.clientWidth)""")
         page.emulate_media(color_scheme="light")
@@ -69,6 +69,6 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT,
         page.goto(origin + "/")
         verify("light", "light", "#FFFFFF")
         browser.close()
-        print("Chromium: sete temas, miniaturas, largura móvel, sistema claro/escuro e manifesto OK")
+        print("Chromium: oito temas, miniaturas, largura móvel, sistema claro/escuro e manifesto OK")
     finally:
         app.terminate()

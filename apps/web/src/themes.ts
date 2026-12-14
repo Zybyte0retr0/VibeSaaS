@@ -9,6 +9,7 @@ export const themes = {
   graphite: { name: 'Grafite', canvas: '#17181B', detail: 'Cinza neutro e âmbar' },
   midnight: { name: 'Meia-noite', canvas: '#0B1020', detail: 'Azul-marinho e ciano' },
   contrast: { name: 'Alto contraste', canvas: '#000000', detail: 'Preto puro, branco e amarelo forte' },
+  terminal: { name: 'Terminal', canvas: '#000000', detail: 'Preto puro, fonte monoespaçada e amarelo' },
   system: { name: 'Seguir o sistema', canvas: '#09090B', detail: 'Claro ou TalkByte, conforme o aparelho' }
 } as const;
 export type Theme = keyof typeof themes;

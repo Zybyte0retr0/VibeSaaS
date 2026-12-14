@@ -29,6 +29,7 @@ export function page(title: string, content: string, script = '') {
     <meta name="theme-color" content="${themes[theme].canvas}">
     <title>${escapeHtml(title)} · TalkByte</title>
     <link rel="manifest" href="/manifest.webmanifest?theme=${theme}">
+    <script src="/appearance.js" data-canvases="${escapeHtml(JSON.stringify(Object.fromEntries(Object.entries(themes).map(([id, item]) => [id, item.canvas]))))}"></script>
     ${theme === 'system' ? `<script src="/system-theme.js" data-light="${themes.light.canvas}" data-dark="${themes.classic.canvas}"></script>` : ''}
     <link rel="icon" href="/pwa/icon-192.png" type="image/png">
     <link rel="apple-touch-icon" href="/pwa/icon-180.png">
@@ -613,7 +614,7 @@ function miniature(id: string) {
   </span>`;
 }
 
-export function settingsPage(selected: Theme, saved: boolean) {
+export function settingsPage(selected: Theme, saved: boolean, logo = false) {
   return page('Configurações', `<main id="main-content" class="access-panel settings" tabindex="-1">
     <header>${brand}<a href="/">Voltar ao workspace</a></header>
     <h1>Configurações</h1>
@@ -634,5 +635,33 @@ export function settingsPage(selected: Theme, saved: boolean) {
       <button>Salvar tema</button>
       ${saved ? '<span role="status">Tema salvo.</span>' : ''}
     </form>
-  </main>`);
+    <section class="device-appearance" data-device-appearance hidden aria-labelledby="device-title">
+      <h2 id="device-title">Só neste aparelho</h2>
+      <p>Estas escolhas ficam guardadas apenas neste navegador e valem mais que o tema da conta. Não mudam a conta nem outros aparelhos.</p>
+      <div class="device-fields">
+        <label>Tema deste aparelho
+          <select name="device-theme">
+            <option value="account">Seguir a conta</option>${Object.entries(themes).map(([id, theme]) => `
+            <option value="${id}">${theme.name}</option>`).join('')}
+          </select></label>
+        <label>Tamanho da fonte
+          <select name="device-size">
+            <option value="default">Padrão</option><option value="large">Grande</option><option value="larger">Maior</option>
+          </select></label>
+        <label>Densidade
+          <select name="device-density">
+            <option value="comfortable">Confortável</option><option value="compact">Compacta</option>
+          </select></label>
+        <label>Animações
+          <select name="device-motion">
+            <option value="system">Seguir o sistema</option><option value="reduce">Reduzir</option>
+          </select></label>
+      </div>
+      <button type="button" class="secondary" data-follow-account>Voltar a seguir a conta</button>
+      <span role="status"></span>
+    </section>
+    <footer class="signature">Feito por ${logo
+      ? '<span class="seal"><img src="/brand/cezbyte.png" alt="Cezbyte" width="96" height="32"></span>'
+      : '<span>Cezbyte</span>'}</footer>
+  </main>`, '/settings-device.js');
 }
