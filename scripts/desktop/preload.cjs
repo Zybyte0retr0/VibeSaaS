@@ -15,5 +15,11 @@ contextBridge.exposeInMainWorld('talkbyte', Object.freeze({
     list: () => ipcRenderer.invoke('talkbyte:folders', { action: 'list' }),
     pick: () => ipcRenderer.invoke('talkbyte:folders', { action: 'pick' }),
     remove: id => ipcRenderer.invoke('talkbyte:folders', { action: 'remove', id: String(id) })
+  }),
+  music: Object.freeze({
+    providers: () => ipcRenderer.invoke('talkbyte:music', { action: 'providers' }),
+    status: provider => ipcRenderer.invoke('talkbyte:music', { action: 'status', provider: String(provider) }),
+    open: provider => ipcRenderer.invoke('talkbyte:music', { action: 'open', provider: String(provider) }),
+    control: (provider, action) => ipcRenderer.invoke('talkbyte:music', { action: 'control', provider: String(provider), control: String(action) })
   })
 }));

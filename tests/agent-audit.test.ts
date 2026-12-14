@@ -228,8 +228,8 @@ test('Electron: janela isolada, sem permissões, sem janelas novas e preload mí
   // O preload expõe apenas notify/onOpen e as três chamadas de pastas, sem caminhos nem ipcRenderer.
   assert.deepEqual([...preload.matchAll(/exposeInMainWorld\('(\w+)'/g)].map(match => match[1]), ['talkbyteDesktop', 'talkbyte']);
   assert.deepEqual([...preload.matchAll(/ipcRenderer\.(send|invoke)\('([\w:-]+)'/g)].map(match => match[2]).sort(),
-    ['talkbyte:folders', 'talkbyte:folders', 'talkbyte:folders', 'talkbyte:notice']);
+    ['talkbyte:folders', 'talkbyte:folders', 'talkbyte:folders', ...Array(4).fill('talkbyte:music'), 'talkbyte:notice']);
   assert.equal(/exposeInMainWorld\([^)]*ipcRenderer\s*[,)]/.test(preload), false);
   // Todo canal IPC valida remetente, quadro principal e origem antes de agir.
-  assert.equal([...main.matchAll(/ipcMain\.(on|handle)\(/g)].length, 2);
+  assert.equal([...main.matchAll(/ipcMain\.(on|handle)\(/g)].length, 3);
 });

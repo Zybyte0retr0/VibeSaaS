@@ -1,5 +1,9 @@
 # Alterações
 
+## Ainda sem versão · Música no desktop (bastidor)
+
+Detecção do Spotify e do Apple Music oficiais instalados, abertura do app e controle da sessão de mídia (play/pausa, próxima, anterior, volume e velocidade quando suportados) pela ponte `window.talkbyte.music`. Só Windows e Linux, sem API, sem servidor e sem tela ainda. SoundCloud e playlists ficam fora por decisão do dono.
+
 ## Ainda sem versão · Comunidades
 
 Catálogo com busca por tema, linguagem e idioma; criação pela tela (por exemplo, **Dev com SI**); entrada pública ou por aprovação; salas (até 20); papéis dono, moderador e membro; denúncias sigilosas com decisão única; silêncio temporário, remoção, expulsão e histórico de moderação; bloqueio pessoal; limite de mensagens por minuto e bloqueio de links na primeira hora da conta. Expulsão e bloqueio encerram o SSE na hora. Migração 1016, testes em PGlite, PostgreSQL e Chromium.

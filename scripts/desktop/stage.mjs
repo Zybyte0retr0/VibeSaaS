@@ -8,8 +8,9 @@ for (const source of ['dist/apps/web/src', 'apps/web/public', 'node_modules/@ele
   await cp(source, join(app, source), { recursive: true });
 }
 await mkdir(join(app, 'apps/bridge'), { recursive: true });
-for (const file of ['folders.mjs', 'private-device.mjs']) await cp('apps/bridge/' + file, join(app, 'apps/bridge', file));
+for (const file of ['folders.mjs', 'music.mjs', 'private-device.mjs']) await cp('apps/bridge/' + file, join(app, 'apps/bridge', file));
 await cp('scripts/desktop/main.mjs', join(app, 'main.mjs'));
+await cp('scripts/desktop/media-session.ps1', join(app, 'media-session.ps1'));
 await cp('scripts/desktop/preload.cjs', join(app, 'preload.cjs'));
 await writeFile(join(app, 'package.json'), JSON.stringify({
   name: 'talkbyte', productName: 'TalkByte', version: '0.1.0-preview.7', type: 'module', main: 'main.mjs'
