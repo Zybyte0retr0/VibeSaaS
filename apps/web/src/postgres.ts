@@ -62,6 +62,8 @@ export async function openPostgres(socket: string, database: string, user: strin
   let retry: NodeJS.Timeout | undefined;
   let closing = false;
   const observers = new Set<(version: string) => void>();
+  const liveObservers = new Set<(payload: string) => void>();
+  let attempts = 0;
   async function listen() {
     const client = listener = new Client({ host: socket, port: 5432, database, user, ssl: false,
       application_name: 'talkbyte-access', connectionTimeoutMillis: acquireMs });
@@ -70,16 +72,23 @@ export async function openPostgres(socket: string, database: string, user: strin
       listener = undefined;
       for (const receive of observers) receive('');
       void client.end().catch(() => {});
-      retry = setTimeout(() => void listen(), 1000);
+      // Backoff exponencial de 1 s a 30 s. Enquanto isso o LiveHub segue no tick de 1 s.
+      retry = setTimeout(() => { retry = undefined; void listen(); }, Math.min(30000, 1000 * 2 ** Math.min(attempts++, 5)));
+      retry.unref();
     };
     client.on('error', lost);
     client.on('end', lost);
     client.on('notification', ({ channel, payload }) => {
       if (channel === 'talkbyte_access' && payload) for (const receive of observers) receive(payload);
+      if (channel === 'talkbyte_live') for (const receive of liveObservers) receive(payload ?? '');
     });
     try {
       await client.connect();
       await client.query('LISTEN talkbyte_access');
+      await client.query('LISTEN talkbyte_live');
+      attempts = 0;
+      // Pode ter havido commits durante a queda: acorda os ouvintes uma vez.
+      for (const receive of liveObservers) receive('');
     } catch { lost(); }
   }
 
@@ -97,6 +106,10 @@ export async function openPostgres(socket: string, database: string, user: strin
     }),
     async watchAccess(receive) {
       observers.add(receive);
+      if (!listener && !retry) await listen();
+    },
+    async watchLive(receive) {
+      liveObservers.add(receive);
       if (!listener && !retry) await listen();
     },
     async close() {

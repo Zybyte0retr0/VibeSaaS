@@ -81,7 +81,7 @@ test('SSE em escala: conexões simultâneas sem recusa, consultas por alvo e ent
         sockets.push(res);
         res.setEncoding('utf8');
         res.on('data', (chunk: string) => {
-          const match = chunk.match(new RegExp(`${label}:([\\w-]+)`));
+          const match = chunk.match(new RegExp(`${label} (?:tick|notify):([\\w-]+)`));
           if (match && sentAt.has(match[1])) received.push(performance.now() - sentAt.get(match[1])!);
         });
         resolve();
@@ -103,26 +103,34 @@ test('SSE em escala: conexões simultâneas sem recusa, consultas por alvo e ent
     await new Promise(resolve => setTimeout(resolve, window));
     const perSecond = (queries - startQueries) / (window / 1000);
 
-    // Entrega: uma mensagem por canal; cada conexão do canal mede o tempo até recebê-la.
-    for (const channel of channels) {
-      await db.query('INSERT INTO message (channel_id, author_id, body) VALUES ($1, $2, $3)',
-        [channel, accounts[0].id, `${label}:${channel}`]);
-      sentAt.set(channel, performance.now());
+    // Entrega: uma mensagem por canal; cada conexão do canal mede o tempo até recebê-la. Duas rodadas por carga:
+    // só com o tick de 1 s e com o despertador NOTIFY (o que o app faz no commit de cada mensagem).
+    for (const mode of ['tick', 'notify'] as const) {
+      received.length = 0;
+      const tag = `${label} ${mode}`;
+      for (const channel of channels) {
+        await db.query('INSERT INTO message (channel_id, author_id, body) VALUES ($1, $2, $3)',
+          [channel, accounts[0].id, `${tag}:${channel}`]);
+        if (mode === 'notify') await db.query('SELECT pg_notify($1, $2)', ['talkbyte_live', `channel:${channel}`]);
+        sentAt.set(channel, performance.now());
+      }
+      const deadline = Date.now() + 15000;
+      while (received.length < size && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 50));
+      const p50 = percentile(received, 0.5);
+      const p95 = percentile(received, 0.95);
+      latencies.set(tag, p95);
+      const pool = (db as unknown as { stats?: () => { peak: number; maxWaitMs: number } }).stats?.();
+      t.diagnostic(`${tag}: abertas ${opened}/${size} em ${connectMs.toFixed(0)} ms, recusadas ${refused}; ` +
+        `${perSecond.toFixed(1)} consultas/s com ${channelsCount} alvos (${(perSecond / size).toFixed(2)} por conexão); ` +
+        `entrega ${received.length}/${size} p50 ${p50.toFixed(0)} ms p95 ${p95.toFixed(0)} ms` +
+        (pool ? `; pool: pico ${pool.peak}, espera máxima ${pool.maxWaitMs.toFixed(0)} ms` : ''));
+      assert.equal(received.length, size, `${tag}: entregas faltando`);
+      assert(p95 < 1500, `${tag}: p95 ${p95.toFixed(0)} ms`);
+      // Proporcional aos alvos: no máximo 3 tipos de consulta por tick, nunca 2 por conexão.
+      assert(perSecond < Math.max(12, channelsCount), `${tag}: ${perSecond.toFixed(1)} consultas/s`);
+      sentAt.clear();
+      await new Promise(resolve => setTimeout(resolve, 1200));
     }
-    const deadline = Date.now() + 15000;
-    while (received.length < size && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 50));
-    const p50 = percentile(received, 0.5);
-    const p95 = percentile(received, 0.95);
-    latencies.set(label, p95);
-    const pool = (db as unknown as { stats?: () => { peak: number; maxWaitMs: number } }).stats?.();
-    t.diagnostic(`${label}: abertas ${opened}/${size} em ${connectMs.toFixed(0)} ms, recusadas ${refused}; ` +
-      `${perSecond.toFixed(1)} consultas/s com ${channelsCount} alvos (${(perSecond / size).toFixed(2)} por conexão); ` +
-      `entrega ${received.length}/${size} p50 ${p50.toFixed(0)} ms p95 ${p95.toFixed(0)} ms` +
-      (pool ? `; pool: pico ${pool.peak}, espera máxima ${pool.maxWaitMs.toFixed(0)} ms` : ''));
-    assert.equal(received.length, size, `${label}: entregas faltando`);
-    assert(p95 < 1500, `${label}: p95 ${p95.toFixed(0)} ms`);
-    // Proporcional aos alvos: no máximo 3 tipos de consulta por tick, nunca 2 por conexão.
-    assert(perSecond < Math.max(12, channelsCount), `${label}: ${perSecond.toFixed(1)} consultas/s`);
     for (const socket of sockets) socket.destroy();
     await new Promise(resolve => setTimeout(resolve, 300));
   }

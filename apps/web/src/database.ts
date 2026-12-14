@@ -16,6 +16,8 @@ export interface Database extends Queryable {
   // Pressão do pool (só PostgreSQL). O agendador de SSE pula o tick quando não há vaga sobrando.
   pressure?(): { busy: number; waiting: number; capacity: number };
   watchAccess?(receive: (version: string) => void): Promise<void>;
+  // Despertador do SSE (ver live-wake.ts): o payload só sinaliza, nunca é entregue ao cliente.
+  watchLive?(receive: (payload: string) => void): Promise<void>;
   transaction<T>(operation: (tx: Queryable) => Promise<T>): Promise<T>;
   close(): Promise<void>;
 }
@@ -45,6 +47,7 @@ export async function openDatabase(path = 'memory://'): Promise<Database> {
     let closing: Promise<void> | undefined;
     return {
       async watchAccess(receive) { await client.listen('talkbyte_access', receive); },
+      async watchLive(receive) { await client.listen('talkbyte_live', receive); },
       query: client.query.bind(client),
       exec: client.exec.bind(client),
       transaction: client.transaction.bind(client),

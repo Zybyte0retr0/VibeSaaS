@@ -1,4 +1,5 @@
 import { hashToken } from '../auth.ts';
+import { wakeLive } from '../live-wake.ts';
 import { accessLockError } from '../access-lock.ts';
 import type { Database, Queryable } from '../database.ts';
 import { containsLink, messageLimit, slugify } from './rules.ts';
@@ -64,6 +65,7 @@ export async function sendCommunityMessage(db: Database, account: string, token:
       SELECT $1, $2, $3, $4 FROM session WHERE account_id=$3 AND token_hash=$5 AND expires_at > clock_timestamp()
       RETURNING id::text`, [community, room, account, body, hashToken(token)]);
     if (!inserted) throw new CommunityError(403, 'Sessão inválida.');
+    await wakeLive(tx, 'community', room);
     return inserted.id;
   });
 }
@@ -88,5 +90,6 @@ export async function removeMessage(db: Database, actor: string, token: string, 
 export async function removeLocked(tx: Queryable, community: string, actor: string, message: string, author: string) {
   await tx.query(`UPDATE community_message SET body=NULL, removed_at=clock_timestamp(), removed_by=$3
     WHERE id=$1 AND community_id=$2 AND removed_at IS NULL`, [message, community, actor]);
+  await wakeLive(tx, 'community', community);
   await audit(tx, community, actor, author, 'delete-message', message);
 }

@@ -26,10 +26,11 @@ export type Conn = WorkspaceConn | CommunityConn;
 
 export type HubStats = {
   connections: number; ticks: number; skipped: number; failed: number; queries: number; deliveries: number;
-  maxTickMs: number; closedStale: number;
+  maxTickMs: number; closedStale: number; wakes: number;
 };
 
 const tickMs = 1000;
+const wakeGapMs = 100; // intervalo mínimo entre inícios de tick quando acordado por NOTIFY
 const staleMs = 15_000;
 const targetsPerQuery = 200;
 const connectionsPerQuery = 500;
@@ -47,10 +48,14 @@ const after = (at: string, id: string, since: string, sinceId: string) => at > s
 function open(res: ServerResponse) { return !res.destroyed && !res.writableEnded; }
 
 export class LiveHub {
-  readonly stats: HubStats = { connections: 0, ticks: 0, skipped: 0, failed: 0, queries: 0, deliveries: 0, maxTickMs: 0, closedStale: 0 };
+  readonly stats: HubStats = { connections: 0, ticks: 0, skipped: 0, failed: 0, queries: 0, deliveries: 0, maxTickMs: 0, closedStale: 0, wakes: 0 };
   private readonly conns = new Set<Conn>();
   private timer: NodeJS.Timeout | undefined;
   private running = false;
+  private nextAt = 0;
+  private lastStart = 0;
+  private rerun = false;
+  private watching = false;
   private readonly db: Database;
 
   constructor(db: Database) { this.db = db; }
@@ -59,6 +64,7 @@ export class LiveHub {
     if (!open(conn.res)) return;
     conn.validatedAt = Date.now();
     this.conns.add(conn);
+    this.watch();
     this.stats.connections = this.conns.size;
     conn.res.once('close', () => {
       this.conns.delete(conn);
@@ -67,8 +73,30 @@ export class LiveHub {
     this.schedule(tickMs);
   }
 
+  // Despertador (LISTEN/NOTIFY ou eventos em processo): só antecipa o próximo tick, no máximo um a cada 100 ms.
+  // Nunca entrega o payload; a entrega segue pelas consultas em lote com revalidação. Sem despertador, vale o tick de 1 s.
+  private watch() {
+    if (this.watching || !this.db.watchLive) return;
+    this.watching = true;
+    this.db.watchLive(() => this.wake()).catch(() => { this.watching = false; });
+  }
+
+  wake() {
+    if (!this.conns.size) return;
+    this.stats.wakes++;
+    if (this.running) { this.rerun = true; return; }
+    const at = Math.max(Date.now(), this.lastStart + wakeGapMs);
+    if (this.timer) {
+      if (this.nextAt <= at) return;
+      clearTimeout(this.timer);
+      this.timer = undefined;
+    }
+    this.schedule(at - Date.now());
+  }
+
   private schedule(delay: number) {
     if (this.timer || !this.conns.size) return;
+    this.nextAt = Date.now() + delay;
     this.timer = setTimeout(() => void this.run(), delay);
     this.timer.unref();
   }
@@ -83,6 +111,7 @@ export class LiveHub {
     this.timer = undefined;
     if (this.running || !this.conns.size) return;
     this.running = true;
+    this.lastStart = Date.now();
     const started = performance.now();
     try {
       const pressure = this.db.pressure?.();
@@ -98,7 +127,9 @@ export class LiveHub {
       this.sweep();
       const elapsed = performance.now() - started;
       this.stats.maxTickMs = Math.max(this.stats.maxTickMs, elapsed);
-      this.schedule(Math.max(50, tickMs - elapsed));
+      const again = this.rerun;
+      this.rerun = false;
+      this.schedule(again ? Math.max(0, this.lastStart + wakeGapMs - Date.now()) : Math.max(50, tickMs - elapsed));
     }
   }
 

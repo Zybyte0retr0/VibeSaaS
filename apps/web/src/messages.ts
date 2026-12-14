@@ -1,4 +1,5 @@
 import { hashToken } from './auth.ts';
+import { wakeLive } from './live-wake.ts';
 import { accessLockError, denyConflict, lockSession } from './access-lock.ts';
 import type { Database, Queryable } from './database.ts';
 import { recordMentions } from './read-state.ts';
@@ -25,6 +26,7 @@ export async function sendChannelMessage(db: Database, workspace: string, accoun
       [channel, account, body, tokenHash]
     );
     if (!created) return false;
+    await wakeLive(tx, 'channel', channel);
     // Menções @usuario na mesma transação: só contas com acesso atual ao workspace.
     await recordMentions(tx, workspace, channel, created.id, account, body);
     return true;
