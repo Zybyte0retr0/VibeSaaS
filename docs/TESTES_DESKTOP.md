@@ -51,3 +51,13 @@ Com Claude Code ou Codex logado. Use um chat novo e frases fictícias.
 4. Peça um texto longo e use Parar. Esperado: "A ferramenta confirmou que parou." e o processo da ferramenta encerrado (`ps`). Se a ferramenta não confirmar, o texto antigo ("sem confirmação") deve aparecer.
 5. Rode `talkbyte-bridge sessions forget-all` e repita a pergunta da etapa 3: a ferramenta não deve lembrar.
 6. Registre só o resultado sanitizado e a versão: nomes e formato de `thread/resume` e `turn/interrupt` (Codex), `--resume` e SIGINT (Claude).
+
+## Segurança do controle remoto (rede local)
+
+Teste só na rede local; não abra portas nem mexa no firewall.
+
+1. Inicie o servidor e vincule o celular pelo fluxo de Meus computadores.
+2. No celular, inicie uma tentativa com pasta e deixe um pedido de aprovação pendente. Deixe o celular parado por bastante tempo: o vínculo não expira e a ação seguinte funciona. Em Meus computadores, desvincule o celular: a tentativa deve parar na hora, a aprovação pendente deve ser invalidada e o celular deve exigir novo vínculo.
+3. Com `TALKBYTE_REMOTE_STARTS_PER_HOUR=2` e `TALKBYTE_REMOTE_DECISIONS_PER_MINUTE=2`, faça três inícios e três decisões pelo celular. O terceiro deve voltar 429 com `Retry-After`. O limite da conta soma os celulares (1,5 vez o do celular).
+4. Em Integrações, abra Histórico de aprovações. Confira tipo, pasta (rótulo), decisão, quem decidiu (celular ou desktop) e "Prazo vencido", sem caminhos nem comandos. Outra conta não vê nada.
+5. Sem `TALKBYTE_REMOTE_CROSS_NETWORK=1`, o celular na rede local (IP privado) funciona. Acesso por IP público ou por proxy não deve ser testado antes da D2.

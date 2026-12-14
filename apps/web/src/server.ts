@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { isTheme, saveTheme, themes } from './themes.ts';
 import {
   CommunityError, createCommunity, createRoom, decideReport, getCommunity, history, joinCommunity, leaveCommunity, listBlocks,
@@ -9,10 +10,11 @@ import { blocksPage, catalogPage, joinPage, membersPage, moderationPage, roomPag
 import { deliverDue, parseSubscription, subscribe, unsubscribe, type PushConfig, type Transport } from './web-push.ts';
 import { notificationPreferences, parsePreferences, savePreferences } from './notifications.ts';
 import { purgeChatBatch, readChat, setRetention } from './agent-chats.ts';
-import { askPermission, takePermission, pendingCards, decidePermission, ownsAttempt } from './agent-approvals.ts';
+import { askPermission, takePermission, pendingCards, touchPhone, decidePermission, ownsAttempt } from './agent-approvals.ts';
 import { parseFolders, syncFolders, revokeFolder, listFolders } from './agent-folders.ts';
+import { RemoteRateError, remoteOriginAllowed, approvalHistory } from './remote-guard.ts';
 import { retireLinks, issueLink, redeemLink, linkedDevices, revokeLink, pendingLink, confirmLink } from './device-link.ts';
-import { noticesPage, mobilePage } from './views.ts';
+import { noticesPage, mobilePage, approvalHistoryPage } from './views.ts';
 import { announce, listConnections, manageConnection } from './agent-connections.ts';
 import { workspaceEvents, currentStream } from './workspace-events.ts';
 import { insertWorkspace, selectWorkspace } from './workspaces.ts';
@@ -123,10 +125,14 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
     attempts.set(ip, entry);
   }
 
+  // Constant-time check of the ephemeral desktop credential (digests have equal length).
+  const desktopDigest = desktopKey ? createHash('sha256').update(desktopKey).digest() : undefined;
+  const desktopKeyMatches = (given: string | string[] | undefined) => Boolean(desktopDigest) && typeof given === 'string' &&
+    timingSafeEqual(createHash('sha256').update(given).digest(), desktopDigest!);
   const dummyPassword = hashPassword('dummy-password-for-timing');
   const server = createServer(async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    if (desktopKey && (req.headers['x-talkbyte-desktop'] !== desktopKey ||
+    if (desktopKey && (!desktopKeyMatches(req.headers['x-talkbyte-desktop']) ||
         req.headers.host !== `127.0.0.1:${req.socket.localPort}`)) {
       res.writeHead(403).end();
       return;
@@ -758,6 +764,11 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         return redirect(res, '/');
       }
 
+      // Cross-network control stays off until the owner decides. Only the socket address counts.
+      if (!remoteOriginAllowed(req.socket.remoteAddress, req.headers) && ((viewer.mobile && (path==='/agent/events' || path==='/agent/history' || path==='/mobile' || path.startsWith('/mobile/')))
+          || path==='/mobile/redeem')) {
+        throw new HttpError(403,'O controle remoto fora da rede local está desativado.');
+      }
       if (path==='/agent/history' && access.role==='owner') {
         const principal = {owner:accountId,workspace:workspaceId,hash:hashToken(token)};
         const chat = url.searchParams.get('chat') ?? '';
@@ -789,7 +800,9 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         const principal = {owner:accountId,workspace:workspaceId,hash:hashToken(token)};
         const location = '/mobile?workspace='+workspaceId;
         if (method==='GET' && path==='/mobile/approvals') {
-          res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(await pendingCards(db,principal,url.searchParams.get('chat'),url.searchParams.get('attempt'))));
+          const cards=await pendingCards(db,principal,url.searchParams.get('chat'),url.searchParams.get('attempt'));
+          if (viewer.mobile) await touchPhone(db,principal);
+          res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(cards));
           return;
         }
         const render = async (code?:{code:string;expires:number}) => html(mobilePage(location, origin,
@@ -886,6 +899,12 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           agents.closeChat(id);
           res.writeHead(204).end();
           return;
+        }
+        if (method === 'GET' && path === '/agent/approvals/history') {
+          if (access.role !== 'owner') throw new HttpError(404, 'Página indisponível.');
+          const pageNumber = /^\d{1,4}$/.test(url.searchParams.get('page') ?? '') ? Number(url.searchParams.get('page')) : 0;
+          const history = await approvalHistory(db, {owner:accountId,workspace:workspaceId,hash:hashToken(token)}, pageNumber);
+          return html(approvalHistoryPage(workspaceId, history, pageNumber));
         }
         if (method === 'GET' && path === '/agent/approvals') {
           const principal = {owner:accountId,workspace:workspaceId,hash:hashToken(token)};
@@ -1229,6 +1248,11 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       if (res.headersSent) { res.end(); return; }
       if (error instanceof DatabaseUnavailable) {
         res.writeHead(503, { "Content-Type": "text/plain; charset=utf-8" }).end(error.message);
+        return;
+      }
+      if (error instanceof RemoteRateError) {
+        res.setHeader('Retry-After', String(error.wait));
+        res.writeHead(429, { 'Content-Type': 'text/plain; charset=utf-8' }).end(error.message);
         return;
       }
       const status = error instanceof HttpError ? error.status : 500;

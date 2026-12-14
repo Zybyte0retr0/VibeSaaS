@@ -128,6 +128,7 @@ async function start() {
     window.setTitle(name.replace(/ · TalkByte$/, '') + ' · ' + title);
   });
   contents.session.setPermissionRequestHandler((_sender, _permission, allow) => allow(false));
+  contents.session.setPermissionCheckHandler(() => false);
   const style = 'body{display:grid;place-content:center;height:100vh;margin:0;background:#09090b;color:#f3f3f6;font:16px system-ui}strong{color:#ff454f}small{color:#bbb}';
   const digest = createHash('sha256').update(style).digest('base64');
   const splash = `<!doctype html><html lang="pt-BR"><meta charset="utf-8">

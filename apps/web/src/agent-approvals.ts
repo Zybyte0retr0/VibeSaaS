@@ -1,6 +1,7 @@
 import type { Database, Queryable } from './database.ts';
 import { authorizeConnection } from './agent-connections.ts';
 import { lockOwner, validJobLink, type Principal } from './device-link.ts';
+import { chargeRemote } from './remote-guard.ts';
 
 // No paths, commands or provider text in permission metadata.
 const labels = new Map([['read','Leitura'],['write','Alteração'],['command','Execução']]);
@@ -49,11 +50,23 @@ export async function pendingCards(db:Database,p:Principal,chat:string|null=null
     ORDER BY r.created_at LIMIT 32`,[p.hash,p.owner,p.workspace,chat,attempt])).rows;
 }
 
+// Viewing the pending cards from the phone counts as use; the record is informative and never revokes.
+export async function touchPhone(db:Database,p:Principal) {
+  await db.query(`UPDATE device_link l SET last_used_at=clock_timestamp()
+    FROM session s WHERE s.token_hash=$1 AND s.mobile AND s.account_id=$2 AND s.active_workspace=$3
+      AND l.mobile_session_family=s.family_id AND l.revoked_at IS NULL AND l.approved_at IS NOT NULL`,
+  [p.hash,p.owner,p.workspace]);
+}
+
 export async function decidePermission(db:Database,p:Principal,id:string,attempt:string,choice:string,chat:string|null=null) {
   if (!['allow','deny'].includes(choice)) return;
   return db.transaction(async tx=>{
     const user=await lockOwner(tx,p);
     if (!user) return;
+    if (user.mobile) {
+      // Session, then rate lock, then links.
+      await chargeRemote(tx,'decision',p);
+    }
     const {rows:[target]}=await tx.query<Target>(`
       SELECT device_id AS device,connection_id AS connection,id AS attempt FROM agent_job
       WHERE id=$1 AND workspace_id=$2 AND owner_id=$3
@@ -61,6 +74,7 @@ export async function decidePermission(db:Database,p:Principal,id:string,attempt
     if (!target) return;
     const link=await running(tx,target);
     if (!link || (user.mobile && user.family_id!==link.mobile_session_family)) return;
+    if (user.mobile) await tx.query('UPDATE device_link SET last_used_at=clock_timestamp() WHERE id=$1',[link.device_link_id]);
     const changed=await tx.query(`
       UPDATE approval_request SET decision=$3,decided_at=clock_timestamp(),decided_by_link=$4,decided_by_account=$6
       WHERE id=$1 AND attempt_id=$2 AND decision IS NULL AND expires_at>clock_timestamp()

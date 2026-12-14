@@ -13,7 +13,7 @@ const labels = new Map([['Read','Leitura'],['Glob','Busca de arquivos'],['Grep',
   ['Edit','Edição'],['Write','Escrita'],['MultiEdit','Edição'],['NotebookEdit','Edição']]);
 
 const escapes = pattern => isAbsolute(pattern) || pattern.startsWith('~') || pattern.includes('\0') ||
-  pattern.split(/[\\/]/).includes('..');
+  pattern.includes('..');
 
 // Maps a Claude Code permission request to {kind, tool, paths}. Anything unknown is refused.
 export function mapTool(name, input, root) {

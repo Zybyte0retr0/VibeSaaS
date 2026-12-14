@@ -99,7 +99,7 @@ export async function linkedDevices(db:Database,p:Principal) {
   [p.hash,p.owner,p.workspace])).rows;
 }
 
-async function stopLinkedJobs(tx:Queryable,id:string) {
+export async function stopLinkedJobs(tx:Queryable,id:string) {
   const {rows} = await tx.query<{session_id:string}>(`
     WITH changed AS (
       UPDATE agent_job SET state='revoked', dispatch_hash=NULL, sequence=sequence+1,
@@ -134,6 +134,7 @@ export async function validJobLink(tx:Queryable,attempt:string) {
     'SELECT device_link_id FROM agent_job WHERE id=$1',[attempt]);
   if (!job) return false;
   if (!job.device_link_id) return true;
-  const locked=await tx.query('SELECT id FROM device_link WHERE id=$1 AND revoked_at IS NULL FOR SHARE',[job.device_link_id]);
+  const locked=await tx.query(`SELECT id FROM device_link WHERE id=$1 AND revoked_at IS NULL FOR SHARE`,
+  [job.device_link_id]);
   return !!locked.rows.length && !!(await tx.query('SELECT id FROM active_device_link WHERE id=$1',[job.device_link_id])).rows.length;
 }

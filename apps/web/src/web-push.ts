@@ -39,15 +39,35 @@ export function allowedEndpoint(value: string) {
     !isIP(url.hostname) && services.some(host => host.test(url.hostname));
 }
 
-export function internalAddress(address: string) {
+// IPv6 forms that embed an IPv4 address (mapped, compatible, NAT64, 6to4) are judged by the embedded address.
+function groups(address: string) {
+  const [head, tail = ''] = address.split('::');
+  const part = (text: string) => text ? text.split(':') : [];
+  const expand = (items: string[]) => items.flatMap(item => item.includes('.')
+    ? (([a, b, c, d]) => [(a << 8) | b, (c << 8) | d])(item.split('.').map(Number)) : [parseInt(item, 16)]);
+  const first = expand(part(head));
+  const last = expand(part(tail));
+  if (!address.includes('::')) return first.length === 8 ? first : undefined;
+  const gap = 8 - first.length - last.length;
+  return gap >= 1 ? [...first, ...Array<number>(gap).fill(0), ...last] : undefined;
+}
+
+export function internalAddress(address: string): boolean {
   if (isIP(address) === 4) {
     const [a, b] = address.split('.').map(Number);
     return a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) ||
       (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 198 && (b === 18 || b === 19)) || a >= 224;
   }
-  const lower = address.toLowerCase();
-  if (lower.startsWith('::ffff:')) return internalAddress(lower.slice(7));
-  return lower === '::' || lower === '::1' || /^f[cd]/.test(lower) || /^fe[89ab]/.test(lower) || lower.startsWith('ff');
+  if (isIP(address) !== 6) return true;
+  const g = groups(address.split('%')[0]);
+  if (!g || g.some(item => !Number.isInteger(item) || item < 0 || item > 0xffff)) return true;
+  const v4 = (high: number, low: number) => internalAddress(`${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`);
+  const zero = (count: number) => g.slice(0, count).every(item => item === 0);
+  if (zero(5) && g[5] === 0xffff) return v4(g[6], g[7]);
+  if (zero(6)) return g[6] === 0 && g[7] <= 1 ? true : v4(g[6], g[7]);
+  if (g[0] === 0x64 && g[1] === 0xff9b && g.slice(2, 6).every(item => item === 0)) return v4(g[6], g[7]);
+  if (g[0] === 0x2002) return v4(g[1], g[2]);
+  return (g[0] & 0xfe00) === 0xfc00 || (g[0] & 0xffc0) === 0xfe80 || (g[0] & 0xff00) === 0xff00;
 }
 
 function seal(config: PushConfig, plain: string) {
@@ -85,7 +105,7 @@ export async function subscribe(db: Database, config: PushConfig, account: strin
       'SELECT family_id FROM session WHERE token_hash=$1 AND account_id=$2 AND expires_at>clock_timestamp()', [hash, account]);
     if (!session) return false;
     const digest = endpointHash(config, value.endpoint);
-    await revokeWhere(tx, '(installation_id=$1 OR endpoint_hash=$2)', [value.installation, digest]);
+    await revokeWhere(tx, 'replace', [value.installation, digest]);
     await tx.query(`INSERT INTO push_subscription(account_id,installation_id,session_family,endpoint_hash,encrypted_subscription)
       VALUES ($1,$2,$3,$4,$5)`, [account, value.installation, session.family_id, digest,
       seal(config, JSON.stringify({ endpoint: value.endpoint, p256dh: value.p256dh, auth: value.auth }))]);
@@ -97,14 +117,23 @@ export async function unsubscribe(db: Database, account: string, token: string, 
   if (!uuid.test(installation)) return false;
   return db.transaction(async tx => {
     if (!await lockSession(tx, account, hashToken(token))) return false;
-    await revokeWhere(tx, 'installation_id=$1 AND account_id=$2', [installation, account]);
+    await revokeWhere(tx, 'owner', [installation, account]);
     return true;
   }).catch(denyConflict(false));
 }
 
-async function revokeWhere(tx: Queryable, where: string, params: unknown[]) {
-  const { rows } = await tx.query<{ id: string }>(`UPDATE push_subscription SET revoked_at=clock_timestamp(), encrypted_subscription=NULL
-    WHERE revoked_at IS NULL AND ${where} RETURNING id`, params);
+// Fixed statements only: no text is ever interpolated into SQL.
+const revokeSql = (condition: 'replace' | 'owner' | 'id') => ({
+  replace: `UPDATE push_subscription SET revoked_at=clock_timestamp(), encrypted_subscription=NULL
+    WHERE revoked_at IS NULL AND (installation_id=$1 OR endpoint_hash=$2) RETURNING id`,
+  owner: `UPDATE push_subscription SET revoked_at=clock_timestamp(), encrypted_subscription=NULL
+    WHERE revoked_at IS NULL AND installation_id=$1 AND account_id=$2 RETURNING id`,
+  id: `UPDATE push_subscription SET revoked_at=clock_timestamp(), encrypted_subscription=NULL
+    WHERE revoked_at IS NULL AND id=$1 RETURNING id`
+})[condition];
+
+async function revokeWhere(tx: Queryable, condition: 'replace' | 'owner' | 'id', params: unknown[]) {
+  const { rows } = await tx.query<{ id: string }>(revokeSql(condition), params);
   if (rows.length) {
     await tx.query(`UPDATE notification_delivery SET state='cancelled', lease_until=NULL
       WHERE subscription_id = ANY($1::uuid[]) AND state IN ('pending','sending')`, [rows.map(row => row.id)]);
@@ -187,7 +216,7 @@ export async function deliverDue(db: Database, config: PushConfig, transport: Tr
         WHERE notice_id=$1 AND subscription_id=$2 AND state='sending'`, key);
     } else if (result.status === 404 || result.status === 410) {
       await db.transaction(async tx => {
-        await revokeWhere(tx, 'id=$1', [item.subscription_id]);
+        await revokeWhere(tx, 'id', [item.subscription_id]);
         await tx.query(`UPDATE notification_delivery SET state='failed', lease_until=NULL
           WHERE notice_id=$1 AND subscription_id=$2`, key);
       });

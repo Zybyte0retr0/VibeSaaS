@@ -1,5 +1,6 @@
 import { storeSend, storeResponse } from './agent-chats.ts';
 import { validJobLink } from './device-link.ts';
+import { chargeRemote } from './remote-guard.ts';
 import { lockSession, denyConflict } from './access-lock.ts';
 import { authorizeConnection } from './agent-connections.ts';
 import { usableFolder } from './agent-folders.ts';
@@ -107,6 +108,8 @@ export class AgentSessions {
         }
         if (link && (!connection || !sessionHash)) return;
         if (connection && (!sessionHash || !await lockSession(tx,owner,sessionHash,workspace))) return;
+        // Session, then the rate advisory lock, then device and link locks.
+        if (link) await chargeRemote(tx,'start',{owner,workspace,hash:sessionHash!});
         if (!await authorizeConnection(tx, device, connection, model)) return;
         if (connection && !await lockSession(tx,owner,sessionHash!,workspace)) return;
         // The device is locked by authorizeConnection, so a folder revocation cannot interleave.
@@ -335,6 +338,7 @@ export class AgentSessions {
   async cancel(id: string, owner: string, workspace: string, hash:string, chat:string|null=null) {
     const result = await this.db.transaction(async tx => {
       if (!await lockSession(tx,owner,hash,workspace)) return;
+      await chargeRemote(tx,'decision',{owner,workspace,hash});
       return tx.query(`
       WITH changed AS (
         UPDATE agent_job SET state = CASE WHEN state = 'pending' THEN 'cancelled' ELSE 'cancelling' END,
@@ -348,7 +352,10 @@ export class AgentSessions {
             WHERE s.token_hash=$4 AND s.account_id=$2 AND s.active_workspace=$3 AND s.expires_at>clock_timestamp()
               AND (agent_job.device_link_id IS NULL OR l.id IS NOT NULL)
               AND (NOT s.mobile OR l.mobile_session_family=s.family_id))
-        RETURNING id, sequence, state, end_reason
+        RETURNING id, sequence, state, end_reason, device_link_id
+      ), used AS (
+        UPDATE device_link SET last_used_at=clock_timestamp() WHERE id IN (SELECT device_link_id FROM changed)
+          AND EXISTS (SELECT FROM session WHERE token_hash=$4 AND mobile)
       )
       INSERT INTO agent_job_event (session_id, sequence, state, kind, reason)
       SELECT id, sequence, state, 'state', COALESCE(end_reason, 'cancel_requested') FROM changed
