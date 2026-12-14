@@ -27,6 +27,7 @@ import { cancelRemoteSession, createRemoteSession, isRemoteAction, listRemoteSes
 import { streamRemoteSession } from './remote-stream.ts';
 import { cancelBridgeRequest, decideBridgeRequest, listBridgeRequests, nextBridgeRequest, requestBridgeStatus } from './bridge-requests.ts';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { listDirect, readDirect, sendDirect, startDirect, streamDirect } from './direct.ts';
 import { directPage, threadPage } from './views.ts';
@@ -48,6 +49,8 @@ const assets = new Map([
   ['/style.css', ['style.css', 'text/css']],
   ['/manifest.webmanifest', ['manifest.webmanifest', 'application/manifest+json']],
   ['/system-theme.js', ['system-theme.js', 'text/javascript']],
+  ['/appearance.js', ['appearance.js', 'text/javascript']],
+  ['/settings-device.js', ['settings-device.js', 'text/javascript']],
   ['/pwa-client.js', ['pwa-client.js', 'text/javascript']],
   ['/pwa-offline.js', ['pwa-offline.js', 'text/javascript']],
   ['/pwa/offline.html', ['pwa/offline.html', 'text/html']],
@@ -118,7 +121,11 @@ function isUniqueViolation(error: unknown) {
   return typeof error === 'object' && error !== null && 'code' in error && error.code === '23505';
 }
 
-export function createTalkByteServer(db: Database, publicOrigin?: string, desktopKey?: string) {
+// A logo da Cezbyte só é servida e mostrada se o arquivo existir quando o servidor inicia.
+const brandDirectory = new URL('brand/', publicDirectory);
+export function createTalkByteServer(db: Database, publicOrigin?: string, desktopKey?: string, brand = brandDirectory) {
+  const logoFile = new URL('cezbyte.png', brand);
+  const logo = existsSync(logoFile);
   const agents = new AgentSessions(db);
   const notices = new AgentNotices();
   const bindStream = workspaceEvents(db);
@@ -185,6 +192,10 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           return;
         }
         res.writeHead(200, { 'Content-Type': contentType.startsWith('image/') ? contentType : contentType + '; charset=utf-8' }).end(body);
+        return;
+      }
+      if (method === 'GET' && logo && path === '/brand/cezbyte.png') {
+        res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=3600' }).end(await readFile(logoFile));
         return;
       }
       if (method === 'GET' && path === '/health') {
@@ -369,7 +380,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       }
 
       if (path === '/settings') {
-        if (method === 'GET') return html(settingsPage(viewer.theme, url.searchParams.get('saved') === viewer.theme));
+        if (method === 'GET') return html(settingsPage(viewer.theme, url.searchParams.get('saved') === viewer.theme, logo));
         if (method === 'POST') {
           const theme = (await form(req)).get('theme');
           if (!isTheme(theme)) throw new HttpError(400, 'Tema inválido.');

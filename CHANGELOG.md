@@ -1,5 +1,9 @@
 # Alterações
 
+## Ainda sem versão · Temas: Só neste aparelho, Terminal e assinatura Cezbyte
+
+Configurações ganha a seção "Só neste aparelho": tema, tamanho da fonte (padrão, grande, maior), densidade (confortável, compacta) e animações (seguir o sistema ou reduzir), guardados só no navegador (`localStorage`, nada vai ao servidor) e com botão "Voltar a seguir a conta". `appearance.js` roda no `<head>` antes do CSS (sem script inline, compatível com a CSP) e valida tudo contra listas fixas. Novo tema Terminal (preto puro, amarelo e vermelho, fonte monoespaçada) com migração 1020 apenas para a restrição `account_theme_check`. Teste de contraste WCAG para os 8 temas concretos (`tests/theme-contrast.test.ts`), roteiro Chromium de zoom de 200% e 390 px. Rodapé "Feito por Cezbyte" com a logo em `apps/web/public/brand/cezbyte.png`, servida e exibida só se o arquivo existir, sobre selo claro para manter o contraste nos temas escuros.
+
 ## Ainda sem versão · Repertório de skills
 
 Catálogo em `/skills` para skills no formato de Agent Skills (pasta com `SKILL.md` e arquivos de texto): versões imutáveis com sha256 por arquivo e do pacote, licença obrigatória de lista fechada SPDX, recusa de binários e caminhos perigosos, visibilidade privada, por link ou pública, busca e filtro por ferramenta, diferença entre versões, denúncia com moderação, limite por hora e exportação arquivo a arquivo (mais manifest.json) idêntica byte a byte. Nada é executado nem instalado. Migração 1019, testes em PGlite, PostgreSQL e Chromium.

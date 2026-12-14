@@ -18,7 +18,7 @@ Cada etapa da seção 8 traz arquivos, dados, telas, testes e critério de pront
 | B · Identidade | **Feita.** Nome de usuário único, apelido com filtro, código de 11 caracteres, busca privada, migrações 1006 e 1007 | PR #48 (`0b33429`) |
 | C · Workspaces | **Em andamento.** Dados (migração 1008) e acesso (papéis, convites, revogação e fechamento de SSE) prontos. Falta a interface | PR #49 (`deaf531`, `5fbc2cc`) |
 | D, E, F, G | Não iniciadas | — |
-| Temas e design system | **Sete temas implementados.** Configurações salva a escolha por conta (`account.theme`, migração 1009) e oferece miniaturas e “Seguir o sistema”. Falta “Só neste aparelho”. | PR #49 (`d7dda3b`, `367c939`, `ee28534`) |
+| Temas e design system | **Sete temas implementados.** Configurações salva a escolha por conta (`account.theme`, migração 1009) e oferece miniaturas e “Seguir o sistema”. “Só neste aparelho” feito em 14/12/2026 (ver item 10), mais o tema Terminal. | PR #49 (`d7dda3b`, `367c939`, `ee28534`) |
 
 Todos os 49 PRs estão em rascunho e empilhados. Nada foi para a `main`. Ver a decisão D1 na seção 10.
 
@@ -409,7 +409,7 @@ Do mais difícil para o mais fácil. Cada etapa tem uma migração própria quan
 | 7 | G · Feed do X | Etapa 6 | 1015 | Alta (depende de custo) |
 | 8 | E · Feed próprio do TalkByte · **feito** | Etapa 7 | 1018 | Média |
 | 9 | F · Repertório de skills · **feito** | Etapa 8 | 1019 | Média |
-| 10 | Nos temas, falta apenas a opção “Só neste aparelho” | Etapa 9 | A migração 1018 não é mais necessária para o tema | Média e baixa |
+| 10 | Temas · **feito**: “Só neste aparelho” (`appearance.js`, `localStorage`), fonte, densidade, animações, tema Terminal e contraste WCAG testado | Etapa 9 | 1020 (só a restrição `account_theme_check` para Terminal); fonte, densidade e animações ficam apenas no aparelho | Média e baixa |
 | 11 | Adaptadores extras (Cursor, v0) | Etapa 10 | — | Média |
 | 12 | Auditoria final e release 1.0 | Etapa 11 | — | Alta |
 | — | B · Identidade | PR #48 | 1006, 1007 | **Feita** |
