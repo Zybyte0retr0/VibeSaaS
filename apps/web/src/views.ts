@@ -123,18 +123,46 @@ export function icon(key: keyof typeof paths) {
 export function avatar(name: string) {
   return `<span class="avatar" aria-hidden="true">${escapeHtml(Array.from(name)[0]?.toUpperCase() ?? '')}</span>`;
 }
-const menu = `<button class="drawer-open" aria-controls="sidebar" aria-expanded="false">${icon('menu')} Menu</button>`;
-const closeMenu = `<button class="drawer-close" aria-label="Fechar menu">${icon('close')}</button>`;
-const jump = '<a class="mobile-jump" href="#main-content">Ir para a conversa</a>';
+export const menu = `<button class="drawer-open" aria-controls="sidebar" aria-expanded="false">${icon('menu')} Menu</button>`;
+export const closeMenu = `<button class="drawer-close" aria-label="Fechar menu">${icon('close')}</button>`;
+export const jump = '<a class="mobile-jump" href="#main-content">Ir para a conversa</a>';
 
 // Essential destinations; the rest lives under "Mais ferramentas" in the sidebar.
-function topNav(access: Access) {
-  const item = (href: string, key: keyof typeof paths, label: string) =>
-    `<a href="${href}" title="${label}">${icon(key)}<span class="label">${label}</span></a>`;
+// Without an access (communities stay isolated from workspaces) no workspace link is rendered.
+export type TopDestination = 'direct' | 'posts' | 'communities' | 'skills';
+export function topNav(access?: Access, current?: TopDestination) {
+  const item = (href: string, key: keyof typeof paths, label: string, id: TopDestination) =>
+    `<a href="${href}" title="${label}"${id === current ? ' aria-current="page"' : ''}>${icon(key)}<span class="label">${label}</span></a>`;
   return `<nav class="top-nav" aria-label="Atalhos principais">
-    ${permits(access.role, 'write') ? item(`/direct?workspace=${access.workspace_id}`, 'dm', 'Mensagens diretas') : ''}
-    ${item('/posts', 'news', 'Feed')}${item('/communities', 'group', 'Comunidades')}${item('/skills', 'bolt', 'Skills')}
+    ${access && permits(access.role, 'write') ? item(`/direct?workspace=${access.workspace_id}`, 'dm', 'Mensagens diretas', 'direct') : ''}
+    ${item('/posts', 'news', 'Feed', 'posts')}${item('/communities', 'group', 'Comunidades', 'communities')}${item('/skills', 'bolt', 'Skills', 'skills')}
   </nav>`;
+}
+
+// Collapsible "Mais ferramentas"; the open state is remembered on this device only (panels.js and live.js).
+export function toolsDetails(inner: string) {
+  return `<details class="tools" data-remember="talkbyte-tools"><summary>Mais ferramentas</summary>${inner}</details>`;
+}
+
+function workspaceTools(access: Access) {
+  return toolsDetails(`<nav aria-label="Mais ferramentas">
+        <a href="/workspaces">${icon('grid')}Workspaces</a>
+        <a href="/feed">${icon('rss')}Leitor RSS</a>
+        ${permits(access.role, 'manage') ? `<a href="/devices?workspace=${access.workspace_id}">${icon('devices')}Dispositivos</a>
+        <a href="/remote?workspace=${access.workspace_id}">${icon('remote')}Remote Control</a>` : ''}
+        ${permits(access.role, 'members') ? `<a href="/access?workspace=${access.workspace_id}">${icon('shield')}Gerenciar acesso</a>` : ''}
+      </nav>
+      <details class="invite"><summary>${icon('invite')}Aceitar convite</summary>
+        <form method="post" action="/invites/accept">
+          <label>Código<input name="code" required maxlength="43" autocomplete="off"></label>
+          <button>Participar</button>
+        </form>
+      </details>`);
+}
+
+// Footer shared by every signed-in sidebar: profile, settings gear and sign out.
+export function sidebarFooter(viewer: Pick<Viewer, 'name'>) {
+  return `<footer><a href="/profile" aria-label="Perfil e pessoas" title="Perfil e pessoas">${avatar(viewer.name)}<span>${escapeHtml(viewer.name)}<small>Perfil</small></span></a><a class="gear" href="/settings" aria-label="Configurações" title="Configurações">${icon('gear')}</a><form method="post" action="/logout"><button>Sair</button></form></footer>`;
 }
 
 // Only group channels the viewer can already read. Prefixes grant no permissions.
@@ -185,23 +213,9 @@ export function workspacePage(viewer: Viewer, access: Access, channels: Channel[
         <label>Novo canal<input name="name" required maxlength="40" placeholder="ex. produto"></label>
         <button aria-label="Criar canal">+</button>
       </form>` : ''}
-      <details class="tools" data-remember="talkbyte-tools"><summary>Mais ferramentas</summary>
-      <nav aria-label="Mais ferramentas">
-        <a href="/workspaces">${icon('grid')}Workspaces</a>
-        <a href="/feed">${icon('rss')}Leitor RSS</a>
-        ${permits(access.role, 'manage') ? `<a href="/devices?workspace=${access.workspace_id}">${icon('devices')}Dispositivos</a>
-        <a href="/remote?workspace=${access.workspace_id}">${icon('remote')}Remote Control</a>` : ''}
-        ${permits(access.role, 'members') ? `<a href="/access?workspace=${access.workspace_id}">${icon('shield')}Gerenciar acesso</a>` : ''}
-      </nav>
-      <details class="invite"><summary>${icon('invite')}Aceitar convite</summary>
-        <form method="post" action="/invites/accept">
-          <label>Código<input name="code" required maxlength="43" autocomplete="off"></label>
-          <button>Participar</button>
-        </form>
-      </details>
-      </details>
+      ${workspaceTools(access)}
       </div>
-      <footer><a href="/profile">${avatar(viewer.name)}<span>${escapeHtml(viewer.name)}<small>Perfil e pessoas</small></span></a><a class="gear" href="/settings" aria-label="Configurações" title="Configurações">${icon('gear')}</a><form method="post" action="/logout"><button>Sair</button></form></footer>
+      ${sidebarFooter(viewer)}
     </aside>
     <main id="main-content" tabindex="-1" class="conversation">
       <header>${menu}<h1><span>#</span> ${escapeHtml(active.name)}</h1>${topNav(access)}</header>
@@ -233,19 +247,22 @@ function messageArticle(message: Message, threadLink?: string) {
   </article>`;
 }
 
-export function threadPage(access: Access, thread: ChannelThread, archive: boolean, revision: string) {
+export function threadPage(viewer: Viewer, access: Access, thread: ChannelThread, archive: boolean, revision: string) {
   const scope = `?workspace=${access.workspace_id}&amp;channel=${thread.channel.id}&amp;message=${thread.parent.id}`;
   const live = archive ? '' : `aria-live="polite" data-events="/threads/events${scope}&amp;v=${revision}&amp;after=${thread.replies.at(-1)?.id ?? '0'}"`;
   return page(`Thread em #${thread.channel.name}`, `<div class="workspace">
     <aside id="sidebar" aria-label="Navegação">
       <div class="side-title">${brand}${closeMenu}</div>
       <div class="options" tabindex="0" role="region" aria-label="Opções da thread">
-      <nav aria-label="Atalhos"><a href="/?workspace=${access.workspace_id}&amp;channel=${thread.channel.id}">Voltar ao canal</a></nav>
+      ${jump}
+      <div class="workspace-label">${escapeHtml(access.workspace_name)} · ${roleLabels[access.role]}</div>
+      <nav aria-label="Atalhos"><a href="/?workspace=${access.workspace_id}&amp;channel=${thread.channel.id}">${icon('chat')}Voltar ao canal</a></nav>
+      ${workspaceTools(access)}
       </div>
-      <footer><a href="/profile">${icon('user')}Perfil e pessoas</a></footer>
+      ${sidebarFooter(viewer)}
     </aside>
     <main id="main-content" tabindex="-1" class="conversation">
-      <header>${menu}<h1>Thread em #${escapeHtml(thread.channel.name)}</h1></header>
+      <header>${menu}<h1>Thread em #${escapeHtml(thread.channel.name)}</h1>${topNav(access)}</header>
       ${archive ? `<p><a href="/threads${scope}">Voltar às respostas recentes</a></p>` : '<div class="live-status" role="status"></div>'}
       <section tabindex="0" class="history" aria-label="Mensagem original e respostas" ${live}>
         <h2>Mensagem original</h2>
@@ -267,7 +284,7 @@ export function threadPage(access: Access, thread: ChannelThread, archive: boole
 type DirectThread = { id: string; peer: string; messages: Message[]; older?: string; archive: boolean };
 
 export function directPage(
-  access: Access, contacts: DirectContact[], conversations: DirectContact[], filter: string, scope: string, thread?: DirectThread
+  viewer: Viewer, access: Access, contacts: DirectContact[], conversations: DirectContact[], filter: string, scope: string, thread?: DirectThread
 ) {
   const query = `?workspace=${access.workspace_id}`;
   const inbox = `/direct${query}`;
@@ -277,6 +294,7 @@ export function directPage(
       <div class="side-title">${brand}${closeMenu}</div>
       <div class="options" tabindex="0" role="region" aria-label="Opções de conversa">
       ${jump}
+      <div class="workspace-label">${escapeHtml(access.workspace_name)} · ${roleLabels[access.role]}</div>
       <a data-switch href="/${query}">← Voltar ao workspace</a>
       <nav aria-label="Conversas diretas">
         <h2>Conversas</h2>
@@ -292,11 +310,12 @@ export function directPage(
           `<option value="${contact.id}">${escapeHtml(contact.name)}</option>`).join('')}</select></label>
         <button>Abrir conversa</button>
       </form>` : '<p>Nenhum membro disponível.</p>'}
+      ${workspaceTools(access)}
       </div>
-      <footer><a href="/profile">${icon('user')}Perfil e pessoas</a></footer>
+      ${sidebarFooter(viewer)}
     </aside>
     <main id="main-content" tabindex="-1" class="conversation">
-      <header>${menu}<h1>${thread ? escapeHtml(thread.peer) : 'Mensagens diretas'}</h1></header>
+      <header>${menu}<h1>${thread ? escapeHtml(thread.peer) : 'Mensagens diretas'}</h1>${topNav(access, 'direct')}</header>
       ${thread ? `
         ${thread.archive ? `<p><a href="${selected}">Voltar às mensagens recentes</a></p>` : '<div class="live-status" role="status"></div>'}
         <section tabindex="0" class="history" aria-label="Histórico de mensagens" ${thread.archive ? '' :
