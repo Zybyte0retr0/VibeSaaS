@@ -407,8 +407,8 @@ Do mais difícil para o mais fácil. Cada etapa tem uma migração própria quan
 | 5 | A4 · Avisos de limite e notificações | Etapa 4 | 1013 | Alta |
 | 6 | D · Comunidades e Dev com SI · **feito** | Etapa 5 | 1016 | Alta |
 | 7 | G · Feed do X | Etapa 6 | 1015 | Alta (depende de custo) |
-| 8 | E · Feed próprio do TalkByte | Etapa 7 | 1016 | Média |
-| 9 | F · Repertório de skills | Etapa 8 | 1017 | Média |
+| 8 | E · Feed próprio do TalkByte · **feito** | Etapa 7 | 1018 | Média |
+| 9 | F · Repertório de skills | Etapa 8 | 1019 | Média |
 | 10 | Nos temas, falta apenas a opção “Só neste aparelho” | Etapa 9 | A migração 1018 não é mais necessária para o tema | Média e baixa |
 | 11 | Adaptadores extras (Cursor, v0) | Etapa 10 | — | Média |
 | 12 | Auditoria final e release 1.0 | Etapa 11 | — | Alta |
@@ -558,11 +558,11 @@ O Codex pode adiantar partes da etapa 10 no PR #49, como já fez com o Temas 1. 
 
 ### Etapa 8 · E · Feed próprio do TalkByte
 
-**Objetivo.** Rede social para devs dentro do app (seção 6.1).
+**Objetivo.** Rede social para devs dentro do app (seção 6.1). **Feito em 14/12/2026** com a migração 1018, em `posts.ts` e rotas `/posts` (publicação até 4000 caracteres, moderação por `TALKBYTE_FEED_MODERATORS`, suspensão do Feed, limites por hora). O RSS não mudou.
 
 **Arquivos.** Novo `apps/web/src/social.ts`, `server.ts`, `views.ts`, `style.css`, novo `tests/social.test.ts`, novo `tests/browser/social.py`. O Feed RSS/Atom atual (`feed.ts`) não muda.
 
-**Dados (1016).**
+**Dados (1018).**
 - `post (id, author_id, topic, body, created_at, edited_at, deleted_at, hidden_at)`.
 - `post_comment (id, post_id, author_id, body, created_at, deleted_at)`.
 - `post_like (post_id, account_id)`, `post_save (post_id, account_id)`, `follow (follower_id, followed_id)`.
@@ -584,7 +584,7 @@ O Codex pode adiantar partes da etapa 10 no PR #49, como já fez com o Temas 1. 
 
 **Arquivos.** Novo `apps/web/src/skills.ts`, `server.ts`, `views.ts`, novo `tests/skills.test.ts`. Atualizar `docs/SKILLS_INVENTORY.md`.
 
-**Dados (1017).**
+**Dados (1019).**
 - `skill (id, owner_id, slug, name, description, license, targets text[], visibility, created_at)`.
 - `skill_version (id, skill_id, version, content, sha256, created_at)`, único por `(skill_id, version)`.
 - `skill_share (skill_id, workspace_id NULL, community_id NULL, account_id NULL)`.
@@ -667,7 +667,7 @@ Cada prompt abaixo é para colar numa sessão nova do Codex ou do Claude Code no
 > Faça a etapa 7 do docs/MASTER_PLAN.md numa branch nova product/x-feed. Primeiro confirme na documentação oficial do X os escopos, limites e custo de ler a timeline, e registre em docs/FEED_INTEGRATIONS.md. Se ler a timeline tiver custo, pare e me avise antes de qualquer código. Sem custo, implemente OAuth 2.0 com PKCE usando o app do próprio usuário configurado localmente, token no cofre do sistema, aba X separada e desligada por padrão. Migração 1015.
 
 **Etapa 8 · Feed próprio**
-> Faça a etapa 8 do docs/MASTER_PLAN.md numa branch nova product/social-feed. Feed para devs com publicações, blocos de código, tópicos, curtidas, comentários, seguir, salvar, denúncia e moderação, paginação por cursor e limite por hora. Migração 1016. Não mexa no Feed RSS/Atom.
+> Faça a etapa 8 do docs/MASTER_PLAN.md numa branch nova product/social-feed. Feed para devs com publicações, blocos de código, tópicos, curtidas, comentários, seguir, salvar, denúncia e moderação, paginação por cursor e limite por hora. Migração 1018. Não mexa no Feed RSS/Atom.
 
 **Etapa 9 · Skills**
 > Faça a etapa 9 do docs/MASTER_PLAN.md numa branch nova product/skills. Primeiro confirme na documentação oficial o formato de skill do Claude Code e do Codex. Catálogo com versões, licença obrigatória, hash SHA-256, compartilhamento e exportação para cada ferramenta. Migração 1017. Nada é executado.

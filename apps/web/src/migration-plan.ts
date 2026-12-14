@@ -6,6 +6,7 @@ import { dmMigration } from './dm-migration.ts';
 import { threadMigration } from './thread-migration.ts';
 import { projectMigration } from './project-migration.ts';
 import { communityMigration } from './community-migration.ts';
+import { postMigration } from './post-migration.ts';
 
 // Keep the same migration order in PGlite and the PostgreSQL schema check.
 // Installed versions are a set: v70-core can already have 1005 without 1003/1004.
@@ -29,7 +30,8 @@ export const orderedMigrations = [
       ADD CONSTRAINT account_theme_check CHECK (theme IN
         ('classic','light','orbit','ocean','graphite','midnight','contrast','system'))`
   },
-  communityMigration
+  communityMigration,
+  postMigration
 ];
 if (new Set(orderedMigrations.map(item => item.version)).size !== orderedMigrations.length) {
   throw new Error('Identificadores de migração duplicados.');

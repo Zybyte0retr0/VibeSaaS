@@ -4,6 +4,11 @@ import {
   listCommunities, listMembers, listRooms, moderate, moderationActions, moderationQueue, myReports, readable, removeMessage,
   reportCommunity, reportDecisions, sendCommunityMessage, setBlock, setVisibility, type ModerationAction, type ReportDecision
 } from './communities.ts';
+import {
+  PostError, addComment, createPost, decideReport as decidePostReport, getPost, isModerator, listFollowing, listPosts, moderationQueue as postQueue,
+  parseTab, removeComment, removePost, reportDecisions as postDecisions, reportPost, setFollow, setLike, setSave, suspensionOf
+} from './posts.ts';
+import { feedPage as postsPage, peoplePage, postModerationPage, postPage } from './post-views.ts';
 import { communityEvents } from './community-live.ts';
 import { blocksPage, catalogPage, joinPage, membersPage, moderationPage, roomPage } from './community-views.ts';
 import { workspaceEvents, currentStream } from './workspace-events.ts';
@@ -66,7 +71,7 @@ function sessionCookie(value: string, maxAge: number, secure: boolean) {
   return `tb_session=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure ? '; Secure' : ''}`;
 }
 
-async function form(req: IncomingMessage) {
+async function form(req: IncomingMessage, limit = 32_768) {
   if (req.headers['content-type']?.split(';')[0] !== 'application/x-www-form-urlencoded') {
     throw new HttpError(415, 'Formato de formulário inválido.');
   }
@@ -74,7 +79,7 @@ async function form(req: IncomingMessage) {
   let size = 0;
   for await (const chunk of req.iterator({ destroyOnReturn: false })) {
     size += chunk.length;
-    if (size > 32_768) throw new HttpError(413, 'Formulário muito grande.');
+    if (size > limit) throw new HttpError(413, 'Formulário muito grande.');
     chunks.push(chunk);
   }
   return new URLSearchParams(Buffer.concat(chunks).toString('utf8'));
@@ -425,6 +430,108 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           }
           return redirect(res, '/feed');
         }
+      }
+
+      if (path === '/posts' || path.startsWith('/posts/')) {
+        const fail = (error: unknown) => {
+          if (error instanceof PostError) throw new HttpError(error.status, error.message, error.retryAfter);
+          throw error;
+        };
+        const moderator = isModerator(viewer.id);
+        const suspended = await suspensionOf(db, viewer.id);
+        // Volta só para páginas do próprio Feed, nunca para endereço externo.
+        const back = (fallback: string) => {
+          try {
+            const target = new URL(req.headers.referer ?? '', origin);
+            return target.origin === origin && /^\/posts(?:[/?]|$)/.test(target.pathname + target.search)
+              ? target.pathname + target.search : fallback;
+          } catch { return fallback; }
+        };
+        const view = (tab: ReturnType<typeof parseTab>, result: Awaited<ReturnType<typeof listPosts>>, message = '', error = false,
+          composer?: { topic: string; body: string; language: string; code: string }, status = 200) =>
+          html(postsPage(viewer.id, moderator, tab, tab === 'topicos' ? (url.searchParams.get('topic') ?? '') : '', result, suspended, message, error, composer), status);
+        if (path === '/posts') {
+          if (method === 'GET') {
+            const tab = parseTab(url.searchParams.get('tab'));
+            return view(tab, await listPosts(db, viewer.id, tab, url.searchParams.get('topic') ?? '', url.searchParams.get('before') ?? ''),
+              url.searchParams.has('published') ? 'Publicado.' : '');
+          }
+          if (method === 'POST') {
+            const fields = await form(req, 131_072);
+            const composer = { topic: fields.get('topic') ?? '', body: fields.get('body') ?? '', language: fields.get('language') ?? '', code: fields.get('code') ?? '' };
+            try {
+              await createPost(db, viewer.id, token, composer);
+              return redirect(res, '/posts?published=1');
+            } catch (error) {
+              if (!(error instanceof PostError) || error.status === 429) return fail(error);
+              return view('recentes', await listPosts(db, viewer.id, 'recentes'), error.message, true, composer, error.status);
+            }
+          }
+        }
+        if (method === 'GET' && path === '/posts/saved') {
+          return view('salvos', await listPosts(db, viewer.id, 'salvos', '', url.searchParams.get('before') ?? ''));
+        }
+        if (path === '/posts/people' && method === 'GET') return html(peoplePage(moderator, await listFollowing(db, viewer.id)));
+        if (path === '/posts/moderation' && method === 'GET') {
+          const queue = await postQueue(db, viewer.id);
+          if (!queue) throw new HttpError(404, 'Página indisponível.');
+          return html(postModerationPage(queue, url.searchParams.has('decided') ? 'Decisão registrada.' : ''));
+        }
+        if (method === 'POST') {
+          const fields = await form(req, 131_072);
+          if (path === '/posts/follow') {
+            const account = fields.get('account') ?? undefined;
+            const action = fields.get('action');
+            if (action !== 'follow' && action !== 'unfollow') throw new HttpError(400, 'Ação inválida.');
+            const destination = /^\/posts(?:\/\d{1,18}|\/people)?$/.test(fields.get('back') ?? '') ? fields.get('back')! : back('/posts');
+            try {
+              await setFollow(db, viewer.id, token, { id: account, who: fields.get('who') ?? '' }, action === 'follow');
+            } catch (error) {
+              if (!(error instanceof PostError) || account !== undefined) return fail(error);
+              return html(peoplePage(moderator, await listFollowing(db, viewer.id), error.message, true), error.status);
+            }
+            return redirect(res, destination);
+          }
+          const decision = path.match(/^\/posts\/moderation\/([0-9a-f-]{36})$/);
+          if (decision) {
+            const choice = fields.get('decision') ?? '';
+            if (!(postDecisions as readonly string[]).includes(choice)) throw new HttpError(400, 'Decisão inválida.');
+            await decidePostReport(db, viewer.id, token, decision[1], choice, Number(fields.get('hours') ?? 0)).catch(fail);
+            return redirect(res, '/posts/moderation?decided=1');
+          }
+          const commentRemoval = path.match(/^\/posts\/comments\/(\d{1,18})\/remove$/);
+          if (commentRemoval) {
+            const owner = await removeComment(db, viewer.id, token, commentRemoval[1]).catch(fail);
+            return redirect(res, `/posts/${owner}`);
+          }
+          const action = path.match(/^\/posts\/(\d{1,18})\/(like|unlike|save|unsave|report|remove|comments)$/);
+          if (!action) throw new HttpError(404, 'Página indisponível.');
+          const [, id, verb] = action;
+          if (verb === 'like' || verb === 'unlike') await setLike(db, viewer.id, token, id, verb === 'like').catch(fail);
+          else if (verb === 'save' || verb === 'unsave') await setSave(db, viewer.id, token, id, verb === 'save').catch(fail);
+          else if (verb === 'report') {
+            await reportPost(db, viewer.id, token, id, fields.get('reason') ?? '').catch(fail);
+            return redirect(res, `/posts/${id}?reported=1`);
+          } else if (verb === 'remove') {
+            await removePost(db, viewer.id, token, id).catch(fail);
+            return redirect(res, '/posts');
+          } else {
+            try {
+              await addComment(db, viewer.id, token, id, fields.get('body') ?? '', fields.get('parent') ?? undefined);
+            } catch (error) {
+              if (!(error instanceof PostError) || error.status !== 400) return fail(error);
+              const found = await getPost(db, viewer.id, id);
+              if (!found) return fail(error);
+              return html(postPage(viewer.id, moderator, found.post, found.comments, suspended, error.message, true), 400);
+            }
+            return redirect(res, `/posts/${id}#comentarios`);
+          }
+          return redirect(res, back(`/posts/${id}`));
+        }
+        const single = method === 'GET' ? path.match(/^\/posts\/(\d{1,18})$/) : null;
+        const found = single && await getPost(db, viewer.id, single[1]);
+        if (!found) throw new HttpError(404, 'Publicação indisponível.');
+        return html(postPage(viewer.id, moderator, found.post, found.comments, suspended, url.searchParams.has('reported') ? 'Denúncia enviada. Quem denuncia não é exibido.' : ''));
       }
 
       if (path === '/communities' || path.startsWith('/communities/') || path === '/community-blocks') {
