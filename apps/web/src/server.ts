@@ -9,7 +9,8 @@ import { blocksPage, catalogPage, joinPage, membersPage, moderationPage, roomPag
 import { deliverDue, parseSubscription, subscribe, unsubscribe, type PushConfig, type Transport } from './web-push.ts';
 import { notificationPreferences, parsePreferences, savePreferences } from './notifications.ts';
 import { purgeChatBatch, readChat, setRetention } from './agent-chats.ts';
-import { askPermission, takePermission, pendingCards, decidePermission } from './agent-approvals.ts';
+import { askPermission, takePermission, pendingCards, decidePermission, ownsAttempt } from './agent-approvals.ts';
+import { parseFolders, syncFolders, revokeFolder, listFolders } from './agent-folders.ts';
 import { retireLinks, issueLink, redeemLink, linkedDevices, revokeLink, pendingLink, confirmLink } from './device-link.ts';
 import { noticesPage, mobilePage } from './views.ts';
 import { announce, listConnections, manageConnection } from './agent-connections.ts';
@@ -56,6 +57,7 @@ const assets = new Map([
   ['/live.js', ['live.js', 'text/javascript']],
   ['/limits.js', ['limits.js', 'text/javascript']],
   ['/agent-approvals.js', ['agent-approvals.js','text/javascript']],
+  ['/folders.js', ['folders.js','text/javascript']],
   ['/mobile.js', ['mobile.js','text/javascript']],
   ['/chat-history.js', ['chat-history.js','text/javascript']],
   ['/agent.js', ['agent.js', 'text/javascript']],
@@ -146,7 +148,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         '/api/bridge/v1/sessions/next', '/api/bridge/v1/sessions/transition'
       ].includes(path);
       const agentApi = ['/api/bridge/v1/agent/approval','/api/bridge/v1/agent/decision','/api/bridge/v1/agent/announce', '/api/bridge/v1/agent/limit', '/api/bridge/v1/agent/next', '/api/bridge/v1/agent/state', '/api/bridge/v1/agent/event',
-        '/api/bridge/v1/agent/grant', '/api/bridge/v1/agent/dispatch'].includes(path);
+        '/api/bridge/v1/agent/grant', '/api/bridge/v1/agent/dispatch', '/api/bridge/v1/agent/folders'].includes(path);
       if ((method === 'PUT' || (method === 'POST' && !bridgeApi && !agentApi)) && req.headers.origin !== origin) {
         throw new HttpError(403, 'Origem do formulário inválida.');
       }
@@ -185,6 +187,16 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           const connection = await announce(db, device.id, fields, verifiedRelays);
           if (!connection) throw new HttpError(409, 'Anúncio recusado.');
           res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ connection }));
+          return;
+        }
+        if (path.endsWith('/folders')) {
+          const folders = parseFolders(fields.get('folders'));
+          if (!folders) throw new HttpError(400, 'Lista de pastas inválida.');
+          const synced = await syncFolders(db, device.id, folders);
+          if (synced === 'conflict') throw new HttpError(409, 'Pasta recusada.');
+          if (!synced) throw new HttpError(404, 'Dispositivo indisponível.');
+          agents.forgetSessions(synced.stopped);
+          res.writeHead(204).end();
           return;
         }
         const connection = fields.get('connection');
@@ -820,7 +832,9 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             const prompt=(f.get('prompt') ?? '').trim();
             const target=(await listConnections(db,accountId,workspaceId)).find(c=>c.id===f.get('connection') && c.ready);
             if (!target || !prompt || Buffer.byteLength(prompt)>4096) throw new HttpError(409,'IA indisponível ou texto inválido.');
-            const job=await agents.create(accountId,workspaceId,target.device_id,target.model,prompt,target.id,principal.hash,id,f.get('chat'));
+            const folder=f.get('folder')||null;
+            if (folder!==null && !uuid.test(folder)) throw new HttpError(400,'Pasta inválida.');
+            const job=await agents.create(accountId,workspaceId,target.device_id,target.model,prompt,target.id,principal.hash,id,f.get('chat'),folder);
             if (!job) throw new HttpError(409,'Vínculo ou sessão indisponível.');
             return redirect(res,location+'&session='+job);
           }
@@ -835,14 +849,20 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         if (!permits(access.role, 'manage')) throw new HttpError(404, 'Página indisponível.');
         if (method === 'GET') {
           return html(integrationsPage(workspaceId, await listDevices(db, workspaceId, accountId),
-            await listConnections(db, accountId, workspaceId)));
+            await listConnections(db, accountId, workspaceId), await listFolders(db, workspaceId, accountId)));
         }
         if (method === 'POST') {
           const fields = await form(req);
           const id = fields.get('id') ?? '';
           const action = fields.get('action') ?? '';
-          if (!uuid.test(id) || (action === 'revoke' && fields.get('confirm') !== 'yes')) {
+          if (!uuid.test(id) || ((action === 'revoke' || action === 'revoke-folder') && fields.get('confirm') !== 'yes')) {
             throw new HttpError(400, 'Confirme a operação.');
+          }
+          if (action === 'revoke-folder') {
+            const stopped = await revokeFolder(db, {owner:accountId,workspace:workspaceId,hash:hashToken(token)}, id);
+            if (!stopped) throw new HttpError(404, 'Pasta indisponível.');
+            agents.forgetSessions(stopped);
+            return redirect(res, '/integrations?workspace=' + workspaceId);
           }
           const stopped = await manageConnection(db,accountId,workspaceId,id,action,hashToken(token));
           if (!stopped) throw new HttpError(404, 'Conexão indisponível.');
@@ -866,6 +886,23 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           res.writeHead(204).end();
           return;
         }
+        if (method === 'GET' && path === '/agent/approvals') {
+          const principal = {owner:accountId,workspace:workspaceId,hash:hashToken(token)};
+          res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(await pendingCards(db,principal,url.searchParams.get('chat'),url.searchParams.get('attempt'))));
+          return;
+        }
+        if (method === 'POST' && path === '/agent/decide') {
+          const principal = {owner:accountId,workspace:workspaceId,hash:hashToken(token)};
+          const f = await form(req);
+          const id = f.get('id') ?? '';
+          const attempt = f.get('attempt') ?? '';
+          if (!uuid.test(id) || !uuid.test(attempt) || !['allow','deny'].includes(f.get('choice') ?? '')) throw new HttpError(400,'Decisão inválida.');
+          if (!await ownsAttempt(db,principal,attempt)) throw new HttpError(404,'Pedido indisponível.');
+          const result = await decidePermission(db,principal,id,attempt,f.get('choice')!,f.get('chat'));
+          if (!result) throw new HttpError(409,'Pedido indisponível.');
+          res.writeHead(result.accepted?200:409,{'Content-Type':'application/json'}).end(JSON.stringify(result));
+          return;
+        }
         if (path === '/agent/limits' || path === '/agent/read' || (method === 'GET' && path === '/agent')) {
           const paired = (await listDevices(db, workspaceId, accountId)).filter(device => !device.revoked_at);
           if (method === 'POST' && path === '/agent/read') {
@@ -879,10 +916,12 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           }
           if (path !== '/agent') throw new HttpError(404, 'Página indisponível.');
           const connections = await listConnections(db, accountId, workspaceId);
+          const folders = (await listFolders(db, workspaceId, accountId)).filter(folder => !folder.revoked_at);
           const devices = paired.flatMap(device => {
             const model = agents.model(device.id);
+            const own = folders.filter(folder => folder.device_id === device.id).map(({id,label}) => ({id,label}));
             const targets = connections.filter(c => c.device_id === device.id && c.enabled && !c.revoked_at).map(c => ({
-              id: device.id, connection: c.id, chat:c.chat_id, state:c.busy ? 'Ocupado' : c.ready ? 'Online' : 'Offline', name: device.name + ' · ' + c.adapter_id + ' · ' + c.instance_label, model:c.model
+              id: device.id, connection: c.id, chat:c.chat_id, folders: c.capabilities.includes('approval.relay') ? own : [], state:c.busy ? 'Ocupado' : c.ready ? 'Online' : 'Offline', name: device.name + ' · ' + c.adapter_id + ' · ' + c.instance_label, model:c.model
             }));
             return model ? [...targets, { id:device.id, connection:null, name:device.name, model }] : targets;
           });
@@ -899,7 +938,9 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
               !(await listDevices(db, workspaceId, accountId)).some(device => device.id === id && !device.revoked_at)) {
             throw new HttpError(400, 'Dispositivo, modelo ou solicitação indisponível.');
           }
-          const job = await agents.create(accountId, workspaceId, id, model, prompt, connection ?? null, hashToken(token), null, fields.get('chat'));
+          const folder = fields.get('folder') || null;
+          if (folder !== null && (!uuid.test(folder) || connection === undefined)) throw new HttpError(400, 'Pasta inválida.');
+          const job = await agents.create(accountId, workspaceId, id, model, prompt, connection ?? null, hashToken(token), null, fields.get('chat'), folder);
           if (!job) throw new HttpError(409, 'Limite de sessões atingido ou dispositivo indisponível.');
           return redirect(res, `${location}&session=${job}`);
         }
