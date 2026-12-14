@@ -43,7 +43,7 @@ function folderRelay({ request, job, root, signal, store }) {
   };
 }
 
-export async function executeRemoteAgent({ request: submit, adapter, approve, model, connection, folders }) {
+export async function executeRemoteAgent({ request: submit, adapter, approve, model, connection, folders, sessions }) {
   const request = (path, data) => submit(path, connection ? { ...data, connection } : data);
   const next = await request('next', { model });
   if (next.status === 204) return 'idle';
@@ -54,6 +54,13 @@ export async function executeRemoteAgent({ request: submit, adapter, approve, mo
       typeof job.prompt !== 'string' || !job.prompt.trim() || Buffer.byteLength(job.prompt) > 4096) {
     throw new Error('Operação do Bridge inválida.');
   }
+  // The server asks for resume only for a verified session.resume connection and a chat. Native ids never leave this computer.
+  if (job.resume !== undefined && (job.resume !== '1' || !connection || typeof job.chat !== 'string' || !uuidPattern.test(job.chat))) {
+    throw new Error('Operação do Bridge inválida.');
+  }
+  const abilities = connection ? await adapter.capabilities?.() ?? [] : [];
+  const nativeResume = job.resume === '1' && sessions && abilities.includes('session.resume');
+  const confirmStop = abilities.includes('cancel.confirm') && typeof adapter.stop === 'function';
   let accepted = 0;
   const event = async (action, extra = {}) => {
     const data = { id: job.id, action, ...extra };
@@ -99,6 +106,11 @@ export async function executeRemoteAgent({ request: submit, adapter, approve, mo
           }
           return false;
         };
+      }
+      if (nativeResume) {
+        const saved = await sessions.get(connection, job.chat, adapter.id).catch(() => undefined);
+        req.native = { ...(saved ? { resume: saved } : {}),
+          save: id => sessions.set(connection, job.chat, adapter.id, id), forget: () => sessions.forget(connection, job.chat) };
       }
       for await (const item of textEvents(adapter, req)) {
         if (item.type === 'text') yield { type:'text', text:item.delta };
@@ -147,6 +159,7 @@ export async function executeRemoteAgent({ request: submit, adapter, approve, mo
     if (finalState === 'cancelling') return acknowledgeCancellation('cancelled_before_provider');
     return 'unavailable';
   }
+  let stopping, stopOutcome;
   const monitor = (async () => {
     try {
       while (!stop.signal.aborted) {
@@ -159,6 +172,17 @@ export async function executeRemoteAgent({ request: submit, adapter, approve, mo
         const state = await check();
         if (state !== 'running') {
           reason = state;
+          // Ask the tool to stop and wait for its own proof before the transport is cut. Never blocks other states.
+          if (state === 'cancelling' && confirmStop && started) {
+            stopping = (async () => {
+              const outcome = await Promise.resolve().then(() => adapter.stop()).catch(() => 'unknown');
+              stopOutcome = outcome === 'confirmed' ? 'confirmed' : 'unknown';
+              local.revoke();
+              return stopOutcome;
+            })();
+            await stopping;
+            return;
+          }
           local.revoke();
           return;
         }
@@ -193,10 +217,17 @@ export async function executeRemoteAgent({ request: submit, adapter, approve, mo
     if (!reason && (await event('completed')).status === 204) return 'completed';
     throw new Error('Conclusão recusada.');
   } catch (error) {
-    const aborted = reason === 'cancelling' && error?.name === 'AbortError';
+    // The monitor may be waiting for the tool's confirmation. Its outcome decides the acknowledgement.
+    if (stopping) await stopping.catch(() => {});
+    const aborted = reason === 'cancelling' && (error?.name === 'AbortError' || stopOutcome === 'unknown');
     const state = await check().catch(() => reason);
     if (state === 'cancelling') {
       if (!started) return acknowledgeCancellation('cancelled_before_provider');
+      if (stopOutcome === 'confirmed') {
+        const ack = await event('cancelled_confirmed').catch(() => undefined);
+        if (ack?.status === 204) return 'cancelled';
+        // The server does not accept the proof for this connection: fall back to the transport-level record.
+      }
       // A rejected completion or output event alone does not prove a transport abort.
       return acknowledgeCancellation(aborted ? 'cancelled' : 'cancelled_unconfirmed');
     }

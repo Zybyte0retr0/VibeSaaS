@@ -22,7 +22,7 @@ function environment(extra = {}) {
 }
 
 // folders: the adapter can also run inside an authorized folder, relaying each permission request.
-export function cliIdentity(id, { folders = false } = {}) {
+export function cliIdentity(id, { folders = false, native = false } = {}) {
   const binary = executables.get(id);
   const options = { env: environment(), timeout: 2500, maxBuffer: 4096, windowsHide: true };
   return {
@@ -46,7 +46,8 @@ export function cliIdentity(id, { folders = false } = {}) {
         child.once('close', code => resolve(code === 0 ? 'ok' : code === 1 ? 'missing' : 'unknown'));
       });
     },
-    capabilities: () => ['detect','auth.status','chat.text','cancel', ...(folders ? ['approval.relay'] : [])],
+    capabilities: () => ['detect','auth.status','chat.text','cancel', ...(folders ? ['approval.relay'] : []),
+      ...(native ? ['session.resume','cancel.confirm'] : [])],
     cancel(controller) { controller.abort(); return 'requested'; }
   };
 }
@@ -75,10 +76,28 @@ export async function* exchange(id, args, signal, protocol, options = {}) {
   if (!own && (typeof options.cwd !== 'string' || !isAbsolute(options.cwd))) throw new Error('Pasta inválida.');
   const cwd = own ? await mkdtemp(join(tmpdir(),'talkbyte-text-')) : options.cwd;
   let child;
+  let group = false;
+  const alive = () => child.exitCode === null && child.signalCode === null;
+  const signalChild = name => {
+    try {
+      if (group && child.pid && alive()) process.kill(-child.pid, name);
+      else child.kill(name);
+    } catch { /* already gone */ }
+  };
+  const onExit = () => { try { if (child?.pid && child.exitCode === null) process.kill(-child.pid, 'SIGKILL'); } catch { /* gone */ } };
   try {
     signal.throwIfAborted();
+    // group: the child leads its own process group (POSIX), so tools it starts can be stopped with it. A group is
+    // signalled only while the leader has not been reaped, so a recycled pid is never hit.
+    group = options.group === true && process.platform !== 'win32';
     child = spawn(executables.get(id), args, { cwd, env: environment(options.env), windowsHide:true,
-      signal, killSignal:'SIGKILL', stdio:['pipe','pipe','ignore'] });
+      signal, killSignal:'SIGKILL', stdio:['pipe','pipe','ignore'], detached: group });
+    const exited = new Promise(resolve => { child.once('exit', resolve); child.once('error', resolve); });
+    if (group) {
+      signal.addEventListener('abort', () => signalChild('SIGKILL'), { once: true });
+      process.once('exit', onExit);
+    }
+    options.register?.({ signal: signalChild, exited, alive });
     child.on('error', () => child.stdout.destroy());
     child.stdin.on('error', () => child.stdout.destroy());
     const send = value => {
@@ -91,7 +110,8 @@ export async function* exchange(id, args, signal, protocol, options = {}) {
     signal.throwIfAborted();
     throw new Error('Falha no protocolo local.');
   } finally {
-    child?.kill('SIGKILL');
+    if (group) process.removeListener('exit', onExit);
+    if (child) signalChild('SIGKILL');
     if (own) await rmdir(cwd).catch(() => {});
   }
 }

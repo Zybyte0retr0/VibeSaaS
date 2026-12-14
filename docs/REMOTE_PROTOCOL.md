@@ -78,6 +78,9 @@ Depois do 204, o Bridge consulta `state` novamente. O adaptador confere a origem
 | Consumo confirmado, cancelamento antes da chamada | `cancelled_before_provider` | `bridge_stopped_before_provider` |
 | Monitor detectou cancelamento e o fluxo lançou AbortError | `cancelled` | `transport_aborted` |
 | Cancelamento disputou a conclusão ou faltou evidência de aborto | `cancelled_unconfirmed` | `transport_abort_unconfirmed` |
+| A própria ferramenta confirmou a parada (`cancel.confirm`, versão verificada) | `cancelled_confirmed` | `provider_confirmed` |
+
+`cancelled_confirmed` só é aceita para conexões com `cancel.confirm`; senão o servidor responde 409 e o Bridge registra a ação de transporte. A confirmação é a prova da própria ferramenta (Codex: `turn/completed` `interrupted` do mesmo turno; Claude Code: saída do processo após SIGINT), sempre seguida de SIGKILL.
 
 Essas ações exigem o estado `cancelling` e o dispositivo autenticado da sessão. A segunda exige despacho e zero bytes de saída. A auditoria registra o que o Bridge informou. A leitura final ainda pode preceder uma revogação enquanto a resposta viaja até o Bridge ou durante a chamada ao provedor. Durante a execução, o Bridge consulta o estado a cada 250 ms após a consulta anterior e a requisição de estado tem timeout de um segundo. O agendamento, a rede e o provedor influenciam o atraso observado. Abortar o transporte não comprova que o provedor parou de processar.
 

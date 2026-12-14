@@ -3,7 +3,7 @@ import { dirname, resolve } from 'node:path';
 import { openDatabase } from './database.ts';
 import { createTalkByteServer } from './server.ts';
 import { loadPushConfig } from './web-push.ts';
-import { parseVerifiedRelays } from './verified-relays.ts';
+import { parseVerifiedNative, parseVerifiedRelays } from './verified-relays.ts';
 
 import { desktopData } from './desktop.ts';
 
@@ -20,7 +20,7 @@ const db = socket === undefined ? await openDatabase(path)
   : await (await import('./postgres.ts')).openPostgres(socket, process.env.PGDATABASE ?? '', process.env.PGUSER ?? '');
 const push = await loadPushConfig();
 if (process.env.TALKBYTE_PUSH_KEYS && !push) console.error('Chaves de push inválidas: notificações push desativadas.');
-const server = createTalkByteServer(db, origin, undefined, parseVerifiedRelays(process.env.TALKBYTE_VERIFIED_RELAYS), undefined, push);
+const server = createTalkByteServer(db, origin, undefined, parseVerifiedRelays(process.env.TALKBYTE_VERIFIED_RELAYS), undefined, push, undefined, parseVerifiedNative(process.env.TALKBYTE_VERIFIED_NATIVE));
 let closing = false;
 async function closeDatabase() {
   try {

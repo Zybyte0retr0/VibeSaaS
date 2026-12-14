@@ -14,7 +14,7 @@ export async function exerciseGateway(db: Database) {
   const offer = (adapter:string, capabilities='detect,chat.text,auth.status') => announce(db,device,new URLSearchParams({
     adapter, model:'small', auth:'ok', contractVersion:'3', instance:'test', version:'1.0', capabilities
   }));
-  assert.equal(await offer('codex','detect,cancel.confirm'),undefined);
+  assert.equal(await offer('codex','detect,cancel.bogus'),undefined);
   assert.equal(await offer('codex','detect,chat.text'),undefined);
   const a = await offer('codex');
   const b = await offer('claude-code');

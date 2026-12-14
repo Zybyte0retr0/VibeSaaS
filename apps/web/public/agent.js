@@ -14,6 +14,7 @@ const cancellationLabels = new Map([
   ['bridge_reported_not_started', 'Cancelada antes do despacho'],
   ['bridge_stopped_before_provider', 'O Bridge cancelou antes de enviar ao provedor'],
   ['transport_aborted', 'Bridge recebeu o pedido e interrompeu o transporte. Parada do provedor sem confirmação'],
+  ['provider_confirmed', 'A ferramenta confirmou que parou.'],
   ['transport_abort_unconfirmed', 'Sessão cancelada. Interrupção do transporte sem confirmação']
 ]);
 let cursor = 0;

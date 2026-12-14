@@ -593,8 +593,8 @@ export function noticesPage(inbox:Inbox,noticeScope:string) {
     </main><script src="/limits.js" defer></script>`);
 }
 
-export function agentPage(location: string, devices: { id: string; connection:string|null; chat?:string; state?:string; name: string; model: string; folders?:{id:string;label:string}[] }[],
-  history: { id: string; device_id: string; connection_id:string|null; adapter:string; model: string; state: string; created_at: Date }[],
+export function agentPage(location: string, devices: { id: string; connection:string|null; chat?:string; state?:string; name: string; model: string; folders?:{id:string;label:string}[]; resume?:boolean; confirm?:boolean }[],
+  history: { id: string; device_id: string; connection_id:string|null; adapter:string; model: string; state: string; created_at: Date; end_reason?:string|null }[],
   alerts: Inbox, noticeScope:string, selected: string | null, revision: string, session?: {id:string;chat:string|null;sent?:string}) {
   const scope = location.slice('/agent'.length);
   const rooms = new Map<string, string>();
@@ -619,6 +619,7 @@ export function agentPage(location: string, devices: { id: string; connection:st
     ${limits ? noticeRoom(alerts)
     : `<h2>${escapeHtml(rooms.get(active ?? '') ?? 'Conecte uma IA')}</h2>
     ${historyPanel(scope,target?.chat)}
+    ${target?.resume || target?.confirm ? `<p data-native>${[target.resume ? 'Retomar conversa' : '', target.confirm ? 'Parada confirmada' : ''].filter(Boolean).join(' · ')}</p>` : ''}
     ${online ? `<p>Aprovação no computador a cada mensagem. Claude Code e Codex podem enviar o texto ao provedor externo.</p>
       <form action="/agent/start${scope}" method="post">
       <input type="hidden" name="selection" value="${escapeHtml(active!)}">
@@ -638,7 +639,7 @@ export function agentPage(location: string, devices: { id: string; connection:st
     ${target?.chat ? approvalPanel(scope,target.chat,session?.id,'/agent') : ''}
     <h3>Sessões recentes</h3><p>Solicitações independentes. Sem histórico, o texto é temporário.</p>
     <ul>${recent.map(job => `<li><a href="${location}&amp;session=${job.id}">${dateFormatter.format(job.created_at)}</a>
-      · ${escapeHtml(agentStateLabels[job.state] ?? 'Indisponível')}</li>`).join('')}</ul>`}
+      · ${escapeHtml(job.end_reason === 'provider_confirmed' ? 'Cancelada. A ferramenta confirmou que parou.' : agentStateLabels[job.state] ?? 'Indisponível')}</li>`).join('')}</ul>`}
     <p role="status" data-alerts="/api/limit-notices" data-notice-scope="${noticeScope}" data-latest="${alerts.items[0]?.id ?? ''}"></p>
     </section></div><script src="/limits.js" defer></script>
   </main>`);
@@ -721,7 +722,7 @@ export function integrationsPage(workspace:string, devices:Device[], connections
   const paired = devices.filter(d => !d.revoked_at);
   const login = { ok:'confirmado', missing:'ausente', unknown:'desconhecido' };
   const capabilities = new Map([['detect','Detecção'],['auth.status','Estado do login'],['models.list','Modelos'],
-    ['chat.text','Texto'],['cancel','Cancelar transporte']]);
+    ['chat.text','Texto'],['cancel','Cancelar transporte'],['session.resume','Retomar conversa'],['cancel.confirm','Parada confirmada']]);
   return page('Integrações de IA', `<main class="access-panel integrations" id="main-content" tabindex="-1">
     <header>${brand}<a href="/agent${scope}">Conversas de IA</a></header>
     <h1>Integrações de IA</h1>

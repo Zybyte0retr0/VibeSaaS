@@ -97,7 +97,7 @@ function isUniqueViolation(error: unknown) {
 }
 
 export function createTalkByteServer(db: Database, publicOrigin?: string, desktopKey?: string, verifiedRelays:ReadonlySet<string>=new Set(), verifiedMeters:ReadonlySet<string>=new Set(),
-  push?: PushConfig, pushTransport?: Transport) {
+  push?: PushConfig, pushTransport?: Transport, verifiedNative:ReadonlySet<string>=new Set()) {
   const agents = new AgentSessions(db);
   const notices = new AgentNotices(db,verifiedMeters);
   const bindStream = workspaceEvents(db, id=>agents.forgetLink(id));
@@ -184,7 +184,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           return;
         }
         if (path.endsWith('/announce')) {
-          const connection = await announce(db, device.id, fields, verifiedRelays);
+          const connection = await announce(db, device.id, fields, verifiedRelays, verifiedNative);
           if (!connection) throw new HttpError(409, 'Anúncio recusado.');
           res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ connection }));
           return;
@@ -922,7 +922,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             const model = agents.model(device.id);
             const own = folders.filter(folder => folder.device_id === device.id).map(({id,label}) => ({id,label}));
             const targets = connections.filter(c => c.device_id === device.id && c.enabled && !c.revoked_at).map(c => ({
-              id: device.id, connection: c.id, chat:c.chat_id, folders: c.capabilities.includes('approval.relay') ? own : [], state:c.busy ? 'Ocupado' : c.ready ? 'Online' : 'Offline', name: device.name + ' · ' + c.adapter_id + ' · ' + c.instance_label, model:c.model
+              id: device.id, connection: c.id, chat:c.chat_id, folders: c.capabilities.includes('approval.relay') ? own : [], resume:c.capabilities.includes('session.resume'), confirm:c.capabilities.includes('cancel.confirm'), state:c.busy ? 'Ocupado' : c.ready ? 'Online' : 'Offline', name: device.name + ' · ' + c.adapter_id + ' · ' + c.instance_label, model:c.model
             }));
             return model ? [...targets, { id:device.id, connection:null, name:device.name, model }] : targets;
           });
