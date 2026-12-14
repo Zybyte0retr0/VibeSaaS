@@ -5,7 +5,6 @@ import type { Database, Queryable } from './database.ts';
 export type FolderInput = { id: string; label: string };
 const idPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const maxFoldersPerDevice = 256;
-const live = "('pending','running','cancelling')";
 
 export function parseFolders(raw: string | null): FolderInput[] | undefined {
   let value: unknown;
@@ -33,12 +32,12 @@ async function retireFolder(tx: Queryable, id: string) {
     'SELECT id FROM agent_folder WHERE id=$1 AND revoked_at IS NULL FOR UPDATE', [id]);
   if (!folder) return;
   await tx.query(`UPDATE agent_folder SET revoked_at=clock_timestamp() WHERE id=$1`, [id]);
-  await tx.query(`SELECT id FROM agent_job WHERE folder_id=$1 AND state IN ${live} ORDER BY id FOR UPDATE`, [id]);
+  await tx.query(`SELECT id FROM agent_job WHERE folder_id=$1 AND state IN ('pending','running','cancelling') ORDER BY id FOR UPDATE`, [id]);
   const { rows } = await tx.query<{ session_id: string }>(`
     WITH changed AS (
       UPDATE agent_job SET state='revoked', dispatch_hash=NULL, sequence=sequence+1,
         finished_at=clock_timestamp(), end_reason='folder_revoked'
-      WHERE folder_id=$1 AND state IN ${live} RETURNING id, sequence
+      WHERE folder_id=$1 AND state IN ('pending','running','cancelling') RETURNING id, sequence
     ) INSERT INTO agent_job_event(session_id,sequence,state,kind,reason)
       SELECT id,sequence,'revoked','state','folder_revoked' FROM changed RETURNING session_id`, [id]);
   await tx.query(`UPDATE approval_request SET decision='invalidated', decided_at=clock_timestamp()
