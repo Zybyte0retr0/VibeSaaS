@@ -1,0 +1,2 @@
+# Falso positivo revisado: senha sintética de teste (não é credencial), substituída no commit seguinte.
+a31b4f705528d46f46e62885a94ab132663143b4:tests/communities-http.test.ts:generic-api-key:37
