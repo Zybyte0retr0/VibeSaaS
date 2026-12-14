@@ -286,6 +286,8 @@ Comunidades são diferentes de workspaces: são abertas ou com pedido de entrada
 
 Uma rede social para devs dentro do app, separada do RSS/Atom que já existe e do X.
 
+**Perfil de dev (feito, migração 1027):** `/posts/u/<usuário>` com título, bio sem links, até 5 linguagens, seguidores e publicações do autor; só para perfis que aceitaram ser encontrados. Falta denúncia de perfil.
+
 - Publicação: texto até 2.000 caracteres, bloco de código com linguagem, até 4 links. Sem HTML. Imagens ficam para depois do 1.0.
 - Tópicos fixos: IA, SI, AGI, programação, carreira dev, abrir um SaaS, ferramentas, vagas.
 - Ações: curtir, comentar (um nível de resposta), salvar, denunciar, apagar a própria publicação.

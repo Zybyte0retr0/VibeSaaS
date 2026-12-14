@@ -118,6 +118,8 @@ export const ROUTES: Entry[] = [
   // Posts
   get('/posts', ['/posts', '^/posts/'], { alsoGet: true }),
   post('/posts', [], { body: () => ({ topic: 'ia', body: 'texto', language: '', code: '' }), alsoGet: true }),
+  get('/posts/profile', ['/posts/profile']), post('/posts/profile', [], { body: () => ({ headline: 'Dev', bio: 'Bio', language: 'rust' }), alsoGet: true }),
+  { ...get('/posts/u/x', ['re:/^\\/posts\\/u\\/([a-z][a-z0-9_-]{2,29})$/']), path: () => '/posts/u/dev-zzzzzzzzzzz' },
   get('/posts/saved', ['/posts/saved']), get('/posts/people', ['/posts/people']), get('/posts/moderation', ['/posts/moderation']),
   post('/posts/follow', ['/posts/follow'], { body: f => ({ account: f.aId, action: 'follow' }) }),
   { ...get('/posts/1', ['re:/^\\/posts\\/(\\d{1,18})$/']), path: f => `/posts/${f.post}` },

@@ -120,17 +120,20 @@ export async function createPost(db: Database, account: string, token: string, i
 }
 
 export type PostItem = {
-  id: string; author_id: string; author: string; topic: string; body: string; code_language: string | null; code: string | null;
+  id: string; author_id: string; author: string; author_username: string | null; topic: string; body: string; code_language: string | null; code: string | null;
   created_at: Date; cursor: string; likes: number; comments: number; liked: boolean; saved: boolean; following: boolean;
 };
 const cursorPattern = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6})_(\d{1,18})$/;
-const select = `p.id::text, p.author_id, a.name AS author, p.topic, p.body, p.code_language, p.code, p.created_at,
+const select = `p.id::text, p.author_id, a.name AS author, CASE WHEN a.discoverable OR a.id=$1 THEN a.username END AS author_username,
+  p.topic, p.body, p.code_language, p.code, p.created_at,
   to_char(p.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') || '_' || p.id::text AS cursor,
   (SELECT count(*)::int FROM post_like l WHERE l.post_id=p.id) AS likes,
   (SELECT count(*)::int FROM post_comment c WHERE c.post_id=p.id AND c.removed_at IS NULL) AS comments,
   EXISTS (SELECT 1 FROM post_like l WHERE l.post_id=p.id AND l.account_id=$1) AS liked,
   EXISTS (SELECT 1 FROM post_save v WHERE v.post_id=p.id AND v.account_id=$1) AS saved,
   EXISTS (SELECT 1 FROM account_follow f WHERE f.follower_id=$1 AND f.followed_id=p.author_id) AS following`;
+
+export { select as postSelect, cursorPattern as postCursorPattern };
 
 export function parseTab(value: string | null): Tab {
   return value === 'seguindo' || value === 'topicos' || value === 'salvos' ? value : 'recentes';
