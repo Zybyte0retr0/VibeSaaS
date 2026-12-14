@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { hashToken } from './auth.ts';
-import type { Database } from './database.ts';
+import type { Database, Queryable } from './database.ts';
 
 export type Device = { id: string; name: string; last_seen_at: Date; revoked_at: Date | null };
 
@@ -13,26 +13,54 @@ export async function listDevices(db: Database, workspace: string, owner: string
   return rows;
 }
 
-export async function newPairing(db: Database, workspace: string, owner: string) {
+// Tetos por workspace: códigos em aberto e dispositivos ativos. Os mapas em memória do servidor
+// (workers, limites) são globais; sem teto, uma conta esgotaria a vaga das demais.
+export const maxPairingCodes = 5;
+export const maxDevices = 10;
+const lock = (tx: Queryable, workspace: string) =>
+  tx.query("SELECT pg_advisory_xact_lock(hashtext('talkbyte.device.pair'), hashtext($1))", [workspace]);
+
+export async function newPairing(db: Database, workspace: string, owner: string): Promise<
+  { code: string; expires: number } | 'limit' | undefined
+> {
   const code = randomBytes(32).toString('base64url');
-  const result = await db.query<{ expires_at: Date }>(`
-    INSERT INTO device_pairing (token_hash, workspace_id)
-    SELECT $3, id FROM workspace WHERE id = $1 AND owner_id = $2 RETURNING expires_at
-  `, [workspace, owner, hashToken(code)]);
-  return result.rows[0] && { code, expires: result.rows[0].expires_at.getTime() };
+  return db.transaction(async tx => {
+    const { rows: [found] } = await tx.query('SELECT 1 FROM workspace WHERE id = $1 AND owner_id = $2', [workspace, owner]);
+    if (!found) return;
+    await lock(tx, workspace);
+    await tx.query('DELETE FROM device_pairing WHERE workspace_id = $1 AND expires_at <= now()', [workspace]);
+    const { rows: [open] } = await tx.query<{ count: number }>(
+      'SELECT count(*)::int AS count FROM device_pairing WHERE workspace_id = $1', [workspace]);
+    if (open.count >= maxPairingCodes) return 'limit';
+    const result = await tx.query<{ expires_at: Date }>(`
+      INSERT INTO device_pairing (token_hash, workspace_id)
+      SELECT $3, id FROM workspace WHERE id = $1 AND owner_id = $2 RETURNING expires_at
+    `, [workspace, owner, hashToken(code)]);
+    return result.rows[0] && { code, expires: result.rows[0].expires_at.getTime() };
+  });
 }
 
+// Devolve 'limit' sem consumir o código quando o workspace já tem o máximo de dispositivos ativos.
 export async function pairDevice(db: Database, code: string, name: string) {
   const token = randomBytes(32).toString('base64url');
-  const { rows: [device] } = await db.query<{ id: string }>(`
-    WITH pairing AS (
-      DELETE FROM device_pairing WHERE token_hash = $1 AND expires_at > now()
-      RETURNING workspace_id
-    )
-    INSERT INTO device (workspace_id, name, token_hash)
-    SELECT workspace_id, $2, $3 FROM pairing RETURNING id
-  `, [hashToken(code), name, hashToken(token)]);
-  return device && { id: device.id, token };
+  return db.transaction(async tx => {
+    const { rows: [pending] } = await tx.query<{ workspace_id: string }>(
+      'SELECT workspace_id FROM device_pairing WHERE token_hash = $1 AND expires_at > now()', [hashToken(code)]);
+    if (!pending) return;
+    await lock(tx, pending.workspace_id);
+    const { rows: [active] } = await tx.query<{ count: number }>(
+      'SELECT count(*)::int AS count FROM device WHERE workspace_id = $1 AND revoked_at IS NULL', [pending.workspace_id]);
+    if (active.count >= maxDevices) return 'limit' as const;
+    const { rows: [device] } = await tx.query<{ id: string }>(`
+      WITH pairing AS (
+        DELETE FROM device_pairing WHERE token_hash = $1 AND expires_at > now()
+        RETURNING workspace_id
+      )
+      INSERT INTO device (workspace_id, name, token_hash)
+      SELECT workspace_id, $2, $3 FROM pairing RETURNING id
+    `, [hashToken(code), name, hashToken(token)]);
+    return device && { id: device.id, token };
+  });
 }
 
 export async function heartbeat(db: Database, token: string) {

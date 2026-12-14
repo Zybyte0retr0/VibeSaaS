@@ -1,5 +1,9 @@
 # Alterações
 
+## Ainda sem versão · Auditoria do Bridge (14/12/2026)
+
+Auditoria de segurança de `apps/bridge` e das rotas `/api/bridge/v1/*`, `/agent`, `/remote` e `/devices` (relatório em `docs/SECURITY_AUDIT.md`, seção "Bridge · 14/12/2026"). Corrigidos, cada um com teste que falhava antes (`tests/bridge-audit.test.ts`): no máximo 5 códigos de pareamento em aberto (vencidos são apagados) e 10 dispositivos ativos por workspace (429; a recusa não gasta o código); no máximo 5 solicitações de status pendentes por dispositivo e expurgo com mais de 7 dias; o texto remoto mostrado na aprovação local sai escapado (controles C1, bidi, largura zero) e o `device` do job é validado; o Bridge recusa job com validade acima de 10 min e HTTPS com `NODE_TLS_REJECT_UNAUTHORIZED=0`. Protocolo v2, aprovação e concessão inalterados; sem migração.
+
 ## Ainda sem versão · Lease dos jobs de agente (migração 1028)
 
 `interruptAgentJobs` interrompia todas as gerações ativas ao abrir o banco: com dois processos no mesmo PostgreSQL, abrir o segundo derrubava os jobs do primeiro. Agora cada `openPostgres` tem um id de instância aleatório e cada job guarda `owner_instance`, `lease_until` (30 s) e `epoch` (migração aditiva 1028). O servidor renova o lease dos próprios jobs a cada 10 s (timer sem segurar o processo; sob pressão do pool pula só enquanto sobrar mais da metade do lease; não ressuscita lease perdido). Ao abrir, só jobs sem dono, com lease vencido ou da própria instância são interrompidos; a varredura periódica recupera jobs de instância morta (`lease_expired`, `epoch` + 1). Fencing: emissão e consumo da concessão e toda escrita de resultado conferem dono e lease na mesma UPDATE; quem perdeu o lease não grava e a escrita não é repetida. PGlite (processo único) mantém o comportamento anterior: abertura interrompe tudo, sem lease. Protocolo v2, aprovação e concessão inalterados. Testes: `tests/agent-lease.test.ts`.

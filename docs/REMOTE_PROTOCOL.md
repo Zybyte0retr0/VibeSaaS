@@ -2,7 +2,7 @@
 
 O Node.js 24 foi escolhido para o primeiro cliente por reutilizar o runtime e dispensar compilação ou dependências extras. Go e Rust continuam candidatos para o instalador e para coleta de métricas de memória. O cliente foi exercitado em Linux. Windows, macOS e WSL estão pendentes de teste.
 
-1. Um proprietário gera um código na página Dispositivos. O servidor armazena seu hash e aceita um único resgate em até dez minutos.
+1. Um proprietário gera um código na página Dispositivos (no máximo 5 em aberto por workspace). O servidor armazena seu hash e aceita um único resgate em até dez minutos, enquanto o workspace tiver menos de 10 dispositivos ativos (senão 429, sem gastar o código).
 2. O Bridge envia um formulário com `code` e `name` em `POST /api/bridge/v1/pair`. Em caso de sucesso, recebe ID e token aleatórios uma única vez. O servidor guarda apenas o hash do token.
 3. O Bridge abre exclusivamente conexões de saída. Envia `POST /api/bridge/v1/heartbeat` com `Authorization: Bearer <token>`. O servidor responde 204 ou 401. O cliente tenta reconectar após falhas transitórias e para quando a credencial é recusada.
 4. A página do proprietário exibe o último contato e permite revogar o token. O servidor verifica a revogação em cada heartbeat.
@@ -96,3 +96,7 @@ Use uma instalação local confiável com suporte ao seletor. A consulta do cat�
 `apps/bridge/adapters/registry.mjs` aceita fábricas revisadas no código do Bridge. A execução v2 permanece restrita ao adaptador Ollama. Integrações com `readLimit(model)` podem enviar uma observação oficial normalizada via POST autenticado em `/api/bridge/v1/agent/limit`. Os cinco campos são provider, model, state (limited ou available), cycle (inteiro positivo crescente para cada novo esgotamento) e observedAt (milissegundos UTC crescentes, no máximo um minuto de atraso). Não derivar disponibilidade de um relógio ou estimativa. A confiança termina no dispositivo pareado. O servidor não consulta o fornecedor.
 
 Um retorno exige observação limited seguida de available no mesmo ciclo. Eventos não concedem permissão de execução. A sala do proprietário agrega apenas dispositivos não revogados do workspace. Avisos em memória visíveis por até 24 horas, limitados aos últimos 512 no processo. Reiniciar perde estados. O navegador consulta a cada 15 s na central e solicita consentimento para notificar na página aberta. Não há push em segundo plano. Nenhum provedor de cota real foi habilitado. Cada chat identifica dispositivo e modelo Ollama e mostra sessões recentes independentes, sem persistir perguntas ou respostas.
+
+## Endurecimento do cliente (auditoria 14/12/2026)
+
+O Bridge escapa como `\uXXXX` os controles C1, bidi e de largura zero do texto remoto antes de mostrá-lo para aprovação, recusa jobs com `expiresAt` além de 10 minutos e, com `NODE_TLS_REJECT_UNAUTHORIZED=0`, não envia a credencial por HTTPS. O formato do protocolo v2 não mudou.
