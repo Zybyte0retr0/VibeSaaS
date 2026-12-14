@@ -1,4 +1,5 @@
 import { lockSession, accessLockError, denyConflict } from './access-lock.ts';
+import { wakeLive } from './live-wake.ts';
 import type { ServerResponse } from 'node:http';
 import { hashToken } from './auth.ts';
 import type { Database, Queryable } from './database.ts';
@@ -100,6 +101,7 @@ export async function sendDirect(db: Database, workspace: string, account: strin
       SELECT id, $2, $4 FROM direct_access WHERE workspace_id = $1 AND account_id = $2 AND id = $3
         AND EXISTS (SELECT 1 FROM session WHERE account_id=$2 AND token_hash=$5 AND expires_at > clock_timestamp())
     `, [workspace, account, conversation, body, tokenHash]);
+    if (result.affectedRows) await wakeLive(tx, 'direct', conversation);
     return Boolean(result.affectedRows);
   }).catch(denyConflict(false));
 }

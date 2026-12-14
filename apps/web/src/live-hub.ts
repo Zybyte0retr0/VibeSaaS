@@ -39,10 +39,11 @@ const activeRemote = new Set(['pending', 'running']);
 
 export type HubStats = {
   connections: number; ticks: number; skipped: number; failed: number; queries: number; deliveries: number;
-  maxTickMs: number; closedStale: number;
+  maxTickMs: number; closedStale: number; wakes: number;
 };
 
 const tickMs = 1000;
+const wakeGapMs = 100; // intervalo mínimo entre inícios de tick quando acordado por NOTIFY
 // Texto do agente chega em partes: tick próprio (só roda com conexões de agente), uma consulta por tick para todas.
 const agentTickMs = 250;
 const staleMs = 15_000;
@@ -62,11 +63,15 @@ const after = (at: string, id: string, since: string, sinceId: string) => at > s
 function open(res: ServerResponse) { return !res.destroyed && !res.writableEnded; }
 
 export class LiveHub {
-  readonly stats: HubStats = { connections: 0, ticks: 0, skipped: 0, failed: 0, queries: 0, deliveries: 0, maxTickMs: 0, closedStale: 0 };
+  readonly stats: HubStats = { connections: 0, ticks: 0, skipped: 0, failed: 0, queries: 0, deliveries: 0, maxTickMs: 0, closedStale: 0, wakes: 0 };
   private readonly conns = new Set<Conn>();
   private timer: NodeJS.Timeout | undefined;
   private agentTimer: NodeJS.Timeout | undefined;
   private running = false;
+  private nextAt = 0;
+  private lastStart = 0;
+  private rerun = false;
+  private watching = false;
   private agentRunning = false;
   private readonly db: Database;
 
@@ -76,6 +81,7 @@ export class LiveHub {
     if (!open(conn.res)) return;
     conn.validatedAt = Date.now();
     this.conns.add(conn);
+    this.watch();
     this.stats.connections = this.conns.size;
     conn.res.once('close', () => {
       this.conns.delete(conn);
@@ -90,8 +96,30 @@ export class LiveHub {
     return total;
   }
 
+  // Despertador (LISTEN/NOTIFY ou eventos em processo): só antecipa o próximo tick, no máximo um a cada 100 ms.
+  // Nunca entrega o payload; a entrega segue pelas consultas em lote com revalidação. Sem despertador, vale o tick de 1 s.
+  private watch() {
+    if (this.watching || !this.db.watchLive) return;
+    this.watching = true;
+    this.db.watchLive(() => this.wake()).catch(() => { this.watching = false; });
+  }
+
+  wake() {
+    if (!this.count(false)) return;
+    this.stats.wakes++;
+    if (this.running) { this.rerun = true; return; }
+    const at = Math.max(Date.now(), this.lastStart + wakeGapMs);
+    if (this.timer) {
+      if (this.nextAt <= at) return;
+      clearTimeout(this.timer);
+      this.timer = undefined;
+    }
+    this.schedule(at - Date.now());
+  }
+
   private schedule(delay: number) {
     if (this.timer || !this.count(false)) return;
+    this.nextAt = Date.now() + delay;
     this.timer = setTimeout(() => void this.run(), delay);
     this.timer.unref();
   }
@@ -137,6 +165,7 @@ export class LiveHub {
     this.timer = undefined;
     if (this.running || !this.count(false)) return;
     this.running = true;
+    this.lastStart = Date.now();
     const started = performance.now();
     try {
       const pressure = this.db.pressure?.();
@@ -152,7 +181,9 @@ export class LiveHub {
       this.sweep();
       const elapsed = performance.now() - started;
       this.stats.maxTickMs = Math.max(this.stats.maxTickMs, elapsed);
-      this.schedule(Math.max(50, tickMs - elapsed));
+      const again = this.rerun;
+      this.rerun = false;
+      this.schedule(again ? Math.max(0, this.lastStart + wakeGapMs - Date.now()) : Math.max(50, tickMs - elapsed));
     }
   }
 
