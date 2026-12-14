@@ -563,3 +563,41 @@ body:has(.community-space) { height: 100dvh; display: flex; flex-direction: colu
   .community-history { padding: .5rem; }
   .community-history article { gap: .5rem; }
 }
+
+.integrations { overflow-wrap: anywhere; }
+.integrations header { flex-wrap: wrap; gap: .75rem; }
+.integrations header h2 { margin: 0; }
+.integrations article, .integrations article form, .integrations details { margin-block: 1rem; }
+.integrations article p, .integrations small { color: var(--muted); }
+.integrations summary { color: var(--danger); cursor: pointer; }
+.integrations details label { display: flex; align-items: center; }
+.integrations input[type="checkbox"] { width: 1.25rem; height: 1.25rem; }
+.integrations button:disabled { background: var(--raised); color: var(--muted); cursor: not-allowed; }
+
+.mobile { overflow-wrap: anywhere; }
+.mobile svg { max-width: 100%; height: auto; }
+.mobile article, .mobile form { margin-block: 1rem; }
+.mobile summary { color: var(--link); cursor: pointer; }
+.mobile label { flex: 1 1 16rem; }
+.mobile button { min-height: 44px; }
+.mobile button:disabled { background: var(--raised); color: var(--muted); cursor: not-allowed; }
+[data-approvals] button + button { margin-inline-start: .6rem; color: var(--text); background: var(--raised); }
+
+.ai-grid nav a, .agent-list a, [data-sent] { overflow-wrap: anywhere; }
+.ai-grid nav small, .agent-list small { display: block; color: var(--muted); }
+.agent-list { display: grid; gap: .4rem; margin-block: .8rem; }
+.agent-list a { padding: .75rem; background: var(--panel); border-radius: .7rem; }
+.agent-list [aria-current], .ai-grid nav [aria-current] { box-shadow: inset 3px 0 var(--accent); }
+[data-sent] { white-space: pre-wrap; padding: .8rem; background: var(--raised); border-radius: .8rem; }
+[data-sent] strong { display: block; color: var(--link); }
+[data-chat-history] { margin-block: 1rem; padding: .9rem; background: var(--canvas); border-radius: .8rem; }
+[data-chat-history] [hidden] { display: none; }
+[data-chat-history] summary { color: var(--link); cursor: pointer; }
+[data-chat-history] select { font: inherit; padding: .45rem; color: var(--text); background: var(--surface); }
+[data-chat-history] ol { padding: 0; max-height: 22rem; overflow: auto; }
+[data-chat-history] li { white-space: pre-wrap; overflow-wrap: anywhere; }
+[data-chat-history] strong { flex-basis: 100%; }
+
+.notice-list { list-style: none; padding: 0; }
+.notice-list li { display: grid; gap: .5rem; padding-block: 1rem; overflow-wrap: anywhere; border-bottom: 1px solid currentColor; }
+.notice-list button { justify-self: start; min-height: 44px; }

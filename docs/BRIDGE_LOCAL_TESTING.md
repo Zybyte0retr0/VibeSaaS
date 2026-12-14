@@ -27,3 +27,18 @@ Cada execução exige confirmação explícita após mostrar modelo, modo, memó
 Os modos `cancel` e `revoke` encerram a concessão local depois do primeiro trecho e verificam o sinal repassado ao transporte. Eles preservam a conclusão no provedor como desconhecida. Para verificar revogação do dispositivo real, repita os passos 5 a 8 acima com o servidor pareado e o modelo instalado. Se a execução terminar antes do cancelamento, o teste não demonstrou interrupção.
 
 O relatório não inclui prompt, resposta, credencial ou caminho local. Revise o nome do modelo antes de compartilhar o relatório, pois ele pode conter um identificador escolhido pelo proprietário. O procedimento não instala Ollama nem aciona downloads.
+
+## A1 · Sondas opcionais do dono, fora da CI
+
+**Experimentais.** Os testes automatizados usam transportes sintéticos. Antes de enviar qualquer mensagem, confirme que o uso da conta do provedor está autorizado e não gera cobrança adicional. Use um perfil de sistema descartável sem projetos, arquivos privados, extensões, hooks ou servidores MCP. Use executáveis oficiais confiáveis no PATH. O diretório temporário de trabalho não é uma sandbox. O login e as políticas do fornecedor permanecem locais.
+
+1. No servidor web privado, faça o pareamento acima. Use o checkout da mesma versão para o Bridge. Abra **Remote Control → Integrações de IA** como dono do workspace. **Diagnosticar** testa somente o pareamento, mediante `node apps/bridge/desktop.mjs review-session`.
+2. Em um terminal interativo no computador do dono, confira a versão e o login com a interface oficial de **um** fornecedor. Não copie a saída. Selecione o identificador exato de um modelo de texto permitido pela conta. Substitua MODELO e execute apenas a linha correspondente.
+
+   - Claude Code · `node apps/bridge/desktop.mjs gateway claude-code MODELO`
+   - Codex App Server · `node apps/bridge/desktop.mjs gateway codex MODELO`
+
+3. Em até um minuto, atualize a tela, confira computador, instância, versão, login e capacidades. Escolha **Conectar → Abrir conversa**. A presença da CLI e o login não garantem acesso ao modelo. Versão incompatível, login desconhecido ou falha na negociação exigem revisão local. Não reduza permissões de segurança para prosseguir.
+4. Solicite uma resposta fictícia curta. Recuse no terminal e confira que não houve geração. O comando atende uma tentativa. Repita o comando para cada ensaio. Para aprovar, confira o destino e o texto e digite **s**. Confira a ordem do texto e o encerramento no navegador. A mensagem pode sair do computador para o fornecedor.
+5. Em outra tentativa, cancele durante a resposta. Observe a diferença entre pedido de parada, transporte interrompido e parada do provedor sem confirmação. **Desconectar** encerra a sessão e permite reconectar. Teste **Revogar** por último e só em instância descartável. A mesma instância não pode se anunciar de novo nesse pareamento.
+6. Repita com a outra ferramenta. Registre apenas versão, etapa, resultado e motivo sanitizado. Nunca anexe os quadros, a saída dos comandos, credenciais, caminhos, prompts ou respostas. Sem os dois ensaios reais, a compatibilidade de produção permanece em aberto.

@@ -16,3 +16,5 @@ export TALKBYTE_PG_PSQL="docker exec -i $id psql -U postgres -d talkbyte_test"
 node --experimental-transform-types --test tests/postgres-concurrency.test.ts
 docker exec "$id" createdb -U postgres pool_test
 TALKBYTE_TEST_SOCKET="$socket" node --experimental-transform-types --test tests/postgres-pool.test.ts
+docker exec "$id" createdb -U postgres notices_test
+TALKBYTE_TEST_SOCKET="$socket" node --experimental-transform-types --test --test-name-pattern=1015 tests/checkpoint-migrations.test.ts

@@ -12,8 +12,8 @@ import { test } from 'node:test';
 import { openDatabase } from '../apps/web/src/database.ts';
 import { createTalkByteServer } from '../apps/web/src/server.ts';
 
-async function start(db: Awaited<ReturnType<typeof openDatabase>>) {
-  const server = createTalkByteServer(db);
+async function start(db: Awaited<ReturnType<typeof openDatabase>>, meters?:ReadonlySet<string>) {
+  const server = createTalkByteServer(db,undefined,undefined,undefined,meters);
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const address = server.address();
@@ -628,7 +628,7 @@ test('migração registra o esquema legado sem perder o workspace existente', as
       assert.equal(legacyAccount.discoverable, false);
       const { rows: versions } = await updated.query<{ version: number }>('SELECT version FROM talkbyte_migration');
       assert.deepEqual(versions.map(item => item.version).sort((a, b) => a - b),
-        [...migrations.map((_, index) => index + 1), 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1016]);
+        [...migrations.map((_, index) => index + 1), 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1012, 1013, 1014, 1015, 1016]);
     } finally {
       await updated.close();
     }
@@ -693,7 +693,7 @@ test('geração remota transmite, cancela e revoga com o adaptador em transporte
   const { executeRemoteAgent } = await import(module('remote-agent.mjs'));
   const { createOllamaAdapter } = await import(module('ollama.mjs'));
   const db = await openDatabase();
-  const app = await start(db);
+  const app = await start(db,new Set(['codex@fixture']));
   try {
     const owner = session(await app.post('/register', account));
     const other = session(await app.post('/register', { ...account, email: 'independent@example.test' }));
@@ -719,17 +719,27 @@ test('geração remota transmite, cancela e revoga com o adaptador em transporte
         assert.match(privateRoom, /fixture-local/);
         assert.match(privateRoom, /name="prompt"/);
         const notices = '/agent/limits' + scope;
-        const sample = { provider: 'fixture', model, cycle: '1', state: 'limited', observedAt: String(Date.now() - 500) };
+        const {connection} = await (await request('announce',{adapter:'codex',model,auth:'ok',contractVersion:'3',
+          version:'fixture',instance:'fixture',capabilities:'detect,auth.status,chat.text,limit.read'})).json();
+        assert.equal((await app.post('/integrations'+scope,{id:connection,action:'connect'},owner)).status,303);
+        const sample = { connection, sequence:'1', cycle: '1', state: 'limited', observedAt: String(Date.now() - 500) };
+        assert.equal((await request('limit',{...sample,provider:'spoofed'})).status,400);
         assert.equal((await app.api('/api/bridge/v1/agent/limit', sample)).status, 401);
         assert.equal((await request('limit', sample)).status, 204);
         assert.deepEqual(await (await app.get(notices, owner)).json(), []);
-        const ready = { ...sample, state: 'available', observedAt: String(Date.now()) };
+        const ready = { ...sample, sequence:'2', state: 'available', observedAt: String(Date.now()) };
         assert.equal((await request('limit', ready)).status, 204);
         assert.equal((await request('limit', ready)).status, 400);
         const inbox = await (await app.get(notices, owner)).json();
         assert.equal(inbox.length, 1);
         assert.equal(inbox[0].unread, true);
         assert.equal((await app.get(notices, other)).status, 404);
+        const api='/api/limit-notices';
+        await db.query(`INSERT INTO membership(workspace_id,account_id,role)
+          SELECT $1,id,'member' FROM account WHERE email='independent@example.test'`,[workspace]);
+        assert.equal((await (await app.get(api,other)).json()).unread,0);
+        assert.equal((await app.post(api+'/read',{id:inbox[0].id},other)).status,404);
+        assert.equal((await app.get(api)).status,401);
         const room = await (await app.get('/agent' + scope + '&room=limits', owner)).text();
         assert.match(room, /limite restabelecido/);
         assert.doesNotMatch(room, /name="prompt"|data-agent-events/);
@@ -1290,5 +1300,103 @@ test('configurações: tema privado por conta persiste na reabertura e exige ses
     await app.close();
     await db.close();
     await rm(path, { recursive: true, force: true });
+  }
+});
+
+test('Integrações v3: conexão do dono, roteamento por sala, SSE e revogação', async () => {
+  const { executeRemoteAgent } = await import(new URL('../apps/bridge/adapters/remote-agent.mjs',import.meta.url).href);
+  const db = await openDatabase();
+  const app = await start(db);
+  try {
+    const owner = session(await app.post('/register',account));
+    const other = session(await app.post('/register',{...account,email:'other@example.test'}));
+    const workspace = (await (await app.get('/',owner)).text()).match(/\/devices\?workspace=([\w-]+)/)?.[1];
+    assert(workspace);
+    const scope = '?workspace='+workspace;
+    const url = '/integrations'+scope;
+    const pair = await app.post('/devices/pair'+scope,{},owner);
+    const code = (await pair.text()).match(/name="pairing-code" readonly value="([\w-]+)"/)?.[1];
+    assert(code);
+    const {id:device,token} = await (await app.api('/api/bridge/v1/pair',{code,name:'Fixture'})).json();
+    const request = (route:string,fields:Record<string,string>) =>
+      app.api('/api/bridge/v1/agent/'+route,fields,'Bearer '+token);
+    const offer = {adapter:'codex',version:'1.2.3',model:'small',auth:'ok',instance:'fixture',contractVersion:'3',
+      capabilities:'detect,chat.text,cancel,auth.status'};
+    assert.equal((await app.api('/api/bridge/v1/agent/announce',offer)).status,401);
+    const {connection:id} = await (await request('announce',offer)).json();
+    assert(id);
+    assert.equal((await app.get(url,other)).status,404);
+    assert.equal((await app.post('/integrations',{id,action:'connect'},other)).status,404);
+    assert.match(await (await app.get(url,owner)).text(),/Conectar/);
+    const selection = [device,offer.model,id].join('|');
+    const submit = () => app.post('/agent/start'+scope,{selection,prompt:'Synthetic'},owner);
+    assert.equal((await submit()).status,409);
+    assert.equal((await app.post(url,{id,action:'connect'},owner)).status,303);
+    assert.match(await (await app.get(url,owner)).text(),/Abrir conversa/);
+    const page = await (await app.get('/agent'+scope+'&room='+encodeURIComponent(selection),owner)).text();
+    assert(page.includes('value="'+selection+'"'));
+    const startJob = await submit();
+    assert.equal(startJob.status,303);
+    const job = new URL(startJob.headers.get('location')!,app.origin).searchParams.get('session');
+    assert(job);
+    const adapter = { id:'codex', async *start({beforeSend}:{beforeSend:()=>Promise<void>}) {
+      await beforeSend();
+      yield 'fixture-answer';
+    } };
+    assert.equal(await executeRemoteAgent({request,model:offer.model,adapter,connection:id,approve:async()=>true}),'completed');
+    const stream = '/agent/events'+scope+'&session='+job;
+    const {connection:second} = await (await request('announce',{...offer, instance:'second'})).json();
+    assert.equal((await app.post(url,{id:second,action:'connect'},owner)).status,303);
+    const otherJob = await app.post('/agent/start'+scope,{selection:[device,offer.model,second].join('|'),prompt:'Other'},owner);
+    const attempt = new URL(otherJob.headers.get('location')!,app.origin).searchParams.get('session');
+    assert(attempt);
+    const chatFor = async (sessionId:string) => (await db.query<{chat_id:string}>(
+      'SELECT chat_id FROM agent_job WHERE id=$1',[sessionId])).rows[0].chat_id;
+    const firstChat=await chatFor(job);
+    const secondChat=await chatFor(attempt);
+    assert(firstChat && secondChat && firstChat!==secondChat);
+    const settings = '/agent/history'+scope+'&chat='+firstChat;
+    assert.equal((await app.get(settings,other)).status,404);
+    assert.equal((await app.post(settings,{days:'30'},owner,'https://example.invalid')).status,403);
+    assert.equal((await app.post(settings,{days:'off'},owner)).status,400);
+    assert.equal((await app.post(settings,{days:'8'},owner)).status,400);
+    assert.deepEqual((await (await app.get(settings,owner)).json()).messages,[]);
+    const crossed = await app.get(stream+'&chat='+secondChat,owner);
+    assert.equal(crossed.status,404);
+    assert.doesNotMatch(await crossed.text(),/fixture-answer|event: output/);
+    assert.match(await (await app.get(stream+'&chat='+firstChat,owner)).text(),/fixture-answer/);
+    const resume = stream+'&chat='+firstChat+'&resume=1';
+    const replay = (after:string, header?:string) => fetch(app.origin+resume+after, {
+      headers: { Cookie:owner, ...(header ? {'Last-Event-ID':header} : {}) }
+    });
+    for (const invalid of [attempt+':2',job+':999',job+':-1','2',job+':02']) {
+      assert.equal((await replay('&after='+invalid)).status,404);
+    }
+    assert.equal((await replay('&after='+job+':1',job+':2')).status,404);
+    const tail = await (await replay('',job+':2')).text();
+    assert.match(tail,/fixture-answer/);
+    assert.deepEqual([...tail.matchAll(/^id: (.+)$/gm)].map(m=>m[1]),[job+':3',job+':4']);
+    const end = await (await replay('&after='+job+':3')).text();
+    assert.doesNotMatch(end,/fixture-answer/);
+    assert.match(end,/event: closed/);
+    const restarted = await start(db);
+    try {
+      const lost = await (await restarted.get(resume,owner)).text();
+      assert.match(lost,/event: unavailable/);
+      assert.doesNotMatch(lost,/fixture-answer/);
+    } finally { await restarted.close(); }
+    assert.equal((await app.post('/agent/cancel'+scope,{id:attempt,chat:firstChat},owner)).status,404);
+    assert.equal((await app.post('/agent/cancel'+scope,{id:attempt,chat:secondChat},owner)).status,303);
+    assert.match(await (await app.get(stream,owner)).text(),/fixture-answer/);
+    assert.equal((await app.get(stream,other)).status,404);
+    assert.equal((await app.post(url,{id,action:'disconnect'},owner)).status,303);
+    assert.equal((await submit()).status,409);
+    assert.equal((await app.post(url,{id,action:'revoke'},owner)).status,400);
+    assert.equal((await app.post(url,{id,action:'revoke',confirm:'yes'},owner)).status,303);
+    assert.equal((await request('announce',offer)).status,409);
+    assert.match(await (await app.get(url,owner)).text(),/Revogada/);
+  } finally {
+    await app.close();
+    await db.close();
   }
 });

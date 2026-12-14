@@ -1,4 +1,5 @@
 import { themes, type Theme } from './themes.ts';
+import qrcode from 'qrcode-generator';
 import { authorGroup } from './live.ts';
 import type { FeedFilter, listFeed } from './feed.ts';
 import type { RemoteSession, RemoteState } from './remote-sessions.ts';
@@ -160,6 +161,7 @@ export function workspacePage(viewer: Viewer, access: Access, channels: Channel[
         <a href="/feed">${icon('feed')}Feed</a>
         <a href="/communities">${icon('people')}Comunidades</a>
         ${permits(access.role, 'manage') ? `<a href="/devices?workspace=${access.workspace_id}">${icon('screen')}Dispositivos</a>
+        <a href="/mobile?workspace=${access.workspace_id}">${icon('screen')}Meus computadores</a>
         <a href="/remote?workspace=${access.workspace_id}">${icon('terminal')}Remote Control</a>` : ''}
         ${permits(access.role, 'members') ? `<a href="/access?workspace=${access.workspace_id}">${icon('people')}Gerenciar acesso</a>` : ''}
       </nav>
@@ -396,7 +398,9 @@ export function devicesPage(access: Access, devices: Device[], requests: BridgeR
     ${devices.length ? '' : '<p>Nenhum dispositivo vinculado.</p>'}
     <ul>${devices.map(device => `<li>${icon('screen')}<div class="device-name"><strong>${escapeHtml(device.name)}</strong>
       <small>${device.revoked_at ? 'Revogado' : 'Vinculado'} · Último contato ${dateFormatter.format(device.last_seen_at)}</small></div>
-      ${device.revoked_at ? '' : `<form action="/devices/status${query}" method="post">
+      ${device.revoked_at ? '' : `${desktop ? '' : `<form action="/mobile/code${query}" method="post">
+        <input type="hidden" name="id" value="${device.id}"><button>Vincular celular</button></form>`}
+      <form action="/devices/status${query}" method="post">
         <input type="hidden" name="id" value="${device.id}"><button>Solicitar confirmação</button>
       </form><form action="/devices/revoke${query}" method="post" data-confirm="Revogar o acesso deste dispositivo e interromper as sessões?">
         <input type="hidden" name="id" value="${device.id}"><button class="secondary">Revogar dispositivo</button>
@@ -428,7 +432,7 @@ export function remotePage(access: Access, devices: Device[], sessions: RemoteSe
     ${brand}
     <p><a href="/${scope}">Voltar ao workspace</a></p>
     <h1>Remote Control</h1>
-    <p><a href="/agent${scope}">Conversas de IA e limites</a></p>
+    <p><a href="/integrations${scope}">Integrações de IA</a> · <a href="/agent${scope}">Conversas de IA e limites</a></p>
     <p>Solicite um diagnóstico de um dispositivo pareado. A operação depende da aprovação no Bridge.</p>
     <h2>Dispositivos</h2>
     <ul>${devices.filter(device => !device.revoked_at).map(device => `<li>${escapeHtml(device.name)}
@@ -519,47 +523,119 @@ const agentStateLabels: Record<string, string> = {
   failed: 'Falhou', revoked: 'Revogada', expired: 'Expirada', interrupted: 'Resultado desconhecido'
 };
 
-export function agentPage(location: string, devices: { id: string; name: string; model: string }[],
-  history: { id: string; device_id: string; model: string; state: string; created_at: Date }[],
-  alerts: import('./agent-notices.ts').Notice[], selected: string | null, revision: string, session?: string) {
+function historyPanel(scope:string,chat?:string) {
+  if (!chat) return '';
+  return `<section data-chat-history="/agent/history${scope}&amp;chat=${chat}">
+    <details><summary>Guardar histórico deste chat</summary>
+      <p>Desligado por padrão. O prazo escolhido vale apenas para novas mensagens. Desligar apaga o histórico deste chat.</p>
+      <form hidden><label>Prazo para novos envios
+        <select name="days"><option value="7">7 dias</option><option value="30">30 dias</option><option value="90">90 dias</option></select>
+      </label><button>Ativar histórico</button></form>
+      <button type="button" data-erase class="secondary" hidden>Desligar e apagar histórico</button>
+    </details>
+    <p role="status"></p><ol aria-label="Histórico salvo"></ol>
+    <script src="/chat-history.js" defer></script>
+  </section>`;
+}
+
+function approvalPanel(scope:string, chat?:string|null, attempt?:string) {
+  const query = scope + (chat ? '&amp;chat='+chat : '') + (attempt ? '&amp;attempt='+attempt : '');
+  return `<section data-approvals="${query}" aria-label="Permissões da IA"></section>
+    <p role="status" data-decision></p><script src="/agent-approvals.js" defer></script>`;
+}
+
+type Inbox = import('./agent-notices.ts').Inbox;
+
+function noticeRoom(inbox:Inbox) {
+  return `<h2>Avisos das IAs</h2>
+    <p>Sala privada e somente leitura. Sem sinal da ferramenta, o estado da cota é desconhecido.</p>
+    <details id="notifications">
+      <summary>Configurações de notificações</summary>
+      <form data-preferences>
+        <fieldset disabled>
+          <legend>Preferências da conta</legend>
+          <label><input type="checkbox" name="limitNotices"> Avisos de limite</label>
+          <label><input type="checkbox" name="agentDone"> Respostas concluídas</label>
+          <label><input type="checkbox" name="mentions"> Menções</label>
+          <label><input type="checkbox" name="feeds"> Feeds</label>
+          <small>Por enquanto, apenas avisos de limite geram alertas. A sala continua disponível mesmo com os alertas desligados.</small>
+          <button type="submit">Salvar preferências</button>
+        </fieldset>
+        <p role="status" data-pref-status></p>
+      </form>
+      <p>O alerta deste navegador vale para a sessão atual enquanto uma conversa de IA ou a sala de avisos estiver aberta.</p>
+      <button type="button" data-notify disabled>Ativar notificações neste aparelho</button>
+      <p role="status" data-permission></p>
+    </details>
+    ${inbox.reminders.length ? `<section aria-label="Lembretes estimados">
+      <h3>Lembretes estimados</h3><p>O horário vem da ferramenta. Só um aviso confirmado indica que a cota voltou.</p>
+      ${inbox.reminders.map(r=>`<p>${escapeHtml(r.provider)} · ${escapeHtml(r.device)} · ${escapeHtml(r.model)}
+        <time datetime="${new Date(r.resetAt).toISOString()}">${dateFormatter.format(new Date(r.resetAt))}</time>
+        <button type="button" data-reminder="${r.connection}" data-model="${escapeHtml(r.model)}"
+          data-cycle="${r.cycle}" data-reset="${r.resetAt}" data-requested="${r.requested}">
+          ${r.requested ? 'Cancelar lembrete' : 'Lembrar no horário estimado'}</button></p>`).join('')}
+      </section>` : ''}
+    <ul class="notice-list">${inbox.items.map(a => `<li>
+      <strong>${a.kind==='confirmed' ? 'Confirmado · limite restabelecido' : 'Estimado · confira a cota'}</strong>
+      <span>${escapeHtml(a.provider)} · ${escapeHtml(a.device)} · ${escapeHtml(a.model)}</span>
+      <small>${dateFormatter.format(new Date(a.at))}</small>
+      ${a.unread ? `<button type="button" data-read="${a.id}">Marcar como lido</button>` : 'Lido'}</li>`).join('') ||
+      '<li>Nenhum retorno de limite informado.</li>'}</ul>
+    ${inbox.next ? `<a href="/notices?before=${inbox.next}">Avisos anteriores</a>` : ''}
+    <a href="/notices">Ver mais recentes</a>`;
+}
+
+export function noticesPage(inbox:Inbox,noticeScope:string) {
+  return page('Avisos das IAs',`<main id="main-content" class="access-panel" tabindex="-1">
+    ${brand}<a href="/">Workspace</a><h1>Não lidos <b data-unread>${inbox.unread}</b></h1>
+    ${noticeRoom(inbox)}
+    <p role="status" data-alerts="/api/limit-notices" data-notice-scope="${noticeScope}" data-latest="${inbox.items[0]?.id ?? ''}"></p>
+    </main><script src="/limits.js" defer></script>`);
+}
+
+export function agentPage(location: string, devices: { id: string; connection:string|null; chat?:string; state?:string; name: string; model: string }[],
+  history: { id: string; device_id: string; connection_id:string|null; adapter:string; model: string; state: string; created_at: Date }[],
+  alerts: Inbox, noticeScope:string, selected: string | null, revision: string, session?: {id:string;chat:string|null;sent?:string}) {
   const scope = location.slice('/agent'.length);
   const rooms = new Map<string, string>();
-  for (const job of history) rooms.set(job.device_id + '|' + job.model, job.model + ' · ' + job.device_id.slice(0, 8));
-  for (const d of devices) rooms.set(d.id + '|' + d.model, d.model + ' · ' + d.name);
+  for (const job of history) rooms.set(job.device_id + '|' + job.model + (job.connection_id ? '|' + job.connection_id : ''), job.adapter + ' · ' + job.model + ' · ' + job.device_id.slice(0, 8));
+  for (const d of devices) rooms.set(d.id + '|' + d.model + (d.connection ? '|' + d.connection : ''), d.model + ' · ' + d.name);
   const active = selected ?? rooms.keys().next().value;
-  const online = devices.some(d => d.id + '|' + d.model === active);
-  const unread = alerts.filter(a => a.unread);
-  const recent = history.filter(job => job.device_id + '|' + job.model === active);
+  const targets = new Map(devices.map(d => [d.id + '|' + d.model + (d.connection ? '|' + d.connection : ''), d]));
+  const target = targets.get(active ?? '');
+  const online = target && (!target.state || target.state === 'Online');
+  const recent = history.filter(job => job.device_id + '|' + job.model + (job.connection_id ? '|' + job.connection_id : '') === active);
   const limits = active === 'limits';
   return page('Conversas de IA', `<main id="main-content" tabindex="-1" class="access-panel ai-hub">
     ${brand}<p><a href="/remote${scope}">Remote Control</a> / Conversas de IA</p>
     <h1>Suas IAs</h1>
     <div class="ai-grid"><nav aria-label="Conversas de IA">
-      <a href="${location}&amp;room=limits" ${limits ? 'aria-current="page"' : ''}>Avisos de limites <b data-unread>${unread.length}</b></a>
-      <h2>Chats privados</h2>
-      ${Array.from(rooms, ([key, label]) => `<a href="${location}&amp;room=${encodeURIComponent(key)}" ${key === active ? 'aria-current="page"' : ''}>${escapeHtml(label)}</a>`).join('')}
+      <a href="${location}&amp;room=limits" ${limits ? 'aria-current="page"' : ''}>Avisos das IAs <b data-unread>${alerts.unread}</b></a>
+      <h2>IAs · Chats privados</h2>
+      ${Array.from(rooms, ([key, label]) => `<a href="${location}&amp;room=${encodeURIComponent(key)}" ${key === active ? 'aria-current="page"' : ''}><strong>${escapeHtml(label)}</strong><small>${targets.get(key)?.state ?? (targets.has(key) ? 'Online' : 'Offline')}</small></a>`).join('')}
+      <a href="/integrations${scope}">Integrações de IA</a>
       <a href="/devices${scope}">Gerenciar dispositivos</a>
     </nav><section class="ai-chat">
-    ${limits ? `<h2>Avisos de limites</h2>
-      <p>O Bridge informa quando uma cota volta. Apenas avisos das suas IAs, por até 24 horas nesta execução.</p>
-      <button type="button" data-notify>Ativar notificações nesta aba</button>
-      <ul>${alerts.map(a => `<li>${escapeHtml(a.provider)} · ${escapeHtml(a.model)} · limite restabelecido · ${dateFormatter.format(new Date(a.at))}
-      ${a.unread ? `<form action="/agent/read${scope}" method="post"><input type="hidden" name="id" value="${a.id}"><button>Marcar como lido</button></form>` : 'Lido'}</li>`).join('') || '<li>Nenhum retorno de limite informado.</li>'}</ul>`
+    ${limits ? noticeRoom(alerts)
     : `<h2>${escapeHtml(rooms.get(active ?? '') ?? 'Conecte uma IA')}</h2>
-    ${online ? `<p>Ollama local · aprovação no computador a cada mensagem</p>
+    ${historyPanel(scope,target?.chat)}
+    ${online ? `<p>Aprovação no computador a cada mensagem. Claude Code e Codex podem enviar o texto ao provedor externo.</p>
       <form action="/agent/start${scope}" method="post">
       <input type="hidden" name="selection" value="${escapeHtml(active!)}">
-      <label>Nova mensagem<textarea name="prompt" maxlength="4096" rows="4" required></textarea></label>
-      <button>Solicitar aprovação</button></form>` : '<p>IA offline. Inicie o Bridge com um modelo local autorizado.</p>'}
-    ${session ? `<section data-agent-events="/agent/events${scope}&amp;v=${revision}&amp;session=${session}">
+      ${target.chat ? `<input type="hidden" name="chat" value="${target.chat}">` : ''}
+      <label>Nova mensagem<textarea autocomplete="off" name="prompt" maxlength="4096" rows="4" required></textarea></label>
+      <button>Solicitar aprovação</button></form>` : target?.state === 'Ocupado' ? '<p>Ocupado · há uma tentativa em andamento.</p>' : '<p>IA offline. Confira o Bridge e as integrações.</p>'}
+    ${session?.sent ? `<p data-sent><strong>Você</strong> ${escapeHtml(session.sent)}</p>` : ''}
+    ${session ? `<section data-agent-events="/agent/events${scope}&amp;v=${revision}&amp;session=${session.id}&amp;resume=1${session.chat ? '&amp;chat='+session.chat : ''}">
       <h3>Resposta</h3><p role="status"></p><pre class="agent-output"></pre>
       <form action="/agent/cancel${scope}" method="post">
-        <input type="hidden" name="id" value="${session}"><button>Cancelar</button>
+        <input type="hidden" name="id" value="${session.id}">${session.chat ? `<input type="hidden" name="chat" value="${session.chat}">` : ''}<button>Parar</button>
       </form></section><script src="/agent.js" defer></script>` : ''}
-    <h3>Sessões recentes</h3><p>Solicitações independentes. O texto é temporário.</p>
+    ${target?.chat ? approvalPanel(scope,target.chat,session?.id) : ''}
+    <h3>Sessões recentes</h3><p>Solicitações independentes. Sem histórico, o texto é temporário.</p>
     <ul>${recent.map(job => `<li><a href="${location}&amp;session=${job.id}">${dateFormatter.format(job.created_at)}</a>
       · ${escapeHtml(agentStateLabels[job.state] ?? 'Indisponível')}</li>`).join('')}</ul>`}
-    <p role="status" data-alerts="/agent/limits${scope}&amp;v=${revision}" data-latest="${alerts[0]?.id ?? ''}"></p>
+    <p role="status" data-alerts="/api/limit-notices" data-notice-scope="${noticeScope}" data-latest="${alerts.items[0]?.id ?? ''}"></p>
     </section></div><script src="/limits.js" defer></script>
   </main>`);
 }
@@ -568,6 +644,7 @@ export function profilePage(me: Profile, found?: Pick<Profile, 'name' | 'usernam
   return page('Perfil e pessoas', `<main id="main-content" class="access-panel profile" tabindex="-1">
     <header class="feed-title">${brand}<a href="/">Voltar ao workspace</a></header>
     <h1>Perfil e pessoas</h1><p><a href="/settings">Configurações de aparência</a></p>
+    <a href="/notices#notifications">Configurações de notificações</a>
     <div class="profile-grid">
       <section aria-labelledby="my-profile">
         <h2 id="my-profile">${avatar(me.name)} @${escapeHtml(me.username)}</h2>
@@ -633,4 +710,102 @@ export function settingsPage(selected: Theme, saved: boolean) {
       ${saved ? '<span role="status">Tema salvo.</span>' : ''}
     </form>
   </main>`);
+}
+
+export function integrationsPage(workspace:string, devices:Device[], connections:import('./agent-connections.ts').Connection[]) {
+  const scope = `?workspace=${workspace}`;
+  const paired = devices.filter(d => !d.revoked_at);
+  const login = { ok:'confirmado', missing:'ausente', unknown:'desconhecido' };
+  const capabilities = new Map([['detect','Detecção'],['auth.status','Estado do login'],['models.list','Modelos'],
+    ['chat.text','Texto'],['cancel','Cancelar transporte']]);
+  return page('Integrações de IA', `<main class="access-panel integrations" id="main-content" tabindex="-1">
+    <header>${brand}<a href="/agent${scope}">Conversas de IA</a></header>
+    <h1>Integrações de IA</h1>
+    <p>Inicie o Bridge no computador pareado. Conecte a IA aqui e aprove cada mensagem no terminal.</p>
+    <p><a href="/devices${scope}">Parear computador</a> · <a href="/integrations${scope}">Atualizar estado</a></p>
+    ${paired.map(device => `<section>
+      <header><h2>${escapeHtml(device.name)}</h2>
+        <form method="post" action="/remote/start${scope}">
+          <input type="hidden" name="id" value="${device.id}"><button class="secondary">Diagnosticar</button>
+        </form></header>
+      ${connections.filter(c => c.device_id === device.id).map(c => {
+        const status = c.revoked_at ? 'Revogada' : !c.online ? 'Offline' : !c.enabled ? 'Desconectada' :
+          c.ready ? 'Disponível' : 'Texto indisponível';
+        const room = encodeURIComponent([device.id,c.model,c.id].join('|'));
+        return `<article class="ai-chat">
+          <strong>${escapeHtml(c.adapter_id)} · ${escapeHtml(c.model)}</strong>
+          <p>${status} · ${escapeHtml(c.instance_label)} · v${escapeHtml(c.version)} · Login ${login[c.auth_state]}</p>
+          <small>${c.capabilities.map(key => capabilities.get(key)).filter(Boolean).join(' · ')}</small>
+          ${c.auth_state !== 'ok' && c.adapter_id !== 'ollama' ? '<p>Faça login localmente no aplicativo oficial e reinicie o Bridge.</p>' : ''}
+          ${c.revoked_at ? '' : `<form method="post" action="/integrations${scope}">
+            <input type="hidden" name="id" value="${c.id}">
+            ${c.ready ? `<a href="/agent${scope}&amp;room=${room}">Abrir conversa</a>` : ''}
+            ${c.enabled ? '<button class="secondary" name="action" value="disconnect">Desconectar</button>'
+              : `<button name="action" value="connect" ${!c.online || !c.capabilities.includes('chat.text') ? 'disabled' : ''}>Conectar</button>`}
+          </form>
+          <details><summary>Revogar acesso</summary>
+            <p>Encerra a sessão desta instância e impede sua reconexão. A parada no provedor pode não ser confirmada.</p>
+            <form method="post" action="/integrations${scope}">
+              <input type="hidden" name="id" value="${c.id}">
+              <label><input type="checkbox" name="confirm" value="yes" required>Confirmo a revogação</label>
+              <button name="action" value="revoke">Revogar</button>
+            </form>
+          </details>`}
+        </article>`;
+      }).join('') || '<p>Nenhum anúncio recebido. Execute o comando gateway no Bridge e atualize o estado.</p>'}
+    </section>`).join('') || '<p>Nenhum computador pareado neste workspace.</p>'}
+  </main>`);
+}
+
+export function mobilePage(location:string, origin:string,
+  links:Awaited<ReturnType<typeof import('./device-link.ts').linkedDevices>>, issued?:{code:string;expires:number},
+  connections:import('./agent-connections.ts').Connection[]=[], session?:{id:string;chat:string|null;sent?:string}, selectedChat:string|null=null) {
+  const scope = location.slice('/mobile'.length);
+  const available = connections.filter(c=>c.enabled && !c.revoked_at && links.some(l=>l.active && l.desktop_device_id===c.device_id));
+  const activeChat = session?.chat ?? selectedChat ?? available[0]?.chat_id;
+  const qr = qrcode(0,'M');
+  if (issued) {
+    qr.addData(origin+location+'#'+issued.code);
+    qr.make();
+  }
+  return page('Meus computadores',`<main id="main-content" class="access-panel mobile" tabindex="-1">
+    <header>${brand}<a href="/">Workspace</a></header><h1>Meus computadores</h1><a href="/notices">Avisos das IAs</a>
+    ${issued ? `<section data-code-expiry="${issued.expires}" class="ai-chat">
+      <h2>Vincular celular</h2><p>No celular, entre na mesma conta e workspace antes de ler o QR ou digitar o código.</p>
+      ${qr.createSvgTag(4,16)}<p><code>${issued.code}</code></p><time></time>
+      <p>Após o envio, execute <code>talkbyte-bridge review-link</code> neste computador. Compare o identificador antes de permitir.</p>
+    </section>` : `<details id="redeem"><summary>Vincular com código</summary>
+      <form method="post" action="/mobile/redeem${scope}">
+        <label>Código do computador<input name="code" autocomplete="off" maxlength="32" required></label>
+        <label>Apelido do celular<input name="label" required maxlength="40" placeholder="Celular"></label>
+        <button>Solicitar vínculo</button>
+      </form></details>`}
+    ${approvalPanel(scope, session?.chat ?? available.find(c=>c.chat_id===activeChat)?.chat_id, session?.id)}
+    <p><a href="${location}">Atualizar vínculos</a></p>
+    ${available.length ? `<nav class="agent-list" aria-label="IAs">${available.map(c=>`
+      <a href="${location}&amp;chat=${c.chat_id}" ${activeChat===c.chat_id?'aria-current="page"':''}>
+        ${escapeHtml(c.adapter_id+' · '+c.instance_label+' · '+c.model)} · ${escapeHtml(links.find(l=>l.desktop_device_id===c.device_id)!.name)}
+        <small>${c.busy?'Ocupado':c.ready?'Online':'Offline'}</small></a>`).join('')}</nav>` : ''}
+    ${historyPanel(scope,available.find(c=>c.chat_id===activeChat)?.chat_id)}
+    ${session?.sent ? `<p data-sent><strong>Você</strong> ${escapeHtml(session.sent)}</p>` : ''}
+    ${session ? `<section data-agent-events="/agent/events${scope}&amp;session=${session.id}&amp;resume=1${session.chat ? '&amp;chat='+session.chat : ''}" class="ai-chat">
+      <h2>Resposta</h2><p role="status"></p><pre class="agent-output"></pre>
+      <form action="/mobile/cancel${scope}" method="post">
+        <input type="hidden" name="id" value="${session.id}">${session.chat ? `<input type="hidden" name="chat" value="${session.chat}">` : ''}<button>Parar</button>
+      </form></section><script src="/agent.js" defer></script>` : ''}
+    ${links.map(l => `<article class="ai-chat">
+      <h2>${escapeHtml(l.name)} · ${escapeHtml(l.label)}</h2>
+      <p>${l.active ? 'Vínculo ativo' : 'Aguardando confirmação no computador'} · ${l.id.slice(0,8)}</p>
+      ${l.active ? available.filter(c=>c.ready && c.chat_id===activeChat && c.device_id===l.desktop_device_id).map(c=>`
+        <form method="post" action="/mobile/start${scope}">
+          <input type="hidden" name="id" value="${l.id}">
+          <input type="hidden" name="connection" value="${c.id}"><input type="hidden" name="chat" value="${c.chat_id}">
+          <label>${escapeHtml(c.adapter_id)} · ${escapeHtml(c.model)}
+            <textarea autocomplete="off" name="prompt" required maxlength="4096" rows="3"></textarea>
+          </label><button>Solicitar aprovação local</button>
+        </form>`).join('') || '<p>Sem IA disponível neste aparelho. Confira o Bridge.</p>' : ''}
+      <form method="post" action="/mobile/revoke${scope}" data-confirm="Revogar este vínculo?">
+        <input type="hidden" name="id" value="${l.id}"><button class="secondary">Revogar vínculo</button>
+      </form></article>`).join('') || '<p>Nenhum vínculo ativo.</p>'}
+    <script src="/mobile.js" defer></script></main>`);
 }

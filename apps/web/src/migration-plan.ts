@@ -1,7 +1,10 @@
+import { limitNoticesMigration } from './limit-notices-migration.ts';
+import { agentChatMigration } from './agent-chats.ts';
+import { deviceLinkMigration } from './device-link-migration.ts';
 import { workspaceMigration } from './workspace-migration.ts';
 import { identityGuardMigration, identityMigration } from './identity-migration.ts';
 import { migrations } from './migrations.ts';
-import { agentAuditMigration, dispatchGrantMigration } from './agent-migration.ts';
+import { gatewayMigration, agentAuditMigration, dispatchGrantMigration } from './agent-migration.ts';
 import { dmMigration } from './dm-migration.ts';
 import { threadMigration } from './thread-migration.ts';
 import { projectMigration } from './project-migration.ts';
@@ -29,6 +32,7 @@ export const orderedMigrations = [
       ADD CONSTRAINT account_theme_check CHECK (theme IN
         ('classic','light','orbit','ocean','graphite','midnight','contrast','system'))`
   },
+  gatewayMigration, deviceLinkMigration, agentChatMigration, limitNoticesMigration,
   communityMigration
 ];
 if (new Set(orderedMigrations.map(item => item.version)).size !== orderedMigrations.length) {
