@@ -327,8 +327,13 @@ export function manifestOf(detail: VersionDetail) {
 export type DiffLine = { kind: ' ' | '+' | '-'; text: string };
 export type FileDiff = { path: string; status: 'novo' | 'removido' | 'alterado' | 'igual'; lines: DiffLine[]; tooLarge: boolean };
 
-function lineDiff(before: string[], after: string[]): DiffLine[] | undefined {
-  if (before.length * after.length > 4_000_000) return;
+// Orçamento de células da tabela por comparação inteira (todos os arquivos): 20 arquivos de 4M células
+// travavam o servidor por quase 1 s por requisição. Passado o orçamento, o arquivo vira "grande demais".
+const diffBudget = 8_000_000;
+function lineDiff(before: string[], after: string[], budget: { cells: number }): DiffLine[] | undefined {
+  const cells = before.length * after.length;
+  if (cells > 4_000_000 || cells > budget.cells) return;
+  budget.cells -= cells;
   const table: number[][] = Array.from({ length: before.length + 1 }, () => new Array<number>(after.length + 1).fill(0));
   for (let i = before.length - 1; i >= 0; i--) for (let j = after.length - 1; j >= 0; j--) {
     table[i][j] = before[i] === after[j] ? table[i + 1][j + 1] + 1 : Math.max(table[i + 1][j], table[i][j + 1]);
@@ -347,11 +352,12 @@ function lineDiff(before: string[], after: string[]): DiffLine[] | undefined {
 
 export function diffVersions(from: SkillFile[], to: SkillFile[]): FileDiff[] {
   const paths = [...new Set([...from, ...to].map(file => file.path))].sort();
+  const budget = { cells: diffBudget };
   return paths.map(path => {
     const a = from.find(file => file.path === path);
     const b = to.find(file => file.path === path);
     if (a && b && a.sha256 === b.sha256) return { path, status: 'igual', lines: [], tooLarge: false };
-    const lines = lineDiff(a ? a.content.split('\n') : [], b ? b.content.split('\n') : []);
+    const lines = lineDiff(a ? a.content.split('\n') : [], b ? b.content.split('\n') : [], budget);
     return { path, status: !a ? 'novo' : !b ? 'removido' : 'alterado', lines: lines ?? [], tooLarge: !lines };
   });
 }

@@ -15,6 +15,8 @@ O TalkByte integra comunicação empresarial, comunidades de devs, Feed privado 
 - **Testes (Comunidades)** · 97 na suíte padrão com PostgreSQL descartável (`tests/communities.test.ts` roda nos dois bancos; `tests/communities-http.test.ts` cobre SSE com expulsão, bloqueio e remoção). Chromium: `tests/browser/communities.py` em 1280 e 390 px, sem pedidos externos, mais os cinco roteiros anteriores. `npm audit` sem vulnerabilidades; gitleaks limpo.
 - **Temas 2** · "Só neste aparelho" (tema, fonte, densidade e animações em `localStorage` via `/appearance.js`, sem tocar na conta), tema Terminal (migração 1020, só a restrição do tema) e rodapé "Feito por Cezbyte" (logo em `apps/web/public/brand/cezbyte.png`, mostrada só se existir). Contraste: `tests/theme-contrast.test.ts`; Chromium: `tests/browser/appearance.py` (inclui zoom de 200% e 390 px). A 1020 pode colidir com outra branch em rascunho: renumerar se necessário.
 
+- **Auditoria de segurança da `main` (Etapa 12, parte web)** · [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md). Seis achados corrigidos (nenhum crítico ou alto): slug em formato de UUID sequestrava link de comunidade, limite de pedidos de entrada burlável, workspaces sem teto (20 por conta), orçamento do diff de skills, aviso de skill de terceiros e HSTS com origem https. Testes: `tests/security-audit.test.ts` e `tests/security-audit-postgres.test.ts` (opt-in: `TALKBYTE_TEST_SOCKET` e `TALKBYTE_AUDIT_DB` de um banco descartável). Bridge, pastas e aprovações ficaram para outra auditoria.
+
 ## 3. Decisões
 
 - 1012–1015 ficam reservadas para #51–#54; Comunidades usam 1016. Versões instaladas são um conjunto, então a lacuna é segura.
@@ -30,6 +32,8 @@ O TalkByte integra comunicação empresarial, comunidades de devs, Feed privado 
 - **Conciliação** · #51–#54 partiram do #49 antes dos temas e não contêm a tela de configurações; ao integrar, juntar a `main` e manter 1012–1015.
 - **PRs antigos** · #1–#16 e #18–#50 continuam abertos com bases antigas, mas o conteúdo já está na `main`. Fechar como substituídos depende do dono.
 - Semgrep e Trivy não estão instalados neste ambiente; rodar no PC do dono ou na CI.
+
+- **Auditoria** · Falta Semgrep, Trivy e OSV no PC do dono ou na CI, a auditoria do Bridge e o índice `(actor_id, created_at)` em `community_action` numa próxima migração.
 
 ## 5. Próximo Passo Exato
 
