@@ -5,8 +5,8 @@ Execute `node apps/bridge/providers.mjs` no computador do operador. O catálogo 
 | Provedor | Evidência no catálogo | Operações habilitadas pelo cliente |
 | --- | --- | --- |
 | Ollama | Endpoint de versão e lista de modelos locais | Geração de texto com modelo selecionado e aprovação local. Eventos de texto e conclusão. Cancelamento cobre o transporte |
-| Codex local | CLI instalada e versão reconhecida. Autenticação sem verificação | Texto experimental no gateway v3 via App Server. Sem aprovação de ferramentas |
-| Claude Code | CLI instalada e versão reconhecida, quando disponível. Autenticação sem verificação | Texto experimental no gateway v3 via CLI com stream JSON e ferramentas desabilitadas |
+| Codex local | CLI instalada e versão reconhecida. Autenticação sem verificação | Texto experimental no gateway v3 via App Server. Modo pasta com aprovação remota de leitura e edição, só após a versão constar em `TALKBYTE_VERIFIED_RELAYS`. Sem isso, sem aprovação de ferramentas |
+| Claude Code | CLI instalada e versão reconhecida, quando disponível. Autenticação sem verificação | Texto experimental no gateway v3 via CLI com stream JSON. Ferramentas desabilitadas, exceto no modo pasta com aprovação remota (`--permission-prompt-tool`), só após a versão constar em `TALKBYTE_VERIFIED_RELAYS` |
 | Codex Cloud | Integração pendente | Nenhuma |
 
 Ollama só anuncia uma operação de texto no catálogo após listar pelo menos um modelo local. O fluxo remoto continua anunciando ao servidor apenas o modelo escolhido explicitamente pelo operador. A presença em catálogo no dispositivo não equivale a autorização para executar.
@@ -30,11 +30,11 @@ Os testes exercitam frames sintéticos de contrato. Para verificar os artefatos 
 | Descoberta | Vincular ID, categoria local ou cloud, interface CLI/SDK/API, versão do contrato e estado de autenticação ao dispositivo. | O catálogo atual distingue instalação, ausência de modelo e autenticação desconhecida. Cada adaptador deve declarar operações suportadas. |
 | Despacho | Conferir sessão, dispositivo, operação, modelo, prazo, decisão local e estado remoto. A próxima revisão deverá vincular uma identidade de tentativa durável. | O cliente de texto só inicia após decisão booleana afirmativa e resposta de estado `running`. O armazenamento local consome a concessão uma vez. |
 | Eventos | Correlacionar evento com sessão, versão e sequência. Impor limite de bytes e rejeitar replay e alterações após encerramento. | Contratos locais e integração controlada. Para Codex, a sonda stdio confirmou inicialização real com perfil temporário e rede desativada. |
-| Arquivos, projetos e ferramentas | Exigir capacidades independentes para leitura, escrita e ferramenta, escopo local selecionado, aprovação nativa e isolamento do processo. | Continuam desabilitados. Uma listagem de modelo ou uma CLI detectada só habilita descoberta. |
+| Arquivos, projetos e ferramentas | Exigir capacidades independentes para leitura, escrita e ferramenta, escopo local selecionado, aprovação nativa e isolamento do processo. | Desabilitados por padrão. Só o modo pasta autorizada (migração 1017) os habilita, com aprovação por pedido e versão verificada. Uma listagem de modelo ou uma CLI detectada só habilita descoberta. |
 | Cancelamento e recuperação | Registrar a solicitação, a confirmação do Bridge, o resultado observado no transporte e a capacidade de atestar o estado do provedor. | Cancelamento anterior ao despacho recebe motivo próprio. Reiniciar o backend interrompe a sessão. Retomada exige suporte oficial e nova validação do escopo. |
 
 A interface futura deve listar apenas operações anunciadas pelo dispositivo e aceitas pelo adaptador. Com capacidade, autenticação ou versão desconhecida, o gateway limita a integração ao diagnóstico. CLI, SDK e Remote Control nativo têm contratos e permissões distintos.
 
 ## Gateway A1 · Validação pendente no computador do dono
 
-O catálogo local continua separado da execução. O comando explícito `gateway` verifica versão, opções e estado local pelo código de saída. O operador escolhe o modelo. Claude Code e Codex não anunciam listagem de modelos, retomada, cota, aprovação remota de ferramentas ou confirmação de parada. O cancelamento se limita ao transporte. Veja as [sondas individuais](BRIDGE_LOCAL_TESTING.md). Testes sintéticos não comprovam login, disponibilidade do modelo nem resposta real.
+O catálogo local continua separado da execução. O comando explícito `gateway` verifica versão, opções e estado local pelo código de saída. O operador escolhe o modelo. Claude Code e Codex não anunciam listagem de modelos, retomada, cota ou confirmação de parada. A aprovação remota de ferramentas só é anunciada no modo pasta, para versões listadas em `TALKBYTE_VERIFIED_RELAYS`. O cancelamento se limita ao transporte. Veja as [sondas individuais](BRIDGE_LOCAL_TESTING.md). Testes sintéticos não comprovam login, disponibilidade do modelo nem resposta real.

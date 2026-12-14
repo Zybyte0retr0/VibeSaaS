@@ -17,6 +17,7 @@ Cada etapa da seção 8 traz arquivos, dados, telas, testes e critério de pront
 | A · IAs e avisos | **Parcial.** Registro de adaptadores existe, mas só o Ollama executa. Claude e Codex têm apenas contratos experimentais. A sala de avisos guarda tudo em memória e some ao reiniciar | `apps/bridge/adapters`, `agent-notices.ts` |
 | B · Identidade | **Feita.** Nome de usuário único, apelido com filtro, código de 11 caracteres, busca privada, migrações 1006 e 1007 | PR #48 (`0b33429`) |
 | C · Workspaces | **Em andamento.** Dados (migração 1008) e acesso (papéis, convites, revogação e fechamento de SSE) prontos. Falta a interface | PR #49 (`deaf531`, `5fbc2cc`) |
+| Pastas autorizadas e aprovações de ferramentas (Parte 1) | **Feita em código, aguardando teste real do dono.** Migração 1017 | `claude/folders-approvals-1017` |
 | D, E, F, G | Não iniciadas | — |
 | Temas e design system | **Sete temas implementados.** Configurações salva a escolha por conta (`account.theme`, migração 1009) e oferece miniaturas e “Seguir o sistema”. Falta “Só neste aparelho”. | PR #49 (`d7dda3b`, `367c939`, `ee28534`) |
 
@@ -193,6 +194,8 @@ Fluxo de uma tarefa mandada do celular:
 6. Cancelar no celular manda `cancel`. A tela distingue "pedido de parada enviado", "Bridge recebeu", "ferramenta confirmou que parou" e "não foi possível confirmar".
 
 Projetos: a IA só trabalha em pastas que o dono autorizou **no desktop** (Parte de autorização de projetos do protocolo). O celular escolhe entre essas pastas e não digita caminho.
+
+**Feito em código, aguardando teste real (migração 1017).** Pastas autorizadas no desktop (só id e rótulo vão ao servidor), seleção de pasta no desktop e no celular, aprovação remota de leitura e edição pela `approval.relay` (decisão única, presa à tentativa) e revogação da pasta que encerra as tentativas. Só vale para versões listadas em `TALKBYTE_VERIFIED_RELAYS` e o gateway só entra em modo pasta na partida. Falta confirmar com Claude Code e Codex reais.
 
 ### 3.4 Segurança do controle remoto
 
@@ -408,7 +411,7 @@ Do mais difícil para o mais fácil. Cada etapa tem uma migração própria quan
 | 6 | D · Comunidades e Dev com SI · **feito** | Etapa 5 | 1016 | Alta |
 | 7 | G · Feed do X | Etapa 6 | 1015 | Alta (depende de custo) |
 | 8 | E · Feed próprio do TalkByte | Etapa 7 | 1016 | Média |
-| 9 | F · Repertório de skills | Etapa 8 | 1017 | Média |
+| 9 | F · Repertório de skills | Etapa 8 | 1018 (a 1017 é de pastas e aprovações) | Média |
 | 10 | Nos temas, falta apenas a opção “Só neste aparelho” | Etapa 9 | A migração 1018 não é mais necessária para o tema | Média e baixa |
 | 11 | Adaptadores extras (Cursor, v0) | Etapa 10 | — | Média |
 | 12 | Auditoria final e release 1.0 | Etapa 11 | — | Alta |
@@ -584,7 +587,7 @@ O Codex pode adiantar partes da etapa 10 no PR #49, como já fez com o Temas 1. 
 
 **Arquivos.** Novo `apps/web/src/skills.ts`, `server.ts`, `views.ts`, novo `tests/skills.test.ts`. Atualizar `docs/SKILLS_INVENTORY.md`.
 
-**Dados (1017).**
+**Dados (1018, pois a 1017 é de pastas e aprovações).**
 - `skill (id, owner_id, slug, name, description, license, targets text[], visibility, created_at)`.
 - `skill_version (id, skill_id, version, content, sha256, created_at)`, único por `(skill_id, version)`.
 - `skill_share (skill_id, workspace_id NULL, community_id NULL, account_id NULL)`.
@@ -670,7 +673,7 @@ Cada prompt abaixo é para colar numa sessão nova do Codex ou do Claude Code no
 > Faça a etapa 8 do docs/MASTER_PLAN.md numa branch nova product/social-feed. Feed para devs com publicações, blocos de código, tópicos, curtidas, comentários, seguir, salvar, denúncia e moderação, paginação por cursor e limite por hora. Migração 1016. Não mexa no Feed RSS/Atom.
 
 **Etapa 9 · Skills**
-> Faça a etapa 9 do docs/MASTER_PLAN.md numa branch nova product/skills. Primeiro confirme na documentação oficial o formato de skill do Claude Code e do Codex. Catálogo com versões, licença obrigatória, hash SHA-256, compartilhamento e exportação para cada ferramenta. Migração 1017. Nada é executado.
+> Faça a etapa 9 do docs/MASTER_PLAN.md numa branch nova product/skills. Primeiro confirme na documentação oficial o formato de skill do Claude Code e do Codex. Catálogo com versões, licença obrigatória, hash SHA-256, compartilhamento e exportação para cada ferramenta. Migração 1018. Nada é executado.
 
 **Etapa 10 · Temas**
 > Faça a etapa 10 do docs/MASTER_PLAN.md (Temas 2). O Temas 1 do PR #49 já aplicou a paleta padrão. Crie os outros cinco temas da tabela 7.3 com as mesmas variáveis da seção 7.2, a tela Configurações → Aparência com Seguir o sistema e "só neste aparelho", a preferência na conta (próxima migração livre) e data-theme no HTML para não piscar. Estenda o teste de contraste do #49 para todos os temas. Se o Codex já tiver feito parte disso no #49, continue de onde parou.

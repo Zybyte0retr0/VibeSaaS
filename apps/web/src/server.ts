@@ -795,7 +795,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         const render = async (code?:{code:string;expires:number}) => html(mobilePage(location, origin,
           await linkedDevices(db,principal),code,
           viewer.mobile ? await listConnections(db,accountId,workspaceId) : [],
-          viewer.mobile ? await agents.forOwner(url.searchParams.get('session') ?? '',accountId,workspaceId,principal.hash,url.searchParams.get('chat')) : undefined, url.searchParams.get('chat')));
+          viewer.mobile ? await agents.forOwner(url.searchParams.get('session') ?? '',accountId,workspaceId,principal.hash,url.searchParams.get('chat')) : undefined, url.searchParams.get('chat'),
+          viewer.mobile ? (await listFolders(db,workspaceId,accountId)).filter(folder=>!folder.revoked_at) : []));
         if (method==='GET' && path==='/mobile') return await render();
         if (method==='POST') {
           const f = await form(req);

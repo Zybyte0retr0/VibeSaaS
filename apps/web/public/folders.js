@@ -7,15 +7,16 @@ if (button && status && api && typeof api.pick === 'function') {
   button.addEventListener('click', async () => {
     button.disabled = true;
     status.textContent = '';
-    try {
-      const result = await api.pick();
-      if (result && result.canceled) { button.disabled = false; return; }
-      status.textContent = 'Pasta adicionada. O Bridge envia a lista em instantes.';
+    let result;
+    try { result = await api.pick(); } catch { result = { error: 'Não foi possível adicionar a pasta.' }; }
+    if (result && result.cancelled) { button.disabled = false; return; }
+    if (result && result.folder) {
+      status.textContent = 'Pasta adicionada. Reinicie o gateway do Bridge para usá-la.';
       setTimeout(() => location.reload(), 3000);
-    } catch (error) {
-      status.textContent = error instanceof Error && error.message ? error.message : 'Não foi possível adicionar a pasta.';
-      button.disabled = false;
+      return;
     }
+    status.textContent = result && typeof result.error === 'string' && result.error ? result.error : 'Não foi possível adicionar a pasta.';
+    button.disabled = false;
   });
 }
 }

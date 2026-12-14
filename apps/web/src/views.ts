@@ -778,7 +778,7 @@ export function integrationsPage(workspace:string, devices:Device[], connections
 
 export function mobilePage(location:string, origin:string,
   links:Awaited<ReturnType<typeof import('./device-link.ts').linkedDevices>>, issued?:{code:string;expires:number},
-  connections:import('./agent-connections.ts').Connection[]=[], session?:{id:string;chat:string|null;sent?:string}, selectedChat:string|null=null) {
+  connections:import('./agent-connections.ts').Connection[]=[], session?:{id:string;chat:string|null;sent?:string}, selectedChat:string|null=null, folders:{id:string;device_id:string;label:string}[]=[]) {
   const scope = location.slice('/mobile'.length);
   const available = connections.filter(c=>c.enabled && !c.revoked_at && links.some(l=>l.active && l.desktop_device_id===c.device_id));
   const activeChat = session?.chat ?? selectedChat ?? available[0]?.chat_id;
@@ -819,6 +819,10 @@ export function mobilePage(location:string, origin:string,
         <form method="post" action="/mobile/start${scope}">
           <input type="hidden" name="id" value="${l.id}">
           <input type="hidden" name="connection" value="${c.id}"><input type="hidden" name="chat" value="${c.chat_id}">
+          ${c.capabilities.includes('approval.relay') && folders.some(f=>f.device_id===c.device_id) ? `<label>Pasta autorizada<select name="folder">
+            <option value="">Sem pasta (só texto)</option>
+            ${folders.filter(f=>f.device_id===c.device_id).map(f=>`<option value="${f.id}">${escapeHtml(f.label)}</option>`).join('')}
+          </select></label>` : ''}
           <label>${escapeHtml(c.adapter_id)} · ${escapeHtml(c.model)}
             <textarea autocomplete="off" name="prompt" required maxlength="4096" rows="3"></textarea>
           </label><button>Solicitar aprovação local</button>
