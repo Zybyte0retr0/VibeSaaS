@@ -2,7 +2,8 @@ import { createRegistry } from './adapters/registry.mjs';
 import { executeRemoteAgent } from './adapters/remote-agent.mjs';
 import { createOllamaAdapter } from './adapters/ollama.mjs';
 import { createLocalAgentSession } from './adapters/local-session.mjs';
-import { assertUnpaired, readDevice, trustedOrigin, writeDevice } from './private-device.mjs';
+import { folderStore } from './folders.mjs';
+import { assertUnpaired, bridgeDirectory, readDevice, trustedOrigin, writeDevice } from './private-device.mjs';
 import { stdin, stderr } from 'node:process';
 import { createInterface } from 'node:readline/promises';
 import { setTimeout } from 'node:timers/promises';
@@ -27,6 +28,25 @@ async function pair(origin, name) {
   if (typeof token !== 'string' || !/^[\w-]{43}$/.test(token)) throw new Error('Credencial inválida.');
   await writeDevice(origin, token);
   console.log('Dispositivo pareado.');
+}
+
+async function folders(action, value) {
+  const store = folderStore(bridgeDirectory);
+  if (action === 'add' && value) {
+    const entry = await store.add(value);
+    return console.log(`Pasta autorizada: ${entry.id}  ${entry.label}  ${entry.path}`);
+  }
+  if (action === 'list' && !value) {
+    const items = await store.list();
+    if (!items.length) return console.log('Nenhuma pasta autorizada.');
+    for (const item of items) console.log(`${item.id}  ${item.label}  ${item.path}`);
+    return;
+  }
+  if (action === 'remove' && value) {
+    if (!(await store.remove(value))) throw new Error('Pasta não encontrada.');
+    return console.log('Pasta removida.');
+  }
+  throw new Error('Use folders add CAMINHO, folders list ou folders remove ID.');
 }
 
 async function reviewStatus() {
@@ -218,6 +238,7 @@ async function remoteAgent(model, provider) {
 try {
   const [, , command, origin, name] = process.argv;
   if (command === 'pair') await pair(origin, name);
+  else if (command === 'folders') await folders(origin, name);
   else if (command === 'connect') await connect(origin === '--once');
   else if (command === 'review-link') await reviewLink();
   else if (command === 'review-status') await reviewStatus();
@@ -228,7 +249,7 @@ try {
     await remoteAgent(name, origin).catch(() => { throw new Error('Gateway indisponível. Confira login local, versão e pareamento.'); });
   }
   else if (command === 'agent-remote') await remoteAgent(origin);
-  else throw new Error('Use pair, connect, review-status, review-session, agent-detect, agent-local ou agent-remote.');
+  else throw new Error('Use pair, connect, review-status, review-session, agent-detect, agent-local, agent-remote ou folders.');
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;

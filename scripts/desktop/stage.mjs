@@ -7,6 +7,8 @@ for (const source of ['dist/apps/web/src', 'apps/web/public', 'node_modules/@ele
   'node_modules/saxes', 'node_modules/xmlchars']) {
   await cp(source, join(app, source), { recursive: true });
 }
+await mkdir(join(app, 'apps/bridge'), { recursive: true });
+for (const file of ['folders.mjs', 'private-device.mjs']) await cp('apps/bridge/' + file, join(app, 'apps/bridge', file));
 await cp('scripts/desktop/main.mjs', join(app, 'main.mjs'));
 await cp('scripts/desktop/preload.cjs', join(app, 'preload.cjs'));
 await writeFile(join(app, 'package.json'), JSON.stringify({
