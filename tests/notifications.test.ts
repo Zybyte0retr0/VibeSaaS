@@ -39,7 +39,7 @@ test('preferências são privadas, persistentes e exigem sessão, contexto e ori
   const socket=process.env.TALKBYTE_TEST_SOCKET;
   if (socket) assert.match(socket,/^\/tmp\/talkbyte-pg\.[a-zA-Z0-9]{8}$/);
   const folder=await mkdtemp(join(tmpdir(),'talkbyte-pref-'));
-  const open=()=>socket ? openPostgres(socket,'pool_test','postgres') : openDatabase(folder);
+  const open=()=>socket ? openPostgres(socket,'notifications_test','postgres') : openDatabase(folder);
   let db=await open();
   let app=await start(db);
   t.after(async()=>{await app.close(); await db.close(); await rm(folder,{recursive:true,force:true});});

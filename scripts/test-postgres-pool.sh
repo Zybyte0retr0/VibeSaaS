@@ -18,3 +18,8 @@ docker exec "$id" createdb -U postgres pool_test
 TALKBYTE_TEST_SOCKET="$socket" node --experimental-transform-types --test tests/postgres-pool.test.ts
 docker exec "$id" createdb -U postgres notices_test
 TALKBYTE_TEST_SOCKET="$socket" node --experimental-transform-types --test --test-name-pattern=1015 tests/checkpoint-migrations.test.ts
+# Each suite below seeds fixtures and expects an empty database of its own.
+for suite in agent-chats agent-notices device-link notifications; do
+  docker exec "$id" createdb -U postgres "${suite//-/_}_test"
+  TALKBYTE_TEST_SOCKET="$socket" node --experimental-transform-types --test "tests/$suite.test.ts"
+done

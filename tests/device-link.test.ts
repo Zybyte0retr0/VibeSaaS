@@ -7,7 +7,7 @@ const socket = process.env.TALKBYTE_TEST_SOCKET;
 async function open() {
   if (!socket) return openDatabase();
   assert.match(socket, /^\/tmp\/talkbyte-pg\.[a-zA-Z0-9]{8}$/);
-  return openPostgres(socket,'pool_test','postgres');
+  return openPostgres(socket,'device_link_test','postgres');
 }
 
 test('1013 mantém sessões, histórico e pareamento independentes do vínculo', async t => {

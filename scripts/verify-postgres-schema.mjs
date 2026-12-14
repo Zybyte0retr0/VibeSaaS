@@ -5,11 +5,13 @@ BEGIN;
 ${prepareMigration};
 `);
 for (const { version, sql } of orderedMigrations) {
+  // Some migrations omit the final semicolon; psql would merge them with the INSERT below.
+  const statement = sql.trimEnd().replace(/;?$/, ';');
   process.stdout.write(`
 SELECT EXISTS (SELECT 1 FROM talkbyte_migration WHERE version = ${version}) AS applied \\gset
 \\if :applied
 \\else
-${sql}
+${statement}
 INSERT INTO talkbyte_migration(version) VALUES (${version});
 \\endif
 `);
