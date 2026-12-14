@@ -53,6 +53,24 @@ async function reviewStatus() {
   console.log(decision === 'approved' ? 'Atividade confirmada.' : 'Solicitação recusada.');
 }
 
+async function reviewLink() {
+  if (!stdin.isTTY) throw new Error('Confirme no terminal do computador.');
+  const {origin,token} = await readDevice();
+  const headers = { Authorization: 'Bearer ' + token };
+  const response = await request(origin,'link/next',{method:'POST',headers});
+  if (response.status===204) return console.log('Nenhum vínculo pendente.');
+  if (!response.ok) throw new Error('Consulta recusada.');
+  const {id,label} = await response.json();
+  if (!/^[a-f0-9-]{36}$/.test(id) || !/^[\p{L}\p{N} ._-]{1,40}$/u.test(label)) throw new Error('Pedido inválido.');
+  const terminal = createInterface({input:stdin,output:stderr});
+  const answer = await terminal.question(`Permitir que ${JSON.stringify(label)} (${id.slice(0,8)}) controle este computador? Compare o identificador no celular. [s/N] `)
+    .finally(() => terminal.close());
+  const decision = answer.trim().toLowerCase()==='s' ? 'allow' : 'deny';
+  const result = await request(origin,'link/decide',{method:'POST',headers,body:new URLSearchParams({id,decision})});
+  if (result.status!==204) throw new Error('Vínculo indisponível.');
+  console.log(decision==='allow' ? 'Vínculo confirmado.' : 'Vínculo recusado.');
+}
+
 async function reviewSession() {
   const { origin, token } = await readDevice();
   const headers = { Authorization: `Bearer ${token}` };
@@ -135,32 +153,54 @@ async function localAgent(model) {
   }
 }
 
-async function remoteAgent(model) {
+async function remoteAgent(model, provider) {
   if (!stdin.isTTY) throw new Error('Use um terminal interativo para habilitar o Bridge remoto.');
-  const connection = await createRegistry().connect('ollama', model);
+  const registry = createRegistry();
+  const connection = provider ? await registry.gateway(provider, model) : await registry.connect('ollama', model);
   const adapter = connection.execution;
-  if (!adapter) throw new Error('Execução não autorizada.');
+  if (!adapter && !provider) throw new Error('Execução não autorizada.');
   const { origin, token } = await readDevice();
   const terminal = createInterface({ input: stdin, output: stderr });
   const submit = (endpoint, fields) => fetch(new URL('/api/bridge/v1/agent/' + endpoint, trustedOrigin(origin)), {
     method: 'POST', headers: { Authorization: `Bearer ${token}` },
     body: new URLSearchParams(fields), redirect: 'error', signal: AbortSignal.timeout(1000)
   });
+  let timer, instance, failed = false;
   try {
+    if (provider) {
+      const data = connection.announcement;
+      const advertise = async () => {
+        const response = await submit('announce', { ...data, instance: model.replace(/[^\w.-]/g, '_').slice(0,40), capabilities:data.capabilities.join(',') });
+        if (response.status !== 200) throw new Error('Conexão recusada.');
+        const { connection: id } = await response.json();
+        if (!/^[a-f0-9-]{36}$/.test(id) || (instance && instance !== id)) throw new Error('Instância inválida.');
+        instance = id;
+      };
+      await advertise();
+      if (!adapter) throw new Error('Login local ou capacidade de texto indisponível.');
+      timer = globalThis.setInterval(() => advertise().catch(() => { failed = true; }), 3000);
+    }
     const deadline = Date.now() + 60_000;
     while (Date.now() < deadline) {
-      await connection.reportLimit(submit);
+      if (failed) throw new Error('Conexão interrompida.');
+      await connection.reportLimit(submit, instance);
       const result = await executeRemoteAgent({
-        request: submit, adapter, model,
+        request: (path, data) => {
+          if (failed) throw new Error('Conexão interrompida.');
+          return submit(path, data);
+        }, adapter, model, connection: instance,
         approve: async job => {
           const remaining = job.expiresAt - Date.now();
           if (remaining <= 0) return false;
           const label = JSON.stringify({ sessão: job.id, dispositivo: job.device, modelo: model, expira: new Date(job.expiresAt).toISOString() });
-          const reply = await terminal.question(`TalkByte · Ollama · agent.text.generate · ${label}\n` +
+          const reply = await terminal.question(`TalkByte · ${provider ?? 'Ollama'} · agent.text.generate · ${label}\n` +
             `Texto enviado ao modelo: ${JSON.stringify(job.prompt)}\n` +
-            'Até 256 tokens, contexto 2048 e 60 segundos, somente texto. Compartilhar resposta com o solicitante? [s/N] ',
+            (provider && provider !== 'ollama'
+              ? 'O texto será enviado ao provedor externo com a sua conta. Autorizar e compartilhar resposta? [s/N] '
+              : 'Até 256 tokens, contexto 2048 e 60 segundos, somente texto. Compartilhar resposta com o solicitante? [s/N] '),
             { signal: AbortSignal.timeout(remaining) }).catch(() => '');
-          return reply.trim().toLowerCase() === 's';
+          if (reply.trim().toLowerCase() !== 's') return false;
+          return !adapter.authStatus || (await adapter.authStatus()) === 'ok';
         }
       });
       if (result !== 'idle') {
@@ -170,6 +210,7 @@ async function remoteAgent(model) {
       await setTimeout(500);
     }
   } finally {
+    clearInterval(timer);
     terminal.close();
   }
 }
@@ -178,10 +219,14 @@ try {
   const [, , command, origin, name] = process.argv;
   if (command === 'pair') await pair(origin, name);
   else if (command === 'connect') await connect(origin === '--once');
+  else if (command === 'review-link') await reviewLink();
   else if (command === 'review-status') await reviewStatus();
   else if (command === 'review-session') await reviewSession();
   else if (command === 'agent-detect') console.log(JSON.stringify(await createOllamaAdapter().detect()));
   else if (command === 'agent-local') await localAgent(origin);
+  else if (command === 'gateway' && origin && name) {
+    await remoteAgent(name, origin).catch(() => { throw new Error('Gateway indisponível. Confira login local, versão e pareamento.'); });
+  }
   else if (command === 'agent-remote') await remoteAgent(origin);
   else throw new Error('Use pair, connect, review-status, review-session, agent-detect, agent-local ou agent-remote.');
 } catch (error) {

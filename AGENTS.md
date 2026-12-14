@@ -12,9 +12,18 @@ Os testes executam os arquivos TypeScript da branch atual. Artefatos antigos em 
 
 Mantenha prompts e respostas fora da auditoria persistida. Valide a recuperação com um banco temporário reaberto e preserve a distinção entre aborto do transporte e parada da inferência.
 
-## Prévia obrigatória por entrega
+## Protocolo de engenharia V3
 
-Prepare uma única **release em rascunho** no GitHub privado por entrega, inclusive documental. Consulte tags e releases, incluindo rascunhos, e escolha o próximo número livre crescente. Alinhe as branches de origem e base e a versão em `.github/workflows/desktop.yml`, `scripts/desktop/stage.mjs`, `windows.nsi` e `linux.sh`. Inclua a documentação antes de fechar o SHA.
+- **Papéis.** O fundador decide a visão e as ações irreversíveis. Claude supervisiona, prioriza, revisa e acompanha o limite. Codex implementa, testa e registra evidências.
+- **Identidade visual · decisão do fundador de 14/12/2026.** Prevalece o padrão do [PR #49](https://github.com/Zybyte0retr0/VibeSaaS/pull/49), com preto como cor principal, amarelo e vermelho nos detalhes e texto branco. Esta decisão substitui a paleta da etapa 48 do protocolo V3.
+- **Tarefa.** Registre ID, objetivo, prioridade P0–P3, dependências, arquivos, escopo, critérios de aceite, testes, evidência e checkpoint.
+- **Ciclo.** Escolha a tarefa de maior impacto, implemente, valide, faça commit e push, atualize o HANDOFF e siga para a próxima tarefa autorizada. Preserve o trabalho ao atingir o limite.
+- **Pronto.** Exija integração na base de trabalho, persistência e permissões verificadas, erros tratados, testes aprovados, documentação atualizada e evidência reproduzível. Compilar é só uma verificação.
+- **Limites.** Trabalhe apenas no TalkByte. Não toque na TV Box. Ações comerciais, merge, force push, publicação, custos e uso de arquivos `.env` ou segredos exigem o sim explícito do fundador. Nunca versionar material privado. Skills de terceiros exigem auditoria prévia e aprovação do fundador antes de instalar ou executar.
+
+## Preview somente em rascunho até o sim do fundador
+
+Quando o fundador solicitar uma Preview, prepare uma única **release em rascunho** no GitHub privado. Consulte tags e releases, incluindo rascunhos, e escolha o próximo número livre crescente. Alinhe as branches de origem e base e a versão em `.github/workflows/desktop.yml`, `scripts/desktop/stage.mjs`, `windows.nsi` e `linux.sh`. Inclua a documentação antes de fechar o SHA.
 
 Use PR em rascunho. Confira se o SHA remoto do PR, a CI, o empacotamento e o alvo do rascunho coincidem. Exija sucesso de todos os jobs, baixe o EXE, o DEB, o AppImage e `SHA256SUMS.txt` e verifique os hashes. Registre a evidência no PR e no rascunho. Informe as limitações de assinatura e de testes nativos. Em caso de falha, mantenha o rascunho e corrija. Nunca versione binários, credenciais ou dados privados.
 

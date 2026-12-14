@@ -1,21 +1,57 @@
 import { setTimeout as wait } from 'node:timers/promises';
+import { textEvents } from './contract.mjs';
 import { createLocalAgentSession } from './local-session.mjs';
 
-export async function executeRemoteAgent({ request, adapter, approve, model }) {
+export async function executeRemoteAgent({ request: submit, adapter, approve, model, connection }) {
+  const request = (path, data) => submit(path, connection ? { ...data, connection } : data);
   const next = await request('next', { model });
   if (next.status === 204) return 'idle';
   if (next.status !== 200) throw new Error('Consulta ao Bridge recusada.');
   const job = await next.json();
-  if (job.version !== 2 || job.operation !== 'agent.text.generate' || job.model !== model ||
+  if ((connection ? job.version !== 3 || job.connection !== connection || job.adapter !== adapter.id : job.version !== 2) || job.operation !== 'agent.text.generate' || job.model !== model ||
       typeof job.device !== 'string' || !/^[\da-f-]{36}$/i.test(job.id) || !Number.isFinite(job.expiresAt) ||
       typeof job.prompt !== 'string' || !job.prompt.trim() || Buffer.byteLength(job.prompt) > 4096) {
     throw new Error('Operação do Bridge inválida.');
   }
-  const event = (action, extra = {}) => request('event', { id: job.id, action, ...extra });
+  let accepted = 0;
+  const event = async (action, extra = {}) => {
+    const data = { id: job.id, action, ...extra };
+    if (connection) data.sequence = String(accepted + 1);
+    const result = await request('event', data);
+    if (result.status === 204) accepted++;
+    return result;
+  };
   if ((await approve(job)) !== true) {
     return (await event('deny')).status === 204 ? 'denied' : 'unavailable';
   }
-  const local = createLocalAgentSession(adapter, { ...job, approved: true });
+  const local = createLocalAgentSession(connection ? {
+    async *streamText(req) {
+      // Only reviewed factories can opt in. A1 text adapters receive no relay.
+      if ((await adapter.capabilities?.())?.includes('approval.relay')) {
+        req.requestApproval = async ({ref,kind,scope}) => {
+          req.signal.throwIfAborted();
+          const response = await request('approval',{id:job.id,ref,kind,scope});
+          if (response.status !== 201) throw new Error('Pedido recusado.');
+          const {approval} = await response.json();
+          while (!req.signal.aborted) {
+            const result = await request('decision',{id:job.id,approval});
+            if (result.status === 200) {
+              const {decision} = await result.json();
+              if (decision !== 'allow') return false;
+              const state = await request('state',{id:job.id});
+              return state.status === 200 && (await state.json()).state === 'running' && !req.signal.aborted;
+            }
+            if (result.status !== 204) throw new Error('Decisão indisponível.');
+            await wait(500,undefined,{signal:req.signal});
+          }
+          return false;
+        };
+      }
+      for await (const item of textEvents(adapter, req)) {
+        if (item.type === 'text') yield { type:'text', text:item.delta };
+      }
+    }
+  } : adapter, { ...job, approved: true });
   const scope = { id: job.id, operation: job.operation, model };
   const issued = await request('grant', scope);
   if (issued.status !== 200) return 'unavailable';
@@ -43,6 +79,7 @@ export async function executeRemoteAgent({ request, adapter, approve, model }) {
     if (initialState === 'cancelling') return acknowledgeCancellation('cancelled_before_dispatch');
     return ['revoked', 'cancelled', 'expired', 'interrupted'].includes(initialState) ? initialState : 'unavailable';
   }
+  if (Date.now() >= grant.expiresAt) return 'unavailable';
   const dispatch = await request('dispatch', { ...scope, token: grant.token });
   if (dispatch.status !== 204) {
     if (dispatch.status === 409 && await check().catch(() => 'unavailable') === 'cancelling') {
@@ -89,7 +126,7 @@ export async function executeRemoteAgent({ request, adapter, approve, model }) {
     for await (const item of local.run({ beforeSend })) {
       started = true;
       if (item.type !== 'text') continue;
-      for (const chunk of item.text.match(/[\s\S]{1,900}/gu) ?? []) {
+      for (const chunk of connection ? [item.text] : item.text.match(/[\s\S]{1,900}/gu) ?? []) {
         if (reason || (await event('text', { sequence: String(++sequence), text: chunk })).status !== 204) {
           throw new Error('O servidor recusou o evento.');
         }

@@ -22,7 +22,7 @@ ARCHIVE_SUFFIXES = (".zip", ".jar", ".tar", ".tgz", ".gz", ".bz2", ".xz", ".zst"
 PRIVATE_DIRECTORIES = {".aws", ".ssh", ".talkbyte", ".talkbyte-bridge", "private"}
 PRIVATE_NAMES = {
     ".netrc", "auth.json", "credentials.json", "device.json", "secret.txt",
-    "id_dsa", "id_ecdsa", "id_ed25519", "id_rsa", "talkbyte-private-setup.zip",
+    "id_dsa", "id_ecdsa", "id_ed25519", "id_rsa", "talkbyte-private-setup.zip", "push-keys.json",
 }
 PRIVATE_SUFFIXES = (".pem", ".key", ".p12", ".pfx", ".db", ".pgdump", ".dump", ".backup", ".log", ".sql.gz")
 DOTENV_VARIANT = re.compile(r"\.env\.(?:local|production|development|example|template|sample|test|staging)(?:[.-]|$)")

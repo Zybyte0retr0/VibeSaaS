@@ -17,6 +17,7 @@
   "dependencies": {
     "@electric-sql/pglite": "0.6.2",
     "pg": "8.23.1",
+    "qrcode-generator": "2.0.4",
     "saxes": "6.0.0"
   },
   "devDependencies": {
