@@ -15,6 +15,10 @@ export function trustedOrigin(value) {
   if (url.username || url.password || (url.protocol !== 'https:' && !(loopback && url.protocol === 'http:'))) {
     throw new Error('Use HTTPS ou HTTP no loopback.');
   }
+  // Com a verificação desligada, qualquer intermediário leria a credencial do dispositivo.
+  if (url.protocol === 'https:' && process.env.NODE_TLS_REJECT_UNAUTHORIZED === '0') {
+    throw new Error('Reative a verificação de certificado (NODE_TLS_REJECT_UNAUTHORIZED=0 não é aceito).');
+  }
   return url.origin;
 }
 

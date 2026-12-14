@@ -4,7 +4,7 @@ Data: 14/12/2026 · base: `main` em `88cd2d0` (#17–#50, Comunidades 1016, Feed
 
 ## Escopo
 
-`apps/web/src` (server, auth, views, communities, posts, skills, feed e leitor RSS, workspaces, collaboration, DM, threads, identity, themes, desktop) e `apps/web/public/*.js`. **Fora do escopo** (outra auditoria, outra branch): Bridge, pastas e aprovações (`/api/bridge/*`, `/agent`, `/remote`, `/devices`). Gitleaks, `npm audit` e Semgrep local também ficam abaixo em "Limitações".
+`apps/web/src` (server, auth, views, communities, posts, skills, feed e leitor RSS, workspaces, collaboration, DM, threads, identity, themes, desktop) e `apps/web/public/*.js`. **Fora do escopo desta seção** (ver "Bridge · 14/12/2026" ao final): Bridge, pastas e aprovações (`/api/bridge/*`, `/agent`, `/remote`, `/devices`). Gitleaks, `npm audit` e Semgrep local também ficam abaixo em "Limitações".
 
 ## Método
 
@@ -124,3 +124,64 @@ Auditoria feita só sobre a `main` e só na parte web. Bridge, pastas, aprovaç�
 ## Situação conferida em 14/12/2026
 
 Conferido contra a `main` (`39b2f15`). **Corrigidos** (código e teste): achados 1 a 6 (`214ade4`, `tests/security-audit.test.ts` passa), achado 7 (`e4b5c86`), três gargalos de SQL (`b17df06`, migração 1021), escala do SSE (`897dd0b`, `live-hub.ts`), sessões vencidas (`e4eec61`, migração 1024) e o `;` do ensaio de esquema (`scripts/verify-postgres-schema.mjs:13`). **Ainda abertos** (agora em [HANDOFF](../HANDOFF.md#próximas-correções-auditoria-14122026)): login por IP atrás de proxy, tetos de convites, canais, importações RSS e auditoria, bidi em mensagens de canal e comunidade, índice `community_action(actor_id, created_at)`, `setBlock` com ex-membro, `ILIKE` sem índice, `OFFSET`, medição em HDD, enumeração por 409, Semgrep/Trivy/OSV/ZAP e auditoria do Bridge.
+
+## Bridge · 14/12/2026
+
+Base: `main` em `1cbba05` (inclui o lease 1028). Branch `claude/bridge-audit`. Nenhuma migração nova (a 1029 ficou livre).
+
+### Escopo
+
+`apps/bridge/` (`bridge.mjs`, `desktop.mjs`, `private-device.mjs`, `providers.mjs`, `adapters/*`) e, no servidor, `/api/bridge/v1/*` (pair, heartbeat, requests, sessions, agent/limit|next|state|event|grant|dispatch), `/agent*`, `/remote*`, `/devices*`, `bridge.ts`, `bridge-requests.ts`, `remote-sessions.ts`, `agent-sessions.ts`, `agent-notices.ts`. **Fora do escopo**: acesso a pastas (só existe nos rascunhos #59/#61/#63), pareamento do celular e adaptadores de Claude Code e Codex (só sondam `--version`; sem execução). Sem Ollama real, sem rede externa, sem Semgrep (não instalado).
+
+### Método
+
+Leitura de cada rota e de cada módulo do Bridge; sondas HTTP com duas contas e dois dispositivos sintéticos (troca de ids de sessão, concessão, dispositivo e conta; repetição; token adulterado; revogação no meio do fluxo); testes unitários do cliente com jobs hostis. Cada achado foi **reproduzido por um teste que falhava antes da correção** (`tests/bridge-audit.test.ts`; seis falharam, dois de regressão passaram desde o início).
+
+### Matriz de rotas do Bridge
+
+Legenda: C = credencial (Bearer de 43 caracteres, hash no banco, `revoked_at IS NULL` na consulta) · D = ligado ao dispositivo na própria consulta (`device_id`) · L = limite de taxa ou tamanho · O = Origin dispensado (não usa cookie; CORS ausente).
+
+| Rota | Auth | Vínculo | Limites | Notas |
+| --- | --- | --- | --- | --- |
+| `POST /api/bridge/v1/pair` | código de 256 bits, uso único, 10 min | consome o código no workspace dono | 15/min por IP; 10 dispositivos ativos por workspace (achado 2); formulário 32 KiB | `limit` não gasta o código |
+| `POST …/heartbeat`, `requests/next`, `requests/decide`, `sessions/next`, `sessions/transition` | C | D (por `token_hash`; `FOR UPDATE` na transição) | transição só com `sequence` e estado esperados | decisão por id de outro dispositivo dá 404/409 |
+| `POST …/agent/limit` | C | D | 5 campos exatos; 32 por dispositivo, 1024 no total | não registra worker nem autoriza execução |
+| `POST …/agent/next` | C | D | modelo `[\w./:-]{1,100}` sem `-cloud`; 64 dispositivos anunciados | prompt só para o dispositivo do job |
+| `POST …/agent/state`, `event`, `grant`, `dispatch` | C | D (`j.device_id = d.id` com `FOR UPDATE` do dispositivo) | texto ≤ 4096 B por evento, ≤ 512 eventos, ≤ 64 KiB; concessão 5 s | outro dispositivo ou conta: 404 |
+| `POST /agent/start`, `/agent/cancel`, `GET /agent/events` | sessão + `manage` | dono do workspace, dispositivo do workspace, `owner_id`/`workspace_id` na consulta | prompt ≤ 4096 B; 1 job ativo por conta e por dispositivo; 4 SSE por conta | SSE revalida por lote (LiveHub) |
+| `POST /remote/start`, `/remote/cancel`, `GET /remote/events` | sessão + `manage` | idem; um diagnóstico ativo por dispositivo | 4 SSE por conta | operação fixa `bridge.probe` |
+| `POST /devices/pair`, `pair-state`, `status`, `cancel-request`, `revoke` | sessão + `manage`, Origin | dono do workspace | 5 códigos em aberto (achado 1); 5 solicitações pendentes por dispositivo (achado 3) | revogar interrompe jobs ativos na mesma transação |
+
+### Achados
+
+| # | Gravidade | Onde | Problema | Status | Teste |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Baixa | `bridge.ts` `newPairing` | Códigos de pareamento sem teto e vencidos nunca apagados: a tabela crescia por clique | Corrigido: 5 em aberto por workspace sob trava advisory, vencidos descartados, 429 | `bridge-audit.test.ts` achado 1 |
+| 2 | Média | `bridge.ts` `pairDevice`, `agent-sessions.ts` `advertise` | Sem teto de dispositivos: uma conta pareava dezenas e ocupava os 64 anunciantes globais do processo (e os 1024 medidores de limite), negando serviço às demais | Corrigido: 10 dispositivos ativos por workspace, 429 sem gastar o código, vaga volta ao revogar. Residual no achado N3 | achado 2 |
+| 3 | Baixa | `bridge-requests.ts` `requestBridgeStatus` | Solicitações de status sem teto nem expurgo | Corrigido: 5 pendentes por dispositivo (trava na linha do dispositivo) e expurgo com mais de 7 dias | achado 3 |
+| 4 | Média | `bridge.mjs` `remoteAgent` (aprovação) | O texto remoto ia ao terminal com `JSON.stringify`, que não escapa controles C1 (CSI `U+009B`), bidi (`U+202E`, `U+2066`), largura zero nem separadores: o solicitante podia reescrever ou disfarçar o que o dono lê ao aprovar | Corrigido: `describeJob`/`terminalSafe` (`remote-agent.mjs`) escapam esses caracteres como `\uXXXX`; o `device` do job só aceita `[\w-]{1,64}` | achado 4 |
+| 5 | Baixa | `remote-agent.mjs` `executeRemoteAgent` | O Bridge aceitava `expiresAt` arbitrário: valor enorme estourava `AbortSignal.timeout` (queda do processo) e prolongava a janela de aprovação | Corrigido: recusa job com validade acima de 10 min antes de pedir aprovação (o servidor emite ~6,5 min) | achado 5 |
+| 6 | Média | `private-device.mjs` `trustedOrigin` | Com `NODE_TLS_REJECT_UNAUTHORIZED=0` o Bridge enviava a credencial do dispositivo por HTTPS sem validar o certificado | Corrigido: recusa HTTPS nesse caso (loopback HTTP segue permitido) | achado 6 |
+| N1 | Média | `device.token_hash` | Credencial do dispositivo sem validade nem rotação; só a revogação manual a invalida | **Aberto**: rotacionar exige novo ponto do protocolo (troca atômica do arquivo local) e validade por inatividade muda a experiência; decisão do dono. Mitigação: revogar em `/devices` |  |
+| N2 | Baixa | rotas Bearer | Credenciais inválidas não têm limite por IP (só `pair` tem); cada tentativa custa uma consulta indexada | **Aberto**: junto do item 3 do HANDOFF (IP atrás de proxy); limite de taxa no proxy reverso é suficiente | |
+| N3 | Baixa | `AgentSessions.workers`, `AgentNotices.meters` | Tetos globais em memória continuam compartilhados: 7 workspaces cheios de uma só conta ainda enchem os 64 anunciantes | **Aberto (residual do #2)**: exige cota por conta no mapa de workers; viável quando houver réplicas | |
+| N4 | Baixa | modelo de confiança | O servidor não prova a aprovação local: quem tem o token do dispositivo emite concessão, despacha e escreve saída sem terminal. O alcance é forjar texto exibido ao dono do workspace; nada executa no computador | **Aceito, documentado**: a aprovação é do Bridge e a confiança termina no dispositivo (`REMOTE_PROTOCOL.md`); mitigação é a revogação | |
+| N5 | Baixa | `/agent/start`, `/remote/start`, `/devices/status` | Sem teto por hora de sessões criadas em série (linhas expurgadas em 7 dias) | **Aberto**: item 8 do HANDOFF | |
+
+### Verificado sem achado
+
+- **Autenticação e revogação**: toda rota do Bridge exige Bearer `[\w-]{43}`; consultas juntam `device.revoked_at IS NULL`; escritas travam a linha do dispositivo (`FOR UPDATE`), de modo que a revogação concorrente ou vence ou impede a escrita. Revogar interrompe os jobs ativos na mesma transação e esquece worker, medidores e textos em memória. Teste: `bridge-audit.test.ts` "concessão…" (após revogar, `state`, `event`, `next` e `heartbeat` dão 401; outra conta não revoga).
+- **Aprovação local**: só o terminal aprova (`reply === 's'` com TTY, `approve(job) === true` exato, EOF e tempo esgotado negam). Nenhum campo, rota ou mensagem remota aprova; o servidor nunca emite a autorização local. O texto aprovado é o que o Bridge guardou de `job`, não o que o servidor reenviar.
+- **Concessão de uso único**: token de 256 bits, só o hash no banco, validade de 5 s limitada pelo job, emissão apenas em `pending`, consumo atômico (`dispatch_hash = NULL`) com operação, modelo, dispositivo e job; repetição, token adulterado, modelo trocado, outro dispositivo e outra conta dão 409/404. Corrida entre dois clientes testada em `workspace.test.ts` (e no lease, em `agent-lease.test.ts`).
+- **Consulta após despacho e falha de autorização**: `executeRemoteAgent` consulta o estado antes do despacho, depois dele e antes do envio ao modelo, e monitora a cada 250 ms; qualquer resposta diferente de `running` revoga a sessão local e nada é enviado (`agent-adapter.test.ts`).
+- **Injeção em adaptadores**: Ollama usa `fetch` a `127.0.0.1:11434` com caminhos fixos, JSON e `redirect: 'error'`; o nome do modelo passa por `selectable` (sem `:local`, `-cloud`, barras além de dois níveis). `providers.mjs` usa `execFile` com argv constante (`--version`), sem shell e com ambiente mínimo; `desktop.mjs` só inicia `process.execPath` com `bridge.mjs`. Nenhum `exec`, `shell: true` ou `eval` em `apps/bridge`.
+- **Arquivos locais**: `device.json` exige diretório 0700 e arquivo 0600 do próprio usuário, sem links (`lstat`, `O_NOFOLLOW`, `fstat` após abrir), ≤ 8 KiB, criação `O_EXCL`; DPAPI no Windows. O Bridge não lê nem grava outro caminho.
+- **Logs**: o Bridge e o servidor só imprimem mensagens fixas; prompts, respostas e tokens não vão a log nem à auditoria persistente (o texto fica em memória por até 390 s e é apagado no despacho).
+- **SSRF e rede**: o Bridge só fala com a origem pareada (HTTPS, ou HTTP em loopback; sem credenciais na URL) e com o Ollama em loopback; sem redirecionamento, com tempo limite (1 a 10 s). Resposta do Ollama limitada a 64 KiB e a 60 s.
+- **Limites**: formulário 32 KiB, prompt 4096 B, saída 64 KiB / 512 eventos, 256 tokens, contexto 2048, 60 s, 1 job ativo por conta e por dispositivo.
+- **Pareamento do computador**: código de 256 bits, hash, 10 min, uso único atômico (`DELETE … RETURNING`), 15 tentativas por minuto por IP; força bruta inviável.
+
+### A verificar quando as pastas e o celular entrarem (#59, #61, #63)
+
+- Pastas: caminho canônico (`realpath`) dentro da raiz autorizada, sem `..`, links, nomes de dispositivo e ADS do Windows; leitura/escrita só na pasta aprovada localmente, com aprovação por pasta e por operação; limite de tamanho e de arquivos; nada de segredos (`.env`, chaves) no que sobe ao servidor; cancelar e revogar interrompem a escrita em andamento; teste de `symlink` trocado entre a aprovação e o uso (TOCTOU).
+- Celular: código de vínculo com ≥ 128 bits ou tentativa limitada por código e por conta, validade curta e uso único, vínculo ao workspace e à conta que o gerou, revogação do celular sem derrubar o computador, credencial separada da do Bridge, nenhum caminho do celular que aprove no lugar do terminal local, e o servidor nunca expõe o prompt de uma sessão a outra conta.

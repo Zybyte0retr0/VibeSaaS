@@ -1,5 +1,5 @@
 import { createRegistry } from './adapters/registry.mjs';
-import { executeRemoteAgent } from './adapters/remote-agent.mjs';
+import { describeJob, executeRemoteAgent } from './adapters/remote-agent.mjs';
 import { createOllamaAdapter } from './adapters/ollama.mjs';
 import { createLocalAgentSession } from './adapters/local-session.mjs';
 import { assertUnpaired, readDevice, trustedOrigin, writeDevice } from './private-device.mjs';
@@ -155,10 +155,7 @@ async function remoteAgent(model) {
         approve: async job => {
           const remaining = job.expiresAt - Date.now();
           if (remaining <= 0) return false;
-          const label = JSON.stringify({ sessão: job.id, dispositivo: job.device, modelo: model, expira: new Date(job.expiresAt).toISOString() });
-          const reply = await terminal.question(`TalkByte · Ollama · agent.text.generate · ${label}\n` +
-            `Texto enviado ao modelo: ${JSON.stringify(job.prompt)}\n` +
-            'Até 256 tokens, contexto 2048 e 60 segundos, somente texto. Compartilhar resposta com o solicitante? [s/N] ',
+          const reply = await terminal.question(describeJob(job, model),
             { signal: AbortSignal.timeout(remaining) }).catch(() => '');
           return reply.trim().toLowerCase() === 's';
         }

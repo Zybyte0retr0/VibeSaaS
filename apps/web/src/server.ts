@@ -277,6 +277,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             throw new HttpError(400, 'Pareamento inválido.');
           }
           const device = await pairDevice(db, code, name);
+          if (device === 'limit') throw new HttpError(429, 'Limite de dispositivos do workspace atingido.');
           if (!device) throw new HttpError(404, 'Pareamento indisponível.');
           res.writeHead(201, { 'Content-Type': 'application/json' }).end(JSON.stringify(device));
           return;
@@ -1040,7 +1041,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
 
       if (path === '/devices' || path.startsWith('/devices/')) {
         if (!permits(access.role, 'manage')) throw new HttpError(404, 'Página indisponível.');
-        const renderDevices = async (code?: Awaited<ReturnType<typeof newPairing>>) => html(devicesPage(
+        const renderDevices = async (code?: Exclude<Awaited<ReturnType<typeof newPairing>>, 'limit'>) => html(devicesPage(
           access, await listDevices(db, workspaceId, accountId), await listBridgeRequests(db, workspaceId, accountId), code, Boolean(desktopKey)
         ), code ? 201 : 200);
         if (method === 'GET' && path === '/devices') return await renderDevices();
@@ -1059,6 +1060,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         if (method === 'POST' && path === '/devices/pair') {
           if (desktopKey) throw new HttpError(403, 'Gere o código no servidor web do Bridge.');
           const code = await newPairing(db, workspaceId, accountId);
+          if (code === 'limit') throw new HttpError(429, 'Muitos códigos de pareamento em aberto. Aguarde o vencimento.');
           if (!code) throw new HttpError(404, 'Workspace indisponível.');
           return await renderDevices(code);
         }
