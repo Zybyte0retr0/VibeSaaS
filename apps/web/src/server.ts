@@ -21,7 +21,8 @@ import { insertWorkspace, maxOwnedWorkspaces, selectWorkspace, WorkspaceLimit } 
 import { findProfile, editProfile, insertAccount, normalizeUsername, PublicCodeExhausted, validNickname, type Profile } from './identity.ts';
 import { profilePage, settingsPage, workspacesPage } from './views.ts';
 import { loadDashboard, touchVisit } from './dashboard.ts';
-import { dashboardPage } from './dashboard-views.ts';
+import { dashboardPage, githubDashboardPage } from './dashboard-views.ts';
+import { GithubError, GithubService } from './github-link.ts';
 import { isHomePage, markAllRead, markRead, setHomePage, type HomePage } from './read-state.ts';
 import { AgentNotices } from './agent-notices.ts';
 import { DatabaseUnavailable } from './database.ts';
@@ -67,7 +68,8 @@ const assets = new Map([
   ['/limits.js', ['limits.js', 'text/javascript']],
   ['/agent.js', ['agent.js', 'text/javascript']],
   ['/remote.js', ['remote.js', 'text/javascript']],
-  ['/community.js', ['community.js', 'text/javascript']]
+  ['/community.js', ['community.js', 'text/javascript']],
+  ['/github-link.js', ['github-link.js', 'text/javascript']]
 ]);
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -127,7 +129,8 @@ function isUniqueViolation(error: unknown) {
 
 // A logo da Cezbyte só é servida e mostrada se o arquivo existir quando o servidor inicia.
 const brandDirectory = new URL('brand/', publicDirectory);
-export function createTalkByteServer(db: Database, publicOrigin?: string, desktopKey?: string, brand = brandDirectory) {
+// `github` vem pronto de main.ts (com TALKBYTE_GITHUB_CLIENT_ID); sem ele o vínculo fica desligado e a opção não aparece.
+export function createTalkByteServer(db: Database, publicOrigin?: string, desktopKey?: string, brand = brandDirectory, github = new GithubService()) {
   const logoFile = new URL('cezbyte.png', brand);
   const logo = existsSync(logoFile);
   const agents = new AgentSessions(db);
@@ -389,8 +392,10 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       if (path === '/settings') {
         if (method === 'GET') {
           const { rows: [prefs] } = await db.query<{ home_page: HomePage }>('SELECT home_page FROM account WHERE id=$1', [viewer.id]);
+          const linked = github.enabled ? await github.linked(db, viewer.id) : undefined;
           return html(settingsPage(viewer.theme, url.searchParams.get('saved') === viewer.theme, logo,
-            { home: prefs?.home_page ?? 'workspace', homeSaved: url.searchParams.has('home') }));
+            { home: prefs?.home_page ?? 'workspace', homeSaved: url.searchParams.has('home'),
+              github: github.enabled ? { linked, flow: github.flowOf(viewer.id), error: url.searchParams.has('github-error') ? 'Não foi possível pedir o código ao GitHub agora.' : undefined } : undefined }));
         }
         if (method === 'POST') {
           const theme = (await form(req)).get('theme');
@@ -402,9 +407,45 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
 
       if (method === 'POST' && path === '/settings/home') {
         const home = (await form(req)).get('home');
-        if (!isHomePage(home) || home === 'github') throw new HttpError(400, 'Tela inicial inválida.');
+        if (!isHomePage(home) || (home === 'github' && !(github.enabled && await github.linked(db, viewer.id)))) {
+          throw new HttpError(400, 'Tela inicial inválida.');
+        }
         if (!await setHomePage(db, viewer.id, token, home)) throw new HttpError(403, 'Sessão inválida.');
         return redirect(res, '/settings?home=1');
+      }
+
+      if (path.startsWith('/settings/github/')) {
+        if (!github.enabled) throw new HttpError(404, 'Página não encontrada.');
+        if (method === 'GET' && path === '/settings/github/status') {
+          res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ state: github.flowOf(viewer.id)?.state ?? 'none' }));
+          return;
+        }
+        if (method !== 'POST') throw new HttpError(405, 'Método não permitido.');
+        if (path === '/settings/github/start') {
+          limitAuth('github:' + viewer.id);
+          if (await github.linked(db, viewer.id)) throw new HttpError(409, 'O GitHub já está vinculado. Desvincule antes de vincular de novo.');
+          try { await github.start(db, viewer.id, hashToken(token)); } catch (error) {
+            if (!(error instanceof GithubError) && !(error instanceof Error && /fetch|abort|timeout/i.test(error.name + error.message))) throw error;
+            return redirect(res, '/settings?github-error=1');
+          }
+          return redirect(res, '/settings#github-title');
+        }
+        if (path === '/settings/github/cancel') { github.cancel(viewer.id); return redirect(res, '/settings'); }
+        if (path === '/settings/github/unlink') {
+          if (!await github.unlink(db, viewer.id, hashToken(token))) throw new HttpError(403, 'Sessão inválida.');
+          return redirect(res, '/settings');
+        }
+        throw new HttpError(404, 'Página não encontrada.');
+      }
+
+      if (method === 'GET' && path === '/dashboard/github') {
+        if (!github.enabled) throw new HttpError(404, 'Página não encontrada.');
+        const panel = await github.panel(db, viewer.id).catch(error => {
+          if (error instanceof Error && !(error instanceof DatabaseUnavailable)) return 'unavailable' as const;
+          throw error;
+        });
+        if (!panel) throw new HttpError(404, 'Vincule o GitHub em Configurações.');
+        return html(githubDashboardPage(viewer, viewer.active, panel));
       }
 
       if (path === '/dashboard' || path === '/dashboard/read') {
@@ -417,7 +458,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           const since = await touchVisit(db, viewer.id, token);
           if (!since) throw new HttpError(403, 'Sessão inválida.');
           const data = await loadDashboard(db, viewer.id, viewer.active?.workspace_id, since);
-          return html(dashboardPage(viewer, viewer.active, data, '', false,
+          return html(dashboardPage(viewer, viewer.active, data, '', github.enabled && Boolean(await github.linked(db, viewer.id)),
             url.searchParams.has('read') ? 'Tudo marcado como lido.' : ''));
         }
         throw new HttpError(405, 'Método não permitido.');
@@ -874,6 +915,9 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       if (method === 'GET' && path === '/' && !url.searchParams.size) {
         const { rows: [prefs] } = await db.query<{ home_page: HomePage }>('SELECT home_page FROM account WHERE id=$1', [viewer.id]);
         if (prefs?.home_page === 'dashboard') return redirect(res, '/dashboard');
+        if (prefs?.home_page === 'github') {
+          return redirect(res, github.enabled && await github.linked(db, viewer.id) ? '/dashboard/github' : '/dashboard');
+        }
       }
       if (method === 'GET' && (path === '/workspaces' || (!access && path === '/' && !selectedWorkspace))) {
         return html(workspacesPage(viewer));

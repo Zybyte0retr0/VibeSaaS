@@ -9,6 +9,7 @@ import type { ChannelThread } from './threads.ts';
 import { hashToken, permits, type Access, type Role, type Viewer } from './auth.ts';
 import type { Invite, Member } from './collaboration.ts';
 import type { Profile } from './identity.ts';
+import type { Flow } from './github-link.ts';
 
 export type Channel = { id: string; name: string; latest?: string };
 export type Message = { id: string; author: string; author_id?: string; body: string; created_at: Date };
@@ -657,7 +658,40 @@ const homeChoices: [string, string, string][] = [
   ['dashboard', 'Dashboard', 'Resumo de mensagens, menções, comunidades e Feed.']
 ];
 
-export function settingsPage(selected: Theme, saved: boolean, logo = false, options: { home?: string; homeSaved?: boolean; github?: boolean } = {}) {
+export type GithubView = { linked?: { login: string }; flow?: Flow; error?: string };
+
+const flowMessages: Record<Exclude<Flow['state'], 'pending' | 'done'>, string> = {
+  denied: 'A autorização foi recusada no GitHub.',
+  expired: 'O código expirou. Gere outro para tentar de novo.',
+  taken: 'Essa conta GitHub já está vinculada a outra conta do TalkByte.',
+  error: 'Não foi possível concluir o vínculo agora. Tente novamente.'
+};
+
+// Só aparece com TALKBYTE_GITHUB_CLIENT_ID definido. O código é de uso único e o servidor conclui o vínculo sozinho.
+function githubSection(github: GithubView) {
+  const start = `<form method="post" action="/settings/github/start"><button>Vincular GitHub</button></form>`;
+  const body = github.linked
+    ? `<p>Vinculado como <strong>${escapeHtml(github.linked.login)}</strong>. O TalkByte lê só o seu perfil e a atividade pública, com o escopo <code>read:user</code>.</p>
+      <p><a href="/dashboard/github">Abrir o Dashboard GitHub</a></p>
+      <form method="post" action="/settings/github/unlink" data-confirm="Desvincular o GitHub? O token guardado será apagado.">
+        <button class="secondary danger">Desvincular GitHub</button></form>
+      <p><small>O GitHub só revoga o token com o segredo do aplicativo, que o TalkByte não guarda. Depois de desvincular, remova a autorização em
+        <a href="https://github.com/settings/applications" rel="noopener noreferrer" target="_blank">github.com/settings/applications</a>.</small></p>`
+    : github.flow?.state === 'pending'
+      ? `<p>Abra <a href="https://github.com/login/device" rel="noopener noreferrer" target="_blank">https://github.com/login/device</a>, entre no GitHub e digite este código:</p>
+        <p class="pair-code" aria-label="Código do GitHub"><code>${escapeHtml(github.flow.userCode)}</code></p>
+        <p role="status" data-github-poll>Aguardando a autorização no GitHub…</p>
+        <form method="post" action="/settings/github/cancel"><button class="secondary">Cancelar</button></form>`
+      : `${github.flow && github.flow.state !== 'done' ? `<p class="error" role="alert">${flowMessages[github.flow.state]}</p>` : ''}
+        ${github.error ? `<p class="error" role="alert">${escapeHtml(github.error)}</p>` : ''}
+        <p>Vincule sua conta para ver o perfil, os commits e os pull requests públicos no Dashboard GitHub. Pedimos só leitura (<code>read:user</code>); o token fica cifrado neste servidor.</p>
+        ${start}`;
+  return `<section class="github-link" aria-labelledby="github-title"><h2 id="github-title">GitHub</h2>${body}</section>
+    <script src="/github-link.js" defer></script>`;
+}
+
+export function settingsPage(selected: Theme, saved: boolean, logo = false, options: { home?: string; homeSaved?: boolean; github?: GithubView } = {}) {
+  const homeOptions = [...homeChoices, ...(options.github?.linked ? [['github', 'Dashboard GitHub', 'Perfil, commits e pull requests públicos do GitHub vinculado.'] as [string, string, string]] : [])];
   return page('Configurações', `<main id="main-content" class="access-panel settings" tabindex="-1">
     <header>${brand}<nav aria-label="Navegação"><a href="/">Voltar ao workspace</a></nav></header>
     <h1>Configurações</h1>
@@ -681,7 +715,7 @@ export function settingsPage(selected: Theme, saved: boolean, logo = false, opti
     <form method="post" action="/settings/home">
       <fieldset><legend>Tela inicial</legend>
         <p>Escolha o que abre ao entrar e ao selecionar a marca TalkByte. Links diretos para canais e workspaces não mudam.</p>
-        <div class="home-choices">${homeChoices.map(([id, name, detail]) => `
+        <div class="home-choices">${homeOptions.map(([id, name, detail]) => `
           <label class="theme-choice">
             <input type="radio" name="home" value="${id}" required ${id === (options.home ?? 'workspace') ? 'checked' : ''}>
             <strong>${name}</strong><small>${detail}</small>
@@ -691,6 +725,7 @@ export function settingsPage(selected: Theme, saved: boolean, logo = false, opti
       <button>Salvar tela inicial</button>
       ${options.homeSaved ? '<span role="status">Tela inicial salva.</span>' : ''}
     </form>
+    ${options.github ? githubSection(options.github) : ''}
     <section class="device-appearance" data-device-appearance hidden aria-labelledby="device-title">
       <h2 id="device-title">Só neste aparelho</h2>
       <p>Estas escolhas ficam guardadas apenas neste navegador e valem mais que o tema da conta. Não mudam a conta nem outros aparelhos.</p>
