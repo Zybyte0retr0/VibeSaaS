@@ -17,7 +17,7 @@ import { catalogPage as skillCatalogPage, diffPage, newSkillPage, skillModeratio
 import { communityEvents } from './community-live.ts';
 import { blocksPage, catalogPage, joinPage, membersPage, moderationPage, roomPage } from './community-views.ts';
 import { workspaceEvents, currentStream } from './workspace-events.ts';
-import { insertWorkspace, selectWorkspace } from './workspaces.ts';
+import { insertWorkspace, maxOwnedWorkspaces, selectWorkspace, WorkspaceLimit } from './workspaces.ts';
 import { findProfile, editProfile, insertAccount, normalizeUsername, PublicCodeExhausted, validNickname, type Profile } from './identity.ts';
 import { profilePage, settingsPage, workspacesPage } from './views.ts';
 import { AgentNotices } from './agent-notices.ts';
@@ -169,6 +169,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       const path = url.pathname;
       const method = req.method;
       const secure = origin.startsWith('https://');
+      // Só com origem pública https: em http o cabeçalho seria ignorado e, em loopback, indevido.
+      if (secure) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
       const bridgeApi = [
         '/api/bridge/v1/pair', '/api/bridge/v1/heartbeat',
         '/api/bridge/v1/requests/next', '/api/bridge/v1/requests/decide',
@@ -828,7 +830,10 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         const create = path === '/workspaces/create';
         if (!create && !uuid.test(id)) throw new HttpError(404, 'Workspace indisponível.');
         const target = await selectWorkspace(db, viewer.id, token, create
-          ? { create: fields.get('name') ?? '' } : { select: id });
+          ? { create: fields.get('name') ?? '' } : { select: id }).catch(error => {
+          if (error instanceof WorkspaceLimit) throw new HttpError(429, `Limite de ${maxOwnedWorkspaces} workspaces por conta.`);
+          throw error;
+        });
         if (!target) throw new HttpError(create ? 400 : 404, create ? 'Nome inválido.' : 'Workspace indisponível.');
         return redirect(res, '/?workspace=' + target);
       }

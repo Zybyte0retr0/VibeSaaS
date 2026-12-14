@@ -130,6 +130,7 @@ export async function listCommunities(db: Queryable, account: string, filter: Ca
   return { items: rows.slice(0, 20), more: rows.length > 20 };
 }
 
+// Um texto em formato de UUID só vale como id: um endereço (slug) igual ao UUID de outra comunidade não a sequestra.
 export async function getCommunity(db: Queryable, account: string, id: string) {
   const { rows: [row] } = await db.query<Community & Membership>(`
     SELECT c.id, c.slug, c.name, c.description, c.topic, c.language, c.locale, c.visibility, c.owner_id,
@@ -137,7 +138,7 @@ export async function getCommunity(db: Queryable, account: string, id: string) {
       m.state, m.muted_until, m.access_version,
       CASE WHEN c.owner_id=$2 THEN 'owner' WHEN m.state='active' THEN m.role END AS role
     FROM community c LEFT JOIN community_member m ON m.community_id=c.id AND m.account_id=$2
-    WHERE c.id::text=$1 OR c.slug=$1
+    WHERE CASE WHEN $1 ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' THEN c.id::text=$1 ELSE c.slug=$1 END
   `, [id, account]);
   if (!row) return;
   const { state, role, muted_until, access_version, ...community } = row;
@@ -211,14 +212,17 @@ export async function joinCommunity(db: Database, account: string, token: string
     await session(tx, account, token);
     const { rows: [target] } = await tx.query<{ visibility: Visibility }>('SELECT visibility FROM community WHERE id=$1', [community]);
     if (!target) throw unavailable();
+    // Ordem: sessão → taxa por conta (advisory) → associação. A contagem usa o registro de ações:
+    // sair e pedir de novo continua contando, e pedidos paralelos em outras comunidades esperam a vez.
+    await tx.query("SELECT pg_advisory_xact_lock(hashtext('talkbyte.community.join'), hashtext($1))", [account]);
     const current = (await lockMembers(tx, community, [account])).get(account);
     if (current?.state === 'active' || current?.state === 'pending') return current.state;
     if (current?.state === 'expelled') throw new CommunityError(403, 'Você foi expulso desta comunidade.');
-    if (target.visibility === 'approval') {
-      const { rows: [recent] } = await tx.query<{ total: number }>(`SELECT count(*)::int AS total FROM community_member
-        WHERE account_id=$1 AND state='pending' AND joined_at > clock_timestamp() - interval '1 hour'`, [account]);
-      if (Number(recent.total) >= 10) throw new CommunityError(429, 'Muitos pedidos de entrada. Aguarde.', 3600);
-    }
+    const { rows: [recent] } = await tx.query<{ requests: number; total: number }>(`
+      SELECT count(*) FILTER (WHERE action='request')::int AS requests, count(*)::int AS total FROM community_action
+      WHERE actor_id=$1 AND action IN ('join','request') AND created_at > clock_timestamp() - interval '1 hour'`, [account]);
+    if (target.visibility === 'approval' && Number(recent.requests) >= 10) throw new CommunityError(429, 'Muitos pedidos de entrada. Aguarde.', 3600);
+    if (Number(recent.total) >= 30) throw new CommunityError(429, 'Muitas entradas em comunidades. Aguarde.', 3600);
     const state = target.visibility === 'public' ? 'active' : 'pending';
     await tx.query(`INSERT INTO community_member (community_id, account_id, state) VALUES ($1,$2,$3)
       ON CONFLICT (community_id, account_id) DO UPDATE SET state=EXCLUDED.state, role='member',

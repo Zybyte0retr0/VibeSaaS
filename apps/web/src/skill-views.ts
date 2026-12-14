@@ -15,6 +15,9 @@ function header(moderator: boolean) {
     ${moderator ? '<a href="/skills/moderation">Moderação</a>' : ''}<a href="/">Voltar ao workspace</a></nav></header>`;
 }
 const status = (text?: string, error = false) => text ? `<p class="${error ? 'error' : 'notice'}" role="${error ? 'alert' : 'status'}">${e(text)}</p>` : '';
+// Uma skill é texto que a IA obedece depois de copiada: o conteúdo de outra pessoa pode conter instruções hostis.
+const thirdPartyWarning = `<p class="notice" role="note"><strong>Atenção:</strong> uma skill é um conjunto de instruções para a IA.
+  Leia todo o conteúdo antes de copiar uma skill de outra pessoa e só use as que você entende e aprova.</p>`;
 const targetsText = (targets: SkillTarget[]) => targets.map(item => targetLabels[item]).join(' e ');
 const encodePath = (path: string) => path.split('/').map(encodeURIComponent).join('/');
 const shortHash = (hash: string) => hash.slice(0, 12);
@@ -93,6 +96,7 @@ export function skillPage(viewer: string, moderator: boolean, skill: SkillItem, 
     <p><a href="/skills">Voltar ao catálogo</a></p>
     ${status(message, error)}
     <p class="post-body">${e(skill.description)}</p>
+    ${own ? '' : thirdPartyWarning}
     <p><small>por ${e(skill.owner)} · licença ${e(skill.license)} · ${e(targetsText(skill.targets))} · ${e(visibilityLabels[skill.visibility])}</small></p>
     <section aria-labelledby="skill-versions"><h2 id="skill-versions">Versões</h2>
       <ul class="skill-versions">${versions.map(item => `<li><a href="${link(item.version)}">v${item.version}</a> · ${dateFormatter.format(item.created_at)} ·
@@ -124,6 +128,7 @@ export function versionPage(moderator: boolean, detail: VersionDetail, message =
     <p><a href="/skills/${detail.skill.id}">Voltar à skill</a></p>
     ${status(message)}
     <p class="post-body">${e(detail.description)}</p>
+    ${thirdPartyWarning}
     <p><small>Licença ${e(detail.license)} · ${e(targetsText(detail.targets))} · ${detail.total_bytes} bytes · pacote sha256 <code>${e(detail.sha256)}</code></small></p>
     <section aria-labelledby="skill-export"><h2 id="skill-export">Exportar</h2>
       <p>Baixe cada arquivo exatamente como foi enviado e copie para a pasta da ferramenta. Nada é instalado ou executado pelo TalkByte.</p>
