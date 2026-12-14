@@ -2,6 +2,8 @@ import { currentStream } from './workspace-events.ts';
 import type { ServerResponse } from 'node:http';
 import type { Database } from './database.ts';
 import { readRemoteEvents } from './remote-sessions.ts';
+import { hashToken } from './auth.ts';
+import { liveHub } from './live-hub.ts';
 
 export async function streamRemoteSession(
   db: Database, res: ServerResponse, token: string, workspace: string, id: string, cursor: number
@@ -20,30 +22,16 @@ export async function streamRemoteSession(
     'X-Accel-Buffering': 'no'
   });
   res.write('retry: 2000\n\n');
-  let timer: NodeJS.Timeout;
-  const send = (rows: Awaited<ReturnType<typeof read>>) => {
-    if (res.destroyed || res.writableEnded) return;
-    if (!rows.length) {
-      res.end('event: closed\ndata: {}\n\n');
-      return;
-    }
-    for (const event of rows) {
-      if (event.sequence === null) continue;
-      cursor = event.sequence;
-      if (!res.write(`id: ${cursor}\nevent: stage\ndata: ${JSON.stringify(event)}\n\n`)) {
-        res.end();
-        return;
-      }
-    }
-    if (!['pending', 'running'].includes(rows[0].session_state)) {
-      res.end('event: closed\ndata: {}\n\n');
-      return;
-    }
-    timer = setTimeout(async () => {
-      try { send(await read()); } catch { res.end(); }
-    }, 1000);
-  };
-  res.once('close', () => clearTimeout(timer));
-  send(initial);
+  for (const event of initial) {
+    if (event.sequence === null) continue;
+    cursor = event.sequence;
+    if (!res.write(`id: ${cursor}\nevent: stage\ndata: ${JSON.stringify(event)}\n\n`)) { res.end(); return true; }
+  }
+  if (!['pending', 'running'].includes(initial[0].session_state)) {
+    res.end('event: closed\ndata: {}\n\n');
+    return true;
+  }
+  // As leituras seguintes ficam com o agendador central (LiveHub).
+  liveHub(db).add({ kind: 'remote', res, tokenHash: hashToken(token), workspace, job: id, cursor, validatedAt: Date.now() });
   return true;
 }
