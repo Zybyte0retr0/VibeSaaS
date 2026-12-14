@@ -2,6 +2,7 @@ import { storeSend, storeResponse } from './agent-chats.ts';
 import { validJobLink } from './device-link.ts';
 import { lockSession, denyConflict } from './access-lock.ts';
 import { authorizeConnection } from './agent-connections.ts';
+import { usableFolder } from './agent-folders.ts';
 import { randomBytes } from 'node:crypto';
 import { hashToken } from './auth.ts';
 import type { ServerResponse } from 'node:http';
@@ -89,7 +90,8 @@ export class AgentSessions {
     return this.workers.get(device)?.model;
   }
 
-  async create(owner: string, workspace: string, device: string, model: string, prompt: string, connection: string | null = null, sessionHash?:string, link:string|null=null, expectedChat:string|null=null) {
+  async create(owner: string, workspace: string, device: string, model: string, prompt: string, connection: string | null = null, sessionHash?:string, link:string|null=null, expectedChat:string|null=null, folder:string|null=null) {
+    if (folder && !connection) return;
     if ((!connection && this.model(device) !== model) || this.payloads.size >= 128) return;
     let reserved: string | undefined;
     try {
@@ -105,6 +107,8 @@ export class AgentSessions {
         if (connection && (!sessionHash || !await lockSession(tx,owner,sessionHash,workspace))) return;
         if (!await authorizeConnection(tx, device, connection, model)) return;
         if (connection && !await lockSession(tx,owner,sessionHash!,workspace)) return;
+        // The device is locked by authorizeConnection, so a folder revocation cannot interleave.
+        if (folder && !await usableFolder(tx,folder,device,owner,connection!)) return;
         if (link) {
           const used = await tx.query(`UPDATE device_link l SET last_used_at=clock_timestamp()
             FROM session s WHERE l.id=$1 AND l.desktop_device_id=$2 AND s.token_hash=$3
@@ -118,8 +122,8 @@ export class AgentSessions {
             WHERE device.id = $3 AND workspace.id = $2 AND workspace.owner_id = $1 AND device.revoked_at IS NULL
             FOR UPDATE OF device
           ), new_job AS (
-            INSERT INTO agent_job (owner_id, workspace_id, device_id, model, connection_id, device_link_id, adapter, chat_id)
-            SELECT $1, $2, p.id, $4, $5, $6, COALESCE(c.adapter_id, 'ollama'), chat.id
+            INSERT INTO agent_job (owner_id, workspace_id, device_id, model, connection_id, device_link_id, adapter, chat_id, folder_id)
+            SELECT $1, $2, p.id, $4, $5, $6, COALESCE(c.adapter_id, 'ollama'), chat.id, $8::uuid
             FROM permitted p
             LEFT JOIN agent_connection c ON c.id=$5 AND c.device_id=p.id AND c.owner_id=$1
             LEFT JOIN agent_chat chat ON chat.connection_id=c.id AND chat.owner_id=c.owner_id
@@ -131,7 +135,7 @@ export class AgentSessions {
             SELECT id, sequence, state, 'state' FROM new_job RETURNING session_id
           )
           SELECT session_id,chat_id FROM recorded JOIN new_job ON id=session_id
-        `, [owner, workspace, device, model, connection, link, expectedChat]);
+        `, [owner, workspace, device, model, connection, link, expectedChat, folder]);
         if (!job) return;
         reserved = job.session_id;
         const consentScope = connection && sessionHash ? await storeSend(tx,reserved,prompt,sessionHash) : undefined;
@@ -145,8 +149,8 @@ export class AgentSessions {
   }
 
   async next(device: string, model: string, connection: string | null = null) {
-    const { rows: [job] } = await this.db.query<{ id: string; adapter: string; expires_at: Date }>(`
-      SELECT j.id, j.adapter, j.expires_at FROM agent_job j JOIN device d ON d.id = j.device_id
+    const { rows: [job] } = await this.db.query<{ id: string; adapter: string; expires_at: Date; folder_id: string | null }>(`
+      SELECT j.id, j.adapter, j.expires_at, j.folder_id FROM agent_job j JOIN device d ON d.id = j.device_id
       WHERE j.device_id = $1 AND j.connection_id IS NOT DISTINCT FROM $3::uuid
         AND ($3 IS NULL OR EXISTS (SELECT 1 FROM agent_connection c JOIN workspace w ON w.id=d.workspace_id
           WHERE c.id=$3 AND w.owner_id=c.owner_id AND c.enabled AND c.revoked_at IS NULL
@@ -160,7 +164,7 @@ export class AgentSessions {
     const prompt = job && this.payloads.get(job.id)?.prompt;
     if (job && prompt) return {
       id: job.id, device, model, prompt, expiresAt: job.expires_at.getTime(),
-      operation: 'agent.text.generate', ...(connection ? {version:3, connection, adapter:job.adapter} : {version:2})
+      operation: 'agent.text.generate', folder: job.folder_id ?? '', ...(connection ? {version:3, connection, adapter:job.adapter} : {version:2})
     };
   }
 

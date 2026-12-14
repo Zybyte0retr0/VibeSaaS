@@ -538,9 +538,9 @@ function historyPanel(scope:string,chat?:string) {
   </section>`;
 }
 
-function approvalPanel(scope:string, chat?:string|null, attempt?:string) {
+function approvalPanel(scope:string, chat?:string|null, attempt?:string, base:'/agent'|'/mobile'='/mobile') {
   const query = scope + (chat ? '&amp;chat='+chat : '') + (attempt ? '&amp;attempt='+attempt : '');
-  return `<section data-approvals="${query}" aria-label="Permissões da IA"></section>
+  return `<section data-approvals="${query}" data-approvals-list="${base}/approvals" data-approvals-decide="${base}/decide" aria-label="Permissões da IA"></section>
     <p role="status" data-decision></p><script src="/agent-approvals.js" defer></script>`;
 }
 
@@ -593,7 +593,7 @@ export function noticesPage(inbox:Inbox,noticeScope:string) {
     </main><script src="/limits.js" defer></script>`);
 }
 
-export function agentPage(location: string, devices: { id: string; connection:string|null; chat?:string; state?:string; name: string; model: string }[],
+export function agentPage(location: string, devices: { id: string; connection:string|null; chat?:string; state?:string; name: string; model: string; folders?:{id:string;label:string}[] }[],
   history: { id: string; device_id: string; connection_id:string|null; adapter:string; model: string; state: string; created_at: Date }[],
   alerts: Inbox, noticeScope:string, selected: string | null, revision: string, session?: {id:string;chat:string|null;sent?:string}) {
   const scope = location.slice('/agent'.length);
@@ -623,6 +623,10 @@ export function agentPage(location: string, devices: { id: string; connection:st
       <form action="/agent/start${scope}" method="post">
       <input type="hidden" name="selection" value="${escapeHtml(active!)}">
       ${target.chat ? `<input type="hidden" name="chat" value="${target.chat}">` : ''}
+      ${target.folders?.length ? `<label>Pasta autorizada<select name="folder">
+        <option value="">Sem pasta (só texto)</option>
+        ${target.folders.map(folder => `<option value="${folder.id}">${escapeHtml(folder.label)}</option>`).join('')}
+      </select></label>` : ''}
       <label>Nova mensagem<textarea autocomplete="off" name="prompt" maxlength="4096" rows="4" required></textarea></label>
       <button>Solicitar aprovação</button></form>` : target?.state === 'Ocupado' ? '<p>Ocupado · há uma tentativa em andamento.</p>' : '<p>IA offline. Confira o Bridge e as integrações.</p>'}
     ${session?.sent ? `<p data-sent><strong>Você</strong> ${escapeHtml(session.sent)}</p>` : ''}
@@ -631,7 +635,7 @@ export function agentPage(location: string, devices: { id: string; connection:st
       <form action="/agent/cancel${scope}" method="post">
         <input type="hidden" name="id" value="${session.id}">${session.chat ? `<input type="hidden" name="chat" value="${session.chat}">` : ''}<button>Parar</button>
       </form></section><script src="/agent.js" defer></script>` : ''}
-    ${target?.chat ? approvalPanel(scope,target.chat,session?.id) : ''}
+    ${target?.chat ? approvalPanel(scope,target.chat,session?.id,'/agent') : ''}
     <h3>Sessões recentes</h3><p>Solicitações independentes. Sem histórico, o texto é temporário.</p>
     <ul>${recent.map(job => `<li><a href="${location}&amp;session=${job.id}">${dateFormatter.format(job.created_at)}</a>
       · ${escapeHtml(agentStateLabels[job.state] ?? 'Indisponível')}</li>`).join('')}</ul>`}
@@ -712,7 +716,7 @@ export function settingsPage(selected: Theme, saved: boolean) {
   </main>`);
 }
 
-export function integrationsPage(workspace:string, devices:Device[], connections:import('./agent-connections.ts').Connection[]) {
+export function integrationsPage(workspace:string, devices:Device[], connections:import('./agent-connections.ts').Connection[], folders:import('./agent-folders.ts').FolderRow[]=[]) {
   const scope = `?workspace=${workspace}`;
   const paired = devices.filter(d => !d.revoked_at);
   const login = { ok:'confirmado', missing:'ausente', unknown:'desconhecido' };
@@ -723,6 +727,8 @@ export function integrationsPage(workspace:string, devices:Device[], connections
     <h1>Integrações de IA</h1>
     <p>Inicie o Bridge no computador pareado. Conecte a IA aqui e aprove cada mensagem no terminal.</p>
     <p><a href="/devices${scope}">Parear computador</a> · <a href="/integrations${scope}">Atualizar estado</a></p>
+    <p><button type="button" class="secondary" data-pick-folder hidden>Escolher pasta neste computador</button>
+      <span role="status" data-folder-status></span></p>
     ${paired.map(device => `<section>
       <header><h2>${escapeHtml(device.name)}</h2>
         <form method="post" action="/remote/start${scope}">
@@ -753,7 +759,20 @@ export function integrationsPage(workspace:string, devices:Device[], connections
           </details>`}
         </article>`;
       }).join('') || '<p>Nenhum anúncio recebido. Execute o comando gateway no Bridge e atualize o estado.</p>'}
+      <section class="ai-chat" aria-label="Pastas autorizadas de ${escapeHtml(device.name)}">
+        <h3>Pastas autorizadas</h3>
+        <p>O servidor guarda só o rótulo. O caminho fica no computador.</p>
+        ${folders.filter(folder => folder.device_id === device.id).map(folder => `<div>
+          <strong>${escapeHtml(folder.label)}</strong> · ${folder.revoked_at ? 'Revogada' : 'Ativa'}
+          ${folder.revoked_at ? '' : `<form method="post" action="/integrations${scope}">
+            <input type="hidden" name="id" value="${folder.id}"><input type="hidden" name="action" value="revoke-folder">
+            <label><input type="checkbox" name="confirm" value="yes" required>Confirmo a revogação de ${escapeHtml(folder.label)}</label>
+            <button class="secondary">Revogar pasta</button>
+          </form>`}
+        </div>`).join('') || '<p>Nenhuma pasta autorizada.</p>'}
+      </section>
     </section>`).join('') || '<p>Nenhum computador pareado neste workspace.</p>'}
+    <script src="/folders.js" defer></script>
   </main>`);
 }
 
