@@ -405,7 +405,7 @@ Do mais difícil para o mais fácil. Cada etapa tem uma migração própria quan
 | 3 | A2 · Vínculo desktop–celular e controle remoto | Etapa 2 | 1011 | Muito alta |
 | 4 | A3 · Chat individual por IA | Etapa 3 | 1012 | Alta |
 | 5 | A4 · Avisos de limite e notificações | Etapa 4 | 1013 | Alta |
-| 6 | D · Comunidades e Dev com SI | Etapa 5 | 1014 | Alta |
+| 6 | D · Comunidades e Dev com SI · **feito** | Etapa 5 | 1016 | Alta |
 | 7 | G · Feed do X | Etapa 6 | 1015 | Alta (depende de custo) |
 | 8 | E · Feed próprio do TalkByte | Etapa 7 | 1016 | Média |
 | 9 | F · Repertório de skills | Etapa 8 | 1017 | Média |
@@ -518,7 +518,7 @@ O Codex pode adiantar partes da etapa 10 no PR #49, como já fez com o Temas 1. 
 
 ### Etapa 6 · D · Comunidades e Dev com SI
 
-**Objetivo.** Comunidades com catálogo, salas, moderação e a primeira comunidade "Dev com SI" (seção 5.2).
+**Objetivo.** Comunidades com catálogo, salas, moderação e a primeira comunidade "Dev com SI" (seção 5.2). **Feito em 14/12/2026** com a migração 1016 (1012–1015 ficam com #51–#54). Pendente: definir com o dono quem revisa denúncias contra o dono da comunidade.
 
 **Arquivos.** Novo `apps/web/src/communities.ts`, `server.ts`, `views.ts`, `live.ts`, `style.css`, novo `tests/communities.test.ts`, novo `tests/browser/communities.py`.
 

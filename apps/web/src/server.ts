@@ -1,4 +1,11 @@
 import { isTheme, saveTheme, themes } from './themes.ts';
+import {
+  CommunityError, createCommunity, createRoom, decideReport, getCommunity, history, joinCommunity, leaveCommunity, listBlocks,
+  listCommunities, listMembers, listRooms, moderate, moderationActions, moderationQueue, myReports, readable, removeMessage,
+  reportCommunity, reportDecisions, sendCommunityMessage, setBlock, setVisibility, type ModerationAction, type ReportDecision
+} from './communities.ts';
+import { communityEvents } from './community-live.ts';
+import { blocksPage, catalogPage, joinPage, membersPage, moderationPage, roomPage } from './community-views.ts';
 import { workspaceEvents, currentStream } from './workspace-events.ts';
 import { insertWorkspace, selectWorkspace } from './workspaces.ts';
 import { findProfile, editProfile, insertAccount, normalizeUsername, PublicCodeExhausted, validNickname, type Profile } from './identity.ts';
@@ -42,12 +49,13 @@ const assets = new Map([
   ['/live.js', ['live.js', 'text/javascript']],
   ['/limits.js', ['limits.js', 'text/javascript']],
   ['/agent.js', ['agent.js', 'text/javascript']],
-  ['/remote.js', ['remote.js', 'text/javascript']]
+  ['/remote.js', ['remote.js', 'text/javascript']],
+  ['/community.js', ['community.js', 'text/javascript']]
 ]);
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 class HttpError extends Error {
-  constructor(public status: number, message: string) { super(message); }
+  constructor(public status: number, message: string, public retryAfter?: number) { super(message); }
 }
 
 function redirect(res: ServerResponse, location: string) {
@@ -80,6 +88,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
   const agents = new AgentSessions(db);
   const notices = new AgentNotices();
   const bindStream = workspaceEvents(db);
+  const communityStream = communityEvents(db);
   const streams = new Map<string, number>();
   const attempts = new Map<string, { count: number; until: number }>();
   function reserveMessageStream(account: string, res: ServerResponse) {
@@ -416,6 +425,150 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           }
           return redirect(res, '/feed');
         }
+      }
+
+      if (path === '/communities' || path.startsWith('/communities/') || path === '/community-blocks') {
+        const fail = (error: unknown) => {
+          if (error instanceof CommunityError) throw new HttpError(error.status, error.message, error.retryAfter);
+          throw error;
+        };
+        if (path === '/community-blocks') {
+          if (method === 'POST') {
+            const fields = await form(req);
+            const target = fields.get('account') ?? '';
+            if (!uuid.test(target)) throw new HttpError(404, 'Pessoa indisponível.');
+            await setBlock(db, viewer.id, token, target, fields.get('action') === 'block').catch(fail);
+            const back = fields.get('back') ?? '';
+            return redirect(res, /^\/communities\/[0-9a-f-]{36}(?:\/members)?$/.test(back) ? back : '/community-blocks');
+          }
+          if (method === 'GET') return html(blocksPage(await listBlocks(db, viewer.id)));
+        }
+        if (path === '/communities') {
+          const filter = {
+            q: (url.searchParams.get('q') ?? '').replaceAll('\0', '').trim().slice(0, 80),
+            topic: (url.searchParams.get('topic') ?? '').replaceAll('\0', '').trim().slice(0, 40),
+            language: (url.searchParams.get('language') ?? '').replaceAll('\0', '').trim().slice(0, 40),
+            locale: (url.searchParams.get('locale') ?? '').replaceAll('\0', '').trim().slice(0, 40),
+            page: /^[1-9]\d{0,3}$/.test(url.searchParams.get('page') ?? '') ? Number(url.searchParams.get('page')) : 1
+          };
+          if (method === 'GET') return html(catalogPage(filter, await listCommunities(db, viewer.id, filter)));
+          if (method === 'POST') {
+            const fields = await form(req);
+            try {
+              const id = await createCommunity(db, viewer.id, token, {
+                name: fields.get('name') ?? '', slug: fields.get('slug') ?? '', description: fields.get('description') ?? '',
+                topic: fields.get('topic') ?? '', language: fields.get('language') ?? '', locale: fields.get('locale') ?? '',
+                visibility: fields.get('visibility') ?? ''
+              });
+              return redirect(res, `/communities/${id}`);
+            } catch (error) {
+              if (!(error instanceof CommunityError)) throw error;
+              return html(catalogPage(filter, await listCommunities(db, viewer.id, filter), error.message, true), error.status);
+            }
+          }
+        }
+        const match = path.match(/^\/communities\/([0-9a-f-]{36}|[a-z0-9-]{2,48})(?:\/(.*))?$/);
+        const found = match && await getCommunity(db, viewer.id, match[1]);
+        if (!found) throw new HttpError(404, 'Comunidade indisponível.');
+        const { community, membership } = found;
+        const id = community.id;
+        const rest = match[2] ?? '';
+        const base = `/communities/${id}`;
+        if (method === 'POST') {
+          const fields = await form(req);
+          if (rest === 'join') {
+            await joinCommunity(db, viewer.id, token, id).catch(fail);
+            return redirect(res, base);
+          }
+          if (rest === 'leave') {
+            await leaveCommunity(db, viewer.id, token, id).catch(fail);
+            return redirect(res, '/communities');
+          }
+          if (rest === 'rooms') {
+            const room = await createRoom(db, viewer.id, token, id, fields.get('name') ?? '').catch(fail);
+            return redirect(res, `${base}/rooms/${room}`);
+          }
+          if (rest === 'visibility') {
+            await setVisibility(db, viewer.id, token, id, fields.get('visibility') ?? '').catch(fail);
+            return redirect(res, base);
+          }
+          if (rest === 'moderation') {
+            const target = fields.get('target') ?? '';
+            const action = fields.get('action') ?? '';
+            if (!uuid.test(target) || !(moderationActions as readonly string[]).includes(action)) throw new HttpError(400, 'Ação inválida.');
+            await moderate(db, viewer.id, token, id, target, action as ModerationAction,
+              { minutes: Number(fields.get('minutes') ?? 0), version: fields.get('version') ?? '' }).catch(fail);
+            return redirect(res, `${base}/moderation`);
+          }
+          if (rest === 'reports') {
+            const message = fields.get('message') ?? undefined;
+            const account = fields.get('account') ?? undefined;
+            if ((message === undefined) === (account === undefined) || (account !== undefined && !uuid.test(account))) {
+              throw new HttpError(400, 'Denúncia inválida.');
+            }
+            await reportCommunity(db, viewer.id, token, id, { message, account }, fields.get('reason') ?? '').catch(fail);
+            return redirect(res, base + '?reported=1');
+          }
+          const decision = rest.match(/^reports\/([0-9a-f-]{36})\/decision$/);
+          if (decision) {
+            const choice = fields.get('decision') ?? '';
+            if (!uuid.test(decision[1]) || !(reportDecisions as readonly string[]).includes(choice)) throw new HttpError(400, 'Decisão inválida.');
+            await decideReport(db, viewer.id, token, id, decision[1], choice as ReportDecision, Number(fields.get('minutes') ?? 0)).catch(fail);
+            return redirect(res, `${base}/moderation`);
+          }
+          const removal = rest.match(/^messages\/(\d{1,18})\/remove$/);
+          if (removal) {
+            await removeMessage(db, viewer.id, token, id, removal[1]).catch(fail);
+            return redirect(res, base);
+          }
+          const send = rest.match(/^rooms\/([0-9a-f-]{36})\/messages$/);
+          if (send) {
+            try {
+              await sendCommunityMessage(db, viewer.id, token, id, send[1], fields.get('body') ?? '');
+              return redirect(res, `${base}/rooms/${send[1]}#composer`);
+            } catch (error) {
+              if (!(error instanceof CommunityError) || error.status === 404) return fail(error);
+              const messages = await history(db, viewer.id, id, send[1]);
+              const room = (await listRooms(db, id)).find(item => item.id === send[1]);
+              if (!messages || !room) return fail(error);
+              if (error.retryAfter) res.setHeader('Retry-After', String(error.retryAfter));
+              return html(roomPage(viewer.id, community, membership, await listRooms(db, id), room, messages,
+                await myReports(db, viewer.id, id), error.message, true), error.status);
+            }
+          }
+          throw new HttpError(404, 'Página não encontrada.');
+        }
+        if (method !== 'GET') throw new HttpError(405, 'Método não permitido.');
+        if (membership.state !== 'active') {
+          if (rest) throw new HttpError(404, 'Comunidade indisponível.');
+          return html(joinPage(community, membership));
+        }
+        if (rest === 'members') {
+          const members = await listMembers(db, viewer.id, id);
+          if (!members) throw new HttpError(404, 'Comunidade indisponível.');
+          return html(membersPage(community, members, viewer.id));
+        }
+        if (rest === 'moderation') {
+          const queue = await moderationQueue(db, viewer.id, id);
+          if (!queue) throw new HttpError(404, 'Página indisponível.');
+          return html(moderationPage(community, queue));
+        }
+        const roomMatch = rest.match(/^rooms\/([0-9a-f-]{36})(\/events)?$/);
+        if (rest && !roomMatch) throw new HttpError(404, 'Página não encontrada.');
+        const roomId = await readable(db, viewer.id, id, roomMatch?.[1]);
+        if (!roomId) throw new HttpError(404, 'Sala indisponível.');
+        if (roomMatch?.[2]) {
+          const after = url.searchParams.get('after') ?? req.headers['last-event-id']?.toString() ?? '0';
+          if (!validCursor(after)) throw new HttpError(400, 'Cursor inválido.');
+          reserveMessageStream(viewer.id, res);
+          if (!await communityStream(res, viewer.id, token, id, roomId, after)) throw new HttpError(404, 'Sala indisponível.');
+          return;
+        }
+        const rooms = await listRooms(db, id);
+        const room = rooms.find(item => item.id === roomId)!;
+        const messages = (await history(db, viewer.id, id, roomId))!;
+        return html(roomPage(viewer.id, community, membership, rooms, room, messages, await myReports(db, viewer.id, id),
+          url.searchParams.has('reported') ? 'Denúncia registrada. Quem denunciou não é exibido.' : ''));
       }
 
       if (method === 'POST' && path === '/invites/accept') {
@@ -798,6 +951,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       }
       const status = error instanceof HttpError ? error.status : 500;
       if (status === 500) console.error('Falha interna ao processar requisição.');
+      if (error instanceof HttpError && error.retryAfter) res.setHeader('Retry-After', String(error.retryAfter));
       res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8' })
         .end(error instanceof HttpError ? error.message : 'Erro interno.');
     }

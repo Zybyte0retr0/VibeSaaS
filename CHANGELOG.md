@@ -1,5 +1,13 @@
 # Alterações
 
+## Ainda sem versão · Comunidades
+
+Catálogo com busca por tema, linguagem e idioma; criação pela tela (por exemplo, **Dev com SI**); entrada pública ou por aprovação; salas (até 20); papéis dono, moderador e membro; denúncias sigilosas com decisão única; silêncio temporário, remoção, expulsão e histórico de moderação; bloqueio pessoal; limite de mensagens por minuto e bloqueio de links na primeira hora da conta. Expulsão e bloqueio encerram o SSE na hora. Migração 1016, testes em PGlite, PostgreSQL e Chromium.
+
+## Ainda sem versão · Integração na main
+
+A pilha #17–#50 entrou na `main` pelo PR #55, com upgrade validado a partir da main antiga, da Preview 4 e da Preview 7.
+
 ## Ainda sem versão · Identidade
 
 O [PR #48](https://github.com/Zybyte0retr0/VibeSaaS/pull/48) acrescenta a reserva de nomes semelhantes e preserva as contas antigas. Cadastro e perfil explicam o apelido, o usuário e o código copiável. A busca respeita a visibilidade escolhida pela pessoa. Novos testes cobrem concorrência, colisões, privacidade e migração nos dois bancos.
