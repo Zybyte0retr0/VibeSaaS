@@ -1,13 +1,32 @@
 import { setTimeout as wait } from 'node:timers/promises';
 import { createLocalAgentSession } from './local-session.mjs';
 
+const maximumLifetime = 10 * 60_000;
+
+// Texto de terminal seguro: o conteúdo remoto aparece escapado (\uXXXX), nunca interpretado pelo terminal.
+// JSON.stringify já escapa C0; aqui entram C1 (CSI 0x9b), bidi, largura zero e separadores Unicode.
+export function terminalSafe(value) {
+  return JSON.stringify(String(value)).replace(
+    /[\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]/gu,
+    character => '\\u' + character.charCodeAt(0).toString(16).padStart(4, '0')
+  );
+}
+
+export function describeJob(job, model) {
+  return `TalkByte · Ollama · agent.text.generate · ` +
+    terminalSafe({ sessão: job.id, dispositivo: job.device, modelo: model, expira: new Date(job.expiresAt).toISOString() }) +
+    `\nTexto enviado ao modelo: ${terminalSafe(job.prompt)}\n` +
+    'Até 256 tokens, contexto 2048 e 60 segundos, somente texto. Compartilhar resposta com o solicitante? [s/N] ';
+}
+
 export async function executeRemoteAgent({ request, adapter, approve, model }) {
   const next = await request('next', { model });
   if (next.status === 204) return 'idle';
   if (next.status !== 200) throw new Error('Consulta ao Bridge recusada.');
   const job = await next.json();
   if (job.version !== 2 || job.operation !== 'agent.text.generate' || job.model !== model ||
-      typeof job.device !== 'string' || !/^[\da-f-]{36}$/i.test(job.id) || !Number.isFinite(job.expiresAt) ||
+      typeof job.device !== 'string' || !/^[\w-]{1,64}$/.test(job.device) || !/^[\da-f-]{36}$/i.test(job.id) ||
+      !Number.isFinite(job.expiresAt) || job.expiresAt - Date.now() > maximumLifetime ||
       typeof job.prompt !== 'string' || !job.prompt.trim() || Buffer.byteLength(job.prompt) > 4096) {
     throw new Error('Operação do Bridge inválida.');
   }

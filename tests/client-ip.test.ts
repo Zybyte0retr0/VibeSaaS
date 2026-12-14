@@ -87,3 +87,29 @@ test('limite de login: com proxy confiável, o bloqueio é por cliente real', { 
   assert.equal(statuses.filter(status => status === 429).length, 2);
   assert.notEqual(other, 429, 'outro cliente atrás do mesmo proxy não é bloqueado');
 });
+
+test('N2: credencial de dispositivo inválida tem limite por IP; o cliente real atrás do proxy é o que conta', { timeout: 60000 }, async () => {
+  const db = await openDatabase();
+  const server = createTalkByteServer(db, undefined, undefined, undefined, parseTrustedProxies('127.0.0.1,::1'));
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const address = server.address();
+  assert(address && typeof address !== 'string');
+  const origin = `http://127.0.0.1:${address.port}`;
+  const call = (path: string, client: string) => fetch(origin + path, {
+    method: 'POST', body: new URLSearchParams({}), headers: {
+      Authorization: 'Bearer ' + 'A'.repeat(43), 'X-Forwarded-For': client }
+  }).then(response => response.status);
+  try {
+    const paths = ['/api/bridge/v1/heartbeat', '/api/bridge/v1/requests/next', '/api/bridge/v1/agent/next'];
+    const seen: number[] = [];
+    for (let index = 0; index < 17; index++) seen.push(await call(paths[index % 3], '203.0.113.9'));
+    assert.deepEqual(seen.slice(0, 15), Array(15).fill(401));
+    assert.deepEqual(seen.slice(15), [429, 429]);
+    assert.equal(await call(paths[0], '203.0.113.77'), 401, 'outro cliente atrás do mesmo proxy segue só com 401');
+  } finally {
+    server.close();
+    server.closeAllConnections();
+    await db.close();
+  }
+});

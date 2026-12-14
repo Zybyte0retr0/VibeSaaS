@@ -7,15 +7,25 @@ export type BridgeRequest = {
   state: 'pending' | 'approved' | 'denied' | 'cancelled' | 'expired' | 'revoked';
 };
 
+export const maxPendingRequests = 5;
+
 export async function requestBridgeStatus(db: Database, workspace: string, owner: string, device: string) {
-  const result = await db.query(`
-    INSERT INTO bridge_request (device_id, operation)
-    SELECT device.id, 'bridge.status'
-    FROM device JOIN workspace ON workspace.id = device.workspace_id
-    WHERE workspace.id = $1 AND workspace.owner_id = $2
-      AND device.id = $3 AND device.revoked_at IS NULL
-  `, [workspace, owner, device]);
-  return Boolean(result.affectedRows);
+  return db.transaction(async tx => {
+    // Trava a linha do dispositivo: dois pedidos paralelos não passam juntos do teto.
+    const { rows: [target] } = await tx.query<{ id: string }>(`
+      SELECT device.id FROM device JOIN workspace ON workspace.id = device.workspace_id
+      WHERE workspace.id = $1 AND workspace.owner_id = $2 AND device.id = $3 AND device.revoked_at IS NULL
+      FOR UPDATE OF device
+    `, [workspace, owner, device]);
+    if (!target) return false;
+    await tx.query("DELETE FROM bridge_request WHERE device_id = $1 AND created_at < now() - interval '7 days'", [device]);
+    const result = await tx.query(`
+      INSERT INTO bridge_request (device_id, operation)
+      SELECT $1, 'bridge.status'
+      WHERE (SELECT count(*) FROM bridge_request WHERE device_id = $1 AND state = 'pending' AND expires_at > now()) < $2
+    `, [device, maxPendingRequests]);
+    return Boolean(result.affectedRows);
+  });
 }
 
 export async function cancelBridgeRequest(db: Database, workspace: string, owner: string, id: string) {

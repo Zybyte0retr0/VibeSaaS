@@ -102,7 +102,7 @@ O TalkByte 1.0 está pronto quando, num Windows e num Linux reais e num celular 
 | Sessões | Limpeza em lotes das sessões vencidas há mais de 1 h (`session-cleanup.ts`, migração 1024, trava consultiva, pula sob pressão do pool) | Sem mudança de modelo; renovação/rotação de sessão fica para a Parte C |
 | Busca | Índices trigrama (`pg_trgm`, migração 1026) para a busca por trecho de comunidades e skills; busca de 200 000 linhas de ~65 ms para ~1 ms no PostgreSQL | Termos de 1 a 2 caracteres seguem sem índice; a migração dispensa os índices se a extensão não puder ser criada |
 | Desktop | Electron com Node embutido, servidor em loopback com porta dinâmica e credencial efêmera | Continua. Ganha notificações nativas e a tela de conexões de IA |
-| Bridge | `apps/bridge`, conexão de saída, pareamento, concessão de uso único, só Ollama executa | Vira o host dos adaptadores (seção 3). Roda junto do desktop |
+| Bridge | `apps/bridge`, conexão de saída, pareamento (10 dispositivos por workspace), concessão de uso único, só Ollama executa; auditado em 14/12/2026 (SECURITY_AUDIT, "Bridge"), pastas e celular ainda por auditar | Vira o host dos adaptadores (seção 3). Roda junto do desktop |
 | Celular | PWA com tela offline, manifesto e ícones | Ganha vínculo com o desktop, chats de IA, aprovações e Web Push |
 
 ### Como o desktop se liga ao celular
