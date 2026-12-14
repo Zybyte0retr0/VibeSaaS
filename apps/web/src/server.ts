@@ -8,6 +8,8 @@ import {
   PostError, addComment, createPost, decideReport as decidePostReport, getPost, isModerator, listFollowing, listPosts, moderationQueue as postQueue,
   parseTab, removeComment, removePost, reportDecisions as postDecisions, reportPost, setFollow, setLike, setSave, suspensionOf
 } from './posts.ts';
+import { getDevProfile, listAuthorPosts, saveDevProfile } from './devprofile.ts';
+import { devProfilePage, editDevProfilePage } from './devprofile-views.ts';
 import { feedPage as postsPage, peoplePage, postModerationPage, postPage } from './post-views.ts';
 import {
   SkillError, addVersion, createSkill, decideSkillReport, diffVersions, getSkill, getVersion, listCatalog, manifestOf, removeSkill,
@@ -547,6 +549,30 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         if (method === 'GET' && path === '/posts/saved') {
           return view('salvos', await listPosts(db, viewer.id, 'salvos', '', url.searchParams.get('before') ?? ''));
         }
+        const profileMatch = method === 'GET' ? path.match(/^\/posts\/u\/([a-z][a-z0-9_-]{2,29})$/) : null;
+        if (profileMatch) {
+          const profile = await getDevProfile(db, viewer.id, profileMatch[1]);
+          if (!profile) throw new HttpError(404, 'Perfil indisponível.');
+          return html(devProfilePage(viewer.id, moderator, profile, await listAuthorPosts(db, viewer.id, profile.account_id, url.searchParams.get('before') ?? '')));
+        }
+        if (path === '/posts/profile') {
+          const { rows: [me] } = await db.query<{ username: string }>('SELECT username FROM account WHERE id=$1', [viewer.id]);
+          const mine = async () => (await db.query<{ headline: string; bio: string; languages: string[] }>(
+            'SELECT headline, bio, languages FROM dev_profile WHERE account_id=$1', [viewer.id])).rows[0] ?? { headline: '', bio: '', languages: [] };
+          if (method === 'GET') return html(editDevProfilePage(moderator, me.username, await mine(), url.searchParams.has('saved') ? 'Perfil salvo.' : ''));
+          if (method === 'POST') {
+            limitAuth('devprofile:' + viewer.id);
+            const fields = await form(req);
+            const value = { headline: fields.get('headline') ?? '', bio: fields.get('bio') ?? '', languages: fields.getAll('language') };
+            try {
+              await saveDevProfile(db, viewer.id, token, value);
+              return redirect(res, '/posts/profile?saved=1');
+            } catch (error) {
+              if (!(error instanceof PostError) || error.status !== 400) return fail(error);
+              return html(editDevProfilePage(moderator, me.username, value, error.message, true), 400);
+            }
+          }
+        }
         if (path === '/posts/people' && method === 'GET') return html(peoplePage(moderator, await listFollowing(db, viewer.id)));
         if (path === '/posts/moderation' && method === 'GET') {
           const queue = await postQueue(db, viewer.id);
@@ -559,7 +585,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             const account = fields.get('account') ?? undefined;
             const action = fields.get('action');
             if (action !== 'follow' && action !== 'unfollow') throw new HttpError(400, 'Ação inválida.');
-            const destination = /^\/posts(?:\/\d{1,18}|\/people)?$/.test(fields.get('back') ?? '') ? fields.get('back')! : back('/posts');
+            const destination = /^\/posts(?:\/\d{1,18}|\/people|\/u\/[a-z][a-z0-9_-]{2,29})?$/.test(fields.get('back') ?? '') ? fields.get('back')! : back('/posts');
             try {
               await setFollow(db, viewer.id, token, { id: account, who: fields.get('who') ?? '' }, action === 'follow');
             } catch (error) {
