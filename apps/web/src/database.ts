@@ -15,6 +15,8 @@ export interface Queryable {
 export interface Database extends Queryable {
   // Pressão do pool (só PostgreSQL). O agendador de SSE pula o tick quando não há vaga sobrando.
   pressure?(): { busy: number; waiting: number; capacity: number };
+  // Identidade da instância (lease dos jobs de agente). Só PostgreSQL compartilhado; PGlite é processo único.
+  instance?: string;
   watchAccess?(receive: (version: string) => void): Promise<void>;
   transaction<T>(operation: (tx: Queryable) => Promise<T>): Promise<T>;
   close(): Promise<void>;
@@ -39,7 +41,7 @@ export async function openDatabase(path = 'memory://'): Promise<Database> {
   try {
     db = new PGlite(path);
     await migrate(db);
-    await interruptAgentJobs(db);
+    await interruptAgentJobs(db, undefined);
 
     const client = db;
     let closing: Promise<void> | undefined;

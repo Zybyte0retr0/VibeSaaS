@@ -38,7 +38,7 @@ import { readChannelThread, sendChannelReply, streamChannelThread } from './thre
 import { createChannel, sendChannelMessage } from './messages.ts';
 import { createSession, getViewer, hashPassword, hashToken, verifyPassword, permits, roles, type InviteRole } from './auth.ts';
 import type { Database } from './database.ts';
-import { AgentSessions, streamAgentSession, validLocalModel } from './agent-sessions.ts';
+import { AgentSessions, renewMs, streamAgentSession, validLocalModel } from './agent-sessions.ts';
 import { getBridgeIdentity, heartbeat, listDevices, newPairing, pairDevice, revokeDevice } from './bridge.ts';
 import { openStream, validCursor } from './live.ts';
 import { createGate } from './live-hub.ts';
@@ -1267,7 +1267,14 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
     try { await agents.sweep(); } catch { console.error('Falha ao expirar sessões de agente.'); }
     finally { sweeping = false; }
   }, 1000).unref();
+  let renewing = false;
+  const lease = setInterval(async () => {
+    if (renewing) return;
+    renewing = true;
+    try { await agents.renewLeases(); } catch { console.error('Falha ao renovar o lease dos jobs de agente.'); }
+    finally { renewing = false; }
+  }, renewMs).unref();
   const stopSessionCleanup = startSessionCleanup(db);
-  server.once('close', () => { clearInterval(cleanup); stopSessionCleanup(); });
+  server.once('close', () => { clearInterval(cleanup); clearInterval(lease); stopSessionCleanup(); });
   return server;
 }

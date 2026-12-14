@@ -6,6 +6,8 @@ A Preview 4 é a última publicada. A Preview 5 está em rascunho com [hashes co
 
 O Electron Linux passou na reabertura sem internet e com a porta ocupada. O Chromium 156 passou no ensaio ampliado, incluindo a correção da altura do Feed e a seleção inequívoca do botão de revogação. [Evidências e limites](TESTES_DESKTOP.md). Falta validar os instaladores nativos.
 
+Lease dos jobs de agente (migração 1028): cada instância PostgreSQL tem id aleatório; `agent_job` ganha `owner_instance`, `lease_until` e `epoch`. Renovação a cada 10 s (lease 30 s), recuperação de lease vencido na abertura e na varredura, e escritas de resultado com fencing por dono e lease. PGlite inalterado. Evidência em `tests/agent-lease.test.ts`.
+
 A base de interface é a [Preview 4](https://github.com/Zybyte0retr0/VibeSaaS/releases/tag/v0.1.0-preview.4). Os quatro anexos são o EXE, o DEB, o AppImage e o manifesto SHA-256. O [histórico de mudanças](../CHANGELOG.md) distingue as versões disponíveis das alterações em teste local.
 
 | Entrega | Origem | Evidência |

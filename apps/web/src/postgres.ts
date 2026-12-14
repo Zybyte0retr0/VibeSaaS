@@ -1,6 +1,6 @@
 import { Client, Pool, type PoolClient } from 'pg';
 import { DatabaseUnavailable, migrate, type Database, type Queryable } from './database.ts';
-import { interruptAgentJobs } from './agent-sessions.ts';
+import { interruptAgentJobs, newInstance } from './agent-sessions.ts';
 
 const capacity = 4;
 const queueLimit = 16;
@@ -83,7 +83,9 @@ export async function openPostgres(socket: string, database: string, user: strin
     } catch { lost(); }
   }
 
+  const instance = newInstance();
   const db: Database & { stats(): { peak: number; waiting: number; maxWaitMs: number } } = {
+    instance,
     pressure: () => ({ busy: pool.totalCount - pool.idleCount, waiting: pool.waitingCount, capacity }),
     stats: () => ({ peak, waiting: pool.waitingCount, maxWaitMs }),
     query: <T>(sql: string, params?: unknown[]) => use(client => connection(client).query<T>(sql, params)),
@@ -108,7 +110,7 @@ export async function openPostgres(socket: string, database: string, user: strin
   };
   try {
     await migrate(db);
-    await interruptAgentJobs(db);
+    await interruptAgentJobs(db, instance);
     return db;
   } catch (error) {
     await db.close();

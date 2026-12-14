@@ -46,3 +46,15 @@ export const dispatchGrantMigration = {
       ADD COLUMN dispatched_at timestamptz;
   `
 } as const;
+
+// Dono da execução. Aditiva: instância, validade do lease e época (incrementada a cada recuperação).
+// Linhas antigas ficam sem dono e sem lease: contam como vencidas.
+export const agentLeaseMigration = {
+  version: 1028,
+  sql: `
+    ALTER TABLE agent_job
+      ADD COLUMN owner_instance text,
+      ADD COLUMN lease_until timestamptz,
+      ADD COLUMN epoch integer NOT NULL DEFAULT 0;
+  `
+} as const;
