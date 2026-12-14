@@ -446,7 +446,7 @@ test('Claude em modo pasta encerra se o init listar ferramenta extra; sem pasta 
     connection: job.connection, model: job.model, folders: fx.store as never, approve: async () => true });
   assert.equal(result, 'failed');
   assert.equal(server.count('approval'), 0);
-  assert.equal(await dies(Number(await readFile(join(fx.folder, 'pid.txt'), 'utf8'))), 0, 'o processo já foi encerrado');
+  assert(!alive(Number(await readFile(join(fx.folder, 'pid.txt'), 'utf8'))), 'o processo já foi encerrado antes do resultado');
   // Text mode: no workspace, no relay, the old arguments and a private temporary directory.
   const captured: { args: string[]; options: unknown }[] = [];
   const transport = (_id: string, args: string[], _signal: AbortSignal, protocol: (...a: unknown[]) => AsyncIterable<string>, options: unknown) => {

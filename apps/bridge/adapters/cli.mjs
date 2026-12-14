@@ -69,6 +69,16 @@ async function* frames(stdout, limit = 512) {
   if (pending.length) throw new Error('Evento incompleto.');
 }
 
+// SIGKILL is delivered asynchronously: wait (bounded) for the exit so the process is gone before the adapter reports a result or the directory is removed.
+async function terminate(child) {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  const exited = new Promise(resolve => child.once('exit', resolve));
+  child.kill('SIGKILL');
+  let timer;
+  await Promise.race([exited, new Promise(resolve => { timer = setTimeout(resolve, 2000); })]);
+  clearTimeout(timer);
+}
+
 // With options.cwd (an authorized folder) nothing is created or removed. Without it the process runs in a private empty directory.
 export async function* exchange(id, args, signal, protocol, options = {}) {
   const own = options.cwd === undefined;
@@ -91,7 +101,7 @@ export async function* exchange(id, args, signal, protocol, options = {}) {
     signal.throwIfAborted();
     throw new Error('Falha no protocolo local.');
   } finally {
-    child?.kill('SIGKILL');
+    if (child) await terminate(child);
     if (own) await rmdir(cwd).catch(() => {});
   }
 }
