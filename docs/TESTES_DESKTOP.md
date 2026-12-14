@@ -28,3 +28,15 @@ Em 390 × 844, limpar o retorno da importação ao favoritar removia 25 px de te
 ## Validação manual pendente
 
 No Windows, seguir o [roteiro de aceitação](../HANDOFF.md#roteiro-de-aceitação-no-windows). Conferir fechamento durante a abertura, segunda instância, mouse e touchpad. Remover a versão pelo painel de aplicativos, reinstalar e confirmar que o perfil e os arquivos alheios ao pacote permanecem intactos. Registrar só o resultado sanitizado.
+
+## Pastas autorizadas e aprovações (teste real)
+
+Com Claude Code ou Codex logado no computador do dono. Use uma pasta de teste vazia.
+
+1. No desktop, abra Integrações e use "Escolher pasta neste computador" numa pasta nova e vazia. Deve aparecer "Pasta adicionada. Reinicie o gateway do Bridge para usá-la." (ou `talkbyte-bridge folders add CAMINHO`).
+2. Descubra a versão (`claude --version` ou `codex --version`) e inicie o servidor com `TALKBYTE_VERIFIED_RELAYS=claude-code@VERSÃO` ou `codex@VERSÃO`.
+3. Reinicie o gateway (`gateway claude-code MODELO` ou `gateway codex MODELO`). Confirme em Integrações que a pasta aparece como Ativa e a conexão tem aprovação remota.
+4. Em `/agent` (ou `/mobile` no celular vinculado) escolha a pasta e peça: "crie o arquivo teste.txt com uma linha".
+5. Aprove ou recuse o cartão no celular. Confira que o arquivo só nasce se aprovado, só dentro da pasta, e que a segunda decisão do mesmo pedido é recusada.
+6. Peça outra edição e revogue a pasta em Integrações durante a execução. A tentativa deve terminar como revogada e o cartão sumir.
+7. Registre só o resultado sanitizado e a versão: formato do pedido de permissão (Claude), `accept`/`decline` e `changes[].path` (Codex).

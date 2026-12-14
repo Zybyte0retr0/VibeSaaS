@@ -10,7 +10,7 @@ import { migrate, openDatabase } from '../apps/web/src/database.ts';
 import { orderedMigrations } from '../apps/web/src/migration-plan.ts';
 import { createProject, createProjectTask, listProjects, readProject, updateProjectTask } from '../apps/web/src/projects.ts';
 
-const versions = [1, 2, 3, 4, 5, 6, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1012, 1013, 1014, 1015, 1016];
+const versions = [1, 2, 3, 4, 5, 6, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1012, 1013, 1014, 1015, 1016, 1017];
 
 // Recreate isolated checkpoints and the last schema before private chats.
 for (const checkpoint of [1003, 1004, 1005, 1013]) {

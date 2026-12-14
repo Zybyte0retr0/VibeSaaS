@@ -4,31 +4,29 @@ O histórico detalhado das rodadas anteriores está no git (`git log -- HANDOFF.
 
 ## 1. Resumo
 
-O TalkByte integra comunicação empresarial, comunidades de devs, Feed privado e controle autorizado de agentes. Backend Node.js 24 e TypeScript com HTML e SSE, PGlite local ou PostgreSQL, Bridge com conexões de saída. Em 14/12/2026 a pilha #17–#50 entrou na `main` (PR #55) e Comunidades foram implementadas (migração 1016).
+O TalkByte integra comunicação empresarial, comunidades de devs, Feed privado e controle autorizado de agentes. Backend Node.js 24 e TypeScript com HTML e SSE, PGlite local ou PostgreSQL, Bridge com conexões de saída. A `main` tem a pilha #17–#50 e Comunidades (1016). Esta branch (`claude/folders-approvals-1017`) acrescenta a Parte 1, pastas autorizadas e aprovações (migração 1017).
 
 ## 2. Pronto
 
-- **Main integrada** · #17 por `integration/pr17-main`, #18–#49 pela ponta do #49 (sete temas, criar/alternar workspaces, 1009–1011) e #50. Upgrade validado a partir da main antiga, Preview 4 e Preview 7, em PGlite e PostgreSQL 16, com reinício reaplicando sem erro.
-- **Comunidades** · `communities.ts`, `community-live.ts`, `community-views.ts`, `public/community.js`. Catálogo com filtros, criação pela tela (Dev com SI), entrada pública ou com aprovação por versão, salas até 20, papéis, denúncia sigilosa e decisão única, silêncio, remoção, expulsão, revogação de expulsão pelo dono, histórico de moderação, bloqueio pessoal, limite por minuto (`TALKBYTE_COMMUNITY_MESSAGES_PER_MINUTE`, padrão 12) e links recusados na primeira hora da conta.
-- **Testes** · 97 na suíte padrão com PostgreSQL descartável (`tests/communities.test.ts` roda nos dois bancos; `tests/communities-http.test.ts` cobre SSE com expulsão, bloqueio e remoção). Chromium: `tests/browser/communities.py` em 1280 e 390 px, sem pedidos externos, mais os cinco roteiros anteriores. `npm audit` sem vulnerabilidades; gitleaks limpo.
+- **Avisos de limite (A4)** · 8/8 partes feitas. #57 e #58 estão em rascunho esperando o teste real do dono.
+- **Pastas autorizadas e aprovações (1017), nesta branch** · Pastas escolhidas no desktop (botão no Electron, `folders add` no Bridge) com só id e rótulo no servidor. Sincronização pelo Bridge, listagem e revogação em Integrações (revogar encerra as tentativas da pasta e invalida pedidos). Select "Pasta autorizada" em `/agent` e `/mobile` quando a conexão tem `approval.relay`. Leitura e edição só dentro da pasta, cada permissão decidida no celular ou no desktop, decisão única presa à tentativa.
+- **Testes** · `tests/folders-ui.test.ts` (contrato do botão e do celular) e `tests/browser/folders_approvals.py` em 1280x800 e 390x844, sem pedidos externos, mais os roteiros anteriores.
 
 ## 3. Decisões
 
-- 1012–1015 ficam reservadas para #51–#54; Comunidades usam 1016. Versões instaladas são um conjunto, então a lacuna é segura.
-- `account.registered_at` (nulo para contas antigas) evita ambiguidade com colunas `created_at` em consultas existentes.
-- A fila de moderação nunca mostra quem denunciou. Casos contra moderadores vão só ao dono; casos contra o dono ficam abertos até a decisão do dono do servidor.
-- Qualquer conta cria até 5 comunidades. Texto nunca vira link nem gera prévia.
-- `.gitleaksignore` registra um falso positivo revisado (senha sintética de teste já substituída).
+- 1012–1015 ficam reservadas para #51–#54, Comunidades usam 1016 e pastas e aprovações 1017. Feed usa 1018 e skills 1019.
+- O servidor nunca recebe caminho. O gateway só entra em modo pasta na partida, então adicionar pasta exige reiniciar o gateway.
+- `approval.relay` só é anunciada para versões listadas em `TALKBYTE_VERIFIED_RELAYS` (ex.: `claude-code@X,codex@Y`).
+- `.gitleaksignore` registra um falso positivo revisado (senha sintética de teste).
 
 ## 4. Pendências
 
-- **Dependem do dono** · #51 (gateway Claude Code/Codex real), #52 (celular real), #53 e #54 (empilhados no #51). Previews 5–7 continuam em rascunho; publicação só com o sim do dono. Quem revisa denúncias contra o dono de uma comunidade.
-- **Conciliação** · #51–#54 partiram do #49 antes dos temas e não contêm a tela de configurações; ao integrar, juntar a `main` e manter 1012–1015.
-- **PRs antigos** · #1–#16 e #18–#50 continuam abertos com bases antigas, mas o conteúdo já está na `main`. Fechar como substituídos depende do dono.
-- Semgrep e Trivy não estão instalados neste ambiente; rodar no PC do dono ou na CI.
+- **Dependem do teste real do dono** · formato do `--permission-prompt-tool` do Claude Code; decisão `accept`/`decline` e `changes[].path` do Codex; versão real em `TALKBYTE_VERIFIED_RELAYS`; modo pasta só na partida do gateway. Roteiro em [TESTES_DESKTOP](docs/TESTES_DESKTOP.md#pastas-autorizadas-e-aprovações-teste-real).
+- **Dono** · #51, #52, #53, #54, #57 e #58; Previews 5–7 em rascunho até o sim explícito.
+- **Conciliação** · #51–#54 partiram do #49 antes dos temas; ao integrar, juntar a `main` e manter 1012–1017.
+- **PRs antigos** · #1–#16 e #18–#50 abertos com bases antigas; fechar como substituídos depende do dono.
+- Semgrep e Trivy não estão instalados neste ambiente.
 
 ## 5. Próximo Passo Exato
 
-1. Avisos de limite: em uma branch nova a partir do #54 (`product/limit-notices-a4`), trazer `wip/limit-notices-a4-5` (`d320fa0`), criar `tests/notifications.test.ts` com duas contas e implementar `GET/PUT /api/notification-preferences` reutilizando `notification_pref` da 1015.
-2. Juntar a `main` nessa branch, resolvendo `migration-plan.ts` (1009–1011, 1012–1015 e 1016 juntas) e conferir os 7 temas.
-3. Rodar a suíte com PostgreSQL descartável (`TALKBYTE_PG_PSQL` e `TALKBYTE_TEST_SOCKET` em `/tmp/talkbyte-pg.XXXXXXXX`) e os roteiros Chromium.
+Parte 2: retomar a sessão nativa (`session.resume`) e confirmar a parada pela própria ferramenta. Em branch a partir desta, ler `docs/MASTER_PLAN.md` seção 3.3 e a Etapa 3, usar a próxima migração livre (1018 ou mais, conferindo `migration-plan.ts`) e rodar a suíte com PostgreSQL descartável e os roteiros Chromium.

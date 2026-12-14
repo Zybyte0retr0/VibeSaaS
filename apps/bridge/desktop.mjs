@@ -48,6 +48,7 @@ const help = `TalkByte Bridge
   gateway IA MODELO     Anuncia claude-code, codex ou ollama para uma sessão de texto.
   start [MODELO]        Sem modelo, envia heartbeat. Com modelo, espera sessão no Ollama.
   start --once          Envia um heartbeat e retorna.
+  folders add CAMINHO|list|remove ID  Gerencia as pastas autorizadas.
   review-link           Confirma ou recusa o vínculo de um celular.
   review-status         Revisa uma solicitação de status.
   review-session        Revisa uma sessão de diagnóstico.
@@ -90,7 +91,8 @@ async function main([command, ...args]) {
     };
     return console.log(JSON.stringify(report, null, 2));
   }
-  if (command === 'pair' && args.length === 2) process.exitCode = await bridge([command, ...args]);
+  if (command === 'folders' && args.length >= 1 && args.length <= 2) process.exitCode = await bridge([command, ...args]);
+  else if (command === 'pair' && args.length === 2) process.exitCode = await bridge([command, ...args]);
   else if (command === 'gateway' && args.length === 2) process.exitCode = await bridge(['gateway', ...args]);
   else if (command === 'start' && args.length <= 1) {
     const [model] = args;

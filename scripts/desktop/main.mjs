@@ -3,6 +3,9 @@ import { fileURLToPath } from 'node:url';
 import { app, BrowserWindow, dialog, ipcMain, Notification } from 'electron';
 import { launchBackend, bounded, StartupFailure } from './dist/apps/web/src/desktop-host.js';
 import { createDesktopAlerts, desktopAlertText } from './dist/apps/web/src/desktop-alerts.js';
+import { createDesktopFolders } from './dist/apps/web/src/desktop-folders.js';
+import { bridgeDirectory } from './apps/bridge/private-device.mjs';
+import { folderStore, FolderError } from './apps/bridge/folders.mjs';
 
 app.setName('TalkByte');
 const title = 'TalkByte · ' + app.getVersion();
@@ -42,10 +45,34 @@ ipcMain.on('talkbyte:notice', (event, id) => {
     url: event.senderFrame?.url ?? '', id });
 });
 
+// Authorized folders: the renderer only sees opaque ids and labels, never absolute paths.
+const folderGate = createDesktopFolders({
+  trusted: () => window && !window.isDestroyed() && connection && !quitting
+    ? { id: window.webContents.id, origin: connection.origin } : undefined
+});
+const publicFolder = ({ id, label }) => ({ id, label });
+ipcMain.handle('talkbyte:folders', async (event, request) => {
+  const call = folderGate.authorize({ sender: event.sender.id, mainFrame: event.senderFrame === event.sender.mainFrame,
+    url: event.senderFrame?.url ?? '', action: request?.action, id: request?.id });
+  if (!call) return { error: 'Solicitação não autorizada.' };
+  const store = folderStore(bridgeDirectory);
+  try {
+    if (call.action === 'list') return { folders: (await store.list()).map(publicFolder) };
+    if (call.action === 'remove') return { removed: await store.remove(call.id) };
+    const chosen = await dialog.showOpenDialog(window, { properties: ['openDirectory', 'dontAddToRecent'] });
+    if (chosen.canceled || !chosen.filePaths[0]) return { cancelled: true };
+    const entry = await store.add(chosen.filePaths[0], { protectedPaths: [bridgeDirectory, app.getPath('userData')] });
+    return { folder: publicFolder(entry) };
+  } catch (error) {
+    return { error: error instanceof FolderError ? error.message : 'Não foi possível concluir a operação.' };
+  }
+});
+
 async function shutdown(restart = false) {
   if (quitting) return;
   quitting = true;
   alerts.close();
+  folderGate.close();
   if (window && !window.isDestroyed()) window.hide();
   if (backend) {
     const closing = backend.close();
