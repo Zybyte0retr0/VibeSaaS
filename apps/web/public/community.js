@@ -116,3 +116,33 @@ if (history?.dataset.communityEvents) {
   });
   stream.addEventListener('open', () => { status.textContent = ''; });
 }
+
+// Mobile drawer for the sidebar, same behavior as the workspace: Escape closes and returns focus.
+const aside = document.querySelector('#sidebar');
+const main = document.querySelector('.conversation');
+if (aside && main) {
+  const tools = aside.querySelector('details[data-remember]');
+  try { if (tools && localStorage.getItem(tools.dataset.remember) === '1') tools.open = true; } catch { /* storage blocked */ }
+  const toggle = main.querySelector('.drawer-open');
+  const close = aside.querySelector('.drawer-close');
+  const small = matchMedia('(max-width: 720px)');
+  const drawer = show => {
+    aside.classList.toggle('expanded', show);
+    toggle.setAttribute('aria-expanded', String(show));
+    main.inert = show;
+    document.querySelector('.skip-link').inert = show;
+    if (show) close.focus();
+    else if (small.matches) toggle.focus();
+  };
+  small.addEventListener('change', () => drawer(false));
+  toggle.onclick = () => drawer(true);
+  close.onclick = () => drawer(false);
+  aside.querySelector('.mobile-jump')?.addEventListener('click', event => {
+    event.preventDefault();
+    drawer(false);
+    main.focus();
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && aside.classList.contains('expanded')) drawer(false);
+  });
+}

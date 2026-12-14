@@ -20,7 +20,7 @@ Cada etapa da seção 8 traz arquivos, dados, telas, testes e critério de pront
 | D, E, F, G | Não iniciadas | — |
 | Temas e design system | **Sete temas implementados.** Configurações salva a escolha por conta (`account.theme`, migração 1009) e oferece miniaturas e “Seguir o sistema”. “Só neste aparelho” feito em 14/12/2026 (ver item 10), mais o tema Terminal. | PR #49 (`d7dda3b`, `367c939`, `ee28534`) |
 
-Design system (sem trocar cores): escalas `--fs-*`, `--space-*`, `--radius*` e `--control-h*` em `:root` de `apps/web/public/style.css`; botões primário, secundário, ghost e perigo; cabeçalho com abas e `aria-current`; cartões e formulários padronizados. Nenhuma variável de cor foi alterada. Navegação do workspace feita: atalhos essenciais na barra superior, Canais no topo da lateral, "Mais ferramentas" recolhível, engrenagem de Configurações no rodapé e ícones distintos por destino.
+Design system (sem trocar cores): escalas `--fs-*`, `--space-*`, `--radius*` e `--control-h*` em `:root` de `apps/web/public/style.css`; botões primário, secundário, ghost e perigo; cabeçalho com abas e `aria-current`; cartões e formulários padronizados. Nenhuma variável de cor foi alterada. Navegação do workspace feita: atalhos essenciais na barra superior, Canais no topo da lateral, "Mais ferramentas" recolhível, engrenagem de Configurações no rodapé e ícones distintos por destino. A mesma navegação vale em Mensagens diretas, thread e sala de comunidade (comunidades isoladas: sem Mensagens diretas nem dados de workspace; gaveta no celular; rodapé com "Perfil").
 
 Todos os 49 PRs estão em rascunho e empilhados. Nada foi para a `main`. Ver a decisão D1 na seção 10.
 
