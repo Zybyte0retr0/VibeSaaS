@@ -1,6 +1,7 @@
 import { mkdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { openDatabase } from './database.ts';
+import { parseTrustedProxies } from './client-ip.ts';
 import { createTalkByteServer } from './server.ts';
 
 import { desktopData } from './desktop.ts';
@@ -16,7 +17,7 @@ const socket = process.env.TALKBYTE_PG_SOCKET;
 if (socket === undefined) await mkdir(dirname(path), { recursive: true, mode: 0o700 });
 const db = socket === undefined ? await openDatabase(path)
   : await (await import('./postgres.ts')).openPostgres(socket, process.env.PGDATABASE ?? '', process.env.PGUSER ?? '');
-const server = createTalkByteServer(db, origin);
+const server = createTalkByteServer(db, origin, undefined, undefined, parseTrustedProxies(process.env.TALKBYTE_TRUSTED_PROXIES));
 let closing = false;
 async function closeDatabase() {
   try {

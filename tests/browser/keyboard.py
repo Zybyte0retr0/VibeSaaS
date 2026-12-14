@@ -180,6 +180,17 @@ def details_toggle(page, summary, tag, keep_open=False):
     page.keyboard.press("Space")
     assert page.evaluate("e => e.parentElement.open", handle) == was, f"{tag}: Espaço não alterna <details>"
     assert focused(page, handle), f"{tag}: <details> perdeu o foco"
+    # Escape: com o <details> aberto e o foco dentro dele, fecha e devolve o foco ao summary.
+    if not page.evaluate("e => e.parentElement.open", handle):
+        page.keyboard.press("Enter")
+    assert page.evaluate("e => e.parentElement.open", handle), f"{tag}: Enter não abriu para o teste de Escape"
+    inside = page.evaluate("e => !!e.parentElement.querySelector('a[href],button,input:not([type=hidden]),select,textarea')", handle)
+    if inside:
+        page.keyboard.press("Tab")
+        assert page.evaluate("e => e.parentElement.contains(document.activeElement) && document.activeElement !== e", handle), f"{tag}: Tab não entrou no <details>"
+    page.keyboard.press("Escape")
+    assert not page.evaluate("e => e.parentElement.open", handle), f"{tag}: Escape não fechou o <details>"
+    assert focused(page, handle), f"{tag}: Escape não devolveu o foco ao summary"
     if keep_open:
         page.keyboard.press("Enter")
         assert page.evaluate("e => e.parentElement.open", handle)

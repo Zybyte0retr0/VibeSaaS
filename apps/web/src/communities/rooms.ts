@@ -1,3 +1,4 @@
+import { cleanMessage } from '../message-text.ts';
 import { hashToken } from '../auth.ts';
 import { wakeLive } from '../live-wake.ts';
 import { accessLockError } from '../access-lock.ts';
@@ -32,7 +33,7 @@ export async function createRoom(db: Database, account: string, token: string, c
 }
 
 export async function sendCommunityMessage(db: Database, account: string, token: string, community: string, room: string, raw: string) {
-  const body = raw.replace(/\r\n?/g, '\n').replace(/\0/g, '').trim();
+  const body = cleanMessage(raw.replace(/\0/g, ''));
   if (!body || body.length > 2000) throw new CommunityError(400, 'A mensagem deve ter de 1 a 2000 caracteres.');
   const limit = messageLimit();
   return run(db, async tx => {

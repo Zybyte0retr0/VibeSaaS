@@ -14,6 +14,16 @@ O arquivo configura o endereço local (`HOST`), a porta (`PORT`) e o caminho dos
 
 Se usar um proxy reverso HTTPS, configure `TALKBYTE_PUBLIC_ORIGIN` com a origem pública da aplicação.
 
+### Limite de login atrás de proxy (`TALKBYTE_TRUSTED_PROXIES`)
+
+O limite de tentativas de login, cadastro e pareamento é por endereço IP. Por padrão o servidor usa só o endereço da conexão TCP e **ignora** `X-Forwarded-For`, pois qualquer cliente poderia forjá-lo. Atrás de um proxy reverso isso faz todos os usuários compartilharem o IP do proxy (15 tentativas falhas bloqueiam todo mundo por um minuto). Para corrigir, liste os proxies confiáveis, separados por vírgula, com IPs ou CIDR IPv4/IPv6:
+
+```
+TALKBYTE_TRUSTED_PROXIES=192.0.2.0/24,2001:db8::/32
+```
+
+Só quando a conexão vem de um proxy listado o servidor lê `X-Forwarded-For` e usa o endereço mais à direita que não seja um proxy listado (os da esquerda podem ser forjados pelo cliente). Entrada malformada no cabeçalho faz o servidor voltar ao endereço da conexão. `::ffff:a.b.c.d` é tratado como IPv4. Valor inválido na variável impede a inicialização. Liste apenas proxies que sobrescrevem ou acrescentam o cabeçalho e que não são acessíveis diretamente pela internet; vazio (padrão) significa nenhum.
+
 ## Segurança e rotação
 
 - Gere material somente em seu dispositivo. O script `generate-secret.mjs` gera material criptográfico opcional para integrações futuras e grava um arquivo novo em um diretório privado.

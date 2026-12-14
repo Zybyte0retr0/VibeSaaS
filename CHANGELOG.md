@@ -1,5 +1,12 @@
 # Alterações
 
+## Ainda sem versão · IP atrás de proxy, bidi em mensagens e Escape em details
+
+- **Limite de login por IP atrás de proxy.** Nova variável opcional `TALKBYTE_TRUSTED_PROXIES` (IPs/CIDR IPv4 e IPv6). Padrão vazio: só o endereço da conexão, `X-Forwarded-For` ignorado. Com proxy confiável, vale o endereço mais à direita do cabeçalho que não seja proxy confiável; `::ffff:` normalizado; valor inválido impede a inicialização. Código: `apps/web/src/client-ip.ts`. Testes: `tests/client-ip.test.ts`. Documentado em `docs/PRIVATE_SETUP.md`.
+- **N2 (Bridge).** Credencial de dispositivo inválida (rotas Bearer do Bridge e do agente) passa a ter limite por IP resolvido: 15 falhas por minuto, depois 429. Só falhas contam.
+- **Bidi e controles em mensagens.** Canal, thread, DM e sala de comunidade removem U+061C, U+200E/F, U+202A–202E, U+2066–2069 e C0/C1 (exceto `\n` e `\t`); preservam acentos, emoji e ZWJ. Mensagem que fica vazia é recusada. Código: `apps/web/src/message-text.ts`. Testes: `tests/message-text.test.ts`.
+- **Escape fecha `<details>`.** Com o foco dentro de um `<details>` aberto (exceto grupos de canais e arquivos de skill), Escape fecha e devolve o foco ao `summary` (`apps/web/public/panels.js`). Teste: `tests/browser/keyboard.py`.
+
 ## Ainda sem versão · Auditoria do Bridge (14/12/2026)
 
 Auditoria de segurança de `apps/bridge` e das rotas `/api/bridge/v1/*`, `/agent`, `/remote` e `/devices` (relatório em `docs/SECURITY_AUDIT.md`, seção "Bridge · 14/12/2026"). Corrigidos, cada um com teste que falhava antes (`tests/bridge-audit.test.ts`): no máximo 5 códigos de pareamento em aberto (vencidos são apagados) e 10 dispositivos ativos por workspace (429; a recusa não gasta o código); no máximo 5 solicitações de status pendentes por dispositivo e expurgo com mais de 7 dias; o texto remoto mostrado na aprovação local sai escapado (controles C1, bidi, largura zero) e o `device` do job é validado; o Bridge recusa job com validade acima de 10 min e HTTPS com `NODE_TLS_REJECT_UNAUTHORIZED=0`. Protocolo v2, aprovação e concessão inalterados; sem migração.
