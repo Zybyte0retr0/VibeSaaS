@@ -10,9 +10,10 @@ const visibilityLabels = { public: 'Pública · entrada direta', approval: 'Com 
 const dateFormatter = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' });
 const e = escapeHtml;
 
-function header(back = '/') {
-  return `<header class="feed-title">${brand}<nav aria-label="Comunidades"><a href="/communities">Comunidades</a>
-    <a href="/community-blocks">Bloqueados</a><a href="${back}">Voltar ao workspace</a></nav></header>`;
+function header(back = '/', current = '/communities') {
+  const link = (href: string, label: string) => `<a href="${href}"${href === current ? ' aria-current="page"' : ''}>${label}</a>`;
+  return `<header class="feed-title">${brand}<nav aria-label="Comunidades">${link('/communities', 'Comunidades')}
+    ${link('/community-blocks', 'Bloqueados')}<a href="${back}">Voltar ao workspace</a></nav></header>`;
 }
 
 function status(text?: string, error = false) {
@@ -96,7 +97,7 @@ function messageArticle(message: CommunityMessage, base: string, viewer: string,
       <time datetime="${message.created_at.toISOString()}">${dateFormatter.format(message.created_at)}</time>
       ${message.removed ? '<p class="removed"><em>Mensagem removida.</em></p>' : `<p>${e(message.body ?? '')}</p>
       <div class="message-tools">
-        ${own || role !== 'member' ? `<form method="post" action="${base}/messages/${message.id}/remove" data-confirm="Remover esta mensagem para todos?"><button class="secondary">Remover</button></form>` : ''}
+        ${own || role !== 'member' ? `<form method="post" action="${base}/messages/${message.id}/remove" data-confirm="Remover esta mensagem para todos?"><button class="secondary danger">Remover</button></form>` : ''}
         ${own ? '' : `<details><summary>Denunciar</summary>
           <form method="post" action="${base}/reports"><input type="hidden" name="message" value="${message.id}">
             <label>Motivo<select name="reason">${reasons}</select></label><button class="secondary">Enviar denúncia</button></form></details>
@@ -229,7 +230,7 @@ export function moderationPage(community: Community, queue: NonNullable<Awaited<
 
 export function blocksPage(blocks: { account_id: string; name: string }[]) {
   return page('Bloqueados', `<main id="main-content" class="access-panel communities" tabindex="-1">
-    ${header()}
+    ${header('/', '/community-blocks')}
     <h1>Pessoas bloqueadas</h1>
     <p>O bloqueio é pessoal: só você deixa de ver essas pessoas nas comunidades. Ninguém é avisado.</p>
     ${blocks.length ? `<ul>${blocks.map(item => `<li><strong>${e(item.name)}</strong>

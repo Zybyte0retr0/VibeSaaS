@@ -402,7 +402,7 @@ export function devicesPage(access: Access, devices: Device[], requests: BridgeR
       ${device.revoked_at ? '' : `<form action="/devices/status${query}" method="post">
         <input type="hidden" name="id" value="${device.id}"><button>Solicitar confirmação</button>
       </form><form action="/devices/revoke${query}" method="post" data-confirm="Revogar o acesso deste dispositivo e interromper as sessões?">
-        <input type="hidden" name="id" value="${device.id}"><button class="secondary">Revogar dispositivo</button>
+        <input type="hidden" name="id" value="${device.id}"><button class="secondary danger">Revogar dispositivo</button>
       </form>`}</li>`).join('')}</ul>
     <h2>Solicitações de confirmação</h2>
     ${requests.length ? '' : '<p>Nenhuma solicitação registrada.</p>'}
