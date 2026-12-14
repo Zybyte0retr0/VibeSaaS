@@ -9,6 +9,11 @@ import {
   parseTab, removeComment, removePost, reportDecisions as postDecisions, reportPost, setFollow, setLike, setSave, suspensionOf
 } from './posts.ts';
 import { feedPage as postsPage, peoplePage, postModerationPage, postPage } from './post-views.ts';
+import {
+  SkillError, addVersion, createSkill, decideSkillReport, diffVersions, getSkill, getVersion, listCatalog, manifestOf, removeSkill,
+  reportSkill, setVisibility as setSkillVisibility, skillReports
+} from './skills.ts';
+import { catalogPage as skillCatalogPage, diffPage, newSkillPage, skillModerationPage, skillPage, versionPage, draftOf, type SkillDraft } from './skill-views.ts';
 import { communityEvents } from './community-live.ts';
 import { blocksPage, catalogPage, joinPage, membersPage, moderationPage, roomPage } from './community-views.ts';
 import { workspaceEvents, currentStream } from './workspace-events.ts';
@@ -83,6 +88,30 @@ async function form(req: IncomingMessage, limit = 32_768) {
     chunks.push(chunk);
   }
   return new URLSearchParams(Buffer.concat(chunks).toString('utf8'));
+}
+
+// Formulário de skills: corpo maior só nesta rota e UTF-8 estrito (byte inválido é recusado, nunca trocado).
+async function strictForm(req: IncomingMessage, limit: number) {
+  if (req.headers['content-type']?.split(';')[0] !== 'application/x-www-form-urlencoded') {
+    throw new HttpError(415, 'Formato de formulário inválido.');
+  }
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+    size += chunk.length;
+    if (size > limit) throw new HttpError(413, 'Formulário muito grande.');
+    chunks.push(chunk);
+  }
+  const fields = new URLSearchParams();
+  try {
+    const decode = (value: string) => decodeURIComponent(value.replace(/\+/g, ' '));
+    for (const pair of new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)).split('&')) {
+      if (!pair) continue;
+      const cut = pair.indexOf('=');
+      fields.append(decode(cut < 0 ? pair : pair.slice(0, cut)), cut < 0 ? '' : decode(pair.slice(cut + 1)));
+    }
+  } catch { throw new HttpError(400, 'O texto precisa ser UTF-8 válido.'); }
+  return fields;
 }
 
 function isUniqueViolation(error: unknown) {
@@ -532,6 +561,102 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         const found = single && await getPost(db, viewer.id, single[1]);
         if (!found) throw new HttpError(404, 'Publicação indisponível.');
         return html(postPage(viewer.id, moderator, found.post, found.comments, suspended, url.searchParams.has('reported') ? 'Denúncia enviada. Quem denuncia não é exibido.' : ''));
+      }
+
+      if (path === '/skills' || path.startsWith('/skills/')) {
+        const fail = (error: unknown) => {
+          if (error instanceof SkillError) throw new HttpError(error.status, error.message, error.retryAfter);
+          throw error;
+        };
+        const moderator = isModerator(viewer.id);
+        const skillBody = 800_000;
+        const text = (res: ServerResponse, body: string, name: string) => res.writeHead(200, {
+          'Content-Type': 'text/plain; charset=utf-8', 'Content-Disposition': `attachment; filename="${name}"`, 'X-Content-Type-Options': 'nosniff'
+        }).end(body);
+        if (path === '/skills' && method === 'GET') {
+          const options = { query: url.searchParams.get('q') ?? '', tool: url.searchParams.get('tool') ?? '', mine: url.searchParams.has('mine') };
+          return html(skillCatalogPage(moderator, await listCatalog(db, viewer.id, options), options));
+        }
+        if (path === '/skills/new' && method === 'GET') return html(newSkillPage(moderator));
+        if (path === '/skills' && method === 'POST') {
+          const draft = draftOf(await strictForm(req, skillBody));
+          try {
+            const id = await createSkill(db, viewer.id, token, { files: draft.files, license: draft.license, targets: draft.targets, visibility: draft.visibility });
+            return redirect(res, `/skills/${id}`);
+          } catch (error) {
+            if (!(error instanceof SkillError) || error.status === 429 || error.status === 403) return fail(error);
+            return html(newSkillPage(moderator, draft, error.message, true), error.status);
+          }
+        }
+        if (path === '/skills/moderation' && method === 'GET') {
+          const reports = await skillReports(db, viewer.id);
+          if (!reports) throw new HttpError(404, 'Página indisponível.');
+          return html(skillModerationPage(reports, url.searchParams.has('decided') ? 'Decisão registrada.' : ''));
+        }
+        const decision = method === 'POST' ? path.match(/^\/skills\/moderation\/([0-9a-f-]{36})$/) : null;
+        if (decision) {
+          const fields = await form(req);
+          await decideSkillReport(db, viewer.id, token, decision[1], fields.get('decision') ?? '').catch(fail);
+          return redirect(res, '/skills/moderation?decided=1');
+        }
+        const match = path.match(/^\/skills\/([0-9a-f-]{36})(?:\/(versions|visibility|remove|report|diff|v\/(\d{1,6})(?:\/(manifest\.json)|\/raw\/(.+))?))?$/);
+        if (!match) throw new HttpError(404, 'Página indisponível.');
+        const [, id, part, versionNumber, manifest, rawPath] = match;
+        if (method === 'POST') {
+          if (part === 'versions') {
+            const draft = draftOf(await strictForm(req, skillBody));
+            try {
+              await addVersion(db, viewer.id, token, id, { files: draft.files, license: draft.license, targets: draft.targets });
+              return redirect(res, `/skills/${id}?published=1`);
+            } catch (error) {
+              if (!(error instanceof SkillError) || error.status === 429 || error.status === 403 || error.status === 404) return fail(error);
+              const found = await getSkill(db, viewer.id, id);
+              if (!found) return fail(error);
+              return html(skillPage(viewer.id, moderator, found.skill, found.versions, undefined, draft, error.message, true), error.status);
+            }
+          }
+          const fields = await form(req);
+          if (part === 'visibility') await setSkillVisibility(db, viewer.id, token, id, fields.get('visibility') ?? '').catch(fail);
+          else if (part === 'remove') {
+            await removeSkill(db, viewer.id, token, id).catch(fail);
+            return redirect(res, '/skills');
+          } else if (part === 'report') {
+            await reportSkill(db, viewer.id, token, id, fields.get('reason') ?? '').catch(fail);
+            return redirect(res, `/skills/${id}?reported=1`);
+          } else throw new HttpError(404, 'Página indisponível.');
+          return redirect(res, `/skills/${id}`);
+        }
+        if (method !== 'GET') throw new HttpError(404, 'Página indisponível.');
+        if (part === 'diff') {
+          const from = url.searchParams.get('from') ?? '';
+          const to = url.searchParams.get('to') ?? '';
+          const [older, newer] = await Promise.all([getVersion(db, viewer.id, id, from), getVersion(db, viewer.id, id, to)]);
+          if (!older || !newer) throw new HttpError(404, 'Versão indisponível.');
+          return html(diffPage(moderator, newer.skill, older.version, newer.version, diffVersions(older.files, newer.files)));
+        }
+        if (versionNumber) {
+          const detail = await getVersion(db, viewer.id, id, versionNumber);
+          if (!detail) throw new HttpError(404, 'Versão indisponível.');
+          if (manifest) return text(res, manifestOf(detail), 'manifest.json');
+          if (rawPath !== undefined) {
+            let wanted: string;
+            try { wanted = rawPath.split('/').map(decodeURIComponent).join('/'); } catch { throw new HttpError(404, 'Arquivo indisponível.'); }
+            const file = detail.files.find(item => item.path === wanted);
+            if (!file) throw new HttpError(404, 'Arquivo indisponível.');
+            // Bytes idênticos aos enviados; sempre download, nunca interpretado pelo navegador.
+            return text(res, file.content, file.path.split('/').pop()!);
+          }
+          return html(versionPage(moderator, detail));
+        }
+        const found = await getSkill(db, viewer.id, id);
+        if (!found) throw new HttpError(404, 'Skill indisponível.');
+        const latest = await getVersion(db, viewer.id, id, String(found.skill.latest_version));
+        let draft: SkillDraft | undefined;
+        if (found.skill.owner_id === viewer.id && latest) {
+          draft = { license: latest.license, targets: latest.targets, visibility: found.skill.visibility, files: latest.files.map(file => ({ path: file.path, content: file.content })) };
+        }
+        return html(skillPage(viewer.id, moderator, found.skill, found.versions, latest, draft,
+          url.searchParams.has('published') ? 'Versão publicada.' : url.searchParams.has('reported') ? 'Denúncia enviada. Quem denuncia não é exibido.' : ''));
       }
 
       if (path === '/communities' || path.startsWith('/communities/') || path === '/community-blocks') {

@@ -160,6 +160,7 @@ export function workspacePage(viewer: Viewer, access: Access, channels: Channel[
         <a href="/posts">${icon('chat')}Feed</a>
         <a href="/feed">${icon('feed')}Leitor RSS</a>
         <a href="/communities">${icon('people')}Comunidades</a>
+        <a href="/skills">${icon('terminal')}Skills</a>
         ${permits(access.role, 'manage') ? `<a href="/devices?workspace=${access.workspace_id}">${icon('screen')}Dispositivos</a>
         <a href="/remote?workspace=${access.workspace_id}">${icon('terminal')}Remote Control</a>` : ''}
         ${permits(access.role, 'members') ? `<a href="/access?workspace=${access.workspace_id}">${icon('people')}Gerenciar acesso</a>` : ''}
