@@ -93,8 +93,9 @@ export async function revokeDevice(db: Database, workspace: string, owner: strin
 }
 
 export async function getBridgeIdentity(db: Database, token: string) {
-  const { rows: [identity] } = await db.query<{ id: string; workspace_id: string }>(
-    'SELECT id, workspace_id FROM device WHERE token_hash = $1 AND revoked_at IS NULL', [hashToken(token)]
+  const { rows: [identity] } = await db.query<{ id: string; workspace_id: string; owner_id: string }>(
+    `SELECT device.id, device.workspace_id, workspace.owner_id FROM device JOIN workspace ON workspace.id = device.workspace_id
+     WHERE device.token_hash = $1 AND device.revoked_at IS NULL`, [hashToken(token)]
   );
   return identity;
 }

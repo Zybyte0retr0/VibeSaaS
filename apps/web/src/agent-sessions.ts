@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { hashToken } from './auth.ts';
 import type { ServerResponse } from 'node:http';
 import type { Database } from './database.ts';
+import { enforceStartLimit } from './limits.ts';
 import { liveHub, type AgentConn } from './live-hub.ts';
 
 const active = new Set(['pending', 'running', 'cancelling']);
@@ -48,7 +49,7 @@ export async function interruptAgentJobs(db: Database, instance: string | undefi
 
 export class AgentSessions {
   private payloads = new Map<string, Payload>();
-  private workers = new Map<string, { model: string; until: number }>();
+  private workers = new Map<string, { model: string; until: number; owner?: string }>();
 
   private lastRenew = Date.now();
 
@@ -114,10 +115,14 @@ export class AgentSessions {
     if (payload) payload.prompt = '';
   }
 
-  advertise(device: string, model: string) {
+  // Teto global de 64 anunciantes e, dentro dele, 16 por dono (N3): uma conta não esgota a vaga das outras.
+  advertise(device: string, model: string, owner?: string) {
     this.pruneMemory();
-    if (!this.workers.has(device) && this.workers.size >= 64) return false;
-    this.workers.set(device, { model, until: Date.now() + 10_000 });
+    if (!this.workers.has(device)) {
+      if (this.workers.size >= 64) return false;
+      if (owner && [...this.workers.values()].filter(worker => worker.owner === owner).length >= 16) return false;
+    }
+    this.workers.set(device, { model, until: Date.now() + 10_000, owner });
     return true;
   }
 
@@ -132,6 +137,10 @@ export class AgentSessions {
     try {
       return await this.db.transaction(async tx => {
         if (this.model(device) !== model || this.payloads.size >= 128) return;
+        // Teto por conta e hora (N5), contado sob a trava advisory da conta antes da trava do dispositivo.
+        await enforceStartLimit(tx, 'agent.start', owner,
+          "SELECT count(*)::int AS total FROM agent_job WHERE owner_id=$1 AND created_at > clock_timestamp() - interval '1 hour'",
+          'sessões do agente');
         const { rows: [job] } = await tx.query<{ session_id: string }>(`
           WITH permitted AS MATERIALIZED (
             SELECT device.id FROM device JOIN workspace ON workspace.id = device.workspace_id

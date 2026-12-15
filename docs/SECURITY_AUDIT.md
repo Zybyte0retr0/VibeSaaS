@@ -164,9 +164,9 @@ Legenda: C = credencial (Bearer de 43 caracteres, hash no banco, `revoked_at IS 
 | 6 | Média | `private-device.mjs` `trustedOrigin` | Com `NODE_TLS_REJECT_UNAUTHORIZED=0` o Bridge enviava a credencial do dispositivo por HTTPS sem validar o certificado | Corrigido: recusa HTTPS nesse caso (loopback HTTP segue permitido) | achado 6 |
 | N1 | Média | `device.token_hash` | Credencial do dispositivo sem validade nem rotação; só a revogação manual a invalida | **Aberto**: rotacionar exige novo ponto do protocolo (troca atômica do arquivo local) e validade por inatividade muda a experiência; decisão do dono. Mitigação: revogar em `/devices` |  |
 | N2 | Baixa | rotas Bearer | Credenciais inválidas não têm limite por IP (só `pair` tem); cada tentativa custa uma consulta indexada | **Corrigido** (`claude/proxy-ip-bidi`): rotas Bearer do Bridge e do agente contam só as credenciais inválidas por IP resolvido (com `TALKBYTE_TRUSTED_PROXIES`) e dão 429 após 15 em um minuto; teste em `tests/client-ip.test.ts` | |
-| N3 | Baixa | `AgentSessions.workers`, `AgentNotices.meters` | Tetos globais em memória continuam compartilhados: 7 workspaces cheios de uma só conta ainda enchem os 64 anunciantes | **Aberto (residual do #2)**: exige cota por conta no mapa de workers; viável quando houver réplicas | |
+| N3 | Baixa | `AgentSessions.workers`, `AgentNotices.meters` | Tetos globais em memória continuam compartilhados: 7 workspaces cheios de uma só conta ainda enchem os 64 anunciantes | **Parcial, corrigido para os anunciantes** (`claude/caps-batch`): `advertise` limita 16 dos 64 por dono (`owner_id` vem de `getBridgeIdentity`); teste `resource-caps.test.ts` "N3". Os medidores de limite (`AgentNotices.meters`, 1024 globais, 32 por dispositivo) continuam sem cota por conta | `resource-caps.test.ts` |
 | N4 | Baixa | modelo de confiança | O servidor não prova a aprovação local: quem tem o token do dispositivo emite concessão, despacha e escreve saída sem terminal. O alcance é forjar texto exibido ao dono do workspace; nada executa no computador | **Aceito, documentado**: a aprovação é do Bridge e a confiança termina no dispositivo (`REMOTE_PROTOCOL.md`); mitigação é a revogação | |
-| N5 | Baixa | `/agent/start`, `/remote/start`, `/devices/status` | Sem teto por hora de sessões criadas em série (linhas expurgadas em 7 dias) | **Aberto**: item 8 do HANDOFF | |
+| N5 | Baixa | `/agent/start`, `/remote/start`, `/devices/status` | Sem teto por hora de sessões criadas em série (linhas expurgadas em 7 dias) | **Corrigido** (`claude/caps-batch`): 120 sessões do agente, 120 diagnósticos remotos e 120 pedidos de status por conta e hora (429 com `Retry-After`), contados sob trava advisory da conta antes da trava do dispositivo. Uso legítimo fica abaixo: 1 job ativo por conta e 5 pedidos pendentes por dispositivo | `resource-caps.test.ts` "N5" |
 
 ### Verificado sem achado
 
@@ -185,3 +185,16 @@ Legenda: C = credencial (Bearer de 43 caracteres, hash no banco, `revoked_at IS 
 
 - Pastas: caminho canônico (`realpath`) dentro da raiz autorizada, sem `..`, links, nomes de dispositivo e ADS do Windows; leitura/escrita só na pasta aprovada localmente, com aprovação por pasta e por operação; limite de tamanho e de arquivos; nada de segredos (`.env`, chaves) no que sobe ao servidor; cancelar e revogar interrompem a escrita em andamento; teste de `symlink` trocado entre a aprovação e o uso (TOCTOU).
 - Celular: código de vínculo com ≥ 128 bits ou tentativa limitada por código e por conta, validade curta e uso único, vínculo ao workspace e à conta que o gerou, revogação do celular sem derrubar o computador, credencial separada da do Bridge, nenhum caminho do celular que aprove no lugar do terminal local, e o servidor nunca expõe o prompt de uma sessão a outra conta.
+
+### Tetos de recursos por conta · `claude/caps-batch`
+
+| Recurso | Teto | Resposta | Trava (sessão → taxa → associação → recurso) | Teste |
+| --- | --- | --- | --- | --- |
+| Convites ativos (não usados, não revogados, não vencidos) | 25 por workspace | 429 | advisory `talkbyte.invite.create` por workspace, antes de `membership FOR SHARE` | `resource-caps.test.ts`; corrida em `security-audit-postgres.test.ts` |
+| Canais | 100 por workspace (inclui `geral`) | 429, mensagem na própria tela | advisory `talkbyte.channel.create` por workspace | idem |
+| Importações RSS/Atom | 30 por conta e hora | 429 + `Retry-After` | advisory `talkbyte.feed.import` por conta | idem |
+| Fontes do Feed | 50 por conta | 429 | advisory `talkbyte.feed.source` por conta | `resource-caps.test.ts` |
+| Ações de moderação em `community_action` (fora entrar, pedir, cancelar, sair, criar) | 300 por ator e hora | 429 + `Retry-After` | advisory `talkbyte.community.audit` por ator, logo depois da sessão e antes de qualquer trava de comunidade; usa o índice 1029 | `communities.test.ts` (PGlite e PostgreSQL, 8 ações paralelas, 5 passam) |
+| Sessões do agente, diagnósticos remotos e pedidos de status | 120 por conta e hora, cada | 429 + `Retry-After` | advisory por conta antes da trava `FOR UPDATE` do dispositivo | `resource-caps.test.ts` |
+
+Limitação: sem exclusão de publicações do Feed não há teto de linhas em `feed_entry` (um teto permanente travaria a conta); o limite de importações por hora (30 x 100 entradas) é o freio. A contagem de `agent_job` por dono não tem índice próprio: a tabela é expurgada em 7 dias e limitada a 120 linhas por conta e hora.

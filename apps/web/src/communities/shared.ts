@@ -2,6 +2,7 @@ import { hashToken } from '../auth.ts';
 import { accessLockError, denyConflict, lockSession } from '../access-lock.ts';
 import type { Database, Queryable } from '../database.ts';
 import { invalidate } from '../workspace-events.ts';
+import { lockRate, maxModerationPerHour } from '../limits.ts';
 
 // Communities never read workspace tables: a workspace role grants nothing here and vice versa.
 // Lock order everywhere: session → rate key (advisory) → community row → member rows (by account id) → room.
@@ -41,6 +42,19 @@ export async function session(tx: Queryable, account: string, token: string) {
 export async function audit(tx: Queryable, community: string, actor: string | null, target: string | null, action: string, detail = '') {
   await tx.query('INSERT INTO community_action (community_id, actor_id, target_id, action, detail) VALUES ($1,$2,$3,$4,$5)',
     [community, actor, target, action, detail]);
+}
+
+// Teto por ator e hora das ações de moderação registradas. Chamar logo depois de session(), antes de qualquer
+// trava de comunidade ou associação: sessão → taxa (advisory) → comunidade → associações → sala.
+export async function auditBudget(tx: Queryable, actor: string) {
+  await lockRate(tx, 'community.audit', actor);
+  const { rows: [recent] } = await tx.query<{ total: number }>(`
+    SELECT count(*)::int AS total FROM community_action
+    WHERE actor_id=$1 AND created_at > clock_timestamp() - interval '1 hour'
+      AND action NOT IN ('join','request','cancel','leave','create')`, [actor]);
+  if (Number(recent.total) >= maxModerationPerHour) {
+    throw new CommunityError(429, `Limite de ${maxModerationPerHour} ações de moderação por hora. Aguarde.`, 3600);
+  }
 }
 
 export async function lockMembers(tx: Queryable, community: string, accounts: string[]) {

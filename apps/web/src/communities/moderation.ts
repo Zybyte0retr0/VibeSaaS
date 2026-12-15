@@ -2,7 +2,7 @@ import { accessLockError } from '../access-lock.ts';
 import type { Database, Queryable } from '../database.ts';
 import { invalidate } from '../workspace-events.ts';
 import { removeLocked } from './rooms.ts';
-import { CommunityError, audit, lockMembers, outranks, retire, roleOf, run, session, unavailable } from './shared.ts';
+import { CommunityError, audit, auditBudget, lockMembers, outranks, retire, roleOf, run, session, unavailable } from './shared.ts';
 import type { CommunityRole, MemberState } from './shared.ts';
 
 export type ModerationAction = 'approve' | 'decline' | 'mute' | 'unmute' | 'expel' | 'remove' | 'unban' | 'promote' | 'demote';
@@ -74,6 +74,7 @@ export async function moderate(db: Database, actor: string, token: string, commu
   action: ModerationAction, options: { minutes?: number; version?: string } = {}) {
   return run(db, async tx => {
     await session(tx, actor, token);
+    await auditBudget(tx, actor);
     await apply(tx, community, actor, target, action, options);
     return true;
   });
@@ -153,6 +154,7 @@ export async function decideReport(db: Database, actor: string, token: string, c
   decision: ReportDecision, minutes?: number) {
   return run(db, async tx => {
     await session(tx, actor, token);
+    await auditBudget(tx, actor);
     const { rows: [found] } = await tx.query<{ target_id: string; message_id: string | null }>(`
       SELECT target_id, message_id::text FROM community_report WHERE id=$1 AND community_id=$2 AND state='open' FOR UPDATE`,
     [report, community]).catch(accessLockError);
@@ -195,7 +197,7 @@ export async function setBlock(db: Database, account: string, token: string, tar
     if (blocked) {
       const { rows: [shared] } = await tx.query(`
         SELECT 1 FROM community_member mine JOIN community_member theirs ON theirs.community_id=mine.community_id
-        WHERE mine.account_id=$1 AND mine.state='active' AND theirs.account_id=$2 LIMIT 1`, [account, target]);
+        WHERE mine.account_id=$1 AND mine.state='active' AND theirs.account_id=$2 AND theirs.state='active' LIMIT 1`, [account, target]);
       if (!shared) throw new CommunityError(404, 'Pessoa indisponível.');
       await tx.query('INSERT INTO account_block (blocker_id, blocked_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [account, target]);
     } else {

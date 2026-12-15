@@ -8,6 +8,8 @@ Cada etapa da seção 8 traz arquivos, dados, telas, testes e critério de pront
 
 ---
 
+> **Tetos por conta (`claude/caps-batch`).** Convites, canais, importações do Feed, auditoria de comunidade e sessões do Bridge têm teto com 429 (tabela em [SECURITY_AUDIT](SECURITY_AUDIT.md#tetos-de-recursos-por-conta--claudecaps-batch)); migração 1029 (índice de `community_action`); `setBlock` exige membro ativo; N3/N5 do Bridge.
+>
 > **Auditoria de erros (14/12/2026).** Antes de novos recursos, a fila de correções conferidas está em [HANDOFF](../HANDOFF.md#próximas-correções-auditoria-14122026): auditoria do Bridge, lease de instância para jobs, limite de login atrás de proxy, restauração PostgreSQL (resolvida: ensaio de dump/restauração e carga em `scripts/postgres-restore-drill.mjs`), TLS do Feed e scanners, nessa ordem.
 
 ## 0. Onde estamos hoje
