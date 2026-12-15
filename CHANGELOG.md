@@ -7,6 +7,10 @@
 - **`setBlock`** só bloqueia quem ainda é membro ativo de uma comunidade em comum; desbloquear continua livre.
 - **N3**: um dono ocupa no máximo 16 dos 64 anunciantes do Bridge em memória.
 
+## Ainda sem versão · Ensaio de restauração e carga no PostgreSQL
+
+Novo `scripts/postgres-restore-drill.mjs`: gera dados sintéticos em dois bancos descartáveis, faz `pg_dump -Fc` e `pg_restore`, compara tabelas (contagem e checksum), sequências, índices, restrições e gatilhos, abre o app sobre a restauração sem reaplicar migrações e mede p50/p95 de envio, histórico, DM, Feed e busca de comunidades no pool. Perfil `medium` (462.775 linhas): restauração idêntica, 2.598 ops/s, zero erros. Testes em `tests/postgres-restore-drill.test.ts`. Nada é versionado: dump e bancos são apagados ao fim.
+
 ## Ainda sem versão · IP atrás de proxy, bidi em mensagens e Escape em details
 
 - **Limite de login por IP atrás de proxy.** Nova variável opcional `TALKBYTE_TRUSTED_PROXIES` (IPs/CIDR IPv4 e IPv6). Padrão vazio: só o endereço da conexão, `X-Forwarded-For` ignorado. Com proxy confiável, vale o endereço mais à direita do cabeçalho que não seja proxy confiável; `::ffff:` normalizado; valor inválido impede a inicialização. Código: `apps/web/src/client-ip.ts`. Testes: `tests/client-ip.test.ts`. Documentado em `docs/PRIVATE_SETUP.md`.
