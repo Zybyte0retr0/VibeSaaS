@@ -3,6 +3,7 @@ import {
   languageLabels, postLanguages, postTopics, reportReasons, topicLabels,
   type CommentItem, type moderationQueue, type PostItem, type Tab
 } from './posts.ts';
+import type { ProfileReportItem } from './profile-reports.ts';
 
 const e = escapeHtml;
 const dateFormatter = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' });
@@ -132,9 +133,10 @@ export function peoplePage(moderator: boolean, following: { account_id: string; 
   </main>`);
 }
 
-export function postModerationPage(queue: NonNullable<Awaited<ReturnType<typeof moderationQueue>>>, message = '', error = false) {
+export function postModerationPage(queue: NonNullable<Awaited<ReturnType<typeof moderationQueue>>>, message = '', error = false, profiles: ProfileReportItem[] = []) {
   const labels: Record<string, string> = { dismiss: 'arquivou denúncia contra', remove: 'removeu publicação de', suspend: 'suspendeu do Feed',
-    'remove-comment': 'removeu comentário de', 'remove-own': 'apagou a própria publicação', 'remove-comment-own': 'apagou o próprio comentário' };
+    'remove-comment': 'removeu comentário de', 'remove-own': 'apagou a própria publicação', 'remove-comment-own': 'apagou o próprio comentário',
+    'profile-dismiss': 'arquivou denúncia de perfil de', 'profile-clear': 'limpou o perfil de', 'profile-suspend': 'limpou o perfil e suspendeu do Feed' };
   return page('Moderação do Feed', `<main id="main-content" class="access-panel posts-page moderation" tabindex="-1">
     ${header(true, '/posts/moderation')}
     <h1>Moderação do Feed</h1>
@@ -147,6 +149,15 @@ export function postModerationPage(queue: NonNullable<Awaited<ReturnType<typeof 
           <option value="dismiss">Arquivar</option><option value="remove">Ocultar a publicação</option><option value="suspend">Ocultar e suspender do Feed</option></select>
           <label>Horas de suspensão<input name="hours" type="number" min="1" max="8760" value="24" required></label>
           <button class="secondary">Decidir</button></form></li>`).join('')}</ul>` : '<p>Nenhuma denúncia aberta.</p>'}
+    </section>
+    <section aria-labelledby="open-profiles"><h2 id="open-profiles">Perfis denunciados</h2>
+      <p><small>Mostra o título e a bio vistos na denúncia. Limpar apaga título, bio e linguagens; a pessoa pode escrever de novo.</small></p>
+      ${profiles.length ? `<ul>${profiles.map(item => `<li><div><strong>${e(item.target)}</strong> (@${e(item.username)}) · ${reportReasons[item.reason]}
+        <blockquote>${item.headline_seen ? `<strong>${e(item.headline_seen)}</strong><br>` : ''}${item.bio_seen ? e(item.bio_seen) : '<em>Sem bio.</em>'}</blockquote></div>
+        <form method="post" action="/posts/moderation/profile/${item.id}"><label for="profile-decision-${item.id}">Decisão</label><select id="profile-decision-${item.id}" name="decision">
+          <option value="dismiss">Arquivar</option><option value="clear">Limpar o perfil</option><option value="suspend">Limpar e suspender do Feed</option></select>
+          <label>Horas de suspensão<input name="hours" type="number" min="1" max="8760" value="24" required></label>
+          <button class="secondary">Decidir</button></form></li>`).join('')}</ul>` : '<p>Nenhum perfil denunciado.</p>'}
     </section>
     <section aria-labelledby="post-history"><h2 id="post-history">Histórico</h2>
       ${queue.actions.length ? `<ol>${queue.actions.map(item => `<li><time datetime="${item.created_at.toISOString()}">${dateFormatter.format(item.created_at)}</time>

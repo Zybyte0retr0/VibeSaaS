@@ -4,6 +4,10 @@
 
 `scripts/desktop/windows-local.ps1` compila e abre o desktop no Windows do dono com um comando (`-Instalador` gera o NSIS, `-Limpar` apaga `bundle\` e `packages\`). Versão e SHA-256 do Electron agora ficam em `scripts/desktop/electron.json`, lido pelo script e pelo `desktop.yml` (mesmos valores; o CI não muda). Cache em `.desktop-cache/` (ignorado). O app não aceita perfil separado, então usa `%APPDATA%\TalkByte`. Teste: `tests/desktop-windows-script.test.ts`. Regra nova (15/12/2026): todo PR mergeado traz no corpo as seções "O que mudou" e "Como testar no Windows".
 
+## Ainda sem versão · Denúncia de perfil de dev (1034, 15/12/2026)
+
+Fecha a lacuna deixada no perfil público de dev: título e bio só tinham o filtro de palavras. Agora qualquer pessoa que veja um perfil pode denunciá-lo (spam, abuso, assédio, conteúdo ilegal ou outro) e a moderação do Feed decide em `/posts/moderation`: arquivar, limpar título, bio e linguagens, ou limpar e suspender do Feed por 1 a 8760 horas. A fila guarda uma cópia do que foi visto na denúncia, nunca mostra quem denunciou e deixa de fora casos contra o próprio moderador. Migração aditiva 1034 (`profile_report`). A exclusão de conta apaga as denúncias feitas e recebidas. Testes novos em PGlite e PostgreSQL, HTTP e Chromium (1280 e 390 px, sem violação de CSP).
+
 ## Ainda sem versão · Poda do PGlite no instalador e medição de peso (15/12/2026)
 
 Pedido do dono: usar Rust só onde reduzisse o peso. A medição (Linux x64, Electron 45.7.0, fora do repo) não achou candidato: não há processo auxiliar (o servidor roda em `worker_threads`), o JS do app tem 0,9 MB (saxes 160 KB é menor que qualquer parser Rust/WASM), o PGlite já é Postgres compilado e o Electron é 75% do bundle. **Nada foi para Rust.** Em vez disso, o `stage.mjs` agora poda o PGlite (`scripts/desktop/prune.mjs`): remove os `*.map` e as extensões `*.tar.gz` que o app não carrega, mantendo só `pg_trgm` (única importada, em `database.ts`). Wasm, data, initdb e JS ficam; nenhuma funcionalidade muda.
