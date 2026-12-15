@@ -222,6 +222,7 @@ export function workspacePage(viewer: Viewer, access: Access, channels: Channel[
       <header>${menu}<h1><span>#</span> ${escapeHtml(active.name)}</h1>${topNav(access)}</header>
       ${error ? `<p class="error" role="alert">${escapeHtml(error)}</p>` : ''}
       <div class="live-status" role="status"></div>
+      <div class="presence-line" data-presence hidden><span class="presence-online"></span><span class="presence-typing" role="status" aria-live="polite"></span></div>
       <section tabindex="0" class="history" aria-label="Últimas mensagens" aria-live="polite"
         data-events="/events?channel=${active.id}${channelQuery}&amp;v=${scope}&amp;after=${messages.at(-1)?.id ?? '0'}"
         data-thread-base="${threadBase}">
@@ -318,7 +319,7 @@ export function directPage(
     <main id="main-content" tabindex="-1" class="conversation">
       <header>${menu}<h1>${thread ? escapeHtml(thread.peer) : 'Mensagens diretas'}</h1>${topNav(access, 'direct')}</header>
       ${thread ? `
-        ${thread.archive ? `<p><a href="${selected}">Voltar às mensagens recentes</a></p>` : '<div class="live-status" role="status"></div>'}
+        ${thread.archive ? `<p><a href="${selected}">Voltar às mensagens recentes</a></p>` : '<div class="live-status" role="status"></div><div class="presence-line" data-presence hidden><span class="presence-online"></span><span class="presence-typing" role="status" aria-live="polite"></span></div>'}
         <section tabindex="0" class="history" aria-label="Histórico de mensagens" ${thread.archive || thread.removed ? '' :
           `aria-live="polite" data-events="/direct/events${query}&amp;v=${scope}&amp;conversation=${thread.id}&amp;after=${thread.messages.at(-1)?.id ?? '0'}"`}>
           ${thread.older ? `<a href="${selected}&amp;before=${thread.older}">Mensagens anteriores</a>` : ''}
@@ -658,7 +659,7 @@ const homeChoices: [string, string, string][] = [
   ['dashboard', 'Dashboard', 'Resumo de mensagens, menções, comunidades e Feed.']
 ];
 
-export function settingsPage(selected: Theme, saved: boolean, logo = false, options: { home?: string; homeSaved?: boolean; github?: boolean; exportError?: string; exportCode?: boolean; security?: string; danger?: string } = {}) {
+export function settingsPage(selected: Theme, saved: boolean, logo = false, options: { home?: string; homeSaved?: boolean; presenceHidden?: boolean; presenceSaved?: boolean; github?: boolean; exportError?: string; exportCode?: boolean; security?: string; danger?: string } = {}) {
   return page('Configurações', `<main id="main-content" class="access-panel settings" tabindex="-1">
     <header>${brand}<nav aria-label="Navegação"><a href="/">Voltar ao workspace</a></nav></header>
     <h1>Configurações</h1>
@@ -691,6 +692,19 @@ export function settingsPage(selected: Theme, saved: boolean, logo = false, opti
       </fieldset>
       <button>Salvar tela inicial</button>
       ${options.homeSaved ? '<span role="status">Tela inicial salva.</span>' : ''}
+    </form>
+    <form method="post" action="/settings/presence">
+      <fieldset><legend>Presença</legend>
+        <p>Mostra "online" e "digitando" aos membros do workspace que estão na mesma sala. Nada fica gravado: o aviso some quando a tela fecha. Se você ocultar, ninguém vê você online ou digitando e você também não vê os avisos dos outros.</p>
+        <div class="home-choices">
+          <label class="theme-choice"><input type="radio" name="presence" value="visible" required ${options.presenceHidden ? '' : 'checked'}>
+            <strong>Aparecer online</strong><small>Membros veem que você está na sala.</small></label>
+          <label class="theme-choice"><input type="radio" name="presence" value="hidden" required ${options.presenceHidden ? 'checked' : ''}>
+            <strong>Ficar oculto</strong><small>Sem presença e sem aviso de digitação, nos dois sentidos.</small></label>
+        </div>
+      </fieldset>
+      <button>Salvar presença</button>
+      ${options.presenceSaved ? '<span role="status">Presença salva.</span>' : ''}
     </form>
     ${options.security ?? ''}
     <section class="data-zone" aria-labelledby="export-title">
