@@ -5,6 +5,7 @@ import { hashToken } from './auth.ts';
 import type { Database } from './database.ts';
 import type { Message } from './views.ts';
 import { markDelivered } from './read-state.ts';
+import { presenceProfile } from './presence.ts';
 
 export { authorGroup } from './live-hub.ts';
 
@@ -16,7 +17,7 @@ export async function openStream(
   db: Database, response: ServerResponse, token: string, workspace: string, channel: string, cursor: string, account?: string
 ) {
   const params = [hashToken(token), workspace, channel];
-  return streamMessages(db, response, cursor, { kind: 'channel', workspace, target: channel, parent: null, tokenHash: params[0] }, async after => {
+  return streamMessages(db, response, cursor, { kind: 'channel', workspace, target: channel, parent: null, tokenHash: params[0], account }, async after => {
     const result = await db.query<Message | { id: null }>(`
     WITH allowed AS (
       SELECT channel.id FROM session
@@ -38,7 +39,7 @@ export async function openStream(
   });
 }
 
-export type StreamSpec = Pick<WorkspaceConn, 'kind' | 'workspace' | 'target' | 'parent' | 'tokenHash'>;
+export type StreamSpec = Pick<WorkspaceConn, 'kind' | 'workspace' | 'target' | 'parent' | 'tokenHash'> & { account?: string };
 
 // A primeira leitura (e a checagem de acesso) é feita aqui, por conexão. As seguintes ficam com o agendador central.
 export async function streamMessages(
@@ -47,6 +48,7 @@ export async function streamMessages(
 ) {
   const initial = await read(cursor);
   if (!initial.rows.length || !await currentStream(response)) return false;
+  const profile = spec.account ? await presenceProfile(db, spec.account) : undefined;
   if (response.destroyed) return true;
   response.writeHead(200, {
     'Content-Type': 'text/event-stream; charset=utf-8',
@@ -67,7 +69,7 @@ export async function streamMessages(
   }
   const binding = streamBinding(response);
   liveHub(db).add({
-    ...spec, res: response, after: cursor, validatedAt: Date.now(),
+    ...spec, ...(profile ? { name: profile.name, hidden: profile.hidden } : {}), res: response, after: cursor, validatedAt: Date.now(),
     scope: binding?.scope ?? null, version: binding?.version ?? null, peer: binding?.peer ?? null
   });
   return true;

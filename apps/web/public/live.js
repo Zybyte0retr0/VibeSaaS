@@ -90,6 +90,64 @@ function setupChannelFilter(aside) {
   };
 }
 
+// Presença e digitação efêmeras: nada fica no navegador além do estado desta tela. Sem polling: só eventos do SSE.
+function setupPresence(stream, history) {
+  const line = document.querySelector('[data-presence]');
+  if (!line) return;
+  const online = line.querySelector('.presence-online');
+  const typing = line.querySelector('.presence-typing');
+  const typers = new Map();
+  let hidden = false;
+  function show() { line.hidden = hidden || (!online.textContent && !typing.textContent); }
+  function renderTyping() {
+    const names = [...typers.keys()];
+    typing.textContent = !names.length ? '' : names.length === 1 ? names[0] + ' está digitando…'
+      : names.length === 2 ? names[0] + ' e ' + names[1] + ' estão digitando…' : 'Várias pessoas estão digitando…';
+    show();
+  }
+  stream.addEventListener('presence', event => {
+    const data = JSON.parse(event.data);
+    hidden = data.hidden === true;
+    if (hidden) { typers.forEach(timer => clearTimeout(timer)); typers.clear(); online.textContent = ''; renderTyping(); return; }
+    online.textContent = data.count ? data.count + (data.count === 1 ? ' pessoa online' : ' pessoas online') +
+      (data.names.length ? ': ' + data.names.join(', ') : '') : '';
+    online.title = online.textContent;
+    show();
+  });
+  stream.addEventListener('typing', event => {
+    if (hidden) return;
+    const name = String(JSON.parse(event.data).name ?? '');
+    if (!name) return;
+    clearTimeout(typers.get(name));
+    typers.set(name, setTimeout(() => { typers.delete(name); renderTyping(); }, 6000));
+    renderTyping();
+  });
+  // Quem enviou a mensagem deixa de estar "digitando".
+  stream.addEventListener('message', event => {
+    try {
+      const name = JSON.parse(event.data).author;
+      if (typers.has(name)) { clearTimeout(typers.get(name)); typers.delete(name); renderTyping(); }
+    } catch { /* quadro inválido é ignorado */ }
+  });
+  const field = document.querySelector('.composer textarea');
+  const base = new URL(history.dataset.events, location.href);
+  const direct = base.pathname === '/direct/events';
+  const channel = base.pathname === '/events';
+  const target = direct ? base.searchParams.get('conversation') : base.searchParams.get('channel');
+  if (!field || !target || !(direct || channel)) return;
+  let lastSent = 0;
+  field.addEventListener('input', () => {
+    const now = Date.now();
+    if (hidden || !field.value.trim() || now - lastSent < 3000) return;
+    lastSent = now;
+    const body = new URLSearchParams({ kind: direct ? 'direct' : 'channel', target });
+    const workspace = base.searchParams.get('workspace');
+    fetch('/typing' + (workspace ? '?workspace=' + encodeURIComponent(workspace) : ''), {
+      method: 'POST', body, credentials: 'same-origin', keepalive: true
+    }).catch(() => {});
+  });
+}
+
 function listen() {
   const history = document.querySelector('.history');
   const active = document.querySelector('[data-room][aria-current]')?.dataset.room;
@@ -137,6 +195,7 @@ function listen() {
     status.textContent = 'Reconectando…';
   });
   stream.addEventListener('revoked', revoke);
+  setupPresence(stream, history);
   function revoke() {
     if (stopped) return;
     stopped = true;

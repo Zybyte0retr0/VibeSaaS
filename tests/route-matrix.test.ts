@@ -66,6 +66,7 @@ export const ROUTES: Entry[] = [
   get('/', ['/']), post('/logout', ['/logout']), get('/settings', ['/settings'], { alsoGet: true }),
   post('/settings', [], { body: () => ({ theme: 'classic' }), alsoGet: true }),
   post('/settings/home', ['/settings/home'], { body: () => ({ home: 'workspace' }) }),
+  post('/settings/presence', ['/settings/presence'], { body: () => ({ presence: 'visible' }) }),
   post('/settings/export', ['/settings/export'], { body: () => ({ password: 'senha-errada-123' }) }),
   post('/settings/deletion/request', ['/settings/deletion/request'], { body: () => ({ password: 'senha-errada-123', username: 'nao-confere' }) }),
   post('/settings/deletion/cancel', ['/settings/deletion/cancel'], { body: () => ({ password: 'senha-errada-123' }) }),
@@ -97,6 +98,7 @@ export const ROUTES: Entry[] = [
   { ...get('/events', ['/events']), path: f => `/events?channel=${f.channel}`, cross: true, workspace: true, sse: true },
   get('/direct', ['/direct', '^/direct/'], { need: 'write', workspace: true }),
   post('/direct/start', ['/direct/start'], { need: 'write', workspace: true, cross: true, body: f => ({ peer: f.bId }) }),
+  post('/typing', ['/typing'], { need: 'write', workspace: true, cross: true, body: f => ({ kind: 'channel', target: f.channel }) }),
   post('/direct/send', ['/direct/send'], { need: 'write', workspace: true, cross: true, body: f => ({ conversation: f.conversation, body: 'oi' }) }),
   { ...get('/direct/events', ['/direct/events']), path: f => `/direct/events?conversation=${f.conversation}`, need: 'write', cross: true, workspace: true, sse: true },
   // Bridge pela interface (somente quem gerencia)

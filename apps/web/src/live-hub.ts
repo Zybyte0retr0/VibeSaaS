@@ -3,6 +3,7 @@ import { createHmac, randomBytes } from 'node:crypto';
 import type { Database } from './database.ts';
 import { permits } from './auth.ts';
 import { settleRemote } from './remote-sessions.ts';
+import { Presence, type PresenceConn } from './presence.ts';
 
 // Chave curta de agrupamento. Nomes iguais não podem juntar autores diferentes.
 const groupingKey = randomBytes(32);
@@ -19,6 +20,8 @@ type Base = { res: ServerResponse; tokenHash: string; validatedAt: number };
 export type WorkspaceConn = Base & {
   kind: 'channel' | 'thread' | 'direct'; workspace: string; target: string; parent: string | null;
   after: string; scope: string | null; version: string | null; peer: string | null;
+  // Presença e digitação (só canal e conversa direta): conta, nome de exibição e preferência de ocultar.
+  account?: string; name?: string; hidden?: boolean;
 };
 export type CommunityConn = Base & {
   kind: 'community'; account: string; community: string; room: string; version: string;
@@ -74,6 +77,7 @@ export class LiveHub {
   private watching = false;
   private agentRunning = false;
   private readonly db: Database;
+  readonly presence = new Presence(() => this.conns as unknown as Iterable<PresenceConn>);
 
   constructor(db: Database) { this.db = db; }
 
@@ -86,7 +90,9 @@ export class LiveHub {
     conn.res.once('close', () => {
       this.conns.delete(conn);
       this.stats.connections = this.conns.size;
+      this.presence.left(conn as PresenceConn);
     });
+    this.presence.joined(conn as PresenceConn);
     if (conn.kind === 'agent') this.scheduleAgent(agentTickMs); else this.schedule(tickMs);
   }
 

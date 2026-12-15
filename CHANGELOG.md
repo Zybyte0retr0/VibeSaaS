@@ -8,6 +8,14 @@
 - **Cookie de sessão** com origem pública https passa a se chamar `__Host-tb_session` (Secure, Path=/, sem Domain) e o nome sem prefixo deixa de valer em https. Em loopback http (desktop, dev) continua `tb_session`, pois o prefixo exige Secure. Efeito: quem está em https precisa entrar de novo uma vez.
 - **Testes:** `tests/security-headers.test.ts` (cabeçalhos em toda rota literal do `server.ts`, estáticos, 404 e método errado; nenhuma página com script, estilo, handler ou `javascript:` inline; cookie) e `tests/browser/csp_guard.py` (roda um roteiro Chromium e falha em qualquer violação de CSP no console). Sem migração.
 
+## Ainda sem versão · Presença opcional e digitação efêmera (migração 1033)
+
+- **Online e digitando** nas telas de canal e de conversa direta. Linha de status sob o cabeçalho (`role="status"`, `aria-live="polite"`): "N pessoas online: Ana, Beto" e "Beto está digitando…". Online = conta com sala de canal ou DM aberta no workspace (derivado das conexões SSE do LiveHub: sem consulta nova, sem polling). A difusão é agrupada em 750 ms por workspace e quem conecta recebe o retrato na hora; até 12 nomes.
+- **Digitação**: `POST /typing` (`kind` canal ou direct, `target` UUID; sessão, origem, escrita no workspace e acesso à sala conferidos; só leitura no banco, nada é gravado). Uma digitação aceita por conta a cada 2 s (excesso descartado com 204), só chega a conexões da mesma sala revalidadas há menos de 5 s, nunca a quem digita. O navegador envia no máximo a cada 3 s e apaga o aviso em 6 s ou quando a pessoa envia a mensagem. Conta sem tela aberta não avisa.
+- **Privacidade**: Configurações > Presença (`POST /settings/presence`, `account.presence_hidden`, padrão visível). Oculto = não aparece online, não avisa digitação e não vê presença nem digitação dos outros. Vale na hora para telas abertas e persiste. Só o nome de exibição, que os membros já veem nas mensagens, sai nos quadros.
+- **Limites**: threads e comunidades ficam de fora. O estado é em memória do processo (instância única, como o LiveHub); com várias instâncias cada uma mostra só as próprias conexões.
+- Migração aditiva **1033** (`account.presence_hidden`; a 1032 está reservada a outra entrega). Código: `presence.ts`, `presence-migration.ts`, `live-hub.ts`, `live.ts`, `public/live.js`. Testes: `tests/presence.test.ts`, `tests/presence-http.test.ts`, `tests/browser/presence.py`.
+
 ## Ainda sem versão · Excluir conta com 2FA e prazo de carência (migração 1031)
 
 Pedido do dono: "basta o usuário e a senha, então um amigo que saiba a senha consegue excluir a conta". A exclusão imediata (`POST /settings/delete`) deixou de existir.
