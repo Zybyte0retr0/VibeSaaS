@@ -22,3 +22,12 @@ TalkByte-Private-Setup.zip
 
 device.json
 secret.txt
+
+# Desktop: saídas de empacotamento e compilação (nunca versionar)
+/bundle/
+/bundle-tauri/
+/packages/
+/packages-tauri/
+/deb/
+/deb-tauri/
+apps/desktop-tauri/target/

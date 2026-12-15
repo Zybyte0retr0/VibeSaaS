@@ -1,0 +1,6 @@
+body{display:grid;place-content:center;height:100vh;margin:0;background:#09090b;color:#f3f3f6;font:16px system-ui;text-align:center}
+strong{color:#ff454f}small{color:#bbb}
+main{max-width:34rem;padding:1rem}
+.actions{display:flex;gap:.75rem;justify-content:center;margin-top:1rem}
+.actions a{color:#09090b;background:#ffd54a;padding:.5rem 1rem;border-radius:.4rem;text-decoration:none;font-weight:600}
+.actions a:focus-visible{outline:3px solid #fff;outline-offset:2px}

@@ -4,6 +4,7 @@ import { accountBanners, dangerSection, dateText, securitySection, type Security
 import { SecretKeyError, SecretUnavailable } from './secret-box.ts';
 import { changePassword, checkPassword, confirmTwoFactor, disableTwoFactor, maxPasswordLength, minPasswordLength, requireFactor, startTwoFactor, twoFactorState } from './two-factor.ts';
 import { startDeletionSweep } from './deletion-sweep.ts';
+import { desktopGate } from './desktop-gate.ts';
 import { clientAddress, type TrustedProxies } from './client-ip.ts';
 import { isTheme, saveTheme, themes } from './themes.ts';
 import {
@@ -145,7 +146,8 @@ function isUniqueViolation(error: unknown) {
 
 // A logo da Cezbyte só é servida e mostrada se o arquivo existir quando o servidor inicia.
 const brandDirectory = new URL('brand/', publicDirectory);
-export function createTalkByteServer(db: Database, publicOrigin?: string, desktopKey?: string, brand = brandDirectory, trustedProxies?: TrustedProxies) {
+export function createTalkByteServer(db: Database, publicOrigin?: string, desktopKey?: string, brand = brandDirectory, trustedProxies?: TrustedProxies, desktopCookie = false) {
+  const desktopGuard = desktopKey ? desktopGate(desktopKey, desktopCookie) : undefined;
   const logoFile = new URL('cezbyte.png', brand);
   const logo = existsSync(logoFile);
   const agents = new AgentSessions(db);
@@ -193,11 +195,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
   const dummyPassword = hashPassword('dummy-password-for-timing');
   const handle = async (req: IncomingMessage, res: ServerResponse) => {
     applySecurityHeaders(res);
-    if (desktopKey && (req.headers['x-talkbyte-desktop'] !== desktopKey ||
-        req.headers.host !== `127.0.0.1:${req.socket.localPort}`)) {
-      res.writeHead(403).end();
-      return;
-    }
+    if (desktopGuard?.(req, res)) return;
     try {
       const origin = publicOrigin ?? `http://${req.headers.host}`;
       const url = new URL(req.url ?? '/', origin);
