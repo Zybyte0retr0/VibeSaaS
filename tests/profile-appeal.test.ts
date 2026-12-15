@@ -42,7 +42,6 @@ async function rejects(promise: Promise<unknown>, status: number) {
 }
 const profile = (db: Database, who: Person, headline = 'Dev de testes', bio = 'Escrevo testes') =>
   saveDevProfile(db, who.id, who.token, { headline, bio, languages: ['rust'] });
-const count = async (db: Database, sql: string, params: unknown[] = []) => (await db.query<{ n: number }>(sql, params)).rows[0].n;
 
 function suite(label: string, open: () => Promise<Opened>, skip = false) {
   const withMod = async (run: (db: Database, mod: Person) => Promise<void>) => {
