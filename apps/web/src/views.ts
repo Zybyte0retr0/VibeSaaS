@@ -265,7 +265,7 @@ export function threadPage(viewer: Viewer, access: Access, thread: ChannelThread
     </aside>
     <main id="main-content" tabindex="-1" class="conversation">
       <header>${menu}<h1>Thread em #${escapeHtml(thread.channel.name)}</h1>${topNav(access)}</header>
-      ${archive ? `<p><a href="/threads${scope}">Voltar às respostas recentes</a></p>` : '<div class="live-status" role="status"></div>'}
+      ${archive ? `<p><a href="/threads${scope}">Voltar às respostas recentes</a></p>` : '<div class="live-status" role="status"></div><div class="presence-line" data-presence hidden><span class="presence-online"></span><span class="presence-typing" role="status" aria-live="polite"></span></div>'}
       <section tabindex="0" class="history" aria-label="Mensagem original e respostas" ${live}>
         <h2>Mensagem original</h2>
         ${messageArticle(thread.parent)}

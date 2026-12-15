@@ -2,6 +2,7 @@ import type { ServerResponse } from 'node:http';
 import { hashToken } from './auth.ts';
 import type { Database } from './database.ts';
 import { liveHub, type CommunityConn } from './live-hub.ts';
+import { presenceProfile } from './presence.ts';
 
 // One stream per tab. It ends when the session, the membership version or the room stops matching,
 // either by database notification after commit or by the check before every batch.
@@ -37,8 +38,10 @@ export function communityEvents(db: Database) {
     res.write('retry: 2000\n\n');
 
     // Entrega inicial e ticks seguintes passam pelo agendador central (uma consulta por tick para todas as salas).
+    const profile = await presenceProfile(db, account);
+    if (res.destroyed) return true;
     const conn: CommunityConn = {
-      kind: 'community', res, tokenHash, account, community, room, version, after: cursor, cursor, since, sinceId: '0', validatedAt: Date.now()
+      kind: 'community', name: profile.name, hidden: profile.hidden, res, tokenHash, account, community, room, version, after: cursor, cursor, since, sinceId: '0', validatedAt: Date.now()
     };
     const hub = liveHub(db);
     try {

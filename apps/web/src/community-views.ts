@@ -154,8 +154,9 @@ export function roomPage(viewer: Viewer, community: Community, membership: Membe
       <header>${menu}<h1><span>#</span> ${e(room.name)}</h1>${topNav(undefined, 'communities')}</header>
       ${status(message, error)}
       <div class="live-status community-status" role="status" aria-live="polite"></div>
+      <div class="presence-line" data-presence hidden><span class="presence-online"></span><span class="presence-typing" role="status" aria-live="polite"></span></div>
       <section tabindex="0" class="community-history" aria-label="Mensagens da sala" aria-live="polite"
-        data-community-events="${roomBase}/events?after=${messages.at(-1)?.id ?? '0'}" data-base="${base}" data-viewer="${viewer.id}" data-role="${role}">
+        data-community-events="${roomBase}/events?after=${messages.at(-1)?.id ?? '0'}" data-typing="${muted ? '' : `${roomBase}/typing`}" data-base="${base}" data-viewer="${viewer.id}" data-role="${role}">
         ${messages.length ? messages.map(item => messageArticle(item, base, viewer.id, role)).join('')
           : '<div class="empty"><span aria-hidden="true">#</span><h2>Comece a conversa</h2><p>Envie a primeira mensagem nesta sala.</p></div>'}
       </section>
