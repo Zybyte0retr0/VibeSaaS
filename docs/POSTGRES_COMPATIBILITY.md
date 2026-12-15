@@ -75,7 +75,7 @@ Pool de quatro conexões, até 16 esperas, aquisição em 1,5 s, trava em 2 s, l
 
 ## Backup e restauração
 
-**A chave dos segredos não está no dump.** O segredo TOTP (`account_totp.secret`) é cifrado pelo servidor (`secret-box.ts`); `pg_dump`/`pg_restore` o levam cifrado, mas a chave (`server-secret.key` ou `TALKBYTE_SECRET_KEY`) fica fora do banco. Guarde-a à parte; sem ela o servidor restaurado se recusa a abrir enquanto houver segredos cifrados com outra chave e a 2FA não volta. Todos os processos sobre o mesmo PostgreSQL precisam da mesma `TALKBYTE_SECRET_KEY`. Veja o procedimento de rotação em `docs/PRIVATE_SETUP.md`.
+**A chave dos segredos não está no dump.** O segredo TOTP (`account_totp.secret`) é cifrado pelo servidor (`secret-box.ts`); `pg_dump`/`pg_restore` o levam cifrado, mas a chave (`server-secret.key` ou `TALKBYTE_SECRET_KEY`) fica fora do banco. Guarde-a à parte; sem ela o servidor restaurado abre em modo degradado (sem criar chave nova) e a 2FA não volta. Todos os processos sobre o mesmo PostgreSQL precisam da mesma `TALKBYTE_SECRET_KEY`. Veja o procedimento de rotação em `docs/PRIVATE_SETUP.md`.
 
 `scripts/postgres-restore-drill.mjs` prova que um backup restaura um banco utilizável e mede a carga no pool. Roda num cluster local existente, com socket Unix (o mesmo de `TALKBYTE_TEST_SOCKET`), usuário `postgres` por autenticação local e `pg_dump`/`pg_restore` no PATH, em `TALKBYTE_PG_BIN` ou em `/usr/lib/postgresql/*/bin`. Nunca aponte para dados de usuários. Rode a suíte PostgreSQL e o ensaio sob o mesmo `flock`, pois usam o mesmo cluster:
 

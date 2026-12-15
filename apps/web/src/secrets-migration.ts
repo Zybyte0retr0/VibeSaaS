@@ -1,5 +1,5 @@
-import type { Database, Queryable } from './database.ts';
-import { SecretBox } from './secret-box.ts';
+import type { Database, OpenOptions, Queryable } from './database.ts';
+import { loadSecretBox, missingKeyNotice, SecretBox, SecretKeyError, SecretKeyMissing, wrongKeyNotice } from './secret-box.ts';
 
 // Contexto (AAD) do segredo TOTP: amarra o valor cifrado à conta dona.
 export const totpContext = (account: string) => `totp:${account}`;
@@ -29,4 +29,39 @@ export async function sealStoredSecrets(db: Pick<Database, 'transaction'>, box: 
     total += done;
     if (done < batch) return total;
   }
+}
+
+const sealedKeyIds = `SELECT DISTINCT split_part(secret, ':', 2) AS id FROM account_totp WHERE secret LIKE 'v1:%'`;
+
+/**
+ * Cofre da abertura (depois das migrações). Nunca derruba o app por causa da chave:
+ * - banco com segredos `v1:` e sem chave (arquivo apagado, sem TALKBYTE_SECRET_KEY): NÃO cria chave nova; abre degradado;
+ * - chave presente mas que não decifra algum `keyId` gravado (e sem chave antiga que decifre): abre degradado, sem tocar em linha alguma;
+ * - caso normal: cifra o legado em claro e recifra chaves antigas (sealStoredSecrets).
+ * Degradado: o que usa o segredo falha fechado com SecretUnavailable; contas sem 2FA não são afetadas. Log só com keyIds.
+ */
+export async function prepareSecrets(db: Pick<Database, 'transaction'> & Queryable, options: OpenOptions): Promise<SecretBox> {
+  const ids = async () => (await db.query<{ id: string }>(sealedKeyIds)).rows.map(row => row.id);
+  const degrade = (notice: string, detail: string) => {
+    console.warn(`AVISO ao administrador: segredos do servidor indisponíveis (${detail}). 2FA fora do ar; o restante funciona. Restaure server-secret.key ou TALKBYTE_SECRET_KEY.`);
+    return SecretBox.unavailable(notice);
+  };
+  let box = options.secrets;
+  if (!box) {
+    if (!options.keyDir && !process.env.TALKBYTE_SECRET_KEY) box = SecretBox.ephemeral();
+    else {
+      const stored = await ids();
+      try {
+        box = await loadSecretBox(options.keyDir, process.env, stored.length === 0);
+      } catch (error) {
+        if (stored.length === 0 || !(error instanceof SecretKeyError)) throw error;
+        return degrade(error instanceof SecretKeyMissing ? missingKeyNotice : wrongKeyNotice,
+          error instanceof SecretKeyMissing ? `chave ausente; gravadas: ${stored.join(',')}` : `chave inválida; gravadas: ${stored.join(',')}`);
+      }
+    }
+  }
+  const unknown = (await ids()).filter(id => !box.knows(id));
+  if (unknown.length) return degrade(wrongKeyNotice, `chave ${box.keyId} não confere; gravadas: ${unknown.join(',')}`);
+  await sealStoredSecrets(db, box);
+  return box;
 }

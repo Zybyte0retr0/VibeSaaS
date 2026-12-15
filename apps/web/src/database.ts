@@ -1,8 +1,8 @@
 import { reserveProfile } from './profile-lock.ts';
 import { orderedMigrations, prepareMigration } from './migration-plan.ts';
 import { interruptAgentJobs } from './agent-sessions.ts';
-import { loadSecretBox, SecretBox } from './secret-box.ts';
-import { sealStoredSecrets } from './secrets-migration.ts';
+import type { SecretBox } from './secret-box.ts';
+import { prepareSecrets } from './secrets-migration.ts';
 import { PGlite } from '@electric-sql/pglite';
 import { pg_trgm } from '@electric-sql/pglite/contrib/pg_trgm';
 
@@ -49,20 +49,13 @@ export type OpenOptions = {
   keyDir?: string;
 };
 
-/** Cofre de uma abertura: o informado, ou a chave do diretório/ambiente, ou (testes) uma chave só da memória. */
-export async function resolveSecrets(options: OpenOptions) {
-  if (options.secrets) return options.secrets;
-  return options.keyDir || process.env.TALKBYTE_SECRET_KEY ? loadSecretBox(options.keyDir) : SecretBox.ephemeral();
-}
-
 export async function openDatabase(path = 'memory://', options: OpenOptions = {}): Promise<Database> {
   const release = await reserveProfile(path);
   let db: PGlite | undefined;
   try {
     db = new PGlite(path, { extensions: { pg_trgm } });
     await migrate(db);
-    const secrets = await resolveSecrets(options);
-    await sealStoredSecrets({ transaction: db.transaction.bind(db) }, secrets);
+    const secrets = await prepareSecrets({ transaction: db.transaction.bind(db), query: db.query.bind(db), exec: db.exec.bind(db) }, options);
     await interruptAgentJobs(db, undefined);
 
     const client = db;

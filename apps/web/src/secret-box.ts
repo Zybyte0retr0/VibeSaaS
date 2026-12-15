@@ -11,6 +11,14 @@ export class SecretKeyError extends Error {
   constructor(message: string) { super(message); this.name = 'SecretKeyError'; }
 }
 
+/** Chave ausente (arquivo apagado, sem TALKBYTE_SECRET_KEY) enquanto o banco guarda segredos cifrados. */
+export class SecretKeyMissing extends SecretKeyError {}
+/** Modo degradado: o servidor abre, mas o que depende dos segredos falha fechado com esta mensagem ao usuário. */
+export class SecretUnavailable extends SecretKeyError {}
+
+export const missingKeyNotice = `A verificação em duas etapas está indisponível neste servidor: a chave de segredos não foi encontrada. Peça ao administrador para restaurar server-secret.key.`;
+export const wrongKeyNotice = `A verificação em duas etapas está indisponível neste servidor: a chave de segredos não confere com a que cifrou os segredos gravados. Peça ao administrador para restaurar a server-secret.key original.`;
+
 const keyBytes = 32;
 const sealedPattern = /^v1:([0-9a-f]{8}):([A-Za-z0-9_-]{16}):([A-Za-z0-9_-]*):([A-Za-z0-9_-]{22})$/;
 export const sealedSqlPattern = '^v1:[0-9a-f]{8}:[A-Za-z0-9_-]{16}:[A-Za-z0-9_-]*:[A-Za-z0-9_-]{22}$';
@@ -23,6 +31,7 @@ export class SecretBox {
   readonly keyId: string;
   readonly #current: Buffer;
   readonly #keys = new Map<string, Buffer>();
+  #reason: string | undefined;
 
   constructor(key: Buffer, older: Buffer[] = []) {
     for (const item of [key, ...older]) {
@@ -34,6 +43,15 @@ export class SecretBox {
     this.#keys.set(this.keyId, this.#current);
   }
 
+  /** Cofre sem chave utilizável: seal/open falham com SecretUnavailable(`notice`). Nada é lido nem reescrito. */
+  static unavailable(notice: string) {
+    const box = new SecretBox(randomBytes(keyBytes));
+    box.#reason = notice;
+    return box;
+  }
+  get degraded() { return this.#reason !== undefined; }
+  knows(keyId: string) { return this.#keys.has(keyId); }
+
   /** Chave aleatória só da memória: bancos em memória e testes. Nada decifra depois do processo. */
   static ephemeral() { return new SecretBox(randomBytes(keyBytes)); }
 
@@ -42,6 +60,7 @@ export class SecretBox {
   needsSeal(value: string) { return !value.startsWith(`v1:${this.keyId}:`); }
 
   seal(plain: string, context: string) {
+    if (this.#reason) throw new SecretUnavailable(this.#reason);
     const nonce = randomBytes(12);
     const cipher = createCipheriv('aes-256-gcm', this.#current, nonce);
     cipher.setAAD(Buffer.from(context));
@@ -51,6 +70,7 @@ export class SecretBox {
   }
 
   open(sealed: string, context: string) {
+    if (this.#reason) throw new SecretUnavailable(this.#reason);
     const match = sealedPattern.exec(sealed);
     if (!match) throw new SecretKeyError('Segredo cifrado em formato inválido.');
     const key = this.#keys.get(match[1]);
@@ -117,15 +137,16 @@ async function createKeyFile(dir: string, path: string) {
  * `server-secret.key` em `dir`, criado 0600 na primeira abertura. Antigas (rotação): TALKBYTE_SECRET_KEY_OLD (separadas por vírgula)
  * ou `server-secret.old.key` (uma por linha). A chave não é apagada nem sobrescrita aqui.
  */
-export async function loadSecretBox(dir: string | undefined, env: NodeJS.ProcessEnv = process.env) {
+export async function loadSecretBox(dir: string | undefined, env: NodeJS.ProcessEnv = process.env, create = true) {
   let key: Buffer;
   if (env.TALKBYTE_SECRET_KEY) key = parseKey(env.TALKBYTE_SECRET_KEY, 'TALKBYTE_SECRET_KEY');
   else if (dir === undefined) throw new SecretKeyError('Defina TALKBYTE_SECRET_KEY ou o diretório da chave do servidor.');
   else {
-    await mkdir(dir, { recursive: true, mode: 0o700 });
+    if (create) await mkdir(dir, { recursive: true, mode: 0o700 });
     const path = join(dir, keyFileName);
     key = await readKeyFile(path).catch(async error => {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      if (!create) throw new SecretKeyMissing(missingKeyNotice);
       await createKeyFile(dir, path);
       return readKeyFile(path);
     });

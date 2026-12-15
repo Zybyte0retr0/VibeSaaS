@@ -4,11 +4,15 @@ import { mkdtemp, readdir, readFile, rm, stat, writeFile, chmod } from 'node:fs/
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { once } from 'node:events';
 import { Client } from 'pg';
+import { requestDeletion } from '../apps/web/src/account-data.ts';
+import { changePassword } from '../apps/web/src/two-factor.ts';
+import { createTalkByteServer } from '../apps/web/src/server.ts';
 import { hashToken } from '../apps/web/src/auth.ts';
 import { openDatabase, type Database } from '../apps/web/src/database.ts';
 import { openPostgres } from '../apps/web/src/postgres.ts';
-import { keyFileName, loadSecretBox, oldKeyFileName, SecretBox, SecretKeyError } from '../apps/web/src/secret-box.ts';
+import { keyFileName, loadSecretBox, missingKeyNotice, oldKeyFileName, SecretBox, SecretKeyError, SecretUnavailable } from '../apps/web/src/secret-box.ts';
 import { sealStoredSecrets } from '../apps/web/src/secrets-migration.ts';
 import { base32Encode, confirmTwoFactor, disableTwoFactor, startTwoFactor, totpCode } from '../apps/web/src/two-factor.ts';
 
@@ -199,8 +203,14 @@ test('banco em disco: a chave persiste na reabertura e chave diferente impede ab
       assert.deepEqual(await disableTwoFactor(db, flow.account, flow.token, totpCode(flow.secret)), { ok: true });
       await startTwoFactor(db, flow.account, flow.token, 'seal');
     } finally { await db.close(); }
-    await assert.rejects(openDatabase(path, { secrets: SecretBox.ephemeral() }), (error: unknown) => error instanceof SecretKeyError && /não confere/.test(error.message));
-    // Depois do erro o perfil não ficou preso: a chave certa ainda abre.
+    // Chave errada: o app abre degradado, sem tocar em nenhuma linha; com a chave certa volta ao normal.
+    const before = await rawFile(path, dir);
+    const wrong = await openDatabase(path, { secrets: SecretBox.ephemeral() });
+    try {
+      assert.equal(wrong.secrets!.degraded, true);
+      await assert.rejects(confirmTwoFactor(wrong, flow.account, flow.token, '000000'), SecretUnavailable);
+    } finally { await wrong.close(); }
+    assert.deepEqual(await rawFile(path, dir), before);
     await (await openDatabase(path, { keyDir: dir })).close();
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
@@ -227,7 +237,9 @@ test('PostgreSQL: dois Database com a mesma TALKBYTE_SECRET_KEY interoperam; cha
     const other = await enableFlow(first, second);
     await first.query("UPDATE account_totp SET enabled_at = clock_timestamp() - interval '8 days', last_step = 0 WHERE account_id=$1", [other.account]);
     assert.deepEqual(await disableTwoFactor(second, other.account, other.token, totpCode(other.secret)), { ok: true });
-    await assert.rejects(openPostgres(socket!, name, 'postgres', { secrets: SecretBox.ephemeral() }), SecretKeyError);
+    const degraded = await openPostgres(socket!, name, 'postgres', { secrets: SecretBox.ephemeral() });
+    opened.push(degraded);
+    assert.equal(degraded.secrets!.degraded, true);
     // Aberturas simultâneas sobre um banco com legado em claro: cifra uma vez, sem corrida.
     await first.query("UPDATE account_totp SET secret = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP' WHERE account_id = $1", [flow.account]);
     const trio = await Promise.all([1, 2, 3].map(async () => openPostgres(socket!, name, 'postgres', { secrets: await loadSecretBox(undefined, env) })));
@@ -238,4 +250,91 @@ test('PostgreSQL: dois Database com a mesma TALKBYTE_SECRET_KEY interoperam; cha
     await admin.query(`DROP DATABASE ${name} WITH (FORCE)`);
     await admin.end();
   }
+});
+
+async function rawFile(path: string, dir: string) {
+  const db = await openDatabase(path, { secrets: await loadSecretBox(dir, {}) });
+  try { return await raw(db); } finally { await db.close(); }
+}
+
+const passphrase = 'test-only-passphrase';
+test('chave ausente com segredos cifrados: app abre degradado, não cria chave, 2FA falha fechada e restaurar volta ao normal', { timeout: 90000 }, async () => {
+  const dir = await scratch();
+  const path = join(dir, 'postgres');
+  const warnings: string[] = [];
+  const warn = console.warn;
+  try {
+    // 1) Banco com uma conta com 2FA ativa há mais de 7 dias e uma sem 2FA.
+    let db = await openDatabase(path, { keyDir: dir });
+    const start = (name: string) => `${name.toLowerCase()}@seal.test`;
+    let server = createTalkByteServer(db);
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    let origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    const post = (p: string, fields: Record<string, string>, cookie: string) => fetch(origin + p, { method: 'POST', body: new URLSearchParams(fields), redirect: 'manual',
+      headers: { Origin: origin, Cookie: cookie, 'Content-Type': 'application/x-www-form-urlencoded' } });
+    const register = async (name: string) => {
+      const response = await post('/register', { name, email: start(name), password: passphrase, username: name.toLowerCase() + '-dev', visible: '1' }, '');
+      const cookie = response.headers.get('set-cookie')!.split(';')[0];
+      const { rows: [row] } = await db.query<{ id: string; username: string }>('SELECT id, username FROM account WHERE email=$1', [start(name)]);
+      return { cookie, token: cookie.split('=')[1], ...row };
+    };
+    const ana = await register('Ana'), bia = await register('Bia');
+    const started = await startTwoFactor(db, ana.id, ana.token, ana.username);
+    assert(started.ok, JSON.stringify(started));
+    assert((await confirmTwoFactor(db, ana.id, ana.token, totpCode(started.secret))).ok);
+    await db.query("UPDATE account_totp SET enabled_at = clock_timestamp() - interval '8 days', last_step = 0");
+    const before = await raw(db);
+    assert.equal(before.length, 1);
+    server.closeAllConnections(); server.close(); await db.close();
+    // 2) Perde o arquivo da chave.
+    const original = await readFile(join(dir, keyFileName), 'utf8');
+    await rm(join(dir, keyFileName));
+    console.warn = (message: string) => { warnings.push(String(message)); };
+    db = await openDatabase(path, { keyDir: dir });
+    console.warn = warn;
+    assert.equal(db.secrets!.degraded, true);
+    assert.equal(warnings.length, 1);
+    assert(/AVISO ao administrador/.test(warnings[0]) && !warnings[0].includes(started.secret) && warnings[0].includes(before[0].secret.split(':')[1]));
+    assert.deepEqual(await readdir(dir), ['postgres'], 'nenhuma chave nova criada');
+    assert.deepEqual(await raw(db), before, 'nada reescrito');
+    server = createTalkByteServer(db);
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    // 3) Com 2FA: pedir exclusão e exportar ficam bloqueados com mensagem clara; trocar senha com 2FA madura também.
+    for (const [route, extra] of [['/settings/deletion/request', { username: ana.username }], ['/settings/export', {}]] as const) {
+      const response = await post(route, { password: passphrase, ...extra }, ana.cookie);
+      assert.equal(response.status, 503, route);
+      assert.equal(await response.text(), missingKeyNotice);
+    }
+    await assert.rejects(changePassword(db, ana.id, ana.token, 'outra-senha-bem-longa', ''), SecretUnavailable);
+    await assert.rejects(requestDeletion(db, ana.id, ana.token, ana.username, '123456'), SecretUnavailable);
+    assert.equal((await db.query('SELECT 1 FROM account WHERE id=$1 AND deletion_due_at IS NOT NULL', [ana.id])).rows.length, 0);
+    // Cancelar continua só com senha.
+    assert.equal((await post('/settings/deletion/cancel', { password: passphrase }, ana.cookie)).status, 303);
+    // Conta sem 2FA não é afetada.
+    assert.equal((await post('/settings/export', { password: passphrase }, bia.cookie)).status, 200);
+    assert.equal((await post('/settings/deletion/request', { password: passphrase, username: bia.username }, bia.cookie)).status, 303);
+    assert.equal((await post('/settings/deletion/cancel', { password: passphrase }, bia.cookie)).status, 303);
+    assert.equal((await changePassword(db, bia.id, bia.token, 'outra-senha-bem-longa', '')).ok, true);
+    assert.deepEqual(await raw(db), before);
+    server.closeAllConnections(); server.close(); await db.close();
+    // 4) Restaurar o arquivo volta ao normal.
+    await writeFile(join(dir, keyFileName), original, { mode: 0o600 });
+    db = await openDatabase(path, { keyDir: dir });
+    try {
+      assert.equal(db.secrets!.degraded, false);
+      assert.deepEqual(await disableTwoFactor(db, ana.id, ana.token, totpCode(started.secret)), { ok: true });
+    } finally { await db.close(); }
+  } finally { console.warn = warn; await rm(dir, { recursive: true, force: true }); }
+});
+
+test('sem chave e sem segredos cifrados: a chave é criada normalmente na primeira abertura', async () => {
+  const dir = await scratch();
+  try {
+    const db = await openDatabase(join(dir, 'postgres'), { keyDir: dir });
+    try { assert.equal(db.secrets!.degraded, false); } finally { await db.close(); }
+    assert((await readdir(dir)).includes(keyFileName));
+  } finally { await rm(dir, { recursive: true, force: true }); }
 });

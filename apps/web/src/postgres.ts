@@ -1,6 +1,7 @@
 import { Client, Pool, type PoolClient } from 'pg';
-import { DatabaseUnavailable, migrate, resolveSecrets, type Database, type OpenOptions, type Queryable } from './database.ts';
-import { sealStoredSecrets } from './secrets-migration.ts';
+import { DatabaseUnavailable, migrate, type Database, type OpenOptions, type Queryable } from './database.ts';
+import type { SecretBox } from './secret-box.ts';
+import { prepareSecrets } from './secrets-migration.ts';
 import { interruptAgentJobs, newInstance } from './agent-sessions.ts';
 
 const capacity = 4;
@@ -16,7 +17,6 @@ function unavailable(error: unknown) {
 // Only a local Unix socket is supported. Never fall back to TCP or replay a write.
 export async function openPostgres(socket: string, database: string, user: string, options: OpenOptions = {}) {
   if (!socket.startsWith('/') || !database || !user) throw new Error('Configure socket, banco e usuário locais.');
-  const secrets = await resolveSecrets(options);
   const pool = new Pool({
     host: socket, database, user, port: 5432, ssl: false, application_name: 'talkbyte',
     max: capacity, connectionTimeoutMillis: acquireMs, idleTimeoutMillis: 30000,
@@ -95,9 +95,8 @@ export async function openPostgres(socket: string, database: string, user: strin
   }
 
   const instance = newInstance();
-  const db: Database & { stats(): { peak: number; waiting: number; maxWaitMs: number } } = {
+  const db: Database & { secrets?: SecretBox; stats(): { peak: number; waiting: number; maxWaitMs: number } } = {
     instance,
-    secrets,
     pressure: () => ({ busy: pool.totalCount - pool.idleCount, waiting: pool.waitingCount, capacity }),
     stats: () => ({ peak, waiting: pool.waitingCount, maxWaitMs }),
     query: <T>(sql: string, params?: unknown[]) => use(client => connection(client).query<T>(sql, params)),
@@ -126,7 +125,7 @@ export async function openPostgres(socket: string, database: string, user: strin
   };
   try {
     await migrate(db);
-    await sealStoredSecrets(db, secrets);
+    db.secrets = await prepareSecrets(db, options);
     await interruptAgentJobs(db, instance);
     return db;
   } catch (error) {
