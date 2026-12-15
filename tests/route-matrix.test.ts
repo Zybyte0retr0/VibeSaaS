@@ -140,6 +140,8 @@ export const ROUTES: Entry[] = [
   { ...post('', []), path: f => `/posts/${f.post}/remove`, cross: true },
   { ...post('', ['re:/^\\/posts\\/comments\\/(\\d{1,18})\\/remove$/']), path: f => `/posts/comments/${f.comment}/remove`, cross: true },
   { ...post('', ['re:/^\\/posts\\/moderation\\/([0-9a-f-]{36})$/']), path: f => `/posts/moderation/${f.fake}`, body: () => ({ decision: 'dismiss' }) },
+  { ...post('', ['re:/^\\/posts\\/moderation\\/profile\\/([0-9a-f-]{36})$/']), path: f => `/posts/moderation/profile/${f.fake}`, body: () => ({ decision: 'dismiss' }) },
+  { ...post('', ['re:/^\\/posts\\/u\\/([a-z][a-z0-9_-]{2,29})\\/report$/']), path: () => '/posts/u/dev-zzzzzzzzzzz/report', body: () => ({ reason: 'spam' }) },
   // Skills
   get('/skills', ['/skills', '^/skills/'], { alsoGet: true }),
   post('/skills', [], { body: () => ({ license: 'MIT', target: 'claude', visibility: 'private', skill_md: skillMarkdown }), alsoGet: true }),

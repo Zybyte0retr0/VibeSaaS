@@ -242,7 +242,7 @@ export function eraseDueAccount(db: Database, account: string, sweepLock = false
       SELECT 1 FROM account o WHERE o.id = CASE WHEN c.first_id = $1 THEN c.second_id ELSE c.first_id END AND o.removed_at IS NOT NULL)`, [account]);
     for (const sql of [
       'DELETE FROM skill WHERE owner_id = $1', 'DELETE FROM skill_report WHERE reporter_id = $1',
-      'DELETE FROM post_report WHERE reporter_id = $1', 'DELETE FROM community_report WHERE reporter_id = $1',
+      'DELETE FROM post_report WHERE reporter_id = $1', 'DELETE FROM profile_report WHERE reporter_id = $1 OR target_id = $1', 'DELETE FROM community_report WHERE reporter_id = $1',
       'DELETE FROM post_like WHERE account_id = $1', 'DELETE FROM post_save WHERE account_id = $1',
       'DELETE FROM account_follow WHERE follower_id = $1 OR followed_id = $1',
       'DELETE FROM account_block WHERE blocker_id = $1 OR blocked_id = $1',

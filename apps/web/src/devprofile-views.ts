@@ -1,6 +1,6 @@
 import { avatar, escapeHtml, page } from './views.ts';
 import { header, postArticle, status } from './post-views.ts';
-import { languageLabels, postLanguages, type PostItem } from './posts.ts';
+import { languageLabels, postLanguages, reportReasons, type PostItem } from './posts.ts';
 import type { DevProfile } from './devprofile.ts';
 
 const e = escapeHtml;
@@ -25,6 +25,9 @@ export function devProfilePage(viewer: string, moderator: boolean, profile: DevP
       <p class="dev-counts"><span><strong>${profile.followers}</strong> ${profile.followers === 1 ? 'seguidor' : 'seguidores'}</span> · <span><strong>${profile.following}</strong> seguindo</span></p>
       ${profile.is_self && !profile.discoverable ? '<p class="notice">Só você vê este perfil. Para outras pessoas encontrarem, marque “Permitir que outras contas encontrem meu perfil” em <a href="/profile">Perfil</a>.</p>' : ''}
       ${action}
+      ${profile.is_self ? '' : `<details class="post-report"><summary>Denunciar perfil</summary><form method="post" action="/posts/u/${e(profile.username)}/report">
+        <label for="profile-reason">Motivo</label><select id="profile-reason" name="reason">${Object.entries(reportReasons).map(([value, label]) =>
+          `<option value="${value}">${label}</option>`).join('')}</select><button class="secondary">Enviar denúncia</button></form></details>`}
     </section>
     <h2>Publicações</h2>
     ${posts.items.length ? posts.items.map(item => postArticle(item, viewer, moderator, false)).join('') : '<p>Nenhuma publicação por aqui.</p>'}

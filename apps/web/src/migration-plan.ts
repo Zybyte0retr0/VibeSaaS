@@ -16,6 +16,7 @@ import { devProfileMigration } from './devprofile-migration.ts';
 import { accountRemovalMigration } from './account-migration.ts';
 import { accountSecurityMigration, totpSealedMigration } from './security-migration.ts';
 import { presenceMigration } from './presence-migration.ts';
+import { profileReportMigration } from './profile-report-migration.ts';
 
 // Keep the same migration order in PGlite and the PostgreSQL schema check.
 // Installed versions are a set: v70-core can already have 1005 without 1003/1004.
@@ -59,7 +60,8 @@ export const orderedMigrations = [
   accountRemovalMigration,
   accountSecurityMigration,
   totpSealedMigration,
-  presenceMigration
+  presenceMigration,
+  profileReportMigration
 ];
 if (new Set(orderedMigrations.map(item => item.version)).size !== orderedMigrations.length) {
   throw new Error('Identificadores de migração duplicados.');
