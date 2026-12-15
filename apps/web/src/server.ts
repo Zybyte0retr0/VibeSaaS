@@ -51,7 +51,8 @@ import type { Database } from './database.ts';
 import { AgentSessions, renewMs, streamAgentSession, validLocalModel } from './agent-sessions.ts';
 import { getBridgeIdentity, heartbeat, listDevices, newPairing, pairDevice, revokeDevice } from './bridge.ts';
 import { openStream, validCursor } from './live.ts';
-import { createGate } from './live-hub.ts';
+import { createGate, liveHub } from './live-hub.ts';
+import { canType, setPresenceHidden } from './presence.ts';
 import { startSessionCleanup } from './session-cleanup.ts';
 import { sendStatic } from './static-files.ts';
 import { ResourceLimit } from './limits.ts';
@@ -432,9 +433,9 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         }
       }
       async function renderSettings(extra: { exportError?: string; flash?: SecurityFlash } = {}, status = 200) {
-        const { rows: [prefs] } = await db.query<{ home_page: HomePage; username: string; requested: Date | null; due: Date | null;
+        const { rows: [prefs] } = await db.query<{ home_page: HomePage; presence_hidden: boolean; username: string; requested: Date | null; due: Date | null;
           kind: 'workspace' | 'community' | null; blocked: string | null }>(`
-          SELECT home_page, username, deletion_requested_at AS requested, deletion_due_at AS due,
+          SELECT home_page, presence_hidden, username, deletion_requested_at AS requested, deletion_due_at AS due,
             deletion_block_kind AS kind, deletion_block_name AS blocked FROM account WHERE id=$1`, [viewer!.id]);
         const { rows: [others] } = await db.query<{ n: number }>(
           'SELECT count(*)::int AS n FROM session WHERE account_id=$1 AND token_hash<>$2 AND expires_at>now()', [viewer!.id, hashToken(token)]);
@@ -445,7 +446,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         };
         const flash = extra.flash ?? {};
         return html(settingsPage(viewer!.theme, url.searchParams.get('saved') === viewer!.theme, logo,
-          { home: prefs?.home_page ?? 'workspace', homeSaved: url.searchParams.has('home'), exportError: extra.exportError, exportCode: view.twoFactor.status === 'on',
+          { home: prefs?.home_page ?? 'workspace', homeSaved: url.searchParams.has('home'), presenceHidden: prefs?.presence_hidden ?? false, presenceSaved: url.searchParams.has('presence'), exportError: extra.exportError, exportCode: view.twoFactor.status === 'on',
             security: securitySection(view, flash), danger: dangerSection(view, flash) }), status);
       }
       // Reautenticação por senha, com limite de 5 erros em 15 min por conta guardado no banco (vale entre processos).
@@ -559,6 +560,13 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         return redirect(res, '/settings');
       }
 
+      if (method === 'POST' && path === '/settings/presence') {
+        const choice = (await form(req)).get('presence');
+        if (choice !== 'visible' && choice !== 'hidden') throw new HttpError(400, 'Opção de presença inválida.');
+        if (!await setPresenceHidden(db, viewer.id, token, choice === 'hidden')) throw new HttpError(403, 'Sessão inválida.');
+        liveHub(db).presence.setHidden(viewer.id, choice === 'hidden');
+        return redirect(res, '/settings?presence=1');
+      }
       if (method === 'POST' && path === '/settings/home') {
         const home = (await form(req)).get('home');
         if (!isHomePage(home) || home === 'github') throw new HttpError(400, 'Tela inicial inválida.');
@@ -1383,6 +1391,19 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         }
       }
 
+      if (method === 'POST' && path === '/typing') {
+        // Aviso efêmero de digitação: só leitura no banco, sem gravar nada. Recusas e excesso não vazam estado.
+        const fields = await form(req, 512);
+        const kind = fields.get('kind');
+        const target = fields.get('target') ?? '';
+        if ((kind !== 'channel' && kind !== 'direct') || !uuid.test(target)) throw new HttpError(400, 'Pedido inválido.');
+        if (!permits(access.role, 'write') || !await canType(db, workspaceId, accountId, token, kind, target)) {
+          throw new HttpError(404, 'Sala indisponível.');
+        }
+        liveHub(db).presence.typing(workspaceId, kind, target, accountId);
+        res.writeHead(204, { 'Cache-Control': 'no-store' }).end();
+        return;
+      }
       if (method === 'GET' && path === '/events') {
         const channel = url.searchParams.get('channel') ?? '';
         const cursor = req.headers['last-event-id'] ?? url.searchParams.get('after') ?? '0';

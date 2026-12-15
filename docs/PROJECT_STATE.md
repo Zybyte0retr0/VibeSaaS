@@ -70,7 +70,7 @@ O Feed oferece fontes manuais categorizadas, histórico de importações, favori
 
 A fundação Node.js 24, TypeScript, HTML no servidor e PGlite continua funcional. O cadastro cria um workspace pessoal associado a uma organização. Contas podem participar de outros workspaces por convite. O proprietário gera e revoga convites e membros. Administradores criam canais, membros trocam mensagens e convidados podem ler.
 
-O SSE entrega mensagens do canal por ordem de ID, recupera eventos a partir do cursor e revalida o acesso a cada consulta. Presença, digitação, notificações e contagem de não lidas estão pendentes. O Bridge local usa conexões de saída para pareamento, heartbeat e revogação. O primeiro fluxo com decisão local registra confirmação ou recusa de atividade e bloqueia solicitações canceladas, expiradas ou de dispositivos revogados.
+O SSE entrega mensagens do canal por ordem de ID, recupera eventos a partir do cursor e revalida o acesso a cada consulta. Presença e digitação (canal e DM, opcionais, em memória, migração 1033) e a contagem de não lidas existem; notificações sem conteúdo sensível seguem pendentes. O Bridge local usa conexões de saída para pareamento, heartbeat e revogação. O primeiro fluxo com decisão local registra confirmação ou recusa de atividade e bloqueia solicitações canceladas, expiradas ou de dispositivos revogados.
 
 As migrações numeradas preservam dados existentes. O contrato de persistência permite implementar outro adaptador sem alterar as rotas. PGlite permanece padrão. O adaptador PostgreSQL opcional tem validação sintética local. Ainda faltam qualificação operacional e recuperação de backups representativos. O SSE usa polling em intervalos de um segundo e precisa de fanout e avaliação de carga para a produção.
 
