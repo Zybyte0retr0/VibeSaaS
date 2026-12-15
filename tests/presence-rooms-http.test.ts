@@ -187,7 +187,10 @@ test('Presença em threads e salas de comunidade: autorização por tick, bloque
     assert.equal((await post(base + '/moderation', { target: beto.id, action: 'expel', version }, ana.cookie)).status, 303);
     assert(await cb.until(/event: revoked/, 5000), 'sala revoga quem foi expulso');
     assert.equal((await ctyping(beto.cookie)).status, 404);
-    assert(await ca.until(/event: presence\ndata: \{"count":2,"names":\["Ana","Gui"\]\}\n\n$/, 5000), 'Ana vê Beto sair da lista');
+    // Último quadro de presença recebido (heartbeats e digitação podem vir depois dele).
+    const lastPresence = () => ca.text.match(/event: presence\ndata: (\{[^\n]*\})/g)?.at(-1) ?? '';
+    for (let tries = 0; tries < 120 && !lastPresence().includes('"count":2,"names":["Ana","Gui"]'); tries++) await pause(100);
+    assert.match(lastPresence(), /"count":2,"names":\["Ana","Gui"\]/, 'Ana vê Beto sair da lista');
 
     // Isolamento: nada em communities.ts / community-live.ts lê tabelas de workspace.
     const { readFile, readdir } = await import('node:fs/promises');
