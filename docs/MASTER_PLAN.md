@@ -128,7 +128,7 @@ Onde fica o servidor que os dois alcançam é uma decisão do dono (D2 na seçã
 - Escritas com permissão travam na ordem sessão → associação → recurso, na mesma transação, em `READ COMMITTED` (regra que já existe no CLAUDE.md).
 - Segredos de terceiros (token do X, chave do v0, chaves VAPID) ficam no cofre do sistema operacional pelo Bridge ou pelo desktop: DPAPI ou Credential Manager no Windows, Secret Service no Linux. O banco guarda só uma referência opaca.
 - Prompts e respostas das IAs continuam voláteis por padrão. Guardar histórico vira uma opção explícita do dono, por chat, com prazo de retenção.
-- Dados da conta (LGPD, parcial): a pessoa baixa os próprios dados em JSON (senha, 3 por hora) e exclui a conta por anonimização (`account-data.ts`): mensagens de canal, thread e comunidade ficam como "Conta removida", o resto é apagado. Prazos de retenção, quarentena do nome de usuário, transferência de dono e criptografia em repouso aguardam decisão do dono.
+- Dados da conta (LGPD, parcial): a pessoa baixa os próprios dados em JSON (senha, 3 por hora) e exclui a conta por anonimização (`account-data.ts`): mensagens de canal, thread, comunidade e DM ficam como "Conta removida" (DM só para leitura da outra pessoa), o resto é apagado. Prazos de retenção, quarentena do nome de usuário, transferência de dono e criptografia em repouso aguardam decisão do dono.
 - Notificações nunca levam conteúdo de chat. Só "Codex respondeu" ou "Limite do Claude voltou".
 
 ---

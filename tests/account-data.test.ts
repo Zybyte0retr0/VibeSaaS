@@ -261,7 +261,7 @@ test('exclusão: confirmação, dono único bloqueado e anonimização coerente 
       body: new URLSearchParams({ conversation: conv.id, body: 'ainda aí?' }),
       headers: { Origin: origin, Cookie: beto.cookie, 'Content-Type': 'application/x-www-form-urlencoded' } });
     assert.equal(reply.status, 409);
-    assert.match(await reply.text(), /conta removida/i);
+    assert.match(await reply.text(), /conta foi removida/i);
     assert.equal((await db.query('SELECT 1 FROM direct_message WHERE conversation_id=$1', [conv.id])).rows.length, 2);
     assert.equal(await sendDirect(db, beto.ws, beto.id, beto.token, conv.id, 'x'), false);
     assert.equal(await startDirect(db, beto.ws, beto.id, beto.token, ana.id), undefined);
