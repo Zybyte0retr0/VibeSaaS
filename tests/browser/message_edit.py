@@ -33,6 +33,7 @@ def register(browser, origin, name, email, viewport, external):
     page = browser.new_context(viewport=viewport).new_page()
     page.on("request", lambda request: external.append(request.url)
             if urlparse(request.url).netloc != urlparse(origin).netloc else None)
+    page.on("dialog", lambda dialog: dialog.accept())
     page.goto(origin + "/register")
     page.get_by_label("Nome de exibição").fill(name)
     page.get_by_label("E-mail").fill(email)

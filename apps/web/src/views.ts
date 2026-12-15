@@ -248,7 +248,7 @@ function messageTools(message: Message, options: ArticleOptions) {
       ${options.edit === false ? '' : `<form method="post" action="/messages/edit${options.action}">${hidden}
         <label>Editar mensagem<textarea name="body" required maxlength="2000" rows="3">${escapeHtml(message.body)}</textarea></label>
         <button class="secondary">Salvar edição</button></form>`}
-      <form method="post" action="/messages/delete${options.action}">${hidden}<button class="danger">Apagar mensagem</button></form>
+      <form method="post" action="/messages/delete${options.action}" data-confirm="Apagar esta mensagem para todos? Não dá para desfazer.">${hidden}<button class="secondary danger">Apagar mensagem</button></form>
     </details>`;
 }
 
