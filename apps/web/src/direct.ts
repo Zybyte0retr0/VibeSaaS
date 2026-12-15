@@ -63,11 +63,13 @@ export async function startDirect(db: Database, workspace: string, account: stri
 }
 
 export async function readDirect(db: Database, workspace: string, account: string, conversation: string, before: string | null) {
-  const { rows } = await db.query<{ peer: string; removed: boolean; id: string | null; author: string; author_id: string; body: string; created_at: Date }>(`
-    SELECT account.name AS peer, account.removed_at IS NOT NULL AS removed, recent.id, recent.author, recent.author_id, recent.body, recent.created_at
+  const { rows } = await db.query<{ peer: string; removed: boolean; id: string | null; author: string; author_id: string; body: string; created_at: Date; edited: boolean; deleted: boolean }>(`
+    SELECT account.name AS peer, account.removed_at IS NOT NULL AS removed, recent.id, recent.author, recent.author_id, recent.body, recent.created_at,
+      recent.edited, recent.deleted
     FROM direct_read_access access JOIN account ON account.id = access.peer_id
     LEFT JOIN LATERAL (
-      SELECT m.id::text AS id, author.name AS author, m.author_id, m.body, m.created_at, m.id AS order_id
+      SELECT m.id::text AS id, author.name AS author, m.author_id, CASE WHEN m.deleted_at IS NULL THEN m.body ELSE '' END AS body, m.created_at, m.id AS order_id,
+        m.edited_at IS NOT NULL AS edited, m.deleted_at IS NOT NULL AS deleted
       FROM direct_message m JOIN account author ON author.id = m.author_id
       WHERE m.conversation_id = access.id AND ($4::bigint IS NULL OR m.id < $4)
       ORDER BY m.id DESC LIMIT 51
@@ -76,8 +78,8 @@ export async function readDirect(db: Database, workspace: string, account: strin
     ORDER BY recent.order_id DESC
   `, [workspace, account, conversation, before]);
   if (!rows.length) return;
-  const messages = rows.slice(0, 50).flatMap(({ id, author, author_id, body, created_at }) =>
-    id ? [{ id, author, author_id, body, created_at }] : []);
+  const messages = rows.slice(0, 50).flatMap(({ id, author, author_id, body, created_at, edited, deleted }) =>
+    id ? [{ id, author, author_id, body, created_at, edited, deleted }] : []);
   return { peer: rows[0].peer, removed: rows[0].removed, older: rows.length > 50 ? messages.at(-1)?.id : undefined, messages: messages.reverse() };
 }
 
@@ -107,9 +109,9 @@ export async function sendDirect(db: Database, workspace: string, account: strin
 }
 
 export function streamDirect(
-  db: Database, response: ServerResponse, token: string, workspace: string, conversation: string, cursor: string, account?: string
+  db: Database, response: ServerResponse, token: string, workspace: string, conversation: string, cursor: string, account?: string, since?: string | null
 ) {
-  return streamMessages(db, response, cursor, { kind: 'direct', workspace, target: conversation, parent: null, tokenHash: hashToken(token), account }, async after => {
+  return streamMessages(db, response, cursor, { kind: 'direct', workspace, target: conversation, parent: null, tokenHash: hashToken(token), account, since }, async after => {
     const result = await db.query<Message | { id: null }>(`
     WITH allowed AS (
       SELECT access.id FROM session
@@ -117,8 +119,9 @@ export function streamDirect(
       WHERE session.token_hash = $1 AND session.expires_at > now()
         AND access.workspace_id = $2 AND access.id = $3
     )
-    SELECT next.id, next.author, next.author_id, next.body, next.created_at FROM allowed LEFT JOIN LATERAL (
-      SELECT m.id::text AS id, account.name AS author, m.author_id, m.body, m.created_at
+    SELECT next.id, next.author, next.author_id, next.body, next.created_at, next.edited, next.deleted FROM allowed LEFT JOIN LATERAL (
+      SELECT m.id::text AS id, account.name AS author, m.author_id, CASE WHEN m.deleted_at IS NULL THEN m.body ELSE '' END AS body, m.created_at,
+        m.edited_at IS NOT NULL AS edited, m.deleted_at IS NOT NULL AS deleted
       FROM direct_message m JOIN account ON account.id = m.author_id
       WHERE m.conversation_id = allowed.id AND m.id > $4::bigint ORDER BY m.id LIMIT 100
     ) next ON true

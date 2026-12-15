@@ -91,6 +91,8 @@ export const ROUTES: Entry[] = [
   { ...get('/', []), path: f => `/?channel=${f.channel}`, cross: true, workspace: true },
   post('/channels', ['/channels'], { need: 'channels', workspace: true, body: () => ({ name: 'novo' }) }),
   { ...post('/messages', ['/messages']), need: 'write', workspace: true, cross: true, body: f => ({ channel: f.channel, body: 'olá' }) },
+  { ...post('/messages/edit', ['/messages/edit']), need: 'write', workspace: true, cross: true, body: f => ({ kind: 'channel', id: f.message, body: 'editada' }) },
+  { ...post('/messages/delete', ['/messages/delete']), need: 'write', workspace: true, cross: true, body: f => ({ kind: 'channel', id: f.message }) },
   { ...get('/threads', ['/threads', '^/threads/']), path: f => `/threads?channel=${f.channel}&message=${f.message}`, cross: true, workspace: true },
   { ...post('/threads/reply', ['/threads/reply']), path: f => `/threads/reply?channel=${f.channel}&message=${f.message}`, need: 'write', cross: true,
     workspace: true, body: () => ({ body: 'resposta' }) },

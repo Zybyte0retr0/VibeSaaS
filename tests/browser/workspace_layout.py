@@ -188,13 +188,13 @@ with (
         history.evaluate("(e,pos)=>e.scrollTop=pos", pos)
         p.get_by_role("link", name="# backend").click()
         p.wait_for_selector('.conversation h1:has-text("backend")')
-        assert p.locator("textarea").input_value() == ""
+        assert p.locator(".composer textarea").input_value() == ""
         p.get_by_role("link", name="# geral").click()
         p.wait_for_selector('.conversation h1:has-text("geral")')
-        assert p.locator("textarea").input_value() == "Rascunho temporário"
+        assert p.locator(".composer textarea").input_value() == "Rascunho temporário"
         assert abs(top(history) - pos) <= 1
         p.locator(".composer button").click()
-        p.get_by_text("Rascunho temporário", exact=True).wait_for()
+        p.locator(".history p").get_by_text("Rascunho temporário", exact=True).wait_for()
         p.get_by_role("link", name="# sprint-89").click()
         p.wait_for_selector('.conversation h1:has-text("sprint-89")')
         post("/messages", {"channel": channel, "body": "Novo no outro canal"})

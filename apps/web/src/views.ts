@@ -1,5 +1,5 @@
 import { themes, type Theme } from './themes.ts';
-import { authorGroup } from './live.ts';
+import { authorGroup, pageSince } from './live.ts';
 import type { FeedFilter, listFeed } from './feed.ts';
 import type { RemoteSession, RemoteState } from './remote-sessions.ts';
 import type { BridgeRequest } from './bridge-requests.ts';
@@ -11,7 +11,7 @@ import type { Invite, Member } from './collaboration.ts';
 import type { Profile } from './identity.ts';
 
 export type Channel = { id: string; name: string; latest?: string };
-export type Message = { id: string; author: string; author_id?: string; body: string; created_at: Date };
+export type Message = { id: string; author: string; author_id?: string; body: string; created_at: Date; edited?: boolean; deleted?: boolean };
 
 const entities: Record<string, string> = {
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -224,9 +224,9 @@ export function workspacePage(viewer: Viewer, access: Access, channels: Channel[
       <div class="live-status" role="status"></div>
       <div class="presence-line" data-presence hidden><span class="presence-online"></span><span class="presence-typing" role="status" aria-live="polite"></span></div>
       <section tabindex="0" class="history" aria-label="Últimas mensagens" aria-live="polite"
-        data-events="/events?channel=${active.id}${channelQuery}&amp;v=${scope}&amp;after=${messages.at(-1)?.id ?? '0'}"
+        data-events="/events?channel=${active.id}${channelQuery}&amp;v=${scope}&amp;after=${messages.at(-1)?.id ?? '0'}&amp;since=${pageSince()}"
         data-thread-base="${threadBase}">
-        ${messages.length ? messages.map(message => messageArticle(message, `${threadBase}&amp;message=${message.id}`)).join('') : '<div class="empty"><span aria-hidden="true">#</span><h2>Comece a conversa</h2><p>Envie a primeira mensagem neste canal.</p></div>'}
+        ${messages.length ? messages.map(message => messageArticle(message, { threadLink: `${threadBase}&amp;message=${message.id}`, viewer: viewer.id, kind: 'channel', action: actionQuery })).join('') : '<div class="empty"><span aria-hidden="true">#</span><h2>Comece a conversa</h2><p>Envie a primeira mensagem neste canal.</p></div>'}
       </section>
       ${permits(access.role, 'write') ? `<form class="composer" id="composer" method="post" action="/messages${actionQuery}">
         <input type="hidden" name="channel" value="${active.id}">
@@ -238,20 +238,35 @@ export function workspacePage(viewer: Viewer, access: Access, channels: Channel[
   </div>`);
 }
 
-function messageArticle(message: Message, threadLink?: string) {
-  return `<article data-id="${message.id}" data-group="${authorGroup(message.author_id)}">
+type ArticleOptions = { threadLink?: string; viewer?: string; kind: 'channel' | 'thread' | 'direct'; action: string; root?: boolean; edit?: boolean };
+
+// Só o autor vê "Opções" (editar e apagar); o servidor confere de novo. Funciona sem script: são formulários nativos.
+function messageTools(message: Message, options: ArticleOptions) {
+  if (!options.viewer || message.author_id !== options.viewer || message.deleted) return '';
+  const hidden = `<input type="hidden" name="kind" value="${options.kind}"><input type="hidden" name="id" value="${message.id}">`;
+  return `<details class="msg-tools"><summary>Opções</summary>
+      ${options.edit === false ? '' : `<form method="post" action="/messages/edit${options.action}">${hidden}
+        <label>Editar mensagem<textarea name="body" required maxlength="2000" rows="3">${escapeHtml(message.body)}</textarea></label>
+        <button class="secondary">Salvar edição</button></form>`}
+      <form method="post" action="/messages/delete${options.action}" data-confirm="Apagar esta mensagem para todos? Não dá para desfazer.">${hidden}<button class="secondary danger">Apagar mensagem</button></form>
+    </details>`;
+}
+
+function messageArticle(message: Message, options: ArticleOptions) {
+  return `<article data-id="${message.id}" data-group="${authorGroup(message.author_id)}"${options.root ? ' data-root' : ''}${message.deleted ? ' data-deleted' : ''}>
     ${avatar(message.author)}
     <div class="message"><strong>${escapeHtml(message.author)}</strong>
       <time datetime="${message.created_at.toISOString()}">${dateFormatter.format(message.created_at)}</time>
-      <p>${escapeHtml(message.body)}</p>
-      ${threadLink ? `<a href="${threadLink}">Abrir thread</a>` : ''}
+      <p${message.deleted ? ' class="deleted"' : ''}>${message.deleted ? 'Mensagem apagada.' : escapeHtml(message.body)}</p>${message.edited && !message.deleted ? '<small class="edited">(editado)</small>' : ''}
+      ${options.threadLink ? `<a href="${options.threadLink}">Abrir thread</a>` : ''}
+      ${messageTools(message, options)}
     </div>
   </article>`;
 }
 
 export function threadPage(viewer: Viewer, access: Access, thread: ChannelThread, archive: boolean, revision: string) {
   const scope = `?workspace=${access.workspace_id}&amp;channel=${thread.channel.id}&amp;message=${thread.parent.id}`;
-  const live = archive ? '' : `aria-live="polite" data-events="/threads/events${scope}&amp;v=${revision}&amp;after=${thread.replies.at(-1)?.id ?? '0'}"`;
+  const live = archive ? '' : `aria-live="polite" data-events="/threads/events${scope}&amp;v=${revision}&amp;after=${thread.replies.at(-1)?.id ?? '0'}&amp;since=${pageSince()}"`;
   return page(`Thread em #${thread.channel.name}`, `<div class="workspace">
     <aside id="sidebar" aria-label="Navegação">
       <div class="side-title">${brand}${closeMenu}</div>
@@ -268,10 +283,10 @@ export function threadPage(viewer: Viewer, access: Access, thread: ChannelThread
       ${archive ? `<p><a href="/threads${scope}">Voltar às respostas recentes</a></p>` : '<div class="live-status" role="status"></div><div class="presence-line" data-presence hidden><span class="presence-online"></span><span class="presence-typing" role="status" aria-live="polite"></span></div>'}
       <section tabindex="0" class="history" aria-label="Mensagem original e respostas" ${live}>
         <h2>Mensagem original</h2>
-        ${messageArticle(thread.parent)}
+        ${messageArticle(thread.parent, { viewer: viewer.id, kind: 'channel', action: `?workspace=${access.workspace_id}&amp;v=${revision}`, root: true })}
         <h2>Respostas <span data-reply-count="${thread.total}">(${numberFormatter.format(BigInt(thread.total))})</span></h2>
         ${thread.older ? `<p><a href="/threads${scope}&amp;before=${thread.older}">Respostas anteriores</a></p>` : ''}
-        ${thread.replies.length ? thread.replies.map(message => messageArticle(message)).join('') :
+        ${thread.replies.length ? thread.replies.map(message => messageArticle(message, { viewer: viewer.id, kind: 'thread', action: `?workspace=${access.workspace_id}&amp;v=${revision}` })).join('') :
           '<p class="empty">Nenhuma resposta nesta página.</p>'}
       </section>
       ${archive ? '' : `${permits(access.role, 'write') ? `<form class="composer" id="composer" method="post" action="/threads/reply${scope}&amp;v=${revision}">
@@ -321,9 +336,9 @@ export function directPage(
       ${thread ? `
         ${thread.archive ? `<p><a href="${selected}">Voltar às mensagens recentes</a></p>` : '<div class="live-status" role="status"></div><div class="presence-line" data-presence hidden><span class="presence-online"></span><span class="presence-typing" role="status" aria-live="polite"></span></div>'}
         <section tabindex="0" class="history" aria-label="Histórico de mensagens" ${thread.archive || thread.removed ? '' :
-          `aria-live="polite" data-events="/direct/events${query}&amp;v=${scope}&amp;conversation=${thread.id}&amp;after=${thread.messages.at(-1)?.id ?? '0'}"`}>
+          `aria-live="polite" data-events="/direct/events${query}&amp;v=${scope}&amp;conversation=${thread.id}&amp;after=${thread.messages.at(-1)?.id ?? '0'}&amp;since=${pageSince()}"`}>
           ${thread.older ? `<a href="${selected}&amp;before=${thread.older}">Mensagens anteriores</a>` : ''}
-          ${thread.messages.length ? thread.messages.map(message => messageArticle(message)).join('') :
+          ${thread.messages.length ? thread.messages.map(message => messageArticle(message, { viewer: viewer.id, kind: 'direct', action: `${query}&amp;v=${scope}`, edit: !thread.removed })).join('') :
             '<p class="empty">Nenhuma mensagem nesta página.</p>'}
         </section>
         ${thread.removed ? '<p class="empty" role="status">Esta conta foi removida: não é possível responder nesta conversa. O histórico continua aqui para você.</p>' : ''}

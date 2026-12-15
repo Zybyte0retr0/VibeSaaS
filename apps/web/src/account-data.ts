@@ -58,17 +58,17 @@ const sections: Section[] = [
   { name: 'channel_messages', start: '0', sql: `
     SELECT m.id::text AS k, m.id::text AS id, c.id AS channel_id, c.name AS channel, w.name AS workspace, m.body, m.created_at
     FROM message m JOIN channel c ON c.id = m.channel_id JOIN workspace w ON w.id = c.workspace_id
-    WHERE m.author_id = $1 AND m.id > $2::bigint ORDER BY m.id LIMIT ${pageSize}` },
+    WHERE m.author_id = $1 AND m.deleted_at IS NULL AND m.id > $2::bigint ORDER BY m.id LIMIT ${pageSize}` },
   { name: 'thread_replies', start: '0', sql: `
     SELECT r.id::text AS k, r.id::text AS id, r.parent_id::text AS message_id, c.name AS channel, w.name AS workspace, r.body, r.created_at
     FROM channel_reply r JOIN message p ON p.id = r.parent_id JOIN channel c ON c.id = p.channel_id JOIN workspace w ON w.id = c.workspace_id
-    WHERE r.author_id = $1 AND r.id > $2::bigint ORDER BY r.id LIMIT ${pageSize}` },
+    WHERE r.author_id = $1 AND r.deleted_at IS NULL AND r.id > $2::bigint ORDER BY r.id LIMIT ${pageSize}` },
   { name: 'direct_messages', start: '0', sql: `
     SELECT d.id::text AS k, d.id::text AS id, d.conversation_id, o.name AS with_name, w.name AS workspace, d.body, d.created_at
     FROM direct_message d JOIN direct_conversation v ON v.id = d.conversation_id
     JOIN account o ON o.id = CASE WHEN v.first_id = $1 THEN v.second_id ELSE v.first_id END
     JOIN workspace w ON w.id = v.workspace_id
-    WHERE d.author_id = $1 AND d.id > $2::bigint ORDER BY d.id LIMIT ${pageSize}` },
+    WHERE d.author_id = $1 AND d.deleted_at IS NULL AND d.id > $2::bigint ORDER BY d.id LIMIT ${pageSize}` },
   { name: 'community_messages', start: '0', sql: `
     SELECT m.id::text AS k, m.id::text AS id, c.name AS community, r.name AS room, m.body, m.created_at, m.removed_at
     FROM community_message m JOIN community c ON c.id = m.community_id

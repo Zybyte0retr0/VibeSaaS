@@ -1,5 +1,14 @@
 # Alterações
 
+## Ainda sem versão · Editar e apagar as próprias mensagens (15/12/2026, migração 1036)
+
+- **O que muda para quem usa**: em canais, respostas de thread e conversas diretas, cada pessoa vê "Opções" nas próprias mensagens e pode editar o texto ou apagar a mensagem. A edição mostra "(editado)". A mensagem apagada vira "Mensagem apagada." para todos, e as respostas da thread continuam. Quem está com a conversa aberta vê a alteração na hora, sem recarregar. Só o autor altera; moderador apagar mensagem alheia ficou de fora (decisão do dono).
+- **Privacidade**: apagar remove o texto do banco (a linha fica com um marcador de 1 caractere e `deleted_at`, porque thread e cursores dependem dela). O texto antigo de uma edição não é guardado. Menções saem junto, a exportação da conta e os contadores de não lidas ignoram mensagens apagadas.
+- **Servidor**: `POST /messages/edit` e `POST /messages/delete` (campos `kind` = `channel`, `thread` ou `direct`, `id`, `body`), `message-edit.ts`. Ordem de travas sessão, taxa (advisory por conta, teto de 120 alterações por hora, 429), associações (`FOR SHARE`), sala (canal, mensagem raiz ou conversa, a mesma que serializa o INSERT) e linha. Apagar o próprio texto numa conversa direta continua possível depois que a outra conta foi removida (editar, não).
+- **Tempo real**: evento SSE `updated` (sem `id:`, não mexe no cursor de mensagens) a partir de um cursor composto `(changed_at, id)` por conexão, como as remoções de comunidade. A tela leva `since` (instante da montagem menos 60 s) na URL do fluxo, então a reconexão do navegador repete as alterações feitas depois da montagem; valor inválido ou com mais de 7 dias cai na janela padrão. Uma consulta por tipo e por tick; só vai a conexões revalidadas.
+- **Migração 1036 (aditiva)**: três colunas anuláveis por tabela e índices parciais `(sala, changed_at, id)` e `(author_id, changed_at)`.
+- **Testes**: `tests/message-edit.test.ts` (HTTP, 6), `tests/message-edit-hub.test.ts` (hub, corrida de edições, teto e revogação, PGlite e PostgreSQL), matriz de rotas (duas rotas novas).
+
 ## Ainda sem versão · Electron sólido no Windows e roteiro de fumaça (15/12/2026)
 
 - **Thread**: os títulos "Mensagem original" e "Respostas (N)" ficavam colados (margem 0 por causa do reset de `.history`). `.history > h2` ganhou margem de 1,5 rem acima e 0,5 rem abaixo e o recuo das mensagens; o primeiro título não tem margem superior. Só afeta a página de thread. Conferido em Chromium 1280 e 390 px nos 8 temas.
