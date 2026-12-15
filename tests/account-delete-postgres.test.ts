@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import { Client } from 'pg';
-import { deleteAccount, exportChunks } from '../apps/web/src/account-data.ts';
+import { eraseDueAccount, exportChunks } from '../apps/web/src/account-data.ts';
 import { hashToken } from '../apps/web/src/auth.ts';
 import { CommunityError, sendCommunityMessage } from '../apps/web/src/communities.ts';
 import type { Database } from '../apps/web/src/database.ts';
@@ -23,6 +23,11 @@ const rounds = Number(process.env.TALKBYTE_ACCOUNT_ROUNDS ?? 25);
 const databaseName = 'acct_' + randomUUID().replaceAll('-', '').slice(0, 12);
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 let db: Database;
+// Agenda com vencimento no passado e executa a exclusão, como a varredura faz quando o prazo acaba.
+async function eraseNow(account: string) {
+  await db.query("UPDATE account SET deletion_requested_at = clock_timestamp() - interval '8 days', deletion_due_at = clock_timestamp() - interval '1 second' WHERE id=$1", [account]);
+  return eraseDueAccount(db, account);
+}
 
 async function admin<T>(operation: (client: Client) => Promise<T>) {
   const client = new Client({ host: socket, port: 5432, user, database: 'postgres', ssl: false });
@@ -85,7 +90,7 @@ for (const write of writes) {
       const f = await fixture();
       const delay = (round % 3) * 2;
       const [result, written] = await Promise.all([
-        (async () => { await sleep(delay * (round % 2)); return deleteAccount(db, f.actor, f.token, f.username); })(),
+        (async () => { await sleep(delay * (round % 2)); return eraseNow(f.actor); })(),
         (async () => { await sleep(delay * ((round + 1) % 2)); return write.run(f); })()
       ]);
       assert.deepEqual(result, { ok: true }, `${write.name} rodada ${round}`);
@@ -112,7 +117,8 @@ test('PostgreSQL: duas exclusões simultâneas da mesma conta e exportação pag
   let size = 0;
   for await (const chunk of exportChunks(db, f.actor)) size += chunk.length;
   assert(size > 10_000);
-  const both = await Promise.all([deleteAccount(db, f.actor, f.token, f.username), deleteAccount(db, f.actor, f.token, f.username)]);
+  await db.query("UPDATE account SET deletion_requested_at = clock_timestamp() - interval '8 days', deletion_due_at = clock_timestamp() - interval '1 second' WHERE id=$1", [f.actor]);
+  const both = await Promise.all([eraseDueAccount(db, f.actor), eraseDueAccount(db, f.actor)]);
   assert.deepEqual(both.map(item => item.ok).sort(), [false, true]);
   assert.equal((await db.query('SELECT count(*)::int AS total FROM message WHERE author_id=$1', [f.actor])).rows[0].total, 1100);
 });

@@ -33,3 +33,14 @@
     show();
   }
 }
+
+// Copiar a chave TOTP (só na tela de ativação): usa a área de transferência do navegador; sem ela, seleciona o texto.
+for (const button of document.querySelectorAll('[data-copy-target]')) {
+  button.addEventListener('click', async () => {
+    const target = document.getElementById(button.dataset.copyTarget);
+    if (!target) return;
+    const text = target.textContent.replace(/\s/g, '');
+    try { await navigator.clipboard.writeText(text); button.textContent = 'Chave copiada'; }
+    catch { getSelection().selectAllChildren(target); button.textContent = 'Selecionada, copie com Ctrl+C'; }
+  });
+}

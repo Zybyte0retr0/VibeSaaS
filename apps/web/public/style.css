@@ -824,3 +824,24 @@ aside footer > a:first-child .name { display: block; white-space: nowrap; overfl
 .danger-zone button { background: transparent; color: var(--danger); border: 2px solid var(--danger); justify-self: start; }
 .danger-zone button:hover, .danger-zone button:focus-visible { background: var(--danger); color: var(--canvas); }
 .settings .data-zone .error, .settings .danger-zone .error { margin: 0; }
+
+/* Segurança da conta e avisos globais (exclusão agendada, 2FA recém-ativada). */
+.account-banner { margin: 0; padding: var(--space-2) var(--space-4); border-bottom: 2px solid var(--danger); background: var(--panel); color: var(--text); }
+.account-banner p { margin: 0; }
+.account-banner a { color: inherit; font-weight: 700; text-decoration: underline; }
+.account-banner-danger { border-bottom-color: var(--danger); box-shadow: inset 0 -4px 0 var(--danger); }
+.account-banner-danger strong { color: var(--danger); }
+.account-banner-warning { border-bottom-color: var(--accent); }
+.security-zone { margin-top: var(--space-6); padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--panel); }
+.security-zone h2 { margin-block: 0 var(--space-2); }
+.security-zone h3 { margin-block: var(--space-4) var(--space-2); }
+.security-zone form, .totp-setup form { display: grid; gap: var(--space-3); max-width: 28rem; }
+.security-zone label { display: grid; gap: var(--space-1); }
+.security-zone .error { color: var(--danger); margin: 0; }
+.security-zone .hint, .danger-zone .warn { margin: 0; }
+.totp-key, .totp-uri { display: block; padding: var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-md, 6px); overflow-wrap: anywhere; user-select: all; }
+.totp-key { font-size: 1.15em; letter-spacing: .08em; }
+.recovery-codes { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: var(--space-2); padding: 0; list-style: none; }
+.recovery-codes li { padding: var(--space-2); border: 1px solid var(--accent); border-radius: var(--radius-md, 6px); }
+.danger-zone button.safe { color: var(--text); border-color: var(--accent); }
+.danger-zone button.safe:hover, .danger-zone button.safe:focus-visible { background: var(--accent); color: var(--canvas); }

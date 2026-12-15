@@ -67,7 +67,12 @@ export const ROUTES: Entry[] = [
   post('/settings', [], { body: () => ({ theme: 'classic' }), alsoGet: true }),
   post('/settings/home', ['/settings/home'], { body: () => ({ home: 'workspace' }) }),
   post('/settings/export', ['/settings/export'], { body: () => ({ password: 'senha-errada-123' }) }),
-  post('/settings/delete', ['/settings/delete'], { body: () => ({ password: 'senha-errada-123', username: 'nao-confere' }) }),
+  post('/settings/deletion/request', ['/settings/deletion/request'], { body: () => ({ password: 'senha-errada-123', username: 'nao-confere' }) }),
+  post('/settings/deletion/cancel', ['/settings/deletion/cancel'], { body: () => ({ password: 'senha-errada-123' }) }),
+  post('/settings/2fa/start', ['/settings/2fa/start'], { body: () => ({ password: 'senha-errada-123' }) }),
+  post('/settings/2fa/confirm', ['/settings/2fa/confirm'], { body: () => ({ code: '000000' }) }),
+  post('/settings/2fa/disable', ['/settings/2fa/disable'], { body: () => ({ password: 'senha-errada-123' }) }),
+  post('/settings/sessions/revoke-others', ['/settings/sessions/revoke-others']),
   get('/dashboard', ['/dashboard']), post('/dashboard/read', ['/dashboard/read']),
   get('/profile', ['/profile']), post('/profile', [], { body: f => ({ username: '', name: 'A', visible: f.fake }), alsoGet: true }),
   // Workspaces, acesso, convites
