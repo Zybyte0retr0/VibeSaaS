@@ -27,6 +27,7 @@ Cada etapa da seção 8 traz arquivos, dados, telas, testes e critério de pront
 | Cabeçalhos e chips | **Feito.** Chips de escolha sem quebra no meio da palavra (perfil de dev, skills) e CSP, Permissions-Policy, COOP, CORP e cookie `__Host-` em https | `claude/chips-headers`, `docs/SECURITY_AUDIT.md` |
 | Segurança da conta | **Feita nesta entrega.** Exclusão agendada com carência de 7 dias e banner em todas as sessões, 2FA TOTP opcional para ações sensíveis (não no login), sair das outras sessões. Troca de senha feita. Falta 2FA no login (depende de e-mail). O segredo TOTP é cifrado em repouso (`claude/secret-box`, migração 1032, `TALKBYTE_SECRET_KEY` ou `server-secret.key`) | `claude/secure-delete`, migração 1031 |
 | Presença e digitação (canal e conversa direta) | **Feita.** "N pessoas online" e "Fulano está digitando…" por SSE, sem polling novo e sem gravar nada; opção "Ficar oculto" em Configurações (reciprocidade). Só instância única (estado em memória, como o LiveHub) | `claude/presence`, migração 1033 |
+| Denúncia de perfil de dev | **Feita.** Botão "Denunciar perfil", fila em `/posts/moderation` e decisões arquivar, limpar e limpar e suspender do Feed; mesma moderação do Feed | `claude/profile-report`, migração 1034 |
 | Temas e design system | **Sete temas implementados.** Configurações salva a escolha por conta (`account.theme`, migração 1009) e oferece miniaturas e “Seguir o sistema”. “Só neste aparelho” feito em 14/12/2026 (ver item 10), mais o tema Terminal. | PR #49 (`d7dda3b`, `367c939`, `ee28534`) |
 
 Design system (sem trocar cores): escalas `--fs-*`, `--space-*`, `--radius*` e `--control-h*` em `:root` de `apps/web/public/style.css`; botões primário, secundário, ghost e perigo; cabeçalho com abas e `aria-current`; cartões e formulários padronizados. Nenhuma variável de cor foi alterada. Navegação do workspace feita: atalhos essenciais na barra superior, Canais no topo da lateral, "Mais ferramentas" recolhível, engrenagem de Configurações no rodapé e ícones distintos por destino. A mesma navegação vale em Mensagens diretas, thread e sala de comunidade (comunidades isoladas: sem Mensagens diretas nem dados de workspace; gaveta no celular; rodapé com "Perfil").
@@ -69,6 +70,7 @@ Um app estilo Slack e Discord feito para devs, que junta num lugar só:
 - Nunca versionar `.env` e variantes, chaves, tokens, dados pessoais, bancos, logs ou backups.
 - Atualizar HANDOFF.md ("Próximo Passo Exato"), CLAUDE.md, docs/PROJECT_STATE.md, docs/CLAUDE_ROADMAP.md, CHANGELOG.md e marcar a etapa como feita **neste** plano.
 - A interface só mostra o que de fato funciona. Capacidade não verificada aparece como "indisponível".
+- Todo PR mergeado traz no corpo "O que mudou" e "Como testar no Windows" (o dono testa cada merge com `scripts\desktop\windows-local.ps1`; ver docs/TESTES_DESKTOP.md).
 
 ### O que conta como "pronto" no produto inteiro
 
@@ -296,7 +298,7 @@ Comunidades são diferentes de workspaces: são abertas ou com pedido de entrada
 
 Uma rede social para devs dentro do app, separada do RSS/Atom que já existe e do X.
 
-**Perfil de dev (feito, migração 1027):** `/posts/u/<usuário>` com título, bio sem links, até 5 linguagens, seguidores e publicações do autor; só para perfis que aceitaram ser encontrados. Falta denúncia de perfil.
+**Perfil de dev (feito, migração 1027):** `/posts/u/<usuário>` com título, bio sem links, até 5 linguagens, seguidores e publicações do autor; só para perfis que aceitaram ser encontrados. **Denúncia de perfil (feita, migração 1034):** botão no perfil e fila na moderação do Feed (arquivar, limpar título e bio, limpar e suspender).
 
 - Publicação: texto até 2.000 caracteres, bloco de código com linguagem, até 4 links. Sem HTML. Imagens ficam para depois do 1.0.
 - Tópicos fixos: IA, SI, AGI, programação, carreira dev, abrir um SaaS, ferramentas, vagas.

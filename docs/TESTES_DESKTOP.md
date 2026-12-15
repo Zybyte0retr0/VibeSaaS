@@ -123,3 +123,27 @@ Ambiente compartilhado com outras suítes (carga variável); RSS soma a árvore 
 | Tempo até a tela de login (banco existente) | 0,88 s | 0,90 s |
 
 O Node com PGlite fica em torno de 500 MB nas duas versões; o Tauri troca o Chromium (3 a 6 processos) por WebKit (2 a 3), o que reduz o RSS somado mas não a memória realmente usada (PSS maior no Tauri nesta medição). O ganho real é o tamanho do instalador e do disco: o Node de 122 MiB é 84% do pacote Tauri. Prints em 1280 px (login, início, dashboard, mensagens diretas, Feed) foram guardados fora do Git.
+
+## Windows: puxar e rodar
+
+Para testar cada merge na `main` no PC Windows x64 (Node 24), na raiz do clone, um comando por vez.
+
+Atualizar:
+
+```powershell
+git pull origin main
+```
+
+Compilar e abrir sem instalar (o bypass vale só para esta execução):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\desktop\windows-local.ps1
+```
+
+Gerar também o instalador (precisa de `makensis` no PATH; o script explica como instalar o NSIS) e mostrar caminho e SHA-256 em `packages\`:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\desktop\windows-local.ps1 -Instalador
+```
+
+`-Limpar` apaga `bundle\` e `packages\` antes. O script confere Node 24, roda `npm ci --ignore-scripts` e `npm run build`, baixa o Electron de `scripts/desktop/electron.json` (mesma versão e SHA-256 do CI; cache em `.desktop-cache/`, aborta se divergir), extrai em `bundle\`, roda `stage.mjs` e renomeia para `TalkByte.exe`. Não eleva privilégios nem altera sandbox ou firewall. Limitação: o app não aceita perfil separado (usa `app.getPath('appData')`), então o teste usa o perfil normal em `%APPDATA%\TalkByte`; faça backup antes se houver dados que importem.

@@ -36,3 +36,6 @@ apps/desktop-tauri/gen/
 /tool
 apps/desktop-tauri/icons/*
 !apps/desktop-tauri/icons/icon.png
+.desktop-cache/
+bundle/
+packages/

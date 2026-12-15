@@ -182,6 +182,7 @@ test('exclusão: confirmação, dono único bloqueado e anonimização coerente 
     await db.query('INSERT INTO account_follow (follower_id, followed_id) VALUES ($1,$2),($2,$1)', [ana.id, beto.id]);
     await db.query('INSERT INTO account_block (blocker_id, blocked_id) VALUES ($1,$2)', [ana.id, caio.id]);
     await db.query("INSERT INTO dev_profile (account_id, headline, bio, languages) VALUES ($1,'Dev','bio',ARRAY['rust'])", [ana.id]);
+    await db.query("INSERT INTO profile_report (reporter_id, target_id, reason, bio_seen) VALUES ($1,$2,'spam','x'),($2,$1,'spam','bio da Ana')", [beto.id, ana.id]);
     await db.query("INSERT INTO device (workspace_id, name, token_hash) VALUES ($1,'Notebook','hash-do-dispositivo')", [ana.ws]);
     await db.query("INSERT INTO feed_source (account_id, name, category) VALUES ($1,'Fonte','ia')", [ana.id]);
     const { rows: [skill] } = await db.query<{ id: string }>(`INSERT INTO skill (owner_id, slug, description, license, targets, visibility)
@@ -266,7 +267,8 @@ test('exclusão: confirmação, dono único bloqueado e anonimização coerente 
       ['SELECT 1 FROM dev_profile WHERE account_id=$1', [ana.id]], ['SELECT 1 FROM account_follow WHERE follower_id=$1 OR followed_id=$1', [ana.id]],
       ['SELECT 1 FROM account_block WHERE blocker_id=$1', [ana.id]], ['SELECT 1 FROM feed_source WHERE account_id=$1', [ana.id]],
       ['SELECT 1 FROM skill WHERE owner_id=$1', [ana.id]], ['SELECT 1 FROM membership WHERE account_id=$1', [ana.id]],
-      ['SELECT 1 FROM community WHERE owner_id=$1', [ana.id]]
+      ['SELECT 1 FROM community WHERE owner_id=$1', [ana.id]],
+      ['SELECT 1 FROM profile_report WHERE reporter_id=$1 OR target_id=$1', [ana.id]]
     ] as [string, string[]][]) assert.equal((await db.query(sql, args)).rows.length, 0, sql);
     // Conversa direta: continua legível para o Beto, com a autora como "Conta removida", e ele não consegue mais enviar.
     assert.equal((await db.query('SELECT 1 FROM direct_message WHERE conversation_id=$1', [conv.id])).rows.length, 2);
