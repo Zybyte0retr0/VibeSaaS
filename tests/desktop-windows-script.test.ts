@@ -56,11 +56,13 @@ test('script começa com BOM UTF-8 (Windows PowerShell 5.1 lê sem BOM como ANSI
 test('-Fumaca roda o roteiro de fumaça com o TalkByte.exe do bundle e imprime PASSOU/FALHOU', () => {
   assert.match(script, /\[switch\]\$Fumaca/);
   assert.ok(script.includes('tests\\desktop-smoke.mjs'));
-  assert.ok(script.includes('--perfil-real'));
+  assert.ok(!script.includes('--perfil-real'));
   assert.ok(script.includes("'PASSOU'") && script.includes("'FALHOU'"));
   const smoke = readFileSync('tests/desktop-smoke.mjs', 'utf8');
   for (const route of ['/dashboard', '/direct?', '/posts', '/communities', '/settings']) assert.ok(smoke.includes(route), route);
-  assert.ok(smoke.includes('--perfil-real'));
+  assert.ok(smoke.includes('--talkbyte-test-profile=') && !smoke.includes('--perfil-real'));
+  const main = readFileSync('scripts/desktop/main.mjs', 'utf8');
+  assert.ok(main.includes("launchBackend(app.getPath('appData')"));
   // Só o contêiner root desliga a sandbox; nunca no Windows.
   assert.match(smoke, /const root = !windows && process\.getuid\(\) === 0;/);
 });

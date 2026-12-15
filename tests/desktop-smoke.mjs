@@ -1,9 +1,9 @@
 // Roteiro de fumaça do Electron: cadastro, saída, login e abertura de Dashboard, Mensagens diretas,
 // Feed, Comunidades, Skills e Configurações, sem erro de console, exceção nem resposta HTTP 4xx/5xx.
-// Uso: node tests/desktop-smoke.mjs <executável TalkByte> [--perfil-real]
-// Linux: perfil temporário (HOME/XDG_CONFIG_HOME) e janela sem tela (--ozone-platform=headless); use dentro de
-// xvfb-run ou de um namespace sem rede. Windows: o app não aceita perfil separado, então roda no perfil real
-// (%APPDATA%\TalkByte) com uma conta fictícia nova; exige --perfil-real. Dados fictícios, nada é enviado à rede.
+// Uso: node tests/desktop-smoke.mjs <executável TalkByte>
+// Cria um perfil temporário vazio dentro de os.tmpdir() e o entrega ao app por --talkbyte-test-profile (aceito só
+// nesse caso); o perfil do usuário nunca é tocado e o diretório é apagado ao fim. No Linux use xvfb-run ou um
+// namespace sem rede. Dados fictícios, nada é enviado à rede.
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
@@ -15,18 +15,15 @@ import { setTimeout as delay } from 'node:timers/promises';
 const windows = process.platform === 'win32';
 const executable = process.argv[2] && resolve(process.argv[2]);
 if (!executable) { console.error('Informe o executável do TalkByte.'); process.exit(2); }
-if (windows && !process.argv.includes('--perfil-real')) {
-  console.error('No Windows o app usa o perfil real em %APPDATA%\\TalkByte. Repita com --perfil-real para criar uma conta fictícia nele.');
-  process.exit(2);
-}
 
 const home = windows ? undefined : await mkdtemp(join(tmpdir(), 'tb-smoke-'));
+const profile = await mkdtemp(join(tmpdir(), 'tb-smoke-profile-'));
 const suffix = randomBytes(4).toString('hex');
 const email = `fumaca-${suffix}@example.test`;
 const password = 'fumaca-' + randomBytes(9).toString('hex');
 // Como root (contêiner de CI) o Chromium exige --no-sandbox; em conta comum a sandbox permanece ligada.
 const root = !windows && process.getuid() === 0;
-const args = ['--remote-debugging-pipe', ...(windows ? [] : ['--ozone-platform=headless']), ...(root ? ['--no-sandbox'] : [])];
+const args = ['--remote-debugging-pipe', '--talkbyte-test-profile=' + profile, ...(windows ? [] : ['--ozone-platform=headless']), ...(root ? ['--no-sandbox'] : [])];
 const env = windows ? { ...process.env } : {
   HOME: home, XDG_CONFIG_HOME: join(home, 'config'), PATH: process.env.PATH, LANG: 'C.UTF-8',
   ...(process.env.DISPLAY ? { DISPLAY: process.env.DISPLAY } : {})
@@ -144,6 +141,7 @@ try {
   if (app.exitCode === null && !app.signalCode) app.kill();
   await exited;
   if (home) await rm(home, { recursive: true, force: true });
+  await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
 }
 const failed = failure || steps.some(item => item.found.length);
 if (failure) console.log('FALHOU ' + failure.message);

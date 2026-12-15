@@ -23,7 +23,7 @@ Com a Preview 6 extraída, a navegação para o cadastro iniciava antes de a pro
 
 `tests/desktop-smoke.mjs` cobre o que o teste offline não cobre: cadastro, saída, login e a abertura de Dashboard, Mensagens diretas, Feed, Comunidades, Skills e Configurações. Falha com qualquer `console.error`, exceção da página ou resposta HTTP 4xx/5xx, e exige o fechamento limpo da janela. Imprime `PASSOU` ou `FALHOU`. Dados fictícios (`fumaca-xxxx@example.test`), nenhuma rede externa.
 
-Linux (perfil temporário apagado ao fim; o Electron vem de `scripts/desktop/electron.json`, com o SHA-256 conferido, extraído em `bundle/` e preparado por `node scripts/desktop/stage.mjs`; renomeie `bundle/electron` para `bundle/talkbyte`):
+Linux ( o Electron vem de `scripts/desktop/electron.json`, com o SHA-256 conferido, extraído em `bundle/` e preparado por `node scripts/desktop/stage.mjs`; renomeie `bundle/electron` para `bundle/talkbyte`):
 
 ```bash
 xvfb-run -a node tests/desktop-smoke.mjs bundle/talkbyte
@@ -35,7 +35,7 @@ Windows, no clone, sem instalar nada além do que o `windows-local.ps1` já usa:
 powershell -ExecutionPolicy Bypass -File scripts\desktop\windows-local.ps1 -Fumaca
 ```
 
-O app do Windows não aceita perfil separado: o roteiro roda no perfil real (`%APPDATA%\TalkByte`) e deixa uma conta fictícia `fumaca-xxxx@example.test`. Feche o TalkByte antes. A janela abre de verdade e fecha sozinha. Limitação: o canal de depuração por pipe do Electron no Windows ainda não foi validado; se o roteiro ficar parado ou falhar logo na abertura, envie a saída.
+O roteiro cria um perfil temporário vazio dentro da pasta temporária do sistema e o entrega ao app por `--talkbyte-test-profile=<dir>` (ou `TALKBYTE_TEST_PROFILE`); o processo principal só o aceita se o diretório existir, estiver vazio e ficar dentro de `os.tmpdir()` (após `realpath`), e então redireciona `appData` e `userData` para ele. O perfil do usuário (`%APPDATA%\TalkByte`) não é tocado, nem o bloqueio de instância única, e o diretório é apagado ao fim. Sem o argumento, nada muda. A janela abre de verdade e fecha sozinha. Limitação: o canal de depuração por pipe do Electron no Windows ainda não foi validado; se o roteiro ficar parado ou falhar logo na abertura, envie a saída.
 
 ## Feed e navegação
 

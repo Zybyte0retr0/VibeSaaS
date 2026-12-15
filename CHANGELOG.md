@@ -6,7 +6,7 @@
 - **Bridge**: `trustedOrigin` troca `http://localhost` por `http://127.0.0.1` (o servidor local escuta em 127.0.0.1 e, no Windows, `localhost` pode resolver primeiro para `::1`). O que o usuário digita continua aceito; HTTPS e `[::1]` não mudam.
 - **Servidor (`main.ts`) no Windows**: sem `APPDATA`, usa `<perfil>\AppData\Roaming` (`userDataRoot`); sem nenhum dos dois, falha com mensagem que cita `TALKBYTE_DATA`.
 - **DPAPI**: `dpapi` e `dpapiFailure` são exportadas e testáveis. Mensagens acionáveis para `powershell.exe` ausente (com o caminho), tempo esgotado (30 s), falha ao iniciar e código de saída diferente de 0. A saída do PowerShell continua descartada.
-- **Fumaça do Electron**: `tests/desktop-smoke.mjs` cadastra, sai, entra e abre Dashboard, Mensagens diretas, Feed, Comunidades, Skills e Configurações, falhando com erro de console, exceção ou HTTP 4xx/5xx, e fecha a janela. `windows-local.ps1 -Fumaca` roda o roteiro e imprime PASSOU ou FALHOU.
+- **Fumaça do Electron**: `tests/desktop-smoke.mjs` cadastra, sai, entra e abre Dashboard, Mensagens diretas, Feed, Comunidades, Skills e Configurações, falhando com erro de console, exceção ou HTTP 4xx/5xx, e fecha a janela, num perfil temporário (`--talkbyte-test-profile=<dir>` ou `TALKBYTE_TEST_PROFILE`, aceito só para diretório vazio dentro de `os.tmpdir()`; o padrão continua `%APPDATA%\TalkByte`). `windows-local.ps1 -Fumaca` roda o roteiro e imprime PASSOU ou FALHOU.
 
 ## Ainda sem versão · Presença e "digitando…" em threads e salas de comunidade (15/12/2026)
 

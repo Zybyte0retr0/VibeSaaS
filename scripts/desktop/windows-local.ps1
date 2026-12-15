@@ -85,8 +85,8 @@ Rename-Item -LiteralPath (Join-Path $bundle 'electron.exe') -NewName 'TalkByte.e
 # 5. Instalador, fumaça ou execução direta
 if ($Fumaca) {
   Write-Host '==> Roteiro de fumaça (cadastro, saída, login, Dashboard, Mensagens diretas, Feed, Comunidades, Skills, Configurações)'
-  Write-Host 'AVISO: roda no perfil real (%APPDATA%\TalkByte) com uma conta fictícia nova (fumaca-xxxx@example.test). Feche o TalkByte antes.' -ForegroundColor Yellow
-  & node tests\desktop-smoke.mjs (Join-Path $bundle 'TalkByte.exe') --perfil-real
+  Write-Host 'Usa um perfil temporário (apagado ao fim); o perfil em %APPDATA%\TalkByte não é tocado.' -ForegroundColor Yellow
+  & node tests\desktop-smoke.mjs (Join-Path $bundle 'TalkByte.exe')
   if ($LASTEXITCODE -ne 0) { Write-Host 'FALHOU' -ForegroundColor Red; exit 1 }
   Write-Host 'PASSOU' -ForegroundColor Green
   exit 0
