@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdir } from 'node:fs/promises';
-import { isAbsolute, join } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 import { openDatabase } from './database.ts';
 import { createTalkByteServer } from './server.ts';
 
@@ -15,7 +15,7 @@ export function desktopData(root: string) {
 export async function startDesktop(root: string) {
   const path = desktopData(root);
   await mkdir(path, { recursive: true, mode: 0o700 });
-  const db = await openDatabase(path);
+  const db = await openDatabase(path, { keyDir: dirname(path) });
   const key = randomBytes(32).toString('hex');
   const server = createTalkByteServer(db, undefined, key);
   let closing: Promise<void> | undefined;

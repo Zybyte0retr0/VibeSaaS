@@ -1,6 +1,8 @@
 import { reserveProfile } from './profile-lock.ts';
 import { orderedMigrations, prepareMigration } from './migration-plan.ts';
 import { interruptAgentJobs } from './agent-sessions.ts';
+import type { SecretBox } from './secret-box.ts';
+import { prepareSecrets } from './secrets-migration.ts';
 import { PGlite } from '@electric-sql/pglite';
 import { pg_trgm } from '@electric-sql/pglite/contrib/pg_trgm';
 
@@ -21,6 +23,8 @@ export interface Database extends Queryable {
   watchAccess?(receive: (version: string) => void): Promise<void>;
   // Despertador do SSE (ver live-wake.ts): o payload só sinaliza, nunca é entregue ao cliente.
   watchLive?(receive: (payload: string) => void): Promise<void>;
+  // Cofre dos segredos do servidor (secret-box.ts). Ausente só em dublês de teste.
+  secrets?: SecretBox;
   transaction<T>(operation: (tx: Queryable) => Promise<T>): Promise<T>;
   close(): Promise<void>;
 }
@@ -38,17 +42,26 @@ export async function migrate(db: Database) {
   });
 }
 
-export async function openDatabase(path = 'memory://'): Promise<Database> {
+export type OpenOptions = {
+  /** Cofre pronto (testes). */
+  secrets?: SecretBox;
+  /** Diretório da chave `server-secret.key`. Sem ele (e sem `secrets`) a chave só existe na memória: nunca em produção. */
+  keyDir?: string;
+};
+
+export async function openDatabase(path = 'memory://', options: OpenOptions = {}): Promise<Database> {
   const release = await reserveProfile(path);
   let db: PGlite | undefined;
   try {
     db = new PGlite(path, { extensions: { pg_trgm } });
     await migrate(db);
+    const secrets = await prepareSecrets({ transaction: db.transaction.bind(db), query: db.query.bind(db), exec: db.exec.bind(db) }, options);
     await interruptAgentJobs(db, undefined);
 
     const client = db;
     let closing: Promise<void> | undefined;
     return {
+      secrets,
       async watchAccess(receive) { await client.listen('talkbyte_access', receive); },
       async watchLive(receive) { await client.listen('talkbyte_live', receive); },
       query: client.query.bind(client),

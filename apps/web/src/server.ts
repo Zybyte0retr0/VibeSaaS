@@ -1,6 +1,7 @@
 import { cleanMessage } from './message-text.ts';
 import { cancelDeletion, exportChunks, Limiter, requestDeletion } from './account-data.ts';
 import { accountBanners, dangerSection, dateText, securitySection, type SecurityFlash } from './account-views.ts';
+import { SecretKeyError, SecretUnavailable } from './secret-box.ts';
 import { changePassword, checkPassword, confirmTwoFactor, disableTwoFactor, maxPasswordLength, minPasswordLength, requireFactor, startTwoFactor, twoFactorState } from './two-factor.ts';
 import { startDeletionSweep } from './deletion-sweep.ts';
 import { clientAddress, type TrustedProxies } from './client-ip.ts';
@@ -1452,6 +1453,17 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       if (res.headersSent) { res.end(); return; }
       if (error instanceof DatabaseUnavailable) {
         res.writeHead(503, { "Content-Type": "text/plain; charset=utf-8" }).end(error.message);
+        return;
+      }
+      if (error instanceof SecretUnavailable) {
+        // Modo degradado: a mensagem (sem segredo) vai ao usuário; contas sem 2FA nem chegam aqui.
+        res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8' }).end(error.message);
+        return;
+      }
+      if (error instanceof SecretKeyError) {
+        // Falha fechada: sem a chave certa a 2FA não abre. A mensagem não carrega segredo.
+        console.error(error.message);
+        res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Chave do servidor incompatível. Veja o log do servidor.');
         return;
       }
       const known = error instanceof HttpError || error instanceof ResourceLimit;

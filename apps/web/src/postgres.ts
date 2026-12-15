@@ -1,5 +1,7 @@
 import { Client, Pool, type PoolClient } from 'pg';
-import { DatabaseUnavailable, migrate, type Database, type Queryable } from './database.ts';
+import { DatabaseUnavailable, migrate, type Database, type OpenOptions, type Queryable } from './database.ts';
+import type { SecretBox } from './secret-box.ts';
+import { prepareSecrets } from './secrets-migration.ts';
 import { interruptAgentJobs, newInstance } from './agent-sessions.ts';
 
 const capacity = 4;
@@ -13,7 +15,7 @@ function unavailable(error: unknown) {
 }
 
 // Only a local Unix socket is supported. Never fall back to TCP or replay a write.
-export async function openPostgres(socket: string, database: string, user: string) {
+export async function openPostgres(socket: string, database: string, user: string, options: OpenOptions = {}) {
   if (!socket.startsWith('/') || !database || !user) throw new Error('Configure socket, banco e usuário locais.');
   const pool = new Pool({
     host: socket, database, user, port: 5432, ssl: false, application_name: 'talkbyte',
@@ -93,7 +95,7 @@ export async function openPostgres(socket: string, database: string, user: strin
   }
 
   const instance = newInstance();
-  const db: Database & { stats(): { peak: number; waiting: number; maxWaitMs: number } } = {
+  const db: Database & { secrets?: SecretBox; stats(): { peak: number; waiting: number; maxWaitMs: number } } = {
     instance,
     pressure: () => ({ busy: pool.totalCount - pool.idleCount, waiting: pool.waitingCount, capacity }),
     stats: () => ({ peak, waiting: pool.waitingCount, maxWaitMs }),
@@ -123,6 +125,7 @@ export async function openPostgres(socket: string, database: string, user: strin
   };
   try {
     await migrate(db);
+    db.secrets = await prepareSecrets(db, options);
     await interruptAgentJobs(db, instance);
     return db;
   } catch (error) {
