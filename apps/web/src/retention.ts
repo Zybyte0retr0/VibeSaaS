@@ -1,0 +1,148 @@
+import type { Database } from './database.ts';
+import { sweepDeletions } from './deletion-sweep.ts';
+import { syncLedgerFile } from './lifecycle.ts';
+import { cleanupSessions, underPressure } from './session-cleanup.ts';
+
+// Agendador único de retenção (LGPD, seção 10). Um timer para tudo, nunca um por item. Cada tarefa roda em lotes de transação curta com
+// trava consultiva de transação própria (duas instâncias nunca executam a mesma tarefa ao mesmo tempo), SKIP LOCKED nas linhas, nada sob
+// pressão do pool e idempotência total: rodar de novo apaga só o que ainda venceu. Cada execução que apaga algo grava a CONTAGEM em
+// retention_run (sem dados pessoais). Prazos por variável de ambiente; 0 desliga a tarefa. Os padrões só apagam o que já não serve a nada:
+// credenciais e desafios vencidos. Tudo que pode ser obrigação de guarda (registros de auditoria, texto de solicitações do titular,
+// itens do Feed pessoal) fica LIGADO SÓ por escolha explícita, depois da validação jurídica dos prazos (PENDENTE_DE_VALIDACAO).
+
+export type RetentionConfig = {
+  loginChallengeHours: number; trustedDeviceGraceDays: number; codeMissDays: number; trackingCodeDays: number;
+  requestTextDays: number; auditDays: number; feedImportDays: number; feedEntryDays: number; runLogDays: number; intervalMinutes: number;
+};
+
+// Valor ausente ou inválido volta ao padrão. 0 = desligado (onde permitido). Abaixo do piso vira o piso (nunca apaga mais cedo que o seguro).
+function amount(env: NodeJS.ProcessEnv, name: string, fallback: number, floor: number, canDisable = true) {
+  const raw = env[name];
+  if (raw === undefined || raw.trim() === '') return fallback;
+  if (!/^\d{1,5}$/.test(raw.trim())) return fallback;
+  const value = Number(raw.trim());
+  if (value === 0) return canDisable ? 0 : fallback;
+  return Math.min(Math.max(value, floor), 36_500);
+}
+
+export function retentionConfig(env: NodeJS.ProcessEnv = process.env): RetentionConfig {
+  return {
+    loginChallengeHours: amount(env, 'TALKBYTE_RETENTION_LOGIN_CHALLENGE_HOURS', 24, 1, false),
+    trustedDeviceGraceDays: amount(env, 'TALKBYTE_RETENTION_TRUSTED_DEVICE_GRACE_DAYS', 7, 1, false),
+    codeMissDays: amount(env, 'TALKBYTE_RETENTION_CODE_MISS_DAYS', 7, 1, false),
+    trackingCodeDays: amount(env, 'TALKBYTE_RETENTION_TRACKING_CODE_DAYS', 90, 30),
+    requestTextDays: amount(env, 'TALKBYTE_RETENTION_REQUEST_TEXT_DAYS', 0, 365),
+    auditDays: amount(env, 'TALKBYTE_RETENTION_AUDIT_DAYS', 0, 180),
+    feedImportDays: amount(env, 'TALKBYTE_RETENTION_FEED_IMPORT_DAYS', 180, 30),
+    feedEntryDays: amount(env, 'TALKBYTE_RETENTION_FEED_ENTRY_DAYS', 0, 90),
+    runLogDays: amount(env, 'TALKBYTE_RETENTION_RUN_LOG_DAYS', 400, 90, false),
+    intervalMinutes: amount(env, 'TALKBYTE_RETENTION_INTERVAL_MINUTES', 10, 1, false)
+  };
+}
+
+type Job = { name: string; lock: number; sql: string; params: unknown[] };
+const limit = ' LIMIT $2::int';
+
+// $1 = prazo, $2 = tamanho do lote. SQL fixo, sem interpolação de valores.
+function jobs(config: RetentionConfig): Job[] {
+  const list: Job[] = [
+    { name: 'login_challenge', lock: 10, params: [config.loginChallengeHours], sql: `DELETE FROM account_login_challenge WHERE token_hash IN (
+      SELECT token_hash FROM account_login_challenge WHERE expires_at < clock_timestamp() - make_interval(hours => $1::int)
+      ORDER BY expires_at${limit} FOR UPDATE SKIP LOCKED)` },
+    { name: 'trusted_device', lock: 11, params: [config.trustedDeviceGraceDays], sql: `DELETE FROM account_trusted_device WHERE id IN (
+      SELECT id FROM account_trusted_device WHERE expires_at < clock_timestamp() - make_interval(days => $1::int)
+      ORDER BY expires_at${limit} FOR UPDATE SKIP LOCKED)` },
+    { name: 'code_miss', lock: 12, params: [config.codeMissDays], sql: `DELETE FROM account_code_miss WHERE id IN (
+      SELECT id FROM account_code_miss WHERE at < clock_timestamp() - make_interval(days => $1::int) ORDER BY at${limit} FOR UPDATE SKIP LOCKED)` },
+    { name: 'feed_import_log', lock: 13, params: [config.feedImportDays], sql: `DELETE FROM feed_import WHERE id IN (
+      SELECT id FROM feed_import WHERE imported_at < clock_timestamp() - make_interval(days => $1::int) ORDER BY imported_at${limit} FOR UPDATE SKIP LOCKED)` },
+    // Código de acompanhamento de solicitação pública encerrada: o hash é trocado por um aleatório sem origem (a restrição exige um hash),
+    // então o código antigo deixa de funcionar. O protocolo, as datas e a situação ficam como prova do atendimento.
+    { name: 'tracking_code', lock: 14, params: [config.trackingCodeDays], sql: `UPDATE privacy_request SET tracking_expired_at = clock_timestamp(),
+      tracking_hash = encode(sha256(convert_to(gen_random_uuid()::text, 'UTF8')), 'hex') WHERE id IN (
+      SELECT id FROM privacy_request WHERE channel = 'public' AND tracking_expired_at IS NULL AND closed_at < clock_timestamp() - make_interval(days => $1::int)
+      ORDER BY closed_at${limit} FOR UPDATE SKIP LOCKED)` },
+    // Texto do pedido (detalhe, contato, resposta) de solicitações já encerradas. Protocolo, tipo, datas e linha do tempo permanecem.
+    { name: 'request_text', lock: 15, params: [config.requestTextDays], sql: `UPDATE privacy_request SET detail = NULL, contact = NULL, response = NULL WHERE id IN (
+      SELECT id FROM privacy_request WHERE closed_at < clock_timestamp() - make_interval(days => $1::int)
+        AND (detail IS NOT NULL OR contact IS NOT NULL OR response IS NOT NULL) ORDER BY closed_at${limit} FOR UPDATE SKIP LOCKED)` },
+    { name: 'post_action_audit', lock: 16, params: [config.auditDays], sql: `DELETE FROM post_action WHERE id IN (
+      SELECT id FROM post_action WHERE created_at < clock_timestamp() - make_interval(days => $1::int) ORDER BY created_at${limit} FOR UPDATE SKIP LOCKED)` },
+    { name: 'community_action_audit', lock: 17, params: [config.auditDays], sql: `DELETE FROM community_action WHERE id IN (
+      SELECT id FROM community_action WHERE created_at < clock_timestamp() - make_interval(days => $1::int) ORDER BY created_at${limit} FOR UPDATE SKIP LOCKED)` },
+    { name: 'feed_entry', lock: 18, params: [config.feedEntryDays], sql: `DELETE FROM feed_entry e USING (
+      SELECT account_id, url FROM feed_entry WHERE NOT favorite AND imported_at < clock_timestamp() - make_interval(days => $1::int)
+      ORDER BY imported_at${limit} FOR UPDATE SKIP LOCKED) old WHERE e.account_id = old.account_id AND e.url = old.url` },
+    { name: 'run_log', lock: 19, params: [config.runLogDays], sql: `DELETE FROM retention_run WHERE id IN (
+      SELECT id FROM retention_run WHERE at < clock_timestamp() - make_interval(days => $1::int) ORDER BY at${limit} FOR UPDATE SKIP LOCKED)` }
+  ];
+  const off: Record<string, number> = {
+    tracking_code: config.trackingCodeDays, request_text: config.requestTextDays, post_action_audit: config.auditDays,
+    community_action_audit: config.auditDays, feed_entry: config.feedEntryDays, feed_import_log: config.feedImportDays
+  };
+  return list.filter(job => off[job.name] !== 0);
+}
+
+export const retentionBatch = 500;
+const maxBatches = 20;
+
+// Retorna quantas linhas a tarefa tratou; -1 se outra instância estava rodando; -2 se o pool estava sob pressão.
+async function runJob(db: Database, job: Job, batch: number) {
+  let total = 0;
+  for (let round = 0; round < maxBatches; round++) {
+    if (underPressure(db)) return total || -2;
+    const count = await db.transaction(async tx => {
+      const { rows: [lock] } = await tx.query<{ locked: boolean }>("SELECT pg_try_advisory_xact_lock(hashtext('talkbyte.retention'), $1::int) AS locked", [job.lock]);
+      if (!lock?.locked) return -1;
+      return (await tx.query(job.sql, [job.params[0], batch])).affectedRows ?? 0;
+    });
+    if (count < 0) return total || -1;
+    total += count;
+    if (count < batch) break;
+  }
+  return total;
+}
+
+export type RetentionReport = Record<string, number>;
+
+// Executa todas as tarefas uma vez (sessões e exclusões de conta vencidas incluídas). Erro de uma tarefa não impede as outras.
+export async function runRetention(db: Database, env: NodeJS.ProcessEnv = process.env, batch = retentionBatch): Promise<RetentionReport> {
+  const config = retentionConfig(env);
+  const report: RetentionReport = {};
+  const attempt = async (name: string, work: () => Promise<number>) => {
+    try { report[name] = await work(); } catch { report[name] = -3; console.error(`Falha na tarefa de retenção ${name}.`); }
+  };
+  await attempt('sessions', () => cleanupSessions(db));
+  await attempt('account_deletions', () => sweepDeletions(db));
+  for (const job of jobs(config)) await attempt(job.name, () => runJob(db, job, batch));
+  const logged = Object.entries(report).filter(([name, removed]) => removed > 0 && name !== 'run_log');
+  if (logged.length) {
+    try {
+      await db.query('INSERT INTO retention_run (job, removed) SELECT * FROM unnest($1::text[], $2::int[])', [logged.map(([name]) => name), logged.map(([, removed]) => removed)]);
+    } catch { console.error('Falha ao registrar a execução da retenção.'); }
+  }
+  return report;
+}
+
+// Um timer só. Nunca sobrepõe execuções; com TALKBYTE_DELETION_LEDGER_FILE também mantém o arquivo do registro de exclusões em dia.
+export function startRetention(db: Database, env: NodeJS.ProcessEnv = process.env, intervalMs = retentionConfig(env).intervalMinutes * 60_000) {
+  let running = false;
+  let exported = '';
+  const run = async () => {
+    if (running) return;
+    running = true;
+    try {
+      await runRetention(db, env);
+      const file = env.TALKBYTE_DELETION_LEDGER_FILE;
+      if (file) {
+        const { rows: [mark] } = await db.query<{ last: string | null }>('SELECT max(id)::text AS last FROM deletion_ledger');
+        if ((mark?.last ?? '') !== exported) { await syncLedgerFile(db, file); exported = mark?.last ?? ''; }
+      }
+    } catch { console.error('Falha ao executar a retenção de dados.'); }
+    finally { running = false; }
+  };
+  void run();
+  const timer = setInterval(() => void run(), intervalMs);
+  timer.unref();
+  return () => clearInterval(timer);
+}

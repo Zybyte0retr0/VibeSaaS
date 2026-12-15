@@ -4,7 +4,7 @@ import { accountBanners, dangerSection, dateText, securitySection, type Security
 import { SecretKeyError, SecretUnavailable } from './secret-box.ts';
 import { challengeCookieName, challengeLive, challengeMaxAge, completeChallenge, listTrustedDevices, loginCookie, readCookie, removeTrustedDevices, startChallenge, trustedCookieName, trustedMaxAge, twoFactorActive, useTrustedDevice } from './login.ts';
 import { changePassword, checkPassword, confirmTwoFactor, disableTwoFactor, maxPasswordLength, minPasswordLength, isRecoveryShape, requireFactor, startTwoFactor, twoFactorState } from './two-factor.ts';
-import { startDeletionSweep } from './deletion-sweep.ts';
+import { startRetention } from './retention.ts';
 import { clientAddress, type TrustedProxies } from './client-ip.ts';
 import { isTheme, saveTheme, themes } from './themes.ts';
 import {
@@ -65,7 +65,6 @@ import { getBridgeIdentity, heartbeat, listDevices, newPairing, pairDevice, revo
 import { openStream, validCursor } from './live.ts';
 import { createGate, liveHub } from './live-hub.ts';
 import { canType, canTypeInCommunity, setPresenceHidden } from './presence.ts';
-import { startSessionCleanup } from './session-cleanup.ts';
 import { applySecurityHeaders, sessionCookieName } from './security-headers.ts';
 import { sendStatic } from './static-files.ts';
 import { ResourceLimit } from './limits.ts';
@@ -1786,8 +1785,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
     try { await agents.renewLeases(); } catch { console.error('Falha ao renovar o lease dos jobs de agente.'); }
     finally { renewing = false; }
   }, renewMs).unref();
-  const stopSessionCleanup = startSessionCleanup(db);
-  const stopDeletionSweep = startDeletionSweep(db);
-  server.once('close', () => { clearInterval(cleanup); clearInterval(lease); stopSessionCleanup(); stopDeletionSweep(); });
+  const stopRetention = startRetention(db);
+  server.once('close', () => { clearInterval(cleanup); clearInterval(lease); stopRetention(); });
   return server;
 }
