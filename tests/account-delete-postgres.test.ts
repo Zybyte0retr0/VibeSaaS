@@ -91,8 +91,7 @@ for (const write of writes) {
       assert.deepEqual(result, { ok: true }, `${write.name} rodada ${round}`);
       const [sql, args] = write.count(f);
       const total = Number((await db.query<{ total: number }>(sql, args)).rows[0].total);
-      if (write.name === 'conversa direta') assert.equal(total, 0, 'a conversa some com a conta');
-      else assert.equal(total, written ? 1 : 0, `${write.name} rodada ${round}: escrita ${written ? 'aceita' : 'negada'} com ${total} linha(s)`);
+      assert.equal(total, written ? 1 : 0, `${write.name} rodada ${round}: escrita ${written ? 'aceita' : 'negada'} com ${total} linha(s)`);
       if (written) tally.sentFirst++; else tally.deletedFirst++;
       // Depois da exclusão a mesma escrita é sempre negada e a conta está esvaziada.
       assert.equal(await write.run(f), false);

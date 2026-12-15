@@ -282,7 +282,7 @@ export function threadPage(viewer: Viewer, access: Access, thread: ChannelThread
   </div>`);
 }
 
-type DirectThread = { id: string; peer: string; messages: Message[]; older?: string; archive: boolean };
+type DirectThread = { id: string; peer: string; removed?: boolean; messages: Message[]; older?: string; archive: boolean };
 
 export function directPage(
   viewer: Viewer, access: Access, contacts: DirectContact[], conversations: DirectContact[], filter: string, scope: string, thread?: DirectThread
@@ -319,13 +319,14 @@ export function directPage(
       <header>${menu}<h1>${thread ? escapeHtml(thread.peer) : 'Mensagens diretas'}</h1>${topNav(access, 'direct')}</header>
       ${thread ? `
         ${thread.archive ? `<p><a href="${selected}">Voltar às mensagens recentes</a></p>` : '<div class="live-status" role="status"></div>'}
-        <section tabindex="0" class="history" aria-label="Histórico de mensagens" ${thread.archive ? '' :
+        <section tabindex="0" class="history" aria-label="Histórico de mensagens" ${thread.archive || thread.removed ? '' :
           `aria-live="polite" data-events="/direct/events${query}&amp;v=${scope}&amp;conversation=${thread.id}&amp;after=${thread.messages.at(-1)?.id ?? '0'}"`}>
           ${thread.older ? `<a href="${selected}&amp;before=${thread.older}">Mensagens anteriores</a>` : ''}
           ${thread.messages.length ? thread.messages.map(message => messageArticle(message)).join('') :
             '<p class="empty">Nenhuma mensagem nesta página.</p>'}
         </section>
-        ${thread.archive ? '' : `<form class="composer" id="composer" method="post" action="/direct/send${query}&amp;v=${scope}">
+        ${thread.removed ? '<p class="empty" role="status">Esta conta foi removida: não é possível responder nesta conversa. O histórico continua aqui para você.</p>' : ''}
+        ${thread.archive || thread.removed ? '' : `<form class="composer" id="composer" method="post" action="/direct/send${query}&amp;v=${scope}">
           <input name="conversation" type="hidden" value="${thread.id}">
           <label>Mensagem<textarea name="body" required maxlength="2000" rows="1" placeholder="Escreva uma mensagem"></textarea></label>
           <button>${icon('send')}Enviar</button>

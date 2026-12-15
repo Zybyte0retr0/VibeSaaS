@@ -22,7 +22,7 @@ export async function listDirect(db: Database, workspace: string, account: strin
   const { rows: conversations } = await db.query<DirectContact>(`
     SELECT access.id, peer.name,
       (SELECT m.id::text FROM direct_message m WHERE m.conversation_id = access.id ORDER BY m.id DESC LIMIT 1) AS latest
-    FROM direct_access access
+    FROM direct_read_access access
     JOIN direct_conversation c ON c.id = access.id
     JOIN account peer ON peer.id = access.peer_id
     WHERE access.workspace_id = $1 AND access.account_id = $2
@@ -63,9 +63,9 @@ export async function startDirect(db: Database, workspace: string, account: stri
 }
 
 export async function readDirect(db: Database, workspace: string, account: string, conversation: string, before: string | null) {
-  const { rows } = await db.query<{ peer: string; id: string | null; author: string; author_id: string; body: string; created_at: Date }>(`
-    SELECT account.name AS peer, recent.id, recent.author, recent.author_id, recent.body, recent.created_at
-    FROM direct_access access JOIN account ON account.id = access.peer_id
+  const { rows } = await db.query<{ peer: string; removed: boolean; id: string | null; author: string; author_id: string; body: string; created_at: Date }>(`
+    SELECT account.name AS peer, account.removed_at IS NOT NULL AS removed, recent.id, recent.author, recent.author_id, recent.body, recent.created_at
+    FROM direct_read_access access JOIN account ON account.id = access.peer_id
     LEFT JOIN LATERAL (
       SELECT m.id::text AS id, author.name AS author, m.author_id, m.body, m.created_at, m.id AS order_id
       FROM direct_message m JOIN account author ON author.id = m.author_id
@@ -78,7 +78,7 @@ export async function readDirect(db: Database, workspace: string, account: strin
   if (!rows.length) return;
   const messages = rows.slice(0, 50).flatMap(({ id, author, author_id, body, created_at }) =>
     id ? [{ id, author, author_id, body, created_at }] : []);
-  return { peer: rows[0].peer, older: rows.length > 50 ? messages.at(-1)?.id : undefined, messages: messages.reverse() };
+  return { peer: rows[0].peer, removed: rows[0].removed, older: rows.length > 50 ? messages.at(-1)?.id : undefined, messages: messages.reverse() };
 }
 
 export async function sendDirect(db: Database, workspace: string, account: string, token: string, conversation: string, body: string) {
@@ -126,4 +126,13 @@ export function streamDirect(
     if (account) markDelivered(db, workspace, account, token, 'direct', conversation, result.rows);
     return result;
   });
+}
+
+// Leitura permitida e escrita não: a outra ponta excluiu a conta (a conversa fica só para leitura).
+export async function directPeerRemoved(db: Queryable, workspace: string, account: string, conversation: string) {
+  const { rows } = await db.query(`
+    SELECT 1 FROM direct_read_access access JOIN account peer ON peer.id = access.peer_id
+    WHERE access.workspace_id = $1 AND access.account_id = $2 AND access.id = $3 AND peer.removed_at IS NOT NULL`,
+  [workspace, account, conversation]);
+  return rows.length > 0;
 }

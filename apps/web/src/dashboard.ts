@@ -58,7 +58,7 @@ export async function workspaceNews(db: Queryable, workspace: string, account: s
     GROUP BY c.id, c.name ORDER BY max(m.id) DESC LIMIT 30`, [workspace, account]);
   const { rows: directs } = await db.query<Unread>(`
     SELECT access.id, peer.name, count(m.id)::int AS unread, max(m.id)::text AS latest
-    FROM direct_access access
+    FROM direct_read_access access
     JOIN account peer ON peer.id = access.peer_id
     JOIN account me ON me.id = access.account_id
     LEFT JOIN direct_read r ON r.conversation_id = access.id AND r.account_id = access.account_id

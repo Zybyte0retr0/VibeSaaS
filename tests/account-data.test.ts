@@ -4,7 +4,9 @@ import { test } from 'node:test';
 import { Limiter, exportChunks, exportSections } from '../apps/web/src/account-data.ts';
 import { hashToken } from '../apps/web/src/auth.ts';
 import { openDatabase } from '../apps/web/src/database.ts';
+import { sendDirect, startDirect } from '../apps/web/src/direct.ts';
 import { sendChannelMessage } from '../apps/web/src/messages.ts';
+import { deleteAccount } from '../apps/web/src/account-data.ts';
 import { createTalkByteServer } from '../apps/web/src/server.ts';
 
 // Contas e dados sintéticos. Exportação e exclusão de conta pelas rotas /settings/export e /settings/delete.
@@ -161,7 +163,7 @@ test('exclusão: confirmação, dono único bloqueado e anonimização coerente 
     await db.query("INSERT INTO channel_reply (parent_id, author_id, body) VALUES ($1,$2,'thread da Ana')", [root.id, ana.id]);
     const { rows: [conv] } = await db.query<{ id: string }>(`INSERT INTO direct_conversation (workspace_id, first_id, second_id)
       VALUES ($1, LEAST($2::uuid,$3::uuid), GREATEST($2::uuid,$3::uuid)) RETURNING id`, [beto.ws, ana.id, beto.id]);
-    await db.query("INSERT INTO direct_message (conversation_id, author_id, body) VALUES ($1,$2,'dm da Ana')", [conv.id, ana.id]);
+    await db.query("INSERT INTO direct_message (conversation_id, author_id, body) VALUES ($1,$2,'dm da Ana'),($1,$3,'dm do Beto')", [conv.id, ana.id, beto.id]);
     const { rows: [community] } = await db.query<{ id: string }>(`INSERT INTO community (slug, name, description, topic, language, locale, visibility, owner_id)
       VALUES ('geral-test','Dev com SI','','t','l','p','public',$1) RETURNING id`, [beto.id]);
     const { rows: [room] } = await db.query<{ id: string }>("INSERT INTO community_room (community_id, name, position) VALUES ($1,'geral',1) RETURNING id", [community.id]);
@@ -240,10 +242,29 @@ test('exclusão: confirmação, dono único bloqueado e anonimização coerente 
       ['SELECT 1 FROM workspace WHERE owner_id=$1', [ana.id]], ['SELECT 1 FROM device WHERE workspace_id=$1', [ana.ws]],
       ['SELECT 1 FROM dev_profile WHERE account_id=$1', [ana.id]], ['SELECT 1 FROM account_follow WHERE follower_id=$1 OR followed_id=$1', [ana.id]],
       ['SELECT 1 FROM account_block WHERE blocker_id=$1', [ana.id]], ['SELECT 1 FROM feed_source WHERE account_id=$1', [ana.id]],
-      ['SELECT 1 FROM skill WHERE owner_id=$1', [ana.id]], ['SELECT 1 FROM direct_message WHERE author_id=$1', [ana.id]],
-      ['SELECT 1 FROM direct_conversation WHERE first_id=$1 OR second_id=$1', [ana.id]], ['SELECT 1 FROM membership WHERE account_id=$1', [ana.id]],
+      ['SELECT 1 FROM skill WHERE owner_id=$1', [ana.id]], ['SELECT 1 FROM membership WHERE account_id=$1', [ana.id]],
       ['SELECT 1 FROM community WHERE owner_id=$1', [ana.id]]
     ] as [string, string[]][]) assert.equal((await db.query(sql, args)).rows.length, 0, sql);
+    // Conversa direta: continua legível para o Beto, com a autora como "Conta removida", e ele não consegue mais enviar.
+    assert.equal((await db.query('SELECT 1 FROM direct_message WHERE conversation_id=$1', [conv.id])).rows.length, 2);
+    const dm = await get(`/direct?workspace=${beto.ws}&conversation=${conv.id}`, beto.cookie);
+    assert.equal(dm.status, 200);
+    const dmHtml = await dm.text();
+    assert.match(dmHtml, /dm da Ana/);
+    assert.match(dmHtml, /dm do Beto/);
+    assert.match(dmHtml, /Conta removida/);
+    assert.doesNotMatch(dmHtml, new RegExp(`>Ana<|${before.username}`));
+    assert.doesNotMatch(dmHtml, /class="composer"/);
+    assert.match(dmHtml, /não é possível responder/i);
+    assert.match(await (await get(`/direct?workspace=${beto.ws}`, beto.cookie)).text(), /Conta removida/);
+    const reply = await fetch(`${origin}/direct/send?workspace=${beto.ws}`, { method: 'POST', redirect: 'manual',
+      body: new URLSearchParams({ conversation: conv.id, body: 'ainda aí?' }),
+      headers: { Origin: origin, Cookie: beto.cookie, 'Content-Type': 'application/x-www-form-urlencoded' } });
+    assert.equal(reply.status, 409);
+    assert.match(await reply.text(), /conta removida/i);
+    assert.equal((await db.query('SELECT 1 FROM direct_message WHERE conversation_id=$1', [conv.id])).rows.length, 2);
+    assert.equal(await sendDirect(db, beto.ws, beto.id, beto.token, conv.id, 'x'), false);
+    assert.equal(await startDirect(db, beto.ws, beto.id, beto.token, ana.id), undefined);
     // Posts e comentários: texto removido, estrutura mantida.
     const posts = await db.query<{ body: string | null; removed_at: Date | null }>('SELECT body, removed_at FROM post WHERE author_id=$1', [ana.id]);
     assert.deepEqual(posts.rows.map(item => [item.body, item.removed_at !== null]), [[null, true]]);
@@ -287,3 +308,23 @@ test('configurações: formulários de dados e zona de perigo acessíveis, sem s
   } finally { await close(); }
 });
 
+
+test('exclusão: DM some só quando as duas pontas foram removidas; leitura do restante usa a visão própria', { timeout: 60000 }, async () => {
+  const { db, register, close } = await setup();
+  try {
+    const dono = await register('Dono');
+    const ana = await register('Ana');
+    const beto = await register('Beto');
+    await db.query("INSERT INTO membership (workspace_id, account_id, role) VALUES ($1,$2,'member'),($1,$3,'member')", [dono.ws, ana.id, beto.id]);
+    const { rows: [conv] } = await db.query<{ id: string }>(`INSERT INTO direct_conversation (workspace_id, first_id, second_id)
+      VALUES ($1, LEAST($2::uuid,$3::uuid), GREATEST($2::uuid,$3::uuid)) RETURNING id`, [dono.ws, ana.id, beto.id]);
+    await db.query("INSERT INTO direct_message (conversation_id, author_id, body) VALUES ($1,$2,'oi'),($1,$3,'olá')", [conv.id, ana.id, beto.id]);
+    assert.deepEqual(await deleteAccount(db, ana.id, ana.token, ana.username), { ok: true });
+    assert.equal((await db.query('SELECT count(*)::int AS n FROM direct_message WHERE conversation_id=$1', [conv.id])).rows[0].n, 2);
+    assert.equal((await db.query('SELECT count(*)::int AS n FROM direct_read_access WHERE id=$1', [conv.id])).rows[0].n, 1);
+    assert.equal((await db.query('SELECT count(*)::int AS n FROM direct_access WHERE id=$1', [conv.id])).rows[0].n, 0);
+    // Quando a outra ponta também exclui a conta, a conversa (sem ninguém para ler) é apagada.
+    assert.deepEqual(await deleteAccount(db, beto.id, beto.token, beto.username), { ok: true });
+    assert.equal((await db.query('SELECT count(*)::int AS n FROM direct_conversation WHERE id=$1', [conv.id])).rows[0].n, 0);
+  } finally { await close(); }
+});

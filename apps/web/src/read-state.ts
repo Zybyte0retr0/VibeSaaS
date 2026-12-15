@@ -63,14 +63,14 @@ export async function markRead(
       return Boolean(result.affectedRows);
     }
     const { rows: [conversation] } = await tx.query<{ peer_id: string }>(
-      'SELECT peer_id FROM direct_access WHERE workspace_id = $1 AND account_id = $2 AND id = $3', [workspace, account, target]);
+      'SELECT peer_id FROM direct_read_access WHERE workspace_id = $1 AND account_id = $2 AND id = $3', [workspace, account, target]);
     if (!conversation) return false;
     await tx.query(`SELECT account_id FROM membership WHERE workspace_id = $1 AND account_id IN ($2, $3)
       ORDER BY account_id FOR SHARE`, [workspace, account, conversation.peer_id]).catch(accessLockError);
     const result = await tx.query(`
       INSERT INTO direct_read (account_id, conversation_id, last_id)
       SELECT $2, access.id, LEAST($5::bigint, last.id)
-      FROM direct_access access
+      FROM direct_read_access access
       CROSS JOIN LATERAL (SELECT max(id) AS id FROM direct_message WHERE conversation_id = access.id) last
       WHERE access.id = $3 AND access.workspace_id = $1 AND access.account_id = $2 AND last.id IS NOT NULL AND EXISTS (SELECT 1 FROM session WHERE account_id=$2 AND token_hash=$4 AND expires_at > clock_timestamp())
       ON CONFLICT (account_id, conversation_id) DO UPDATE
@@ -98,7 +98,7 @@ export async function markAllRead(db: Database, workspace: string, account: stri
     `, [workspace, account, tokenHash]);
     await tx.query(`
       INSERT INTO direct_read (account_id, conversation_id, last_id)
-      SELECT $2, access.id, max(m.id) FROM direct_access access
+      SELECT $2, access.id, max(m.id) FROM direct_read_access access
       JOIN direct_message m ON m.conversation_id = access.id
       WHERE access.workspace_id = $1 AND access.account_id = $2 AND EXISTS (SELECT 1 FROM session WHERE account_id=$2 AND token_hash=$3 AND expires_at > clock_timestamp())
       GROUP BY access.id

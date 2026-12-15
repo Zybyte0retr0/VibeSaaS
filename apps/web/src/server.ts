@@ -38,7 +38,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { listDirect, readDirect, sendDirect, startDirect, streamDirect } from './direct.ts';
+import { directPeerRemoved, listDirect, readDirect, sendDirect, startDirect, streamDirect } from './direct.ts';
 import { directPage, threadPage } from './views.ts';
 import { readChannelThread, sendChannelReply, streamChannelThread } from './threads.ts';
 import { createChannel, sendChannelMessage } from './messages.ts';
@@ -1279,6 +1279,9 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           const id = fields.get('conversation') ?? '';
           const body = cleanMessage(fields.get('body') ?? '');
           if (!body || body.length > 2000 || body.includes('\0')) throw new HttpError(400, 'Mensagem inválida.');
+          if (uuid.test(id) && await directPeerRemoved(db, workspaceId, accountId, id)) {
+            throw new HttpError(409, 'Esta conta foi removida: não é possível responder nesta conversa.');
+          }
           if (!uuid.test(id) || !await sendDirect(db, workspaceId, accountId, token, id, body)) {
             throw new HttpError(404, 'Conversa indisponível.');
           }

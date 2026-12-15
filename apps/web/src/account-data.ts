@@ -8,9 +8,9 @@ import { normalizeUsername } from './identity.ts';
 // Dados da conta (LGPD): exportação em JSON por páginas e exclusão por anonimização.
 // A linha de `account` NÃO some: é esvaziada (e-mail, nome, usuário, código e senha trocados por valores aleatórios
 // inutilizáveis). Assim as mensagens que a pessoa escreveu em canais, threads, conversas diretas e comunidades continuam
-// coerentes para os outros participantes, sob o nome "Conta removida", sem nenhuma chave estrangeira solta. Exceção: conversas
-// diretas. Sem a conta, a outra pessoa já não as alcança (direct_access exige as duas associações, como na remoção de membro),
-// então elas são apagadas em vez de ficarem órfãs com texto pessoal.
+// coerentes para os outros participantes, sob o nome "Conta removida", sem nenhuma chave estrangeira solta. Conversas diretas
+// também ficam: a outra pessoa continua lendo (visão direct_read_access, migração 1030) sem poder responder. A conversa só é
+// apagada quando as duas pontas já foram removidas.
 
 export const removedName = 'Conta removida';
 
@@ -186,7 +186,9 @@ export function deleteAccount(db: Database, account: string, token: string, user
     await tx.query('DELETE FROM workspace WHERE owner_id = $1', [account]);
     await tx.query('DELETE FROM community WHERE owner_id = $1', [account]);
     await tx.query('DELETE FROM agent_job WHERE owner_id = $1', [account]);
-    await tx.query('DELETE FROM direct_conversation WHERE first_id = $1 OR second_id = $1', [account]);
+    // Conversa direta: fica legível para a outra pessoa (direct_read_access), sem resposta. Só some quando as duas pontas foram removidas.
+    await tx.query(`DELETE FROM direct_conversation c WHERE (c.first_id = $1 OR c.second_id = $1) AND EXISTS (
+      SELECT 1 FROM account o WHERE o.id = CASE WHEN c.first_id = $1 THEN c.second_id ELSE c.first_id END AND o.removed_at IS NOT NULL)`, [account]);
     for (const sql of [
       'DELETE FROM skill WHERE owner_id = $1', 'DELETE FROM skill_report WHERE reporter_id = $1',
       'DELETE FROM post_report WHERE reporter_id = $1', 'DELETE FROM community_report WHERE reporter_id = $1',
@@ -213,7 +215,7 @@ export function deleteAccount(db: Database, account: string, token: string, user
     const unusable = `${randomBytes(16).toString('hex')}:${randomBytes(64).toString('hex')}`;
     await tx.query(`UPDATE account SET email = 'removida-' || gen_random_uuid() || '@talkbyte.invalid', name = $2, password = $3,
       username = 'removida-' || substr(replace(gen_random_uuid()::text, '-', ''), 1, 12), public_code = talkbyte_public_code(),
-      discoverable = false, preferred_workspace = NULL, theme = 'classic', home_page = 'workspace' WHERE id = $1`,
+      discoverable = false, removed_at = clock_timestamp(), preferred_workspace = NULL, theme = 'classic', home_page = 'workspace' WHERE id = $1`,
     [account, removedName, unusable]);
     return { ok: true };
   }).catch(denyConflict<DeleteResult>({ ok: false, reason: 'session' }));
