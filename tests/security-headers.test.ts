@@ -47,6 +47,7 @@ test('toda rota literal do server.ts, estático, 404 e método errado trazem os 
   for (const match of serverSource.matchAll(/path === '(\/[\w\-/.]*)'/g)) paths.add(match[1]);
   for (const name of readdirSync(publicDir)) paths.add('/' + name);
   assert.ok(paths.size > 60, `rotas encontradas: ${paths.size}`);
+  for (const required of ['/typing', '/settings/presence', '/live.js']) assert.ok(paths.has(required), required);
   for (const path of paths) {
     for (const method of ['GET', 'POST']) {
       const response = await fetch(base + path, { method, redirect: 'manual', headers: method === 'POST' ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}, body: method === 'POST' ? '' : undefined });
