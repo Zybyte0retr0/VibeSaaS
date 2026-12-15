@@ -32,7 +32,7 @@ export function searchPage(
       ${sidebarFooter(viewer)}
     </aside>
     <main id="main-content" tabindex="-1" class="conversation">
-      <header>${menu}<h1>Buscar mensagens</h1>${topNav(access)}</header>
+      <header>${menu}<h1>Busca</h1>${topNav(access)}</header>
       <section tabindex="0" class="history search-results" aria-label="Resultados da busca">
         <p class="search-help">Procura em canais e threads deste workspace e nas conversas diretas de que você participa. Mensagens apagadas não aparecem.</p>
         ${term || error ? `<nav class="search-scope" aria-label="Onde buscar">${tabs}</nav>` : ''}
