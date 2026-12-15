@@ -1,6 +1,6 @@
 # Matriz de rastreabilidade LGPD · TalkByte
 
-Gerada em 15/12/2026 a partir de `compliance/TalkByte_LGPD_Claude_Duet.md` (202 itens, ids LGPD-001 a LGPD-202 na ordem do documento). Branch `claude/lgpd-fase1`.
+Gerada em 15/12/2026 a partir de `compliance/TalkByte_LGPD_Claude_Duet.md` (202 itens, ids LGPD-001 a LGPD-202 na ordem do documento). Branch `claude/lgpd-fase1`. Atualizada na fase 2 (`claude/lgpd-fase2`, migração 1040): ciclo de vida dos dados, bloqueio de dados e 2FA para acessos privilegiados; mudaram LGPD-038, 046, 067, 138 e 141 para IMPLEMENTADO e as evidências de 137, 142 e 143.
 
 Não é parecer jurídico nem certificação. Classes: LEGAL_APLICÁVEL, LEGAL_CONDICIONAL, RECOMENDAÇÃO_TÉCNICA, EVOLUÇÃO. Status: IMPLEMENTADO (verificado por leitura de código e teste), PARCIAL, AUSENTE, NÃO_APLICÁVEL (com justificativa), NÃO_VERIFICÁVEL (depende de infraestrutura ou GitHub fora do repositório), PENDENTE_DE_VALIDACAO (depende do dono ou do jurídico). Não há percentual de conformidade.
 
@@ -8,9 +8,9 @@ Não é parecer jurídico nem certificação. Classes: LEGAL_APLICÁVEL, LEGAL_C
 
 | Status | Itens |
 |---|---|
-| IMPLEMENTADO | 49 |
-| PARCIAL | 91 |
-| AUSENTE | 28 |
+| IMPLEMENTADO | 54 |
+| PARCIAL | 87 |
+| AUSENTE | 27 |
 | NÃO_APLICÁVEL | 10 |
 | NÃO_VERIFICÁVEL | 5 |
 | PENDENTE_DE_VALIDACAO | 19 |
@@ -22,15 +22,15 @@ Não é parecer jurídico nem certificação. Classes: LEGAL_APLICÁVEL, LEGAL_C
 |---|---|---|---|---|---|---|---|
 | 0 Regras | 12 | 0 | 0 | 1 | 0 | 0 | 13 |
 | 1 Documentação | 1 | 8 | 2 | 1 | 0 | 3 | 15 |
-| 2 Central de privacidade | 10 | 6 | 0 | 0 | 0 | 1 | 17 |
-| 3 Contas | 3 | 6 | 2 | 0 | 0 | 0 | 11 |
-| 4 Banco | 4 | 6 | 1 | 0 | 2 | 0 | 13 |
+| 2 Central de privacidade | 11 | 5 | 0 | 0 | 0 | 1 | 17 |
+| 3 Contas | 4 | 5 | 2 | 0 | 0 | 0 | 11 |
+| 4 Banco | 5 | 5 | 1 | 0 | 2 | 0 | 13 |
 | 5 Mensagens | 2 | 7 | 1 | 1 | 0 | 0 | 11 |
 | 6 Remote Control | 7 | 7 | 0 | 3 | 0 | 0 | 17 |
 | 7 SI | 2 | 8 | 2 | 3 | 0 | 1 | 16 |
 | 8 Bases legais | 2 | 4 | 0 | 1 | 0 | 3 | 10 |
 | 9 Painel empresarial | 0 | 8 | 5 | 0 | 0 | 0 | 13 |
-| 10 Retenção | 0 | 5 | 2 | 0 | 0 | 0 | 7 |
+| 10 Retenção | 2 | 4 | 1 | 0 | 0 | 0 | 7 |
 | 11 Infra | 4 | 7 | 0 | 0 | 1 | 0 | 12 |
 | 12 Logs | 1 | 3 | 1 | 0 | 0 | 0 | 5 |
 | 13 Incidentes | 0 | 1 | 9 | 0 | 0 | 0 | 10 |
@@ -38,7 +38,7 @@ Não é parecer jurídico nem certificação. Classes: LEGAL_APLICÁVEL, LEGAL_C
 | 15 Governança | 0 | 6 | 2 | 0 | 1 | 3 | 12 |
 | 19 Critérios de aceite | 1 | 8 | 1 | 0 | 1 | 1 | 12 |
 
-Itens marcados `[x]` no documento de referência: 49.
+Itens marcados `[x]` no documento de referência: 54.
 
 ## Matriz
 
@@ -81,7 +81,7 @@ Itens marcados `[x]` no documento de referência: 49.
 | LGPD-035 | 2 Central de privacidade | P0 | Documentos legais vigentes e histórico relevante. | LEGAL_APLICÁVEL: art. 9 | PENDENTE_DE_VALIDACAO | mecanismo pronto (legal_document); nenhuma versão aprovada; app exibe "Documentos em validação jurídica" | aprovação jurídica e carga da versão |
 | LGPD-036 | 2 Central de privacidade | P0 | Solicitações LGPD: canal gratuito, protocolo, acompanhamento e resposta. | LEGAL_APLICÁVEL: art. 18, 19 | IMPLEMENTADO | privacy_request com protocolo, prazo 15 dias, trilha; tests/privacy.test.ts | e-mail de aviso ao titular (fase futura) |
 | LGPD-037 | 2 Central de privacidade | P0 | Exclusão da conta e dos dados elegíveis, com explicação de exceções legais e tratamento de… | LEGAL_APLICÁVEL: art. 18, VI e 16 | PARCIAL | exclusão agendada: account-data.ts requestDeletion/eraseDueAccount; texto na zona de perigo; falta explicar guarda legal (Marco Civil) | jurídico valida exceções e texto |
-| LGPD-038 | 2 Central de privacidade | P0 | Anonimização, bloqueio ou eliminação de dados desnecessários, excessivos ou tratados irreg… | LEGAL_APLICÁVEL: art. 18, IV | PARCIAL | pedido registrado como solicitação; execução é manual; sem bloqueio automático de dados | bloqueio por conta (fase de ciclo de vida) |
+| LGPD-038 | 2 Central de privacidade | P0 | Anonimização, bloqueio ou eliminação de dados desnecessários, excessivos ou tratados irreg… | LEGAL_APLICÁVEL: art. 18, IV | IMPLEMENTADO | bloqueio de dados reversível por responsável de privacidade a partir de pedido de eliminação, oposição ou revogação: some da busca de perfis, do perfil público e do Feed e não publica, sem apagar (privacy.ts setProcessingBlock, migração 1040, trilha em privacy_request_event e data_block; tests/data-block.test.ts); eliminação e anonimização pela exclusão da conta (account-data.ts) | manter; exceções de guarda com o jurídico |
 | LGPD-039 | 2 Central de privacidade | P0 | Portabilidade conforme regulamentação aplicável e respeito a segredos comerciais e industr… | LEGAL_APLICÁVEL: art. 18, V | PARCIAL | export JSON estruturado; regulamentação da ANPD pendente | jurídico |
 | LGPD-040 | 2 Central de privacidade | P0 | Informações sobre compartilhamento, recusa de consentimento e consequências, oposição quan… | LEGAL_APLICÁVEL: art. 18, VII e VIII | PARCIAL | tipos sharing_info e consent_revocation na central; texto sobre compartilhamento depende de fornecedores reais | completar com o inventário de fornecedores |
 | LGPD-041 | 2 Central de privacidade | P0 | Verificação proporcional da identidade e poderes de representantes; evitar coleta excessiv… | LEGAL_APLICÁVEL: art. 18 e 19 | PARCIAL | conta autenticada identifica o titular; canal público usa código de acompanhamento e não coleta documento; representantes não tratados | definir fluxo de representantes com o jurídico |
@@ -89,7 +89,7 @@ Itens marcados `[x]` no documento de referência: 49.
 | LGPD-043 | 2 Central de privacidade | P0 | Workflow administrativo com prazos, responsável, trilha de auditoria, resposta fundamentad… | LEGAL_APLICÁVEL: art. 19 | IMPLEMENTADO | fila TALKBYTE_PRIVACY_OFFICERS, responsável, prazo, vencimento, escalonamento, resposta fundamentada e privacy_request_event; tests/privacy.test.ts | decisão jurídica sobre resposta simplificada e e-mail ao titular |
 | LGPD-044 | 2 Central de privacidade | P0 | Exportações com reautenticação, links de curta duração, escopo autorizado e proteção dos d… | LEGAL_APLICÁVEL: art. 18, II e 46 | IMPLEMENTADO | POST /settings/export: senha, 2FA se ativa, 3 por hora, no-store; sem link persistente; tests/account-data.test.ts | manter |
 | LGPD-045 | 2 Central de privacidade | P0 | Testar todos os fluxos ponta a ponta, inclusive solicitações sem login por canal alternati… | RECOMENDAÇÃO_TÉCNICA: regra do documento | IMPLEMENTADO | tests/privacy.test.ts (HTTP, incluindo canal sem login) e tests/browser/privacy.py | manter |
-| LGPD-046 | 3 Contas | P0 | Autenticação de dois fatores (MFA/2FA); exigir para acessos privilegiados e avaliar exigên… | RECOMENDAÇÃO_TÉCNICA: art. 46 | PARCIAL | 2FA TOTP no login com desafio de 5 min, recuperação de uso único, anti-replay, 5 erros destroem o desafio e dispositivos lembrados por 30 dias (apps/web/src/login.ts, migração 1038, PR #103; tests/login-two-factor.test.ts); 2FA segue opcional, sem exigência para responsáveis de privacidade nem para o Remote Control | exigir 2FA para responsáveis de privacidade e avaliar para Remote Control |
+| LGPD-046 | 3 Contas | P0 | Autenticação de dois fatores (MFA/2FA); exigir para acessos privilegiados e avaliar exigên… | RECOMENDAÇÃO_TÉCNICA: art. 46 | IMPLEMENTADO | 2FA TOTP no login (login.ts, PR #103; tests/login-two-factor.test.ts) e, na fase 2, exigência de 2FA confirmada para responsáveis de privacidade e moderadores, na fila, nas decisões e no bloqueio (privileged.ts; tests/data-block.test.ts, tests/posts.test.ts, tests/skills.test.ts, tests/profile-report.test.ts, tests/profile-appeal.test.ts); Remote Control avaliado: segue exigindo senha e aprovação local, 2FA ativa só recomendada (docs/SECURITY_AUDIT.md) | reavaliar exigir 2FA do dono ao aprovar dispositivos quando a base de usuários tiver 2FA |
 | LGPD-047 | 3 Contas | P0 | Suporte a Passkeys/WebAuthn quando compatível. | EVOLUÇÃO: melhoria | AUSENTE | sem WebAuthn no repositório | avaliar |
 | LGPD-048 | 3 Contas | P0 | Hash de senhas com Argon2id ou alternativa robusta, nunca armazenamento em texto puro. | RECOMENDAÇÃO_TÉCNICA: art. 46 | IMPLEMENTADO | apps/web/src/auth.ts:6 scrypt com sal; hash de tokens de sessão | avaliar Argon2id apenas se houver dependência aprovada |
 | LGPD-049 | 3 Contas | P0 | Verificação de e-mail e recuperação segura de conta. | RECOMENDAÇÃO_TÉCNICA: art. 46 | AUSENTE | sem e-mail transacional no projeto; troca de senha exige senha atual | definir provedor de e-mail com o dono |
@@ -110,7 +110,7 @@ Itens marcados `[x]` no documento de referência: 49.
 | LGPD-064 | 4 Banco | P0 | Gestão e rotação de chaves, segregadas dos dados. | RECOMENDAÇÃO_TÉCNICA: art. 46 | PARCIAL | chave do secret-box fora do banco e com rotação (docs/PRIVATE_SETUP.md); uma só chave de aplicação | gestão por KMS na produção |
 | LGPD-065 | 4 Banco | P0 | Separação de desenvolvimento, testes e produção. | RECOMENDAÇÃO_TÉCNICA: art. 46 | NÃO_VERIFICÁVEL | ambientes de produção não existem no repositório | definir |
 | LGPD-066 | 4 Banco | P0 | Dados sintéticos em testes; vedar cópias indiscriminadas de dados reais. | RECOMENDAÇÃO_TÉCNICA: art. 46 | IMPLEMENTADO | CLAUDE.md e AGENTS.md vedam dados reais; scripts/security/private_file_guard.py; testes sintéticos | manter |
-| LGPD-067 | 4 Banco | P0 | Exclusão segura, controle de retenção e prevenção de ressurgimento de dados apagados após … | LEGAL_APLICÁVEL: art. 15, 16 e 18, VI | PARCIAL | anonimização e varredura (deletion-sweep.ts, tests/account-security.test.ts); sem controle de ressurgimento em restauração | registro de exclusões para reaplicar após restore |
+| LGPD-067 | 4 Banco | P0 | Exclusão segura, controle de retenção e prevenção de ressurgimento de dados apagados após … | LEGAL_APLICÁVEL: art. 15, 16 e 18, VI | IMPLEMENTADO | anonimização e varredura (deletion-sweep.ts); registro de exclusões por gatilhos com reaplicação após restauração (lifecycle.ts, migração 1040; tests/lifecycle.test.ts, tests/lifecycle-postgres.test.ts com pg_dump e pg_restore reais); retenção por tarefa (retention.ts; tests/retention.test.ts); expiração dos backups em si depende da infraestrutura (LGPD-140) | definir rotação de backups (LGPD-140) |
 | LGPD-068 | 4 Banco | P0 | Auditoria de acessos administrativos e contas de serviço. | RECOMENDAÇÃO_TÉCNICA: art. 37 e 46 | PARCIAL | auditoria durável do Bridge (tests/workspace.test.ts); sem painel de acessos administrativos | log de acessos de operação |
 | LGPD-069 | 4 Banco | P0 | Testes negativos de acesso entre organizações e objetos de outros usuários. | RECOMENDAÇÃO_TÉCNICA: art. 46 | IMPLEMENTADO | tests/workspace.test.ts, tests/account-data.test.ts, tests/communities.test.ts, tests/privacy.test.ts (contas e workspaces alheios) | manter |
 | LGPD-070 | 5 Mensagens | P0 | Mensagens privadas protegidas contra acesso indevido. | RECOMENDAÇÃO_TÉCNICA: art. 46; sigilo da comunicação | IMPLEMENTADO | direct_access exige participantes; tests/workspace.test.ts "mensagens diretas são privadas" | manter |
@@ -180,13 +180,13 @@ Itens marcados `[x]` no documento de referência: 49.
 | LGPD-134 | 9 Painel empresarial | P1 | Exportação autorizada de dados da organização, sem acesso a outras organizações ou dados p… | LEGAL_CONDICIONAL: portabilidade da organização | AUSENTE | exportação é só da conta | fase empresarial |
 | LGPD-135 | 9 Painel empresarial | P1 | Identificação de responsáveis e canais de privacidade. | LEGAL_APLICÁVEL: art. 41 | PARCIAL | TALKBYTE_PRIVACY_OFFICERS (ids); contato real pendente | contato oficial (dono) |
 | LGPD-136 | 9 Painel empresarial | P1 | Controle explícito sobre poderes administrativos; não conceder acesso irrestrito às mensag… | RECOMENDAÇÃO_TÉCNICA: art. 6, III | PARCIAL | não há poder administrativo sobre mensagens privadas no código (direct_access) | política escrita |
-| LGPD-137 | 10 Retenção | P0 | Inventário de retenção com base, finalidade, início, expiração, responsável e exceções. | LEGAL_APLICÁVEL: art. 15 e 16 | PARCIAL | tabela em docs/PRIVACY.md e DATA_INVENTORY.md; sem validação | jurídico |
-| LGPD-138 | 10 Retenção | P0 | Jobs de expiração e purga idempotentes, monitorados e auditáveis. | RECOMENDAÇÃO_TÉCNICA: art. 16 | PARCIAL | session-cleanup.ts e deletion-sweep.ts idempotentes (tests/session-cleanup.test.ts) | jobs para demais dados |
+| LGPD-137 | 10 Retenção | P0 | Inventário de retenção com base, finalidade, início, expiração, responsável e exceções. | LEGAL_APLICÁVEL: art. 15 e 16 | PARCIAL | tabela em docs/PRIVACY.md (inclui as variáveis de retenção e seus padrões) e DATA_INVENTORY.md; prazos legais sem validação | jurídico valida prazos (PENDENTE_DE_VALIDACAO) |
+| LGPD-138 | 10 Retenção | P0 | Jobs de expiração e purga idempotentes, monitorados e auditáveis. | RECOMENDAÇÃO_TÉCNICA: art. 16 | IMPLEMENTADO | agendador único com trava consultiva por tarefa, lotes curtos e SKIP LOCKED (retention.ts): sessões, exclusões de conta vencidas, desafios de login, dispositivos lembrados, erros de código, códigos de acompanhamento, texto de solicitações, auditoria, importações do Feed; contagens em retention_run; tests/retention.test.ts e tests/lifecycle-postgres.test.ts (trava e concorrência) | jurídico confirma prazos das tarefas desligadas por padrão |
 | LGPD-139 | 10 Retenção | P0 | Exclusão em banco, objetos, caches, índices, filas, embeddings e réplicas pertinentes. | LEGAL_APLICÁVEL: art. 18, VI | PARCIAL | banco coberto em account-data.ts; sem cache, fila nem embeddings no produto | revalidar |
 | LGPD-140 | 10 Retenção | P0 | Fluxo de exclusão em fornecedores e backups, com regras de isolamento e expiração. | LEGAL_APLICÁVEL: art. 18, VI | AUSENTE | sem fornecedores nem backups com expiração definida | definir rotação de backup |
-| LGPD-141 | 10 Retenção | P0 | Prevenir reintrodução de dados excluídos em restaurações. | LEGAL_APLICÁVEL: art. 18, VI | AUSENTE | sem registro de exclusões para reaplicar após restauração | registro de exclusões |
-| LGPD-142 | 10 Retenção | P0 | Tratar obrigações de guarda e exercício regular de direitos, com bloqueio de uso incompatí… | LEGAL_APLICÁVEL: art. 16 e 7, VI | PARCIAL | solicitações guardam só metadados após exclusão; sem bloqueio de uso | jurídico define exceções |
-| LGPD-143 | 10 Retenção | P0 | Testar falha parcial, repetição de jobs, restauração e corrida entre exclusão e sincroniza… | RECOMENDAÇÃO_TÉCNICA: art. 46 | PARCIAL | exclusão concorrente testada (tests/account-security.test.ts, tests/account-delete-postgres.test.ts); restauração não testada | teste de restore após exclusão |
+| LGPD-141 | 10 Retenção | P0 | Prevenir reintrodução de dados excluídos em restaurações. | LEGAL_APLICÁVEL: art. 18, VI | IMPLEMENTADO | deletion_ledger (só tipo e identificador) gravado por gatilhos; syncLedgerFile importa o arquivo externo ao abrir (main.ts) e reaplica; scripts/reapply-deletions.mjs; tests/lifecycle-postgres.test.ts: pg_dump, exclusões, pg_restore, nada volta | guardar o arquivo do registro fora do backup do banco (docs/POSTGRES_COMPATIBILITY.md) |
+| LGPD-142 | 10 Retenção | P0 | Tratar obrigações de guarda e exercício regular de direitos, com bloqueio de uso incompatí… | LEGAL_APLICÁVEL: art. 16 e 7, VI | PARCIAL | solicitações guardam só metadados após exclusão; bloqueio de uso incompatível implementado (data_block, LGPD-038); retenção de auditoria e de texto de solicitações desligada por padrão para não apagar o que possa ser obrigatório | jurídico define exceções e prazos (PENDENTE_DE_VALIDACAO) |
+| LGPD-143 | 10 Retenção | P0 | Testar falha parcial, repetição de jobs, restauração e corrida entre exclusão e sincroniza… | RECOMENDAÇÃO_TÉCNICA: art. 46 | PARCIAL | exclusão concorrente (tests/account-security.test.ts, tests/account-delete-postgres.test.ts); restauração seguida de reaplicação e reaplicações simultâneas (tests/lifecycle-postgres.test.ts); repetição das tarefas de retenção (tests/retention.test.ts); falha parcial no meio de uma tarefa não testada | teste de falha injetada no meio de um lote |
 | LGPD-144 | 11 Infra | P0/P1 | Secret scanning e proteção contra commits de credenciais; rotacionar credenciais expostas,… | RECOMENDAÇÃO_TÉCNICA: art. 46 | IMPLEMENTADO | scripts/security/gitleaks.sh, .github/workflows/quality.yml, private_file_guard.py | rotacionar se houver achado |
 | LGPD-145 | 11 Infra | P0/P1 | Dependency scanning, SAST, DAST e scanning de containers conforme tecnologias existentes. | RECOMENDAÇÃO_TÉCNICA: art. 46 | PARCIAL | npm audit e Semgrep no CI; sem DAST nem contêiner | DAST local |
 | LGPD-146 | 11 Infra | P0/P1 | Arquivos `.env` ignorados e gestão centralizada/segura de segredos; exemplos sem valores r… | RECOMENDAÇÃO_TÉCNICA: art. 46 | IMPLEMENTADO | .gitignore ignora .env, chaves e bancos; docs/PRIVATE_SETUP.md | manter |

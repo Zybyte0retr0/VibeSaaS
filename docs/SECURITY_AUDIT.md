@@ -245,6 +245,23 @@ Limitação: sem exclusão de publicações do Feed não há teto de linhas em `
 ## Central de privacidade · `claude/lgpd-fase1` (migração 1039)
 
 Rotas novas: `GET /privacidade`, `POST /privacidade/solicitar` (público, 5 por hora por IP, 200 por dia no total, código de acompanhamento só em hash), `GET /privacidade/acompanhar` (limitado por IP), `GET /privacidade/documentos/:id` (só versões aprovadas) e `/settings/privacy*` (sessão; fila só para `TALKBYTE_PRIVACY_OFFICERS` ou dono do workspace do pedido; os demais recebem 404). Testes negativos: outra conta não vê pedidos, preferências, sessões nem aceites alheios (`tests/privacy.test.ts`, matriz de rotas). A trilha `privacy_request_event` não guarda texto. Limitação: limites de taxa em memória (processo único).
+## LGPD fase 2 · `claude/lgpd-fase2` (migração 1040)
+
+Rotas novas: `POST /settings/privacy/queue/:protocolo/block` e `/release` (responsável com 2FA; demais 404). Revisão:
+
+| Risco | Controle | Teste |
+| --- | --- | --- |
+| Conta privilegiada sem 2FA | `privileged.ts`: 2FA confirmada (`account_totp.enabled_at`) exigida na fila e nas decisões de privacidade, no bloqueio e em toda fila ou decisão de moderação, e ao remover conteúdo alheio; segredo apenas gerado não conta; sem desligar por variável | `tests/data-block.test.ts`, `tests/posts.test.ts`, `tests/skills.test.ts`, `tests/profile-report.test.ts`, `tests/profile-appeal.test.ts` |
+| Remote Control | Avaliado: aprovar dispositivo já exige a senha (e o código da 2FA quando ativa) e a aprovação local no computador. Exigir 2FA ativa de todo dono bloquearia quem ainda não a configurou e os dispositivos já pareados; fica como recomendação e item de reavaliação quando a adoção da 2FA crescer | decisão documentada |
+| Apagado voltar por restauração | Gatilhos gravam só tipo e id; `syncLedgerFile` valida o formato linha a linha (um erro rejeita o arquivo inteiro), ids só entram como parâmetros, reaplicação idempotente sob trava consultiva; arquivo com 0600 e troca atômica | `tests/lifecycle.test.ts`, `tests/lifecycle-postgres.test.ts` |
+| Registro vazar dados | Só `kind` e `ref` (id numérico ou uuid, regex na restrição); nunca texto, nome, e-mail nem hash | `tests/lifecycle.test.ts` |
+| Reaplicar apagar o que não devia | Cada UPDATE só toca linha ainda viva e do id registrado; conta já removida não é refeita | idem |
+| Retenção apagar o que pode ser obrigatório | Auditoria, texto de solicitações e itens do Feed ficam DESLIGADOS por padrão; pisos (180, 365, 90 dias) impedem prazo menor; tarefas de segurança não se desligam; favoritos nunca saem | `tests/retention.test.ts` |
+| Duas instâncias na mesma tarefa | Trava consultiva de transação por tarefa e `SKIP LOCKED` | `tests/lifecycle-postgres.test.ts` |
+| Bloqueio abusado ou contornado | Só responsável com 2FA, só de pedido de conta aberto de eliminação, oposição ou revogação; trava exclusiva da conta contra quem publica ao mesmo tempo; reversível, com ator e hora na linha do tempo e em `data_block` | `tests/data-block.test.ts` |
+
+Aceito e documentado: o bloqueio cobre busca de perfis, perfil público de dev, Feed (leitura por outras pessoas e publicação) e seguir por busca; mensagens privadas, workspaces e comunidades não são afetados (são essenciais ao serviço ou a terceiros). A reaplicação reabre a linha de alteração em tempo real (`changed_at`) de mensagens apagadas; rode-a com o servidor parado ou na abertura.
+
 ## Busca de mensagens · `claude/message-search` (migração 1037)
 
 Rota nova: `GET /search` (classe de sessão, workspace atual, sem papel mínimo: convidado busca canais; entrada na matriz `tests/route-matrix.test.ts`). Revisão:
