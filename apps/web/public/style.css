@@ -888,6 +888,7 @@ aside footer > a:first-child .name { display: block; white-space: nowrap; overfl
 .privacy-table { width: 100%; border-collapse: collapse; margin-block: var(--space-3); }
 .privacy-table caption { text-align: start; color: var(--muted); padding-block-end: var(--space-1); }
 .privacy-table th, .privacy-table td { text-align: start; padding: var(--space-2); border-bottom: 1px solid var(--border); vertical-align: top; overflow-wrap: anywhere; }
+.privacy-table th[scope="col"] { white-space: nowrap; }
 .privacy .facts { display: grid; grid-template-columns: minmax(8rem, max-content) 1fr; gap: var(--space-1) var(--space-3); }
 .privacy .facts dt { color: var(--muted); }
 .privacy .facts dd { margin: 0; overflow-wrap: anywhere; }

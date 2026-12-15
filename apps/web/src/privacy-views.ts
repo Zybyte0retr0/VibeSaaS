@@ -84,8 +84,8 @@ export function privacyCenterPage(data: Center) {
 
     <section class="privacy-zone" id="history" aria-labelledby="hist-title">
       <h2 id="hist-title">Histórico de preferências</h2>
-      ${data.history.length ? `<table class="privacy-table"><caption>Registro imutável, do mais recente ao mais antigo</caption><thead><tr><th scope="col">Quando</th><th scope="col">Preferência</th><th scope="col">Versão</th><th scope="col">Resultado</th><th scope="col">Origem</th></tr></thead>
-        <tbody>${data.history.map(row => `<tr><td>${time(row.at)}</td><td>${esc(consentPurposes[row.purpose]?.label ?? row.purpose)}</td><td>${esc(row.version)}</td><td>${row.granted ? 'Concedido' : 'Revogado'}</td><td>${esc({ signup: 'Cadastro', settings: 'Central de privacidade', profile: 'Perfil', system: 'Sistema' }[row.source])}</td></tr>`).join('')}</tbody></table>`
+      ${data.history.length ? `<table class="privacy-table"><caption>Registro imutável, do mais recente ao mais antigo</caption><thead><tr><th scope="col">Quando</th><th scope="col">Preferência (versão)</th><th scope="col">Resultado</th><th scope="col">Origem</th></tr></thead>
+        <tbody>${data.history.map(row => `<tr><td>${time(row.at)}</td><td>${esc(consentPurposes[row.purpose]?.label ?? row.purpose)} (${esc(row.version)})</td><td>${row.granted ? 'Concedido' : 'Revogado'}</td><td>${esc({ signup: 'Cadastro', settings: 'Central de privacidade', profile: 'Perfil', system: 'Sistema' }[row.source])}</td></tr>`).join('')}</tbody></table>`
     : '<p>Ainda não há mudanças registradas. Contas anteriores a este registro mostram só o estado atual acima.</p>'}
     </section>
 
@@ -122,8 +122,8 @@ export function privacyCenterPage(data: Center) {
 
     <section class="privacy-zone" id="more" aria-labelledby="more-title">
       <h2 id="more-title">Exportar e excluir</h2>
-      <ul><li><a href="/settings#export-title">Baixar meus dados</a> (JSON, com senha e, se ativa, verificação em duas etapas).</li>
-        <li><a href="/settings#delete">Excluir minha conta</a>: agendada com carência de 7 dias, cancelável. Mensagens que você enviou a outras pessoas permanecem como <q>Conta removida</q>.</li></ul>
+      <p><a href="/settings#export-title">Baixar meus dados</a>: arquivo JSON, com senha e, se ativa, verificação em duas etapas.</p>
+      <p><a href="/settings#delete">Excluir minha conta</a>: agendada com carência de 7 dias e cancelável. Mensagens que você enviou a outras pessoas permanecem como Conta removida.</p>
     </section>
   </main>`);
 }

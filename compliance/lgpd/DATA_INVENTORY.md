@@ -1,0 +1,18 @@
+# Inventário técnico de dados (LGPD, art. 37) · rascunho
+
+Fonte: esquema do banco (`apps/web/src/*migration*.ts`) e `docs/PRIVACY.md`. Bases legais, retenção definitiva e papéis: **PENDENTE_DE_VALIDACAO** (jurídico e dono). Sem dados reais.
+
+| Categoria | Tabelas ou origem | Finalidade técnica | Titular | Destinatários | Retenção hoje |
+|---|---|---|---|---|---|
+| Cadastro | `account` (e-mail, nome, usuário, código público, tema, preferências) | conta e funcionamento | usuário | nenhum externo | até exclusão; depois anonimização |
+| Credenciais | `account.password` (scrypt), `account_totp` (cifrado AES-GCM), `account_recovery_code` (hash) | autenticação | usuário | nenhum | até exclusão |
+| Sessões | `session` (hash do token, validade, última atividade, resumo navegador/sistema) | autenticação e segurança | usuário | nenhum | validade 24 h; vencidas limpas (`session-cleanup.ts`) |
+| Mensagens e conteúdo | `message`, `channel_reply`, `direct_message`, `community_message`, `post`, `post_comment`, `skill`, `feed_*` | comunicação e colaboração | usuário e organização | participantes da sala | até apagar ou exclusão da conta (texto das mensagens segue como "Conta removida") |
+| Workspaces | `workspace`, `membership`, `invitation` | controle de acesso | membros | membros | vínculo até revogação |
+| Bridge | `device`, `agent_job`, `remote_session*` (auditoria sem conteúdo) | dispositivos e agentes | dono do workspace | nenhum | até revogação ou exclusão |
+| Preferências opcionais | `consent_record` (imutável) | comprovar e revogar escolhas | usuário | nenhum | até exclusão da conta |
+| Solicitações LGPD | `privacy_request`, `privacy_request_event` | atender o art. 18 | titular | responsáveis de privacidade e dono do workspace (quando for dele) | metadados após exclusão; textos e contato apagados |
+| Documentos legais | `legal_document`, `legal_acceptance` | transparência e aceite | usuário | nenhum | aceite apagado na exclusão (PENDENTE_DE_VALIDACAO: prova de aceite) |
+| IP | memória do servidor (limites de taxa) | segurança | visitante | nenhum | janela de minutos; não gravado em banco |
+
+Não coletados: CPF, biometria, localização, contatos, telemetria. Prompts e respostas de IA são voláteis.
