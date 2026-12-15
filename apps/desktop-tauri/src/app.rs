@@ -6,13 +6,14 @@ use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::thread;
 use std::time::Duration;
 use tauri::webview::NewWindowResponse;
 use tauri::window::Color;
 use tauri::{Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
+const ENTER_PATH: &str = "/__desktop/enter";
 const STARTUP: Duration = Duration::from_secs(45);
 const LOAD: Duration = Duration::from_secs(15);
 const CLOSE: Duration = Duration::from_secs(12);
@@ -196,7 +197,7 @@ fn boot(window: WebviewWindow, shared: Arc<Shared>, root: PathBuf) {
     };
     let Some(origin) = origin else { return recover(window, shared, failure.unwrap_or("unavailable")) };
     let _ = window.set_title(&format!("Carregando a interface · {BASE_TITLE}"));
-    // A chave segue só na primeira navegação (GET na rota de troca, que grava o cookie HttpOnly e redireciona).
+    // A chave segue só na primeira navegação (GET na rota de troca, que grava o cookie HttpOnly e responde 200).
     let Ok(url) = Url::parse(&format!("{origin}/__desktop/enter?k={key}")) else { return recover(window, shared, "screen") };
     let _ = window.navigate(url);
     if !shared.wait(LOAD, |s| s.loaded) {
@@ -239,6 +240,8 @@ pub fn run() {
             app.manage(shared.clone());
             let nav = shared.clone();
             let load = shared.clone();
+            let window_for_load: Arc<OnceLock<WebviewWindow>> = Arc::new(OnceLock::new());
+            let window_slot = window_for_load.clone();
             let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title(BASE_TITLE).inner_size(1180.0, 800.0).min_inner_size(400.0, 500.0)
                 .background_color(Color(9, 9, 11, 255)).incognito(true).zoom_hotkeys_enabled(true)
@@ -259,11 +262,23 @@ pub fn run() {
                 .on_page_load(move |_, payload| {
                     if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
                         if let Some(origin) = load.local() {
-                            if classify(payload.url().as_str(), Some(&origin)) == Nav::Local { load.update(|s| s.loaded = true); }
+                            if classify(payload.url().as_str(), Some(&origin)) == Nav::Local {
+                                if payload.url().path() == ENTER_PATH {
+                                    // O cookie da chave já foi gravado quando a página de troca termina de carregar;
+                                    // só então abrimos a raiz (um redirecionamento 303 corria contra o cookie).
+                                    if let (Some(w), Ok(root)) = (window_for_load.get(), Url::parse(&format!("{origin}/"))) {
+                                        let w: WebviewWindow = w.clone();
+                                        thread::spawn(move || { let _ = w.navigate(root); });
+                                    }
+                                } else {
+                                    load.update(|s| s.loaded = true);
+                                }
+                            }
                         }
                     }
                 })
                 .build()?;
+            let _ = window_slot.set(window.clone());
             #[cfg(target_os = "linux")]
             {
                 let (w, s) = (window.clone(), shared.clone());

@@ -31,7 +31,9 @@ export function desktopGate(key: string, cookieMode: boolean) {
         if (!same(url.searchParams.get('k') ?? undefined, key)) {
           res.writeHead(403).end();
         } else {
-          res.writeHead(303, { Location: '/', 'Set-Cookie': `${desktopCookieName}=${key}; Path=/; HttpOnly; SameSite=Strict` }).end();
+          // 200 (não 303): o app só abre a raiz depois que esta página termina, quando o cookie já está gravado.
+          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Set-Cookie': `${desktopCookieName}=${key}; Path=/; HttpOnly; SameSite=Strict` })
+            .end('<!doctype html><meta charset="utf-8"><title>TalkByte</title>');
         }
         return true;
       }
