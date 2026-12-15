@@ -60,12 +60,29 @@ export const ROUTES: Entry[] = [
   ...assetPaths.map(path => pub(path)),
   { ...post('/login', []), cls: 'public', anon: 400, body: () => ({ email: 'x', password: 'x' }), alsoGet: true },
   { ...post('/register', []), cls: 'public', anon: 400, body: () => ({ email: 'x', password: 'x' }), alsoGet: true },
+  // Canal público de privacidade (LGPD): sem login, limite de taxa por IP, sem coletar documentos
+  pub('/privacidade'),
+  { ...post('/privacidade/solicitar', ['/privacidade/solicitar']), cls: 'public', anon: 400, body: () => ({ kind: 'inventado', detail: 'x' }) },
+  get('/privacidade/acompanhar', ['/privacidade/acompanhar'], { cls: 'public', anon: 404 }),
+  { ...get('', ['re:/^\\/privacidade\\/documentos\\/([0-9a-f-]{36})$/'], { cls: 'public', anon: 404 }), path: f => `/privacidade/documentos/${f.fake}` },
   // Bridge e agentes: credencial própria no cabeçalho, sem Origin
   ...bridgePaths.map(path => post(path, [path], { cls: 'bridge' })),
   // Conta
   get('/', ['/']), post('/logout', ['/logout']), get('/settings', ['/settings'], { alsoGet: true }),
   post('/settings', [], { body: () => ({ theme: 'classic' }), alsoGet: true }),
   post('/settings/home', ['/settings/home'], { body: () => ({ home: 'workspace' }) }),
+  get('/settings/privacy', ['/settings/privacy']),
+  post('/settings/privacy/correct', ['/settings/privacy/correct'], { body: () => ({ name: 'Dona', username: 'dona-matriz' }) }),
+  post('/settings/privacy/preference', ['/settings/privacy/preference'], { body: () => ({ purpose: 'presence', choice: 'on' }) }),
+  post('/settings/privacy/sessions/revoke', ['/settings/privacy/sessions/revoke'], { body: f => ({ id: f.fake }) }),
+  post('/settings/privacy/documents/accept', ['/settings/privacy/documents/accept'], { body: f => ({ id: f.fake }) }),
+  post('/settings/privacy/requests', ['/settings/privacy/requests'], { body: () => ({ kind: 'access' }) }),
+  { ...get('', ['re:/^\\/settings\\/privacy\\/requests\\/(LGPD-[0-9]{4}-[A-Z0-9]{8})(\\/withdraw)?$/'], { cross: true }), path: () => '/settings/privacy/requests/LGPD-2026-AAAAAAAA' },
+  { ...post('', [], { cross: true }), path: () => '/settings/privacy/requests/LGPD-2026-AAAAAAAA/withdraw' },
+  get('/settings/privacy/queue', ['/settings/privacy/queue']),
+  { ...get('', ['re:/^\\/settings\\/privacy\\/queue\\/(LGPD-[0-9]{4}-[A-Z0-9]{8})(?:\\/(decide|escalate))?$/'], { cross: true }), path: () => '/settings/privacy/queue/LGPD-2026-AAAAAAAA' },
+  { ...post('', [], { cross: true, body: () => ({ decision: 'answered', response: 'Resposta de teste longa.' }) }), path: () => '/settings/privacy/queue/LGPD-2026-AAAAAAAA/decide' },
+  { ...post('', [], { cross: true }), path: () => '/settings/privacy/queue/LGPD-2026-AAAAAAAA/escalate' },
   post('/settings/presence', ['/settings/presence'], { body: () => ({ presence: 'visible' }) }),
   post('/settings/export', ['/settings/export'], { body: () => ({ password: 'senha-errada-123' }) }),
   post('/settings/deletion/request', ['/settings/deletion/request'], { body: () => ({ password: 'senha-errada-123', username: 'nao-confere' }) }),
@@ -216,7 +233,7 @@ test('todo literal de rota do server.ts está classificado na matriz (e a matriz
   const gone = [...declared].filter(token => !scanned.has(token) && !token.startsWith('^'));
   assert.deepEqual(gone, [], 'Matriz cita rota que não existe mais no server.ts');
   const prefixes = [...scanned].filter(token => token.startsWith('^')).map(token => token.slice(1)).sort();
-  assert.deepEqual(prefixes, ['/access/', '/agent/', '/communities/', '/devices/', '/direct/', '/feed/', '/posts/', '/remote/', '/skills/', '/threads/'],
+  assert.deepEqual(prefixes, ['/access/', '/agent/', '/communities/', '/devices/', '/direct/', '/feed/', '/posts/', '/privacidade/', '/remote/', '/settings/privacy/', '/skills/', '/threads/'],
     'Prefixo novo no server.ts: classifique o bloco');
   for (const token of [...declared].filter(token => token.startsWith('^'))) assert.ok(scanned.has(token), token);
 });

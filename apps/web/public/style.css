@@ -892,4 +892,4 @@ aside footer > a:first-child .name { display: block; white-space: nowrap; overfl
 .privacy .facts dt { color: var(--muted); }
 .privacy .facts dd { margin: 0; overflow-wrap: anywhere; }
 .privacy .timeline { padding-inline-start: var(--space-4); }
-@media (max-width: 480px) { .privacy .pref { grid-template-columns: 1fr; } .privacy .facts { grid-template-columns: 1fr; } .privacy-table { display: block; overflow-x: auto; } }
+@media (max-width: 30rem) { .privacy .pref { grid-template-columns: 1fr; } .privacy .facts { grid-template-columns: 1fr; } .privacy-table { display: block; overflow-x: auto; } }
