@@ -35,6 +35,24 @@ def shot(page, name):
         page.screenshot(path=os.path.join(SHOTS, name + ".png"), full_page=True)
 
 
+def chips_one_line(page, selector, min_height=0):
+    """Cada rótulo de linguagem fica em uma linha (sem quebra no meio da palavra), dentro da largura e com o alvo mínimo."""
+    result = page.evaluate("""(selector) => [...document.querySelectorAll(selector)].map(el => {
+        const text = [...el.childNodes].find(n => n.nodeType === 3 && n.textContent.trim());
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        const lines = new Set([...range.getClientRects()].map(r => Math.round(r.top)));
+        const box = el.getBoundingClientRect();
+        return { label: el.textContent.trim(), lines: lines.size, left: box.left, right: box.right, height: box.height, width: innerWidth };
+    })""", selector)
+    assert result, selector
+    for item in result:
+        assert item["lines"] == 1, ("quebrou", item)
+        assert item["left"] >= 0 and item["right"] <= item["width"], ("fora da largura", item)
+        assert item["height"] >= min_height, ("alvo pequeno", item)
+    return len(result)
+
+
 with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT,
                       stdout=subprocess.PIPE, text=True) as app, sync_playwright() as pw:
     try:
@@ -53,6 +71,15 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT,
         ana.get_by_label("Rust").check()
         ana.get_by_label("SQL").check()
         shot(ana, "01-editar-1280")
+        # Chips de linguagem: nome inteiro numa linha em 1280, 1024, 768 e 390 px.
+        for width in (1280, 1024, 768, 390):
+            ana.set_viewport_size({"width": width, "height": 800})
+            assert chips_one_line(ana, ".dev-language-options label", 44) >= 10
+            no_horizontal_scroll(ana)
+        ana.set_viewport_size({"width": 1280, "height": 800})
+        ana.get_by_label("Rust").focus()
+        assert ana.evaluate("() => getComputedStyle(document.querySelector('.dev-language-options label')"
+                            ".closest('.dev-language-options').querySelector('label:has(:focus)')).outlineStyle") != "none"
         submit(ana, "Salvar perfil", "/posts/profile", origin)
         expect(ana.get_by_text("Perfil salvo.")).to_be_visible()
         assert ana.evaluate("() => window.hacked") is None
@@ -83,6 +110,10 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT,
         expect(beto.get_by_text("Primeiro post do perfil")).to_be_visible()
         expect(beto.locator(".dev-languages li")).to_have_text(["Rust", "SQL"])
         no_horizontal_scroll(beto)
+        for width in (1280, 1024, 768, 390):
+            beto.set_viewport_size({"width": width, "height": 780})
+            chips_one_line(beto, ".dev-languages li")
+        beto.set_viewport_size({"width": 390, "height": 780})
         beto.get_by_role("button", name="Seguir", exact=True).first.click()
         expect(beto.get_by_text("1 seguidor", exact=True)).to_be_visible()
         expect(beto.get_by_role("button", name="Deixar de seguir").first).to_be_visible()
