@@ -53,6 +53,7 @@ import { openStream, validCursor } from './live.ts';
 import { createGate, liveHub } from './live-hub.ts';
 import { canType, setPresenceHidden } from './presence.ts';
 import { startSessionCleanup } from './session-cleanup.ts';
+import { applySecurityHeaders, sessionCookieName } from './security-headers.ts';
 import { sendStatic } from './static-files.ts';
 import { ResourceLimit } from './limits.ts';
 import { acceptInvite, changeMember, createInvite, listCollaboration, revokeAccess } from "./collaboration.ts";
@@ -92,8 +93,11 @@ function redirect(res: ServerResponse, location: string) {
   res.writeHead(303, { Location: location }).end();
 }
 
+const plainCookie = /(?:^|;\s*)tb_session=([\w-]{43})(?:;|$)/;
+const hostCookie = /(?:^|;\s*)__Host-tb_session=([\w-]{43})(?:;|$)/;
+
 function sessionCookie(value: string, maxAge: number, secure: boolean) {
-  return `tb_session=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure ? '; Secure' : ''}`;
+  return `${sessionCookieName(secure)}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure ? '; Secure' : ''}`;
 }
 
 async function form(req: IncomingMessage, limit = 32_768) {
@@ -187,16 +191,12 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
   const exportLimit = new Limiter(3, 3_600_000);
   const dummyPassword = hashPassword('dummy-password-for-timing');
   const handle = async (req: IncomingMessage, res: ServerResponse) => {
-    res.setHeader('Cache-Control', 'no-store');
+    applySecurityHeaders(res);
     if (desktopKey && (req.headers['x-talkbyte-desktop'] !== desktopKey ||
         req.headers.host !== `127.0.0.1:${req.socket.localPort}`)) {
       res.writeHead(403).end();
       return;
     }
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    // Native form POSTs must retain their same-origin Origin for CSRF validation.
-    res.setHeader('Referrer-Policy', 'same-origin');
-    res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; worker-src 'self'; manifest-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
     try {
       const origin = publicOrigin ?? `http://${req.headers.host}`;
       const url = new URL(req.url ?? '/', origin);
@@ -355,7 +355,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         return;
       }
 
-      const token = req.headers.cookie?.match(/(?:^|;\s*)tb_session=([\w-]{43})(?:;|$)/)?.[1] ?? '';
+      // Em https só vale o cookie __Host-: um tb_session sem prefixo (injetado por subdomínio) é ignorado.
+      const token = req.headers.cookie?.match(secure ? hostCookie : plainCookie)?.[1] ?? '';
       const viewer = await getViewer(db, token);
       const html = (render: ReturnType<typeof authPage>, status = 200) => {
         let content = render(viewer?.theme ?? 'classic');

@@ -43,7 +43,7 @@ export function editDevProfilePage(moderator: boolean, username: string, value: 
     <form method="post" action="/posts/profile" class="post-compose">
       <label>Título (até 60 caracteres)<input name="headline" maxlength="60" value="${e(value.headline)}" autocomplete="off"></label>
       <label class="wide">Bio (até 280 caracteres)<textarea name="bio" maxlength="280" rows="4">${e(value.bio)}</textarea></label>
-      <fieldset class="wide"><legend>Linguagens (até 5)</legend><div class="dev-language-options">${postLanguages.filter(item => item !== 'text').map(item =>
+      <fieldset class="wide"><legend>Linguagens (até 5)</legend><div class="chip-options dev-language-options">${postLanguages.filter(item => item !== 'text').map(item =>
         `<label><input type="checkbox" name="language" value="${item}"${value.languages.includes(item) ? ' checked' : ''}> ${e(languageLabels[item])}</label>`).join('')}</div></fieldset>
       <button>Salvar perfil</button>
     </form>

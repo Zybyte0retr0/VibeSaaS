@@ -211,6 +211,22 @@ Riscos aceitos e pendentes:
 - Troca de senha (`POST /settings/password`): senha atual (com o limite de 5 erros em 15 min, agora no banco em `account_code_miss`, `kind='password'`, valendo entre processos), força mínima do cadastro, código se houver 2FA fora dos 7 dias iniciais; trava todas as sessões (ordem `token_hash`, como a exclusão) e derruba as outras. Não cancela exclusão agendada. Testes em `account-security` e, no PostgreSQL, 12 tentativas simultâneas (5 erros, 7 bloqueios) e troca x exclusão vencida.
 - A exportação de dados passa a exigir também o código quando há 2FA ativa. A verificação de senha segura a trava da conta durante o scrypt (uma tentativa por vez por conta); um dono de sessão pode ocupar conexões do pool com tentativas simultâneas, limitado pelo bloqueio após 5 erros.
 
+### Cabeçalhos HTTP e cookies · `claude/chips-headers`
+
+Auditoria de todas as respostas (páginas, estáticos, erros, export, SSE, 403 do desktop). Já existiam CSP com `default-src 'none'`, `nosniff`, `Referrer-Policy: same-origin`, `no-store` e HSTS em https. Faltavam `Permissions-Policy`, COOP, CORP, `X-Frame-Options`, as diretivas `font-src`, `media-src`, `object-src` e `frame-src` explícitas, e o prefixo `__Host-` no cookie.
+
+| Item | Estado |
+| --- | --- |
+| CSP | `default-src 'none'` (mais estrita que `'self'`) com `script-src`, `style-src`, `img-src`, `connect-src`, `worker-src`, `manifest-src` e `form-action` em `'self'`, `frame-ancestors`, `base-uri`, `object-src`, `frame-src`, `media-src` e `font-src` em `'none'`. Sem `unsafe-inline`: o teste varre o HTML de todas as páginas e não acha script, `<style>`, `style=`, `on*=` nem `javascript:` inline. `img-src` sem `data:` (nenhuma página usa) |
+| Referrer-Policy | `same-origin`, não `no-referrer`: formulários nativos precisam manter o `Origin` para a validação de CSRF |
+| Permissions-Policy, COOP, CORP, X-Frame-Options | `camera`, `microphone`, `geolocation`, `payment`, `usb` e demais bloqueados (só `clipboard-write=(self)`); `same-origin` nos dois `Cross-Origin-*`; `DENY` |
+| HSTS | Só com origem pública https (não em loopback) |
+| Cache-Control | `no-store` em páginas, manifesto, export e SSE; estáticos públicos `no-cache` com ETag |
+| Cookie | `HttpOnly; SameSite=Lax; Path=/`, sem Domain, `Secure` em https. Em https o nome é `__Host-tb_session` e o `tb_session` sem prefixo é ignorado (injeção por subdomínio). Em loopback http (desktop) o prefixo é impossível, pois exige Secure: o nome fica `tb_session` |
+| Desktop | O Electron carrega a página por loopback com credencial efêmera: CSP, COOP e CORP não o afetam; o splash `data:` tem CSP própria. Os roteiros Chromium rodam sem violação de CSP no console |
+
+Testes: `tests/security-headers.test.ts` e `tests/browser/csp_guard.py`. Limitação: o `style-src 'self'` impede `style=` inline em qualquer HTML novo (o teste falha antes de chegar ao navegador).
+
 ### Tetos de recursos por conta · `claude/caps-batch`
 
 | Recurso | Teto | Resposta | Trava (sessão → taxa → associação → recurso) | Teste |
