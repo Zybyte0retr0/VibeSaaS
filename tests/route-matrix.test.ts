@@ -172,6 +172,7 @@ export const ROUTES: Entry[] = [
   { ...post('', ['re:/^reports\\/([0-9a-f-]{36})\\/decision$/']), path: f => `/communities/${f.community}/reports/${f.fake}/decision`, cross: true, crossAlso: [409],
     body: () => ({ decision: 'dismiss' }) },
   { ...post('', ['re:/^messages\\/(\\d{1,18})\\/remove$/']), path: f => `/communities/${f.community}/messages/1/remove`, cross: true },
+  { ...post('', ['re:/^rooms\\/([0-9a-f-]{36})\\/typing$/']), path: f => `/communities/${f.community}/rooms/${f.room}/typing`, cross: true },
   { ...post('', ['re:/^rooms\\/([0-9a-f-]{36})\\/messages$/']), path: f => `/communities/${f.community}/rooms/${f.room}/messages`, cross: true,
     body: () => ({ body: 'oi' }) }
 ];

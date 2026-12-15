@@ -20,12 +20,14 @@ type Base = { res: ServerResponse; tokenHash: string; validatedAt: number };
 export type WorkspaceConn = Base & {
   kind: 'channel' | 'thread' | 'direct'; workspace: string; target: string; parent: string | null;
   after: string; scope: string | null; version: string | null; peer: string | null;
-  // Presença e digitação (só canal e conversa direta): conta, nome de exibição e preferência de ocultar.
+  // Presença e digitação (canal, thread e conversa direta): conta, nome de exibição e preferência de ocultar.
   account?: string; name?: string; hidden?: boolean;
 };
 export type CommunityConn = Base & {
   kind: 'community'; account: string; community: string; room: string; version: string;
   after: string; cursor: string; since: string; sinceId: string;
+  // Presença e digitação da sala: nome, preferência de ocultar e contas bloqueadas nos dois sentidos (renovadas a cada tick).
+  name?: string; hidden?: boolean; hides?: Set<string>;
 };
 // Sessão de agente (/agent/events): só o dono do workspace (ação manage). O texto vem da memória do processo (nunca do banco).
 export type AgentConn = Base & {
@@ -399,15 +401,23 @@ export class LiveHub {
     if (!alive.length) return;
     const accounts = [...new Set(alive.map(conn => conn.account))];
     const blocks = new Map<string, Set<string>>();
+    const apart = new Map<string, Set<string>>();
+    const add = (map: Map<string, Set<string>>, key: string, value: string) => {
+      const set = map.get(key) ?? new Set<string>();
+      set.add(value);
+      map.set(key, set);
+    };
     for (const part of chunks(accounts, connectionsPerQuery)) {
+      const mine = new Set(part);
       const rows = await this.query<{ blocker_id: string; blocked_id: string }>(
-        'SELECT blocker_id::text, blocked_id::text FROM account_block WHERE blocker_id = ANY($1::uuid[])', [part]);
+        'SELECT blocker_id::text, blocked_id::text FROM account_block WHERE blocker_id = ANY($1::uuid[]) OR blocked_id = ANY($1::uuid[])', [part]);
       for (const row of rows) {
-        const set = blocks.get(row.blocker_id) ?? new Set<string>();
-        set.add(row.blocked_id);
-        blocks.set(row.blocker_id, set);
+        add(apart, row.blocker_id, row.blocked_id);
+        add(apart, row.blocked_id, row.blocker_id);
+        if (mine.has(row.blocker_id)) add(blocks, row.blocker_id, row.blocked_id);
       }
     }
+    for (const conn of alive) conn.hides = apart.get(conn.account) ?? new Set<string>();
     const news = await this.fetchRounds(alive, conn => conn.room, async (keys, afters) => {
       const rows = await this.query<Row & { room: string }>(`
         SELECT g.room::text AS room, msg.id::text AS id, a.name AS author, msg.author_id, msg.body, msg.created_at,

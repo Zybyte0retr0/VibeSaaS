@@ -54,7 +54,7 @@ import { AgentSessions, renewMs, streamAgentSession, validLocalModel } from './a
 import { getBridgeIdentity, heartbeat, listDevices, newPairing, pairDevice, revokeDevice } from './bridge.ts';
 import { openStream, validCursor } from './live.ts';
 import { createGate, liveHub } from './live-hub.ts';
-import { canType, setPresenceHidden } from './presence.ts';
+import { canType, canTypeInCommunity, setPresenceHidden } from './presence.ts';
 import { startSessionCleanup } from './session-cleanup.ts';
 import { applySecurityHeaders, sessionCookieName } from './security-headers.ts';
 import { sendStatic } from './static-files.ts';
@@ -1029,6 +1029,16 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             await removeMessage(db, viewer.id, token, id, removal[1]).catch(fail);
             return redirect(res, base);
           }
+          const typing = rest.match(/^rooms\/([0-9a-f-]{36})\/typing$/);
+          if (typing) {
+            // Aviso efêmero: só leitura, sem tabelas de workspace. A taxa por conta vale também aqui.
+            const wait = liveHub(db).presence.budget(viewer.id);
+            if (wait) throw new HttpError(429, 'Muitos avisos de digitação.', wait);
+            if (!await canTypeInCommunity(db, viewer.id, token, id, typing[1])) throw new HttpError(404, 'Sala indisponível.');
+            liveHub(db).presence.typing('c:' + id, 'community', typing[1], viewer.id);
+            res.writeHead(204, { 'Cache-Control': 'no-store' }).end();
+            return;
+          }
           const send = rest.match(/^rooms\/([0-9a-f-]{36})\/messages$/);
           if (send) {
             try {
@@ -1366,7 +1376,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           const cursor = req.headers['last-event-id'] ?? url.searchParams.get('after') ?? '0';
           if (typeof cursor !== 'string' || !validCursor(cursor)) throw new HttpError(400, 'Cursor inválido.');
           reserveMessageStream(accountId, res);
-          if (!await streamChannelThread(db, res, token, workspaceId, channel, parent, cursor)) {
+          if (!await streamChannelThread(db, res, token, workspaceId, channel, parent, cursor, accountId)) {
             throw new HttpError(404, 'Thread indisponível.');
           }
           return;
@@ -1429,11 +1439,16 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         const fields = await form(req, 512);
         const kind = fields.get('kind');
         const target = fields.get('target') ?? '';
-        if ((kind !== 'channel' && kind !== 'direct') || !uuid.test(target)) throw new HttpError(400, 'Pedido inválido.');
-        if (!permits(access.role, 'write') || !await canType(db, workspaceId, accountId, token, kind, target)) {
+        const parent = fields.get('parent') ?? '';
+        const wait = liveHub(db).presence.budget(accountId);
+        if (wait) throw new HttpError(429, 'Muitos avisos de digitação.', wait);
+        if ((kind !== 'channel' && kind !== 'direct' && kind !== 'thread') || !uuid.test(target) || (kind === 'thread' && !validCursor(parent))) {
+          throw new HttpError(400, 'Pedido inválido.');
+        }
+        if (!permits(access.role, 'write') || !await canType(db, workspaceId, accountId, token, kind, target, parent)) {
           throw new HttpError(404, 'Sala indisponível.');
         }
-        liveHub(db).presence.typing(workspaceId, kind, target, accountId);
+        liveHub(db).presence.typing(workspaceId, kind, target, accountId, Date.now(), kind === 'thread' ? parent : null);
         res.writeHead(204, { 'Cache-Control': 'no-store' }).end();
         return;
       }

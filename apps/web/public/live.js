@@ -131,16 +131,18 @@ function setupPresence(stream, history) {
   });
   const field = document.querySelector('.composer textarea');
   const base = new URL(history.dataset.events, location.href);
-  const direct = base.pathname === '/direct/events';
-  const channel = base.pathname === '/events';
-  const target = direct ? base.searchParams.get('conversation') : base.searchParams.get('channel');
-  if (!field || !target || !(direct || channel)) return;
+  const kinds = { '/direct/events': 'direct', '/events': 'channel', '/threads/events': 'thread' };
+  const kind = kinds[base.pathname];
+  const target = kind === 'direct' ? base.searchParams.get('conversation') : base.searchParams.get('channel');
+  const parent = kind === 'thread' ? base.searchParams.get('message') : null;
+  if (!field || !target || !kind || (kind === 'thread' && !parent)) return;
   let lastSent = 0;
   field.addEventListener('input', () => {
     const now = Date.now();
     if (hidden || !field.value.trim() || now - lastSent < 3000) return;
     lastSent = now;
-    const body = new URLSearchParams({ kind: direct ? 'direct' : 'channel', target });
+    const body = new URLSearchParams({ kind, target });
+    if (parent) body.set('parent', parent);
     const workspace = base.searchParams.get('workspace');
     fetch('/typing' + (workspace ? '?workspace=' + encodeURIComponent(workspace) : ''), {
       method: 'POST', body, credentials: 'same-origin', keepalive: true

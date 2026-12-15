@@ -16,7 +16,7 @@ function conn(account: string, name: string, over: Partial<PresenceConn> = {}) {
 }
 const setup = (...items: ReturnType<typeof conn>[]) => new Presence(() => items.map(item => item.value));
 
-test('Presença: conta pessoas distintas, ordena, limita nomes e ignora threads e outro workspace', () => {
+test('Presença: conta pessoas distintas, ordena, limita nomes e conta threads e ignora outro workspace', () => {
   const people = Array.from({ length: 15 }, (_, index) => conn('a' + index, 'P' + String(index).padStart(2, '0')));
   const dup = conn('a0', 'P00');
   const thread = conn('t', 'Thread', { kind: 'thread' });
@@ -25,10 +25,10 @@ test('Presença: conta pessoas distintas, ordena, limita nomes e ignora threads 
   presence.broadcast('w1');
   const frame = people[0].res.frames;
   const data = JSON.parse(frame.match(/data: (.*)\n/)![1]);
-  assert.equal(data.count, 15);
+  assert.equal(data.count, 16, '15 pessoas do canal + 1 que está numa thread');
   assert.equal(data.names.length, 12);
   assert.deepEqual(data.names.slice(0, 2), ['P00', 'P01']);
-  assert.equal(thread.res.frames, '');
+  assert.match(thread.res.frames, /"count":16/);
   assert.equal(elsewhere.res.frames, '');
 });
 
@@ -84,4 +84,47 @@ test('Difusão agrupada: várias entradas e saídas viram um único envio por wo
   assert.equal(ana.res.frames, '');
   await new Promise(done => setTimeout(done, 900));
   assert.equal(ana.res.frames.split('event: presence').length - 1, 1);
+});
+
+test('Presença: thread só avisa a mesma mensagem-mãe', () => {
+  const ana = conn('a', 'Ana', { kind: 'thread', parent: '10' });
+  const beto = conn('b', 'Beto', { kind: 'thread', parent: '10' });
+  const other = conn('o', 'Outra', { kind: 'thread', parent: '11' });
+  const channel = conn('c', 'Canal');
+  const presence = setup(ana, beto, other, channel);
+  assert.equal(presence.typing('w1', 'thread', 'c1', 'a', Date.now(), '10'), 1);
+  assert.match(beto.res.frames, /event: typing\ndata: \{"name":"Ana"\}/);
+  assert.equal(other.res.frames, '');
+  assert.equal(channel.res.frames, '');
+});
+
+test('Presença: sala de comunidade tem escopo próprio, respeita bloqueio nos dois sentidos e oculto', () => {
+  const room = { kind: 'community', workspace: undefined, target: undefined, community: 'k1', room: 'r1' } as const;
+  const ana = conn('a', 'Ana', { ...room, hides: new Set(['g']) });
+  const beto = conn('b', 'Beto', { ...room, hides: new Set() });
+  const gui = conn('g', 'Gui', { ...room, hides: new Set(['a']) });
+  const oculto = conn('h', 'Oculto', { ...room, hidden: true, hides: new Set() });
+  const other = conn('o', 'Outra sala', { ...room, room: 'r2', hides: new Set() });
+  const workspace = conn('w', 'Workspace');
+  const presence = setup(ana, beto, gui, oculto, other, workspace);
+  presence.broadcast('c:k1');
+  assert.match(ana.res.frames, /"count":3,"names":\["Ana","Beto","Outra sala"\]/, 'Ana não vê Gui nem oculto');
+  assert.match(gui.res.frames, /"count":3,"names":\["Beto","Gui","Outra sala"\]/, 'Gui não vê Ana');
+  assert.match(beto.res.frames, /"count":4/);
+  assert.equal(workspace.res.frames, '', 'workspace não recebe presença da comunidade');
+  const now = Date.now();
+  assert.equal(presence.typing('c:k1', 'community', 'r1', 'g', now), 1, 'só Beto recebe (Ana bloqueou Gui, Oculto não recebe, outra sala não)');
+  assert.match(beto.res.frames, /event: typing\ndata: \{"name":"Gui"\}/);
+  assert.doesNotMatch(ana.res.frames, /event: typing/);
+  assert.equal(presence.typing('c:k1', 'community', 'r1', 'g', now + 1000), 0, 'taxa por conta');
+  assert.equal(presence.typing('c:k1', 'community', 'r1', 'h', now + 5000), 0, 'oculto não avisa');
+});
+
+test('Presença: orçamento de pedidos por conta', () => {
+  const presence = setup();
+  const now = 1_000_000;
+  for (let index = 0; index < 30; index++) assert.equal(presence.budget('a', now), 0);
+  assert.equal(presence.budget('a', now + 100) > 0, true);
+  assert.equal(presence.budget('b', now), 0, 'outra conta não é afetada');
+  assert.equal(presence.budget('a', now + 10_001), 0, 'janela renova');
 });

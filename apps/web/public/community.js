@@ -56,12 +56,63 @@ function tools(message, base, viewer, role) {
   return box;
 }
 
+// Presença e digitação efêmeras da sala: só eventos do SSE; nada fica no navegador além do estado desta tela.
+function setupPresence(stream) {
+  const line = document.querySelector('[data-presence]');
+  if (!line) return;
+  const online = line.querySelector('.presence-online');
+  const typing = line.querySelector('.presence-typing');
+  const typers = new Map();
+  let concealed = false;
+  const show = () => { line.hidden = concealed || (!online.textContent && !typing.textContent); };
+  const renderTyping = () => {
+    const names = [...typers.keys()];
+    typing.textContent = !names.length ? '' : names.length === 1 ? names[0] + ' está digitando…'
+      : names.length === 2 ? names[0] + ' e ' + names[1] + ' estão digitando…' : 'Várias pessoas estão digitando…';
+    show();
+  };
+  stream.addEventListener('presence', event => {
+    const data = JSON.parse(event.data);
+    concealed = data.hidden === true;
+    if (concealed) { typers.forEach(timer => clearTimeout(timer)); typers.clear(); online.textContent = ''; renderTyping(); return; }
+    online.textContent = data.count ? data.count + (data.count === 1 ? ' pessoa online' : ' pessoas online') +
+      (data.names.length ? ': ' + data.names.join(', ') : '') : '';
+    online.title = online.textContent;
+    show();
+  });
+  stream.addEventListener('typing', event => {
+    if (concealed) return;
+    const name = String(JSON.parse(event.data).name ?? '');
+    if (!name) return;
+    clearTimeout(typers.get(name));
+    typers.set(name, setTimeout(() => { typers.delete(name); renderTyping(); }, 6000));
+    renderTyping();
+  });
+  stream.addEventListener('message', event => {
+    try {
+      const name = JSON.parse(event.data).author;
+      if (typers.has(name)) { clearTimeout(typers.get(name)); typers.delete(name); renderTyping(); }
+    } catch { /* quadro inválido é ignorado */ }
+  });
+  const field = document.querySelector('.composer textarea');
+  const url = history.dataset.typing;
+  if (!field || !url) return;
+  let lastSent = 0;
+  field.addEventListener('input', () => {
+    const now = Date.now();
+    if (concealed || !field.value.trim() || now - lastSent < 3000) return;
+    lastSent = now;
+    fetch(url, { method: 'POST', body: new URLSearchParams(), credentials: 'same-origin', keepalive: true }).catch(() => {});
+  });
+}
+
 if (history?.dataset.communityEvents) {
   const { base, viewer, role } = history.dataset;
   history.scrollTop = history.scrollHeight;
   let lastId = BigInt(new URL(history.dataset.communityEvents, location.href).searchParams.get('after'));
   const stream = new EventSource(history.dataset.communityEvents);
   let stopped = false;
+  setupPresence(stream);
   stream.addEventListener('message', event => {
     if (stopped) return;
     const id = BigInt(event.lastEventId);
@@ -105,6 +156,7 @@ if (history?.dataset.communityEvents) {
     stopped = true;
     stream.close();
     history.replaceChildren();
+    document.querySelector('[data-presence]')?.setAttribute('hidden', '');
     document.querySelector('#composer')?.remove();
     status.textContent = 'O acesso a esta comunidade mudou. Recarregando…';
     setTimeout(() => location.reload(), 1200);
