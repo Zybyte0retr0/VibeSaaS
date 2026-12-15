@@ -16,6 +16,8 @@ Legenda: S = exige sessão · O = checa Origin (todo POST, exceto `/api/bridge/*
 
 | Grupo | Métodos | S | O | A | P | E |
 | --- | --- | --- | --- | --- | --- | --- |
+| `/login/code` | GET, POST | não (cookie de desafio) | sim | n/a (limite 15/min por IP, 5 códigos por desafio, 5 por conta em 15 min) | sim | sim |
+| `/settings/trusted/remove`, `/settings/trusted/remove-all` | POST | sim | sim | n/a | n/a | sim |
 | `/login`, `/register` | GET, POST | não | sim | n/a (limite 15/min por IP, hash dummy no login) | sim | sim |
 | `/logout`, `/settings`, `/profile` | GET, POST | sim | sim | sessão travada na escrita | sim | sim |
 | Ativos, `/brand/cezbyte.png`, `/health` | GET | não | n/a | mapa fixo, sem caminho do usuário | n/a | n/a |
@@ -206,7 +208,7 @@ Origem: a exclusão exigia só usuário e senha, então quem soubesse a senha ap
 Riscos aceitos e pendentes:
 
 - **Segredo TOTP cifrado em repouso (risco resolvido em `claude/secret-box`, migração 1032).** `secret-box.ts`: AES-256-GCM, nonce aleatório de 12 bytes, formato `v1:<keyId>:<nonce>:<ct>:<tag>` e AAD `totp:<conta>` (trocar o valor entre contas falha). Chave mestra de 32 bytes em `server-secret.key` (0600, criada com O_EXCL e `link()`, nunca sobrescrita) ao lado do banco, ou em `TALKBYTE_SECRET_KEY` (base64) para vários processos sobre o mesmo PostgreSQL. Na abertura, `sealStoredSecrets` cifra o legado em claro e recifra o que usa chave antiga (lotes de 100, trava consultiva, `SKIP LOCKED`, idempotente). Chave ausente (arquivo apagado, sem `TALKBYTE_SECRET_KEY`) com segredos `v1:` no banco: NÃO se cria chave nova. Chave presente que não decifra algum `keyId` gravado: idem. Nos dois casos o app abre em **modo degradado** (um aviso ao administrador no log, só com keyIds; nenhuma linha reescrita): pedir exclusão, trocar senha fora da carência, exportar dados e ativar/desativar 2FA em contas com 2FA falham fechado (HTTP 503 com a mensagem "A verificação em duas etapas está indisponível neste servidor..."); cancelar exclusão segue só com senha e contas sem 2FA não são afetadas. Restaurar a chave e reiniciar volta ao normal. Residual: quem lê o banco E a chave continua obtendo os segredos (a chave fica na mesma máquina; um HSM/KMS fica fora do escopo); backup do banco sem a chave não restaura a 2FA; Windows depende da ACL herdada do perfil do usuário.
-- **A 2FA não protege o login.** Quem sabe a senha ainda entra e, se não houver 2FA, exporta e agenda a exclusão (a tela recomenda ativar). Com 2FA, só a exclusão e a desativação (após 7 dias) pedem código. 2FA no login depende de recuperação por e-mail.
+- ~~A 2FA não protege o login.~~ Resolvido pela 1038 (seção "2FA no login" abaixo).
 - **Quem sabe a senha pode ativar a própria 2FA** e depois agendar a exclusão. Contramedidas: banner de 7 dias em todas as sessões, desativação só com senha nesse período e cancelamento sempre só com senha. O dono precisa abrir o app dentro da carência para ver o aviso.
 - Troca de senha (`POST /settings/password`): senha atual (com o limite de 5 erros em 15 min, agora no banco em `account_code_miss`, `kind='password'`, valendo entre processos), força mínima do cadastro, código se houver 2FA fora dos 7 dias iniciais; trava todas as sessões (ordem `token_hash`, como a exclusão) e derruba as outras. Não cancela exclusão agendada. Testes em `account-security` e, no PostgreSQL, 12 tentativas simultâneas (5 erros, 7 bloqueios) e troca x exclusão vencida.
 - A exportação de dados passa a exigir também o código quando há 2FA ativa. A verificação de senha segura a trava da conta durante o scrypt (uma tentativa por vez por conta); um dono de sessão pode ocupar conexões do pool com tentativas simultâneas, limitado pelo bloqueio após 5 erros.
@@ -260,3 +262,22 @@ Rotas novas: `POST /messages/edit` e `POST /messages/delete` (classe de sessão,
 | Vazamento por `since` forjado | `since` só define de onde repetir alterações das mensagens que o cliente já recebeu e que ele pode ler; formato fixo, limite de 7 dias, valor inválido cai no padrão | `message-edit.test.ts` |
 
 Aceito e documentado: moderador ou administrador não apaga mensagem alheia (decisão do dono); não há janela de tempo nem histórico de versões; uma mensagem do próprio autor que chega por outra aba só ganha "Opções" ao recarregar.
+
+## 2FA no login, QR e dispositivos lembrados · `claude/twofa-login` (migração 1038)
+
+Rotas novas: `GET/POST /login/code` (públicas, exigem o cookie do desafio), `POST /settings/trusted/remove` e `/remove-all` (sessão); entradas na matriz `tests/route-matrix.test.ts`. Revisão:
+
+| Risco | Controle | Teste |
+| --- | --- | --- |
+| Sessão criada só com a senha em conta com 2FA | O `/login` não chama `createSession` quando há 2FA ativa e não há dispositivo lembrado válido; só `completeChallenge` cria a sessão, dentro da transação que confere o código | `login-two-factor.test.ts` (nenhuma sessão nova antes do código) |
+| Roubo ou adivinhação do desafio | Token de 32 bytes, só o hash no banco, 5 min, uso único, cookie `HttpOnly; SameSite=Strict` (`__Host-` e `Secure` em https; sem prefixo é ignorado), um desafio por conta (novo login substitui o anterior) | idem, teste https |
+| Força bruta do código | 5 erros destroem o desafio; as 5 por 15 min por conta de `account_code_miss` valem entre desafios; 15 requisições por minuto por IP | idem (`limited`, 429) |
+| Replay do TOTP | `last_step` só avança; o mesmo passo (ou anterior) não vale em outro login | idem |
+| Código de recuperação reaproveitado | Marcado `used_at` na mesma transação; modo recuperação e modo aplicativo não se misturam | idem |
+| Corrida de dois envios do mesmo desafio | `SELECT ... FOR UPDATE` do desafio; o segundo encontra o desafio apagado | ordem de travas: desafio, taxa advisory da 2FA, TOTP, taxa de dispositivos |
+| Cookie de dispositivo lembrado de outra conta ou forjado | Um cookie por conta (nome derivado do id), busca por `account_id` E hash do token; token inválido ou vencido apaga o cookie | idem |
+| Dispositivo lembrado sobrevive a incidente | Trocar a senha, desativar a 2FA e excluir a conta apagam todos e os desafios; Configurações remove um ou todos; máximo de 20 | idem |
+| Vazamento do QR | SVG inline só na resposta da sessão dona (`no-store`), sem script ou estilo inline; não vai para log, banco ou cache | `login-two-factor.test.ts` (decodifica o SVG servido) |
+| Rótulo com dado pessoal | "Navegador em Sistema" derivado do User-Agent, sem versão, IP ou identificador | `deviceLabel` |
+
+Aceito e documentado: (1) quem sabe a senha consegue gastar as 5 tentativas de código da conta e bloquear códigos por 15 minutos (negação de serviço limitada; dispositivos lembrados do dono não passam pelo código). (2) Sem e-mail ou SMS, perder o aplicativo e os 8 códigos de recuperação perde a conta. (3) Quem tem uma sessão E a senha pode ativar a 2FA e trancar o dono; por isso ativar exige a senha digitada na hora, o aviso vermelho aparece em todas as sessões e nos 7 primeiros dias só a senha desativa. (4) O token do dispositivo lembrado não é rotacionado a cada uso. (5) Bridge e pareamento usam credencial de dispositivo, não login de conta, e não mudaram; o app desktop usa o mesmo `/login`.

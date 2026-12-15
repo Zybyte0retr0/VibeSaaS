@@ -111,6 +111,9 @@ const sections: Section[] = [
   { name: 'skills', start: nil, sql: `
     SELECT id::text AS k, id, slug, description, license, targets, visibility, latest_version, created_at, removed_at
     FROM skill WHERE owner_id = $1 AND id > $2::uuid ORDER BY id LIMIT ${pageSize}` },
+  { name: 'trusted_devices', start: nil, sql: `
+    SELECT id::text AS k, id, label, created_at, last_used_at, expires_at FROM account_trusted_device
+    WHERE account_id = $1 AND id > $2::uuid ORDER BY id LIMIT ${pageSize}` },
   { name: 'feed_sources', start: nil, sql: `
     SELECT id::text AS k, id, name, category FROM feed_source WHERE account_id = $1 AND id > $2::uuid ORDER BY id LIMIT ${pageSize}` },
   { name: 'feed_favorites', start: '', sql: `
@@ -129,7 +132,7 @@ export async function* exportChunks(db: Queryable, account: string): AsyncGenera
   const { rows: notices } = await db.query(`SELECT decision, reason, suspended_until, headline_before, bio_before, created_at, appeal_state, appeal_text, appealed_at, appeal_decided_at
     FROM profile_notice WHERE target_id = $1 ORDER BY created_at, id LIMIT 100`, [account]);
   yield '{"format":"talkbyte-export-1","generated_at":' + JSON.stringify(new Date().toISOString()) +
-    ',"scope":' + JSON.stringify('Somente dados desta conta. Fora do arquivo: senha e hashes, tokens e chaves, credenciais de dispositivos, ' +
+    ',"scope":' + JSON.stringify('Somente dados desta conta. Fora do arquivo: senha e hashes, tokens e chaves (inclusive os dos dispositivos lembrados), credenciais de dispositivos, ' +
       'prompts e respostas de IA (voláteis, não são guardados) e dados de outras pessoas além do nome público.') +
     ',"account":' + JSON.stringify(profile ?? null) + ',"dev_profile":' + JSON.stringify(dev ?? null) + ',"profile_notices":' + JSON.stringify(notices);
   for (const section of sections) {
@@ -271,6 +274,7 @@ export function eraseDueAccount(db: Database, account: string, sweepLock = false
       'DELETE FROM channel_read WHERE account_id = $1', 'DELETE FROM direct_read WHERE account_id = $1',
       'DELETE FROM mention WHERE account_id = $1', 'DELETE FROM account_totp WHERE account_id = $1',
       'DELETE FROM account_recovery_code WHERE account_id = $1', 'DELETE FROM account_code_miss WHERE account_id = $1',
+      'DELETE FROM account_trusted_device WHERE account_id = $1', 'DELETE FROM account_login_challenge WHERE account_id = $1',
       'DELETE FROM feed_entry WHERE account_id = $1', 'DELETE FROM feed_import WHERE account_id = $1',
       'DELETE FROM feed_source WHERE account_id = $1'
     ]) await tx.query(sql, [account]);

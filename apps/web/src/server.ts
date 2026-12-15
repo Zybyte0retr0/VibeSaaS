@@ -2,7 +2,8 @@ import { cleanMessage } from './message-text.ts';
 import { cancelDeletion, exportChunks, Limiter, requestDeletion } from './account-data.ts';
 import { accountBanners, dangerSection, dateText, securitySection, type SecurityFlash } from './account-views.ts';
 import { SecretKeyError, SecretUnavailable } from './secret-box.ts';
-import { changePassword, checkPassword, confirmTwoFactor, disableTwoFactor, maxPasswordLength, minPasswordLength, requireFactor, startTwoFactor, twoFactorState } from './two-factor.ts';
+import { challengeCookieName, challengeLive, challengeMaxAge, completeChallenge, listTrustedDevices, loginCookie, readCookie, removeTrustedDevices, startChallenge, trustedCookieName, trustedMaxAge, twoFactorActive, useTrustedDevice } from './login.ts';
+import { changePassword, checkPassword, confirmTwoFactor, disableTwoFactor, maxPasswordLength, minPasswordLength, isRecoveryShape, requireFactor, startTwoFactor, twoFactorState } from './two-factor.ts';
 import { startDeletionSweep } from './deletion-sweep.ts';
 import { clientAddress, type TrustedProxies } from './client-ip.ts';
 import { isTheme, saveTheme, themes } from './themes.ts';
@@ -67,7 +68,7 @@ import { applySecurityHeaders, sessionCookieName } from './security-headers.ts';
 import { sendStatic } from './static-files.ts';
 import { ResourceLimit } from './limits.ts';
 import { acceptInvite, changeMember, createInvite, listCollaboration, revokeAccess } from "./collaboration.ts";
-import { agentPage, accessPage, authPage, devicesPage, feedPage, remotePage, workspacePage, type Channel, type Message } from './views.ts';
+import { agentPage, accessPage, authPage, loginCodePage, devicesPage, feedPage, remotePage, workspacePage, type Channel, type Message } from './views.ts';
 
 const publicDirectory = new URL(
   import.meta.url.endsWith('.ts') ? '../public/' : '../../../../apps/web/public/',
@@ -450,10 +451,56 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             if (!account || !matches) return html(authPage(mode, 'E-mail ou senha inválidos.'), 401);
             accountId = account.id;
           }
+          // Conta com verificação em duas etapas: sem sessão até o segundo fator. Um dispositivo lembrado (cookie por conta) dispensa o código.
+          if (mode === 'login' && await twoFactorActive(db, accountId)) {
+            const name = trustedCookieName(accountId, secure);
+            const remembered = readCookie(req.headers.cookie, name);
+            if (!remembered || !await useTrustedDevice(db, accountId, remembered)) {
+              const cookies = [loginCookie(challengeCookieName(secure), await startChallenge(db, accountId), challengeMaxAge, secure)];
+              if (remembered) cookies.push(loginCookie(name, '', 0, secure));
+              res.setHeader('Set-Cookie', cookies);
+              return redirect(res, '/login/code');
+            }
+          }
           const newToken = await createSession(db, accountId);
           res.setHeader('Set-Cookie', sessionCookie(newToken, 86_400, secure));
           return redirect(res, '/');
         }
+      }
+      if (path === '/login/code') {
+        if (viewer) return redirect(res, '/');
+        const challengeName = challengeCookieName(secure);
+        const pending = readCookie(req.headers.cookie, challengeName);
+        const clearChallenge = loginCookie(challengeName, '', 0, secure);
+        if (!pending || !await challengeLive(db, pending)) {
+          if (pending) res.setHeader('Set-Cookie', clearChallenge);
+          if (method === 'GET') return redirect(res, '/login');
+          return html(authPage('login', 'O login expirou. Entre de novo com e-mail e senha.'), 401);
+        }
+        if (method === 'GET') return html(loginCodePage(url.searchParams.get('recovery') === '1'));
+        if (method === 'POST') {
+          limitAuth(clientIp(req));
+          const fields = await form(req);
+          const recovery = fields.get('mode') === 'recovery';
+          const code = (fields.get('code') ?? '').trim();
+          const shaped = recovery ? isRecoveryShape(code) : /^\d{6}$/.test(code.replace(/\s/g, ''));
+          if (!shaped) return html(loginCodePage(recovery, recovery ? 'Digite os 10 caracteres do código de recuperação.' : 'Digite os 6 dígitos do aplicativo.'), 400);
+          const result = await completeChallenge(db, pending, code, fields.get('remember') === '1', req.headers['user-agent']);
+          if (!result.ok) {
+            if (result.reason === 'bad') {
+              return html(loginCodePage(recovery, `Código inválido ou já usado. Restam ${result.left} tentativa${result.left === 1 ? '' : 's'}.`), 401);
+            }
+            if (result.reason === 'limited') return html(loginCodePage(recovery, 'Muitas tentativas de código erradas. Aguarde 15 minutos.'), 429);
+            res.setHeader('Set-Cookie', clearChallenge);
+            return html(authPage('login', result.reason === 'locked'
+              ? 'Muitos códigos errados. Entre de novo com e-mail e senha.' : 'O login expirou. Entre de novo com e-mail e senha.'), 401);
+          }
+          const cookies = [sessionCookie(result.session, 86_400, secure), clearChallenge];
+          if (result.trusted) cookies.push(loginCookie(trustedCookieName(result.trusted.account, secure), result.trusted.token, trustedMaxAge, secure));
+          res.setHeader('Set-Cookie', cookies);
+          return redirect(res, '/');
+        }
+        throw new HttpError(405, 'Método não permitido.');
       }
       if (!viewer) {
         if (method === 'GET' && path === '/') return redirect(res, '/login');
@@ -483,6 +530,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           'SELECT count(*)::int AS n FROM session WHERE account_id=$1 AND token_hash<>$2 AND expires_at>now()', [viewer!.id, hashToken(token)]);
         const view = {
           username: prefs?.username ?? '', twoFactor: await twoFactorState(db, viewer!.id), otherSessions: others?.n ?? 0,
+          trusted: await listTrustedDevices(db, viewer!.id, readCookie(req.headers.cookie, trustedCookieName(viewer!.id, secure))),
           deletion: prefs?.due && prefs.requested ? { requested: prefs.requested, due: prefs.due,
             blockKind: prefs.kind ?? undefined, blockName: prefs.blocked ?? undefined } : undefined
         };
@@ -557,6 +605,17 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           return await renderSettings({ flash: { error: { area: 'disable', message: codeMessage(result.reason) } } }, result.reason === 'limited' ? 429 : 400);
         }
         return await renderSettings({ flash: { notice: 'Verificação em duas etapas desativada.' } });
+      }
+      if (method === 'POST' && (path === '/settings/trusted/remove' || path === '/settings/trusted/remove-all')) {
+        const id = path === '/settings/trusted/remove-all' ? 'all' : (await form(req)).get('id') ?? '';
+        if (id !== 'all' && !uuid.test(id)) throw new HttpError(400, 'Dispositivo inválido.');
+        const name = trustedCookieName(viewer.id, secure);
+        const result = await removeTrustedDevices(db, viewer.id, token, id, readCookie(req.headers.cookie, name));
+        if (!result.ok) throw new HttpError(403, 'Sessão inválida.');
+        if (result.own) res.setHeader('Set-Cookie', loginCookie(name, '', 0, secure));
+        const notice = id === 'all' ? (result.removed ? 'Todos os dispositivos lembrados foram removidos.' : 'Não havia dispositivos lembrados.')
+          : result.removed ? 'Dispositivo removido. No próximo login nele será pedido o código.' : 'Esse dispositivo já tinha sido removido.';
+        return await renderSettings({ flash: { notice } });
       }
       if (method === 'POST' && path === '/settings/sessions/revoke-others') {
         const { rows: [valid] } = await db.query('SELECT 1 FROM session WHERE token_hash=$1 AND account_id=$2 AND expires_at>now()', [hashToken(token), viewer.id]);

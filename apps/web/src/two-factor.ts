@@ -6,8 +6,9 @@ import { SecretKeyError, type SecretBox } from './secret-box.ts';
 import { totpContext } from './secrets-migration.ts';
 
 // Verificação em duas etapas (TOTP, RFC 6238: HMAC-SHA-1, 6 dígitos, passo de 30 s, janela de ±1 passo) e códigos de recuperação.
-// Nesta entrega ela protege AÇÕES SENSÍVEIS (pedir a exclusão da conta, desativar a própria 2FA depois da carência), não o login:
-// sem e-mail de recuperação, exigir o código no login deixaria um terceiro que sabe a senha trancar o dono fora da conta.
+// Protege o LOGIN (login.ts: desafio pendente depois da senha) e AÇÕES SENSÍVEIS (exclusão da conta, exportação, troca de senha,
+// desativação depois da carência). Sem e-mail de recuperação, o dono sem código perde a conta: por isso os 8 códigos de recuperação
+// e a ativação só com a senha digitada na hora. Trocar a senha ou desativar a 2FA apaga os dispositivos lembrados.
 // Ordem de travas: sessão (FOR SHARE) -> trava consultiva por conta -> linhas da conta/TOTP.
 
 export const graceDays = 7;
@@ -85,6 +86,12 @@ const recoveryHash = (salt: string, code: string) => createHash('sha256').update
 export const normalizeRecovery = (input: string) => input.replace(/[\s-]/g, '').toUpperCase();
 export const isRecoveryShape = (input: string) => /^[A-Z2-7]{10}$/.test(normalizeRecovery(input));
 export const displayRecovery = (code: string) => `${code.slice(0, 5)}-${code.slice(5)}`;
+
+/** Dentro da transação do chamador (troca de senha, desativação da 2FA): apaga dispositivos lembrados e desafios de login pendentes. */
+export async function revokeLoginTrust(tx: Queryable, account: string) {
+  await tx.query('DELETE FROM account_trusted_device WHERE account_id = $1', [account]);
+  await tx.query('DELETE FROM account_login_challenge WHERE account_id = $1', [account]);
+}
 
 export type Factor = 'ok' | 'bad' | 'limited' | 'off';
 
@@ -199,6 +206,7 @@ export function disableTwoFactor(db: Database, account: string, token: string, c
     await tx.query('DELETE FROM account_totp WHERE account_id = $1', [account]);
     await tx.query('DELETE FROM account_recovery_code WHERE account_id = $1', [account]);
     await tx.query('DELETE FROM account_code_miss WHERE account_id = $1', [account]);
+    await revokeLoginTrust(tx, account);
     return { ok: true };
   }).catch(denyConflict<DisableResult>({ ok: false, reason: 'session' }));
 }
@@ -261,6 +269,7 @@ export function changePassword(db: Database, account: string, token: string, new
     const { rows: [row] } = await tx.query<{ due: Date | null }>(
       'UPDATE account SET password = $2 WHERE id = $1 AND removed_at IS NULL RETURNING deletion_due_at AS due', [account, hash]);
     if (!row) return { ok: false, reason: 'session' };
+    await revokeLoginTrust(tx, account);
     const gone = await tx.query("DELETE FROM session WHERE account_id = $1 AND token_hash <> $2 RETURNING pg_notify('talkbyte_access', scope_version::text)", [account, own]);
     return { ok: true, revoked: gone.affectedRows ?? gone.rows.length, deletionDue: row.due };
   })).catch(error => { if (error && typeof error === 'object' && 'code' in error && error.code === '40001') return { ok: false as const, reason: 'session' as const }; throw error; });

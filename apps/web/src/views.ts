@@ -90,6 +90,33 @@ export function authPage(mode: 'login' | 'register', error = '') {
   </main>`);
 }
 
+/** Segunda etapa do login: código do autenticador (6 dígitos) ou código de recuperação. */
+export function loginCodePage(recovery: boolean, error = '') {
+  return page('Código do autenticador', `<main id="main-content" tabindex="-1" class="auth-layout">
+    <section class="intro">
+      ${brand}
+      <div><h1>Confirme<br><em>que é você.</em></h1>
+      <p>Sua conta usa a verificação em duas etapas. A senha já foi aceita; falta o código.</p></div>
+    </section>
+    <section class="auth-panel">
+      <form method="post" action="/login/code">
+        <h2>${recovery ? 'Código de recuperação' : 'Código do autenticador'}</h2>
+        ${error ? `<p class="error" id="code-error" role="alert">${escapeHtml(error)}</p>` : ''}
+        <input type="hidden" name="mode" value="${recovery ? 'recovery' : 'totp'}">
+        ${recovery
+    ? `<label>Código de recuperação (10 letras e números)<input name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" required maxlength="12" pattern="[A-Za-z2-7 \\-]{10,12}"${error ? ' aria-describedby="code-error"' : ''}></label>
+        <small>Cada código vale uma vez e é consumido ao entrar.</small>`
+    : `<label>Código de 6 dígitos do aplicativo<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" required maxlength="7"${error ? ' aria-describedby="code-error"' : ''}></label>`}
+        <label><input type="checkbox" name="remember" value="1">Lembrar este dispositivo por 30 dias</label>
+        <small>Marque só em um aparelho seu. Você pode remover o dispositivo em Configurações, Segurança.</small>
+        <button>Entrar</button>
+        <a href="${recovery ? '/login/code' : '/login/code?recovery=1'}">${recovery ? 'Usar o código do aplicativo' : 'Usar código de recuperação'}</a>
+        <a href="/login">Voltar ao login</a>
+      </form>
+    </section>
+  </main>`);
+}
+
 export const dateFormatter = new Intl.DateTimeFormat('pt-BR', {
   dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo'
 });
