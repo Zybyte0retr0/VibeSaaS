@@ -392,6 +392,8 @@ header:has(.unread:not([hidden])) .connected { display: none; }
 .history { flex: 1; padding: .85rem clamp(.7rem, 1.8vw, 1.7rem); }
 .history article { display: flex; align-items: start; gap: var(--space-3); padding: var(--space-2) var(--space-2) 0; border-radius: var(--radius); }
 .history article:hover, .history article:focus-within { background: var(--panel); }
+.history > h2 { margin: var(--space-5) 0 var(--space-2); padding-inline: var(--space-2); }
+.history > h2:first-child { margin-top: 0; }
 .avatar, .empty > span {
   display: grid; place-items: center; width: 2.35rem; height: 2.35rem;
   flex: none; background: var(--raised); color: var(--text); border-radius: 50%; font-weight: 700;

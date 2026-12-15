@@ -19,6 +19,24 @@ O teste atrasa a primeira folha de estilo e aciona o cadastro enquanto o login a
 
 Com a Preview 6 extraída, a navegação para o cadastro iniciava antes de a promessa de abertura resolver. O Electron emitia `ERR_ABORTED` antes de `will-navigate` e o aplicativo acionava a recuperação de tela sem necessidade. O teste com CSS atrasado falhou na Preview 6. Na Preview 7, o processo principal observa o início da navegação do quadro principal e aguarda a conclusão da página substituta apenas se a origem é local. O prazo original de 15 segundos e os bloqueios de requisições externas continuam ativos. Outros erros de carregamento seguem para recuperação.
 
+## Roteiro de fumaça (entra na conta e abre as telas)
+
+`tests/desktop-smoke.mjs` cobre o que o teste offline não cobre: cadastro, saída, login e a abertura de Dashboard, Mensagens diretas, Feed, Comunidades, Skills e Configurações. Falha com qualquer `console.error`, exceção da página ou resposta HTTP 4xx/5xx, e exige o fechamento limpo da janela. Imprime `PASSOU` ou `FALHOU`. Dados fictícios (`fumaca-xxxx@example.test`), nenhuma rede externa.
+
+Linux ( o Electron vem de `scripts/desktop/electron.json`, com o SHA-256 conferido, extraído em `bundle/` e preparado por `node scripts/desktop/stage.mjs`; renomeie `bundle/electron` para `bundle/talkbyte`):
+
+```bash
+xvfb-run -a node tests/desktop-smoke.mjs bundle/talkbyte
+```
+
+Windows, no clone, sem instalar nada além do que o `windows-local.ps1` já usa:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\desktop\windows-local.ps1 -Fumaca
+```
+
+O roteiro cria um perfil temporário vazio dentro da pasta temporária do sistema e o entrega ao app por `--talkbyte-test-profile=<dir>` (ou `TALKBYTE_TEST_PROFILE`); o processo principal só o aceita se o diretório existir, estiver vazio e ficar dentro de `os.tmpdir()` (após `realpath`), e então redireciona `appData` e `userData` para ele. O perfil do usuário (`%APPDATA%\TalkByte`) não é tocado, nem o bloqueio de instância única, e o diretório é apagado ao fim. Sem o argumento, nada muda. A janela abre de verdade e fecha sozinha. Limitação: o canal de depuração por pipe do Electron no Windows ainda não foi validado; se o roteiro ficar parado ou falhar logo na abertura, envie a saída.
+
 ## Feed e navegação
 
 Com Chromium no PATH e Playwright Python, execute `python3 -B tests/browser/workspace_layout.py` após o build. O cenário amplia a [regressão da Preview 5](../HANDOFF.md#preview-5--rolagem-e-leitura) para 100 canais e 98 mensagens iniciais. Inclui Escape, rascunho, SSE, pareamento no servidor web, revogação e zoom de 125% e 150%.

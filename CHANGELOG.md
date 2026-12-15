@@ -1,5 +1,13 @@
 # Alterações
 
+## Ainda sem versão · Electron sólido no Windows e roteiro de fumaça (15/12/2026)
+
+- **Thread**: os títulos "Mensagem original" e "Respostas (N)" ficavam colados (margem 0 por causa do reset de `.history`). `.history > h2` ganhou margem de 1,5 rem acima e 0,5 rem abaixo e o recuo das mensagens; o primeiro título não tem margem superior. Só afeta a página de thread. Conferido em Chromium 1280 e 390 px nos 8 temas.
+- **Bridge**: `trustedOrigin` troca `http://localhost` por `http://127.0.0.1` (o servidor local escuta em 127.0.0.1 e, no Windows, `localhost` pode resolver primeiro para `::1`). O que o usuário digita continua aceito; HTTPS e `[::1]` não mudam.
+- **Servidor (`main.ts`) no Windows**: sem `APPDATA`, usa `<perfil>\AppData\Roaming` (`userDataRoot`); sem nenhum dos dois, falha com mensagem que cita `TALKBYTE_DATA`.
+- **DPAPI**: `dpapi` e `dpapiFailure` são exportadas e testáveis. Mensagens acionáveis para `powershell.exe` ausente (com o caminho), tempo esgotado (30 s), falha ao iniciar e código de saída diferente de 0. A saída do PowerShell continua descartada.
+- **Fumaça do Electron**: `tests/desktop-smoke.mjs` cadastra, sai, entra e abre Dashboard, Mensagens diretas, Feed, Comunidades, Skills e Configurações, falhando com erro de console, exceção ou HTTP 4xx/5xx, e fecha a janela, num perfil temporário (`--talkbyte-test-profile=<dir>` ou `TALKBYTE_TEST_PROFILE`, aceito só para diretório vazio dentro de `os.tmpdir()`; o padrão continua `%APPDATA%\TalkByte`). `windows-local.ps1 -Fumaca` roda o roteiro e imprime PASSOU ou FALHOU.
+
 ## Ainda sem versão · Presença e "digitando…" em threads e salas de comunidade (15/12/2026)
 
 - **Threads**: `POST /typing` aceita `kind=thread` (com `target` do canal e `parent` da mensagem-mãe). Quem está na thread conta como online no workspace e vê "Fulano está digitando…" só de quem está na mesma thread. Convidado não avisa.

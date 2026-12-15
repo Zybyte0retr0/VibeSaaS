@@ -1,8 +1,27 @@
 import { createHash } from 'node:crypto';
+import { readdirSync, realpathSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { app, BrowserWindow, dialog } from 'electron';
 import { launchBackend, bounded, StartupFailure } from './dist/apps/web/src/desktop-host.js';
+import { testProfile } from './dist/apps/web/src/desktop-profile.js';
 
 app.setName('TalkByte');
+// Só para testes automatizados (--talkbyte-test-profile=<dir> ou TALKBYTE_TEST_PROFILE): diretório vazio dentro do
+// tmp do sistema. Sem isso, nada muda e o perfil do usuário continua em appData/TalkByte.
+try {
+  const alternative = testProfile(process.argv, process.env, tmpdir(), {
+    real: realpathSync,
+    isEmptyDirectory: value => statSync(value).isDirectory() && readdirSync(value).length === 0
+  });
+  if (alternative) {
+    app.setPath('appData', alternative);
+    app.setPath('userData', join(alternative, 'TalkByte'));
+  }
+} catch (error) {
+  console.error(error.message);
+  app.exit(2);
+}
 const title = 'TalkByte · ' + app.getVersion();
 const advice = {
   busy: 'Este perfil já está aberto. Feche a outra instância antes de tentar novamente.',

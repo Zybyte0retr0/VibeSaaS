@@ -5,6 +5,16 @@ import path, { dirname } from 'node:path';
 import { openDatabase } from './database.ts';
 import { createTalkByteServer } from './server.ts';
 
+// Raiz de dados do usuário do servidor (main.ts). No Windows usa APPDATA ou, se faltar,
+// <perfil>\\AppData\\Roaming; sem nenhum dos dois, falha com mensagem clara.
+export function userDataRoot(env: Record<string, string | undefined>, platform: string, home: string,
+  api: Pick<typeof path, 'isAbsolute' | 'join'> = platform === 'win32' ? path.win32 : path): string | undefined {
+  if (platform !== 'win32') return undefined;
+  if (env.APPDATA && api.isAbsolute(env.APPDATA)) return env.APPDATA;
+  if (home && api.isAbsolute(home)) return api.join(home, 'AppData', 'Roaming');
+  throw new Error('Não foi possível achar a pasta de dados do Windows: a variável APPDATA não existe e o perfil do usuário é inválido. Defina TALKBYTE_DATA com uma pasta sua ou execute em uma conta normal do Windows.');
+}
+
 export function desktopData(root: string, api: Pick<typeof path, 'isAbsolute' | 'join'> = path) {
   if (!api.isAbsolute(root)) throw new Error('Pasta de dados do usuário indisponível.');
   return api.join(root, 'TalkByte', 'postgres');
