@@ -73,7 +73,7 @@ export async function streamMessages(
       response.write(': heartbeat\n\n');
       continue;
     }
-    if (!response.write(`id: ${message.id}\nevent: message\ndata: ${JSON.stringify({ ...message, group: authorGroup(message.author_id), author_id: undefined })}\n\n`)) {
+    if (!response.write(`id: ${message.id}\nevent: message\ndata: ${JSON.stringify({ ...message, group: authorGroup(message.author_id), author_id: undefined, mine: spec.account !== undefined && spec.account === message.author_id })}\n\n`)) {
       response.end();
       return true;
     }

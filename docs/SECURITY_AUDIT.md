@@ -245,6 +245,21 @@ Limitação: sem exclusão de publicações do Feed não há teto de linhas em `
 ## Central de privacidade · `claude/lgpd-fase1` (migração 1039)
 
 Rotas novas: `GET /privacidade`, `POST /privacidade/solicitar` (público, 5 por hora por IP, 200 por dia no total, código de acompanhamento só em hash), `GET /privacidade/acompanhar` (limitado por IP), `GET /privacidade/documentos/:id` (só versões aprovadas) e `/settings/privacy*` (sessão; fila só para `TALKBYTE_PRIVACY_OFFICERS` ou dono do workspace do pedido; os demais recebem 404). Testes negativos: outra conta não vê pedidos, preferências, sessões nem aceites alheios (`tests/privacy.test.ts`, matriz de rotas). A trilha `privacy_request_event` não guarda texto. Limitação: limites de taxa em memória (processo único).
+## Busca de mensagens · `claude/message-search` (migração 1037)
+
+Rota nova: `GET /search` (classe de sessão, workspace atual, sem papel mínimo: convidado busca canais; entrada na matriz `tests/route-matrix.test.ts`). Revisão:
+
+| Risco | Controle | Teste |
+| --- | --- | --- |
+| Ler canal ou conversa sem acesso (IDOR) | Uma instrução SQL junta `workspace_access` (workspace e conta da sessão) a cada ramo; conversas diretas só por `direct_read_access`; outro workspace dá 404 como as demais rotas | `message-search.test.ts` (de fora, ex-membro, terceiros, convidado) |
+| Vazar contagem ou existência | Não há total; "há mais" só diz que a página seguinte existe; salas sem acesso nunca entram na consulta | idem |
+| Mensagem apagada ou texto antigo | `deleted_at IS NULL` em todo ramo e nos índices parciais; edição troca o corpo, então o texto antigo não é encontrável | idem |
+| Injeção no padrão | SQL parametrizado; `\`, `%` e `_` escapados (frase literal) | idem (`100%`, `snake_case`) |
+| XSS no trecho | O servidor escapa cada pedaço e só ele cria `<mark>`; nenhum script inline | idem, `tests/browser/message_search.py` (CSP) |
+| Negação de serviço | Mínimo de 3 e máximo de 80 caracteres, 20 por página, 30 buscas por minuto e conta (429), `statement_timeout` de 5 s (503), índices trigram | idem, EXPLAIN em 235 000 linhas |
+| Cursor forjado | Formato fixo validado (data, tipo 1 a 3, id de 19 dígitos); valores só entram como parâmetros e como comparação de linha | idem |
+
+Aceito e documentado: o limite de taxa é em memória (processo único), como os demais; a busca não ignora acentos; comunidades têm busca própria futura.
 
 ## Editar e apagar mensagens · `claude/message-edit` (migração 1036)
 
@@ -261,7 +276,7 @@ Rotas novas: `POST /messages/edit` e `POST /messages/delete` (classe de sessão,
 | XSS e inversão de texto | O mesmo `cleanMessage` do envio, HTML escapado no servidor, nós de texto no cliente (`renderText`), nenhum script inline (CSP validada nos roteiros Chromium) | `message-edit.test.ts`, `tests/browser/message_edit.py` |
 | Vazamento por `since` forjado | `since` só define de onde repetir alterações das mensagens que o cliente já recebeu e que ele pode ler; formato fixo, limite de 7 dias, valor inválido cai no padrão | `message-edit.test.ts` |
 
-Aceito e documentado: moderador ou administrador não apaga mensagem alheia (decisão do dono); não há janela de tempo nem histórico de versões; uma mensagem do próprio autor que chega por outra aba só ganha "Opções" ao recarregar.
+Aceito e documentado: moderador ou administrador não apaga mensagem alheia (decisão do dono); não há janela de tempo nem histórico de versões; a mensagem própria que chega por outra aba ganha "Opções" ao vivo (campo `mine`, por conexão, sem expor ids).
 
 ## 2FA no login, QR e dispositivos lembrados · `claude/twofa-login` (migração 1038)
 

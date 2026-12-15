@@ -19,6 +19,7 @@ import { presenceMigration } from './presence-migration.ts';
 import { profileReportMigration } from './profile-report-migration.ts';
 import { profileNoticeMigration } from './profile-notice-migration.ts';
 import { messageEditMigration } from './message-edit-migration.ts';
+import { messageSearchMigration } from './message-search-migration.ts';
 import { loginMigration } from './login-migration.ts';
 import { privacyMigration } from './privacy-migration.ts';
 
@@ -68,6 +69,7 @@ export const orderedMigrations = [
   profileReportMigration,
   profileNoticeMigration,
   messageEditMigration,
+  messageSearchMigration,
   loginMigration,
   privacyMigration
 ];

@@ -118,6 +118,7 @@ export const ROUTES: Entry[] = [
     workspace: true, body: () => ({ body: 'resposta' }) },
   { ...get('/threads/events', ['/threads/events']), path: f => `/threads/events?channel=${f.channel}&message=${f.message}`, cross: true, workspace: true, sse: true },
   { ...get('/events', ['/events']), path: f => `/events?channel=${f.channel}`, cross: true, workspace: true, sse: true },
+  { ...get('/search', ['/search']), path: () => '/search?q=ol%C3%A1', workspace: true },
   get('/direct', ['/direct', '^/direct/'], { need: 'write', workspace: true }),
   post('/direct/start', ['/direct/start'], { need: 'write', workspace: true, cross: true, body: f => ({ peer: f.bId }) }),
   post('/typing', ['/typing'], { need: 'write', workspace: true, cross: true, body: f => ({ kind: 'channel', target: f.channel }) }),

@@ -93,6 +93,43 @@ function applyUpdate(history, change) {
   renderText(text, change.body);
 }
 
+// "Opções" (editar e apagar) de uma mensagem própria recebida ao vivo, igual à da página: formulários nativos, texto só por nós de texto.
+// O servidor decide (mine) e confere de novo ao receber o formulário. Endereço, workspace e revisão vêm da URL do próprio stream.
+function ownTools(events, id, body) {
+  const stream = new URL(events, location.href);
+  const kind = { '/direct/events': 'direct', '/threads/events': 'thread' }[stream.pathname] ?? 'channel';
+  const query = '?workspace=' + encodeURIComponent(stream.searchParams.get('workspace') ?? '') + '&v=' + encodeURIComponent(stream.searchParams.get('v') ?? '');
+  function hidden(name, value) {
+    const input = document.createElement('input');
+    input.type = 'hidden';
+    input.name = name;
+    input.value = value;
+    return input;
+  }
+  function form(action, ...children) {
+    const node = document.createElement('form');
+    node.method = 'post';
+    node.action = action + query;
+    node.append(hidden('kind', kind), hidden('id', id), ...children);
+    return node;
+  }
+  const details = element('details', '', 'msg-tools');
+  const label = element('label', 'Editar mensagem');
+  const field = document.createElement('textarea');
+  field.name = 'body';
+  field.required = true;
+  field.maxLength = 2000;
+  field.rows = 3;
+  field.value = body;
+  label.append(field);
+  const save = element('button', 'Salvar edição', 'secondary');
+  const remove = element('button', 'Apagar mensagem', 'secondary danger');
+  const erase = form('/messages/delete', remove);
+  erase.dataset.confirm = 'Apagar esta mensagem para todos? Não dá para desfazer.';
+  details.append(element('summary', 'Opções'), form('/messages/edit', label, save), erase);
+  return details;
+}
+
 function setupChannelFilter(aside) {
   const filter = aside.querySelector('.channel-search');
   if (!filter) return;
@@ -271,6 +308,7 @@ function listen() {
       thread.href = threadUrl.href;
       body.append(thread);
     }
+    if (message.mine && !message.deleted) body.append(ownTools(history.dataset.events, event.lastEventId, message.body));
     article.append(avatar, body);
     history.querySelector('.empty')?.remove();
     history.append(article);
@@ -350,6 +388,16 @@ if (document.querySelector('.workspace')) {
   // Close the drawer even if focus has moved to browser chrome.
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape') document.querySelector('aside.expanded .drawer-close')?.click();
+    // "/" foca a busca de mensagens (fora de campos de texto e sem modificadores). No celular abre o menu antes.
+    if (event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing && !event.defaultPrevented) {
+      const target = event.target;
+      if (target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return;
+      const search = document.querySelector('[data-message-search]');
+      if (!search) return;
+      event.preventDefault();
+      if (!search.offsetParent) document.querySelector('.drawer-open')?.click();
+      search.focus();
+    }
   });
   let pending;
   function resetScope() {

@@ -15,7 +15,8 @@ A classificação descreve o TalkByte. A validação vale para os fluxos exercit
 | Espaços | Categorias e administração de canais | Implementado parcialmente | Agrupamento visual por prefixo e criação conforme papel. Faltam categorias persistentes, edição e arquivamento |
 | Mensagens | Texto, respostas, histórico e eventos | Implementado e validado | `live.ts`, `threads.ts`, `workspace.test.ts`. Cursor SSE e autorização |
 | Mensagens | Menções, não lidas, formatação e blocos de código | Implementado parcialmente | `live.js` apresenta texto seguro e blocos delimitados. Destaque visual e leitura por aba. Sem resolução de menções ou sincronização global |
-| Mensagens | Reações e pesquisa nas mensagens | Ausente | Filtros de fontes e busca de membros têm outros escopos |
+| Mensagens | Pesquisa nas mensagens (canal, thread e conversa direta) | Feita (1037); comunidades fora |
+| Mensagens | Reações | Ausente | Filtros de fontes e busca de membros têm outros escopos |
 | Mensagens | Anexos | Dependente de infraestrutura adicional | Requer isolamento, quotas, inspeção de conteúdo, expiração e autorização por download |
 | Tempo real | Voz, seleção de microfone e saída, silêncio | Dependente de infraestrutura adicional | Avaliar sinalização autenticada, WebRTC, consentimento, TURN, limites de custo e política de retenção antes de prototipar |
 | Tempo real | Vídeo, câmera, compartilhamento de janela ou tela | Fora do escopo atual | Exigem revisão de captura, seleção explícita, indicadores, revogação imediata e isolamento. Sem ativação de permissões nesta entrega |

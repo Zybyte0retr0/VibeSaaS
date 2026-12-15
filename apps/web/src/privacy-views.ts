@@ -46,7 +46,7 @@ export function privacyCenterPage(data: Center) {
     ${data.notice ? `<p role="status" class="notice">${esc(data.notice)}</p>` : ''}
     ${data.error ? `<p role="alert" class="error">${esc(data.error)}</p>` : ''}
     ${data.officer ? `<section class="privacy-zone" aria-labelledby="officer-title"><h2 id="officer-title">Fila de solicitações LGPD</h2>
-      <p>${data.officer.open} aberta(s), <strong${data.officer.overdue ? ' class="late"' : ''}>${data.officer.overdue} vencida(s)</strong>, ${data.officer.soon} vencendo em até 3 dias. <a href="/settings/privacy/queue">Abrir a fila</a></p></section>` : ''}
+      <p>${data.officer.open} aberta(s), <strong${data.officer.overdue > 0 ? ' class="late"' : ''}>${data.officer.overdue} vencida(s)</strong>, ${data.officer.soon} vencendo em até 3 dias. <a href="/settings/privacy/queue">Abrir a fila</a></p></section>` : ''}
     <nav class="privacy-index" aria-label="Seções da central"><ul>
       <li><a href="#data">Meus dados</a></li><li><a href="#preferences">Preferências</a></li><li><a href="#history">Histórico</a></li>
       <li><a href="#sessions">Sessões</a></li><li><a href="#requests">Solicitações</a></li><li><a href="#documents">Documentos</a></li><li><a href="#more">Exportar e excluir</a></li></ul></nav>
@@ -111,10 +111,10 @@ export function privacyCenterPage(data: Center) {
         <button>Abrir solicitação</button>
       </form>
       ${data.requests.length ? `<table class="privacy-table"><caption>Minhas solicitações</caption><thead><tr><th scope="col">Protocolo</th><th scope="col">Tipo</th><th scope="col">Situação</th><th scope="col">Prazo</th></tr></thead>
-        <tbody>${data.requests.map(row => `<tr><th scope="row"><a href="/settings/privacy/requests/${esc(row.protocol)}">${esc(row.protocol)}</a></th><td>${esc(requestKinds[row.kind])}</td><td>${esc(statusLabel(row.status))}</td><td>${deadline(row)}</td></tr>`).join('')}</tbody></table>` : '<p>Você ainda não abriu solicitações.</p>'}
+        <tbody>${data.requests.map(row => `<tr><th scope="row" class="nw"><a href="/settings/privacy/requests/${esc(row.protocol)}">${esc(row.protocol)}</a></th><td>${esc(requestKinds[row.kind])}</td><td class="nw">${esc(statusLabel(row.status))}</td><td class="nw">${deadline(row)}</td></tr>`).join('')}</tbody></table>` : '<p>Você ainda não abriu solicitações.</p>'}
       ${data.ownerRequests.length ? `<h3>Pedidos de pessoas do seu workspace</h3><p>Você é o controlador desses dados. Responda dentro do prazo.</p>
         <table class="privacy-table"><caption>Solicitações dos seus workspaces</caption><thead><tr><th scope="col">Protocolo</th><th scope="col">Workspace</th><th scope="col">Tipo</th><th scope="col">Situação</th><th scope="col">Prazo</th></tr></thead>
-        <tbody>${data.ownerRequests.map(row => `<tr><th scope="row"><a href="/settings/privacy/queue/${esc(row.protocol)}">${esc(row.protocol)}</a></th><td>${esc(row.workspace ?? '')}</td><td>${esc(requestKinds[row.kind])}</td><td>${esc(statusLabel(row.status))}</td><td>${deadline(row)}</td></tr>`).join('')}</tbody></table>` : ''}
+        <tbody>${data.ownerRequests.map(row => `<tr><th scope="row" class="nw"><a href="/settings/privacy/queue/${esc(row.protocol)}">${esc(row.protocol)}</a></th><td>${esc(row.workspace ?? '')}</td><td>${esc(requestKinds[row.kind])}</td><td class="nw">${esc(statusLabel(row.status))}</td><td class="nw">${deadline(row)}</td></tr>`).join('')}</tbody></table>` : ''}
       <p>Sem conta ou sem acesso? Use o <a href="/privacidade">canal público de privacidade</a>.</p>
     </section>
 
@@ -184,10 +184,10 @@ export function trackPage(view: { request: RequestView; events: EventView[] } | 
 export function queuePage(data: { rows: QueueRow[]; overdue: number; soon: number }, all: boolean) {
   return page('Fila LGPD', `<main id="main-content" class="access-panel settings privacy" tabindex="-1">
     <header>${brand}<nav aria-label="Navegação"><a href="/settings/privacy">Central de privacidade</a></nav></header><h1>Fila de solicitações LGPD</h1>
-    <p><strong class="late">${data.overdue} vencida(s)</strong>, ${data.soon} vencendo em até 3 dias. Prazo padrão: ${requestDays} dias (art. 19, II). <a href="/settings/privacy/queue${all ? '' : '?all=1'}">${all ? 'Só abertas' : 'Incluir encerradas'}</a></p>
+    <p><strong${data.overdue > 0 ? ' class="late"' : ''}>${data.overdue} vencida(s)</strong>, ${data.soon} vencendo em até 3 dias. Prazo padrão: ${requestDays} dias (art. 19, II). <a href="/settings/privacy/queue${all ? '' : '?all=1'}">${all ? 'Só abertas' : 'Incluir encerradas'}</a></p>
     <table class="privacy-table"><caption>Solicitações, mais urgentes primeiro</caption><thead><tr><th scope="col">Protocolo</th><th scope="col">Tipo</th><th scope="col">Canal</th><th scope="col">Situação</th><th scope="col">Prazo</th></tr></thead>
-      <tbody>${data.rows.map(row => `<tr><th scope="row"><a href="/settings/privacy/queue/${esc(row.protocol)}">${esc(row.protocol)}</a></th><td>${esc(requestKinds[row.kind])}${row.scope === 'workspace' ? ' (workspace)' : ''}</td>
-        <td>${row.channel === 'public' ? 'Público' : 'Conta'}</td><td>${esc(statusLabel(row.status))}${row.escalated ? ' · escalada' : ''}</td><td>${deadline(row)}</td></tr>`).join('') || '<tr><td colspan="5">Nenhuma solicitação.</td></tr>'}</tbody></table></main>`);
+      <tbody>${data.rows.map(row => `<tr><th scope="row" class="nw"><a href="/settings/privacy/queue/${esc(row.protocol)}">${esc(row.protocol)}</a></th><td>${esc(requestKinds[row.kind])}${row.scope === 'workspace' ? ' (workspace)' : ''}</td>
+        <td class="nw">${row.channel === 'public' ? 'Público' : 'Conta'}</td><td class="nw">${esc(statusLabel(row.status))}${row.escalated ? ' · escalada' : ''}</td><td class="nw">${deadline(row)}</td></tr>`).join('') || '<tr><td colspan="5">Nenhuma solicitação.</td></tr>'}</tbody></table></main>`);
 }
 
 export function queueItemPage(view: { request: QueueRow; events: EventView[] }, role: 'officer' | 'controller', error = '') {

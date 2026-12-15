@@ -44,6 +44,28 @@ def shot(page, name):
         page.screenshot(path=os.path.join(SHOTS, name + ".png"), full_page=True)
 
 
+BROKEN = """() => {
+  const broken = [];
+  for (const cell of document.querySelectorAll('.privacy-table th, .privacy-table td, .privacy-table caption')) {
+    const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      for (const match of node.textContent.matchAll(/\\S+/g)) {
+        const range = document.createRange();
+        range.setStart(node, match.index); range.setEnd(node, match.index + match[0].length);
+        const lines = new Set([...range.getClientRects()].map(rect => Math.round(rect.top)));
+        if (lines.size > 1) broken.push(match[0]);
+      }
+    }
+  }
+  return broken;
+}"""
+
+
+def no_broken_words(page):
+    broken = page.evaluate(BROKEN)
+    assert not broken, f"palavra quebrada no meio em {page.url}: {broken}"
+
+
 def no_overflow(page):
     assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth"), page.url
 
@@ -72,6 +94,7 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT, s
         expect(ana.get_by_text("Alteração registrada.")).to_be_visible()
         expect(ana.locator("#history tbody tr").first).to_contain_text("Revogado")
         no_overflow(ana)
+        no_broken_words(ana)
 
         # Solicitação autenticada.
         ana.get_by_label("O que você quer pedir").select_option("access")
@@ -105,6 +128,8 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT, s
         ana.get_by_role("link", name="Abrir a fila").click()
         expect(ana.get_by_text("Fila de solicitações LGPD").first).to_be_visible()
         shot(ana, "privacidade-1280-fila")
+        no_broken_words(ana)
+        expect(ana.locator("strong.late")).to_have_count(0)  # 0 vencida(s) não fica vermelho
         ana.get_by_role("link", name=protocol).click()
         ana.get_by_label("Resposta fundamentada").fill("Atendido: a conta e os dados foram tratados conforme o pedido.")
         ana.get_by_label("Decisão").select_option("answered")
@@ -114,12 +139,20 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT, s
         expect(visitor.get_by_text("Respondida").first).to_be_visible()
         expect(visitor.get_by_text("Atendido: a conta")).to_be_visible()
         shot(visitor, "privacidade-390-acompanhar")
+        # Fila no celular (Ana em 390 px), sem palavra quebrada.
+        ana.set_viewport_size({"width": 390, "height": 800})
+        ana.goto(origin + "/settings/privacy/queue?all=1")
+        no_broken_words(ana)
+        shot(ana, "privacidade-390-fila")
+        ana.goto(origin + "/settings/privacy")
+        no_broken_words(ana)
 
         # Celular: central e sessões sem rolagem horizontal; Beto não vê a fila.
         beto.goto(origin + "/settings/privacy")
         expect(beto.get_by_role("heading", name="Sessões ativas (dispositivos conectados)")).to_be_visible()
         no_overflow(beto)
         shot(beto, "privacidade-390-central")
+        no_broken_words(beto)
         assert beto.goto(origin + "/settings/privacy/queue").status == 404
         assert not external, external
         print("Central de privacidade aprovada em 1280 e 390 px.")
