@@ -2,15 +2,19 @@ import { sendDirect, startDirect } from '../apps/web/src/direct.ts';
 import { getViewer, hashToken } from '../apps/web/src/auth.ts';
 import { createChannel, sendChannelMessage } from '../apps/web/src/messages.ts';
 import { localModel } from './ollama-fixture.ts';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { promisify } from 'node:util';
+import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { once } from 'node:events';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { openDatabase } from '../apps/web/src/database.ts';
 import { createTalkByteServer } from '../apps/web/src/server.ts';
+
+const execFileAsync = promisify(execFile);
 
 async function start(db: Awaited<ReturnType<typeof openDatabase>>) {
   const server = createTalkByteServer(db);
@@ -552,7 +556,11 @@ test('Bridge local pareia e confirma ou recusa uma solicitação antes da revoga
     assert.match(await (await app.get(cancelledProbe.headers.get('location')!, owner)).text(), /Cancelado/);
     const statusPath = '/devices/status' + scope;
     const cancelPath = '/devices/cancel-request' + scope;
-    const { token } = JSON.parse(await readFile(join(directory, 'device.json'), 'utf8'));
+    // No Windows o device.json guarda o token protegido por DPAPI: lê-se pelo mesmo módulo do Bridge.
+    const { token } = JSON.parse((await execFileAsync(process.execPath, ['--input-type=module', '-e',
+      "const { readDevice } = await import(process.argv[1]); console.log(JSON.stringify(await readDevice()));",
+      pathToFileURL(resolve('apps/bridge/private-device.mjs')).href],
+      { env: { ...process.env, TALKBYTE_BRIDGE_DIR: directory } })).stdout);
     const authorization = `Bearer ${token}`;
     const decide = (id: string) => app.api('/api/bridge/v1/requests/decide', { id, decision: 'approved' }, authorization);
 

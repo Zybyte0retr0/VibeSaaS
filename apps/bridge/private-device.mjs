@@ -4,7 +4,12 @@ import { lstat, mkdir, open } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-export const bridgeDirectory = resolve(process.env.TALKBYTE_BRIDGE_DIR ?? join(homedir(), '.talkbyte-bridge'));
+// Puro e testável com path.win32: no Windows o perfil vem de os.homedir() (USERPROFILE), nunca de HOME.
+export function bridgeDirectoryFor(env, home, api = { join, resolve }) {
+  return api.resolve(env.TALKBYTE_BRIDGE_DIR ?? api.join(home, '.talkbyte-bridge'));
+}
+
+export const bridgeDirectory = bridgeDirectoryFor(process.env, homedir());
 const config = join(bridgeDirectory, 'device.json');
 const windows = process.platform === 'win32';
 
@@ -22,11 +27,11 @@ export function trustedOrigin(value) {
   return url.origin;
 }
 
-function assertPrivate(metadata, directory) {
+export function assertPrivate(metadata, directory, isWindows = windows, uid = isWindows ? 0 : process.getuid()) {
   if (directory ? !metadata.isDirectory() : !metadata.isFile()) {
     throw new Error('O armazenamento do Bridge deve ser um caminho local comum, sem links.');
   }
-  if (!windows && (metadata.uid !== process.getuid() || (metadata.mode & 0o077) !== 0)) {
+  if (!isWindows && (metadata.uid !== uid || (metadata.mode & 0o077) !== 0)) {
     throw new Error(directory ? 'O diretório do Bridge deve pertencer à sua conta e ter permissão 0700.' :
       'A credencial do Bridge deve pertencer à sua conta e ter permissão 0600.');
   }
@@ -54,7 +59,7 @@ function dpapi(operation, text) {
   ].join('; ');
   const executable = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   const result = spawnSync(executable, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script], {
-    input: text, encoding: 'utf8', timeout: 5000, maxBuffer: 8192, windowsHide: true,
+    input: text, encoding: 'utf8', timeout: 30000, maxBuffer: 8192, windowsHide: true,
     stdio: ['pipe', 'pipe', 'ignore']
   });
   if (result.error || result.status !== 0 || !result.stdout) {

@@ -19,7 +19,7 @@ const ready = Boolean(socket) && hasTool('pg_dump') && hasTool('pg_restore');
 
 async function drill(env: Record<string, string>) {
   try {
-    const { stdout } = await run(process.execPath, ['--experimental-transform-types', 'scripts/postgres-restore-drill.mjs'],
+    const { stdout } = await run(process.execPath, ['scripts/postgres-restore-drill.mjs'],
       { env: { ...process.env, ...env }, maxBuffer: 1 << 22, timeout: 280_000 });
     return stdout;
   } catch (error) {

@@ -1,5 +1,5 @@
 // Ensaio de backup/restauração e carga representativa em PostgreSQL local (socket Unix).
-// Uso: TALKBYTE_TEST_SOCKET=/caminho/do/socket node --experimental-transform-types scripts/postgres-restore-drill.mjs
+// Uso: TALKBYTE_TEST_SOCKET=/caminho/do/socket node scripts/postgres-restore-drill.mjs
 // Cria dois bancos descartáveis, gera dados sintéticos, faz pg_dump -Fc, pg_restore, confere tudo e mede carga.
 // Saída só no terminal. Dump e bancos ficam em /var/tmp e no cluster e são apagados no fim, mesmo em falha.
 // Variáveis: TALKBYTE_DRILL_PROFILE (min|small|medium|large, padrão medium), TALKBYTE_DRILL_SECONDS,
@@ -10,6 +10,7 @@ import { once } from 'node:events';
 import { existsSync, readdirSync } from 'node:fs';
 import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
+import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import pg from 'pg';
 import { createSession } from '../apps/web/src/auth.ts';
@@ -414,6 +415,6 @@ export async function main(env = process.env) {
   return failures.length === 0;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   process.exitCode = await main().catch(error => { say('FALHA: ' + error.message); return false; }) ? 0 : 1;
 }
