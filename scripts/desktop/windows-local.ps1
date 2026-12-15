@@ -1,4 +1,4 @@
-<#
+﻿<#
 Compila e abre o TalkByte desktop no Windows x64 a partir do clone da main.
 Uso: veja a seção "Windows: puxar e rodar" em docs\TESTES_DESKTOP.md.
 Parâmetros: [-Instalador] [-Limpar]

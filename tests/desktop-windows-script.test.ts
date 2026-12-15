@@ -46,3 +46,9 @@ test('.gitignore cobre cache, bundle e packages', () => {
   const ignore = readFileSync('.gitignore', 'utf8').split('\n');
   for (const entry of ['.desktop-cache/', 'bundle/', 'packages/']) assert.ok(ignore.includes(entry));
 });
+
+test('script começa com BOM UTF-8 (Windows PowerShell 5.1 lê sem BOM como ANSI)', () => {
+  const bytes = readFileSync('scripts/desktop/windows-local.ps1');
+  assert.deepEqual([...bytes.subarray(0, 3)], [0xef, 0xbb, 0xbf]);
+  assert.ok(![...bytes.subarray(3, 6)].every((b, i) => b === [0xef, 0xbb, 0xbf][i]));
+});
