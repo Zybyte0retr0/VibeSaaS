@@ -3,6 +3,7 @@ import { wakeLive } from './live-wake.ts';
 import { accessLockError, denyConflict, lockSession } from './access-lock.ts';
 import type { Database, Queryable } from './database.ts';
 import { recordMentions } from './read-state.ts';
+import { lockRate, maxChannels, ResourceLimit } from './limits.ts';
 
 export async function sendChannelMessage(db: Database, workspace: string, account: string, token: string, channel: string, body: string) {
   const tokenHash = hashToken(token);
@@ -42,7 +43,11 @@ export async function createChannel(db: Database, workspace: string, account: st
   const tokenHash = hashToken(token);
   return db.transaction(async tx => {
     if (!await lockSession(tx, account, tokenHash, workspace)) return;
+    // Sessão → taxa (advisory por workspace) → associação. A contagem e o INSERT ficam sob a mesma trava.
+    await lockRate(tx, 'channel.create', workspace);
     await lockMembership(tx, workspace, account);
+    const { rows: [existing] } = await tx.query<{ total: number }>('SELECT count(*)::int AS total FROM channel WHERE workspace_id=$1', [workspace]);
+    if (Number(existing.total) >= maxChannels) throw new ResourceLimit(`Limite de ${maxChannels} canais por workspace.`);
     const { rows: [channel] } = await tx.query<{ id: string }>(`
       INSERT INTO channel (workspace_id, name)
       SELECT access.workspace_id, $2 FROM workspace_access access

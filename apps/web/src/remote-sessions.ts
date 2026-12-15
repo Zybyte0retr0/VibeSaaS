@@ -1,5 +1,6 @@
 import { hashToken } from './auth.ts';
 import type { Database, Queryable } from './database.ts';
+import { enforceStartLimit } from './limits.ts';
 
 export const probeOperation = 'bridge.probe';
 export type RemoteState = 'pending' | 'running' | 'completed' | 'denied' | 'cancelled' | 'expired' | 'revoked';
@@ -25,6 +26,9 @@ const settle = settleRemote;
 
 export async function createRemoteSession(db: Database, workspace: string, owner: string, device: string) {
   return db.transaction(async tx => {
+    await enforceStartLimit(tx, 'remote.start', owner, `SELECT count(*)::int AS total FROM remote_session r
+      JOIN device d ON d.id=r.device_id JOIN workspace w ON w.id=d.workspace_id
+      WHERE w.owner_id=$1 AND r.created_at > clock_timestamp() - interval '1 hour'`, 'diagnósticos');
     await settle(tx, workspace, null);
     const { rows: [created] } = await tx.query<{ session_id: string }>(`
       WITH created AS (

@@ -1,5 +1,6 @@
 import { SaxesParser } from 'saxes';
 import type { Database } from './database.ts';
+import { lockRate, maxFeedImportsPerHour, maxFeedSources, ResourceLimit } from './limits.ts';
 
 type FeedEntry = { url: string; title: string };
 
@@ -58,11 +59,16 @@ export type FeedImport = { source_name: string | null; added: number; imported_a
 export type FeedFilter = { query: string; category: string; favorite: boolean; page: number };
 
 export async function createFeedSource(db: Database, account: string, name: string, category: string) {
-  const result = await db.query(`
-    INSERT INTO feed_source (account_id, name, category) VALUES ($1, $2, $3)
-    ON CONFLICT (account_id, name) DO NOTHING
-  `, [account, name, category]);
-  return Boolean(result.affectedRows);
+  return db.transaction(async tx => {
+    await lockRate(tx, 'feed.source', account);
+    const { rows: [owned] } = await tx.query<{ total: number }>('SELECT count(*)::int AS total FROM feed_source WHERE account_id=$1', [account]);
+    if (Number(owned.total) >= maxFeedSources) throw new ResourceLimit(`Limite de ${maxFeedSources} fontes por conta. Remova alguma antes de criar outra.`);
+    const result = await tx.query(`
+      INSERT INTO feed_source (account_id, name, category) VALUES ($1, $2, $3)
+      ON CONFLICT (account_id, name) DO NOTHING
+    `, [account, name, category]);
+    return Boolean(result.affectedRows);
+  });
 }
 
 export async function removeFeedSource(db: Database, account: string, source: string) {
@@ -72,6 +78,12 @@ export async function removeFeedSource(db: Database, account: string, source: st
 
 export async function importFeed(db: Database, account: string, entries: FeedEntry[], source: string | null = null) {
   return db.transaction(async tx => {
+    await lockRate(tx, 'feed.import', account);
+    const { rows: [recent] } = await tx.query<{ total: number }>(`SELECT count(*)::int AS total FROM feed_import
+      WHERE account_id=$1 AND imported_at > clock_timestamp() - interval '1 hour'`, [account]);
+    if (Number(recent.total) >= maxFeedImportsPerHour) {
+      throw new ResourceLimit(`Limite de ${maxFeedImportsPerHour} importações por hora. Aguarde para importar de novo.`, 429, 3600);
+    }
     let name: string | null = null;
     if (source) {
       const { rows: [selected] } = await tx.query<{ name: string }>(

@@ -1,5 +1,6 @@
 import { hashToken } from './auth.ts';
 import type { Database } from './database.ts';
+import { enforceStartLimit } from './limits.ts';
 
 export type BridgeRequest = {
   id: string;
@@ -11,6 +12,9 @@ export const maxPendingRequests = 5;
 
 export async function requestBridgeStatus(db: Database, workspace: string, owner: string, device: string) {
   return db.transaction(async tx => {
+    await enforceStartLimit(tx, 'status.request', owner, `SELECT count(*)::int AS total FROM bridge_request r
+      JOIN device d ON d.id=r.device_id JOIN workspace w ON w.id=d.workspace_id
+      WHERE w.owner_id=$1 AND r.created_at > clock_timestamp() - interval '1 hour'`, 'pedidos de status');
     // Trava a linha do dispositivo: dois pedidos paralelos não passam juntos do teto.
     const { rows: [target] } = await tx.query<{ id: string }>(`
       SELECT device.id FROM device JOIN workspace ON workspace.id = device.workspace_id

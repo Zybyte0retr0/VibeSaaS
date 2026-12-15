@@ -109,3 +109,10 @@ export const communityMigration = {
     );
   `
 } as const;
+
+// Teto de ações por ator e hora (auditBudget em communities/shared.ts). Aditiva: só cria índice, nenhuma linha muda.
+// Sem ele a contagem varreria a tabela de auditoria inteira a cada ação de moderação.
+export const communityActionActorMigration = {
+  version: 1029,
+  sql: `CREATE INDEX community_action_actor ON community_action (actor_id, created_at);`
+} as const;

@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { hashToken, roles, type InviteRole, type Role } from './auth.ts';
 import { accessLockError, denyConflict, lockSession } from './access-lock.ts';
 import type { Database, Queryable } from './database.ts';
+import { lockRate, maxActiveInvites, ResourceLimit } from './limits.ts';
 
 export type Invite = {
   id: string;
@@ -48,7 +49,14 @@ function manages(actor: Role | undefined, role: InviteRole) {
 
 export function createInvite(db: Database, workspace: string, actor: string, token: string, role: InviteRole) {
   return sessionWrite(db, actor, token, async tx => {
+    // Sessão → taxa (advisory por workspace) → associação: dois convites paralelos não passam juntos do teto.
+    await lockRate(tx, 'invite.create', workspace);
     if (!manages(await authority(tx, workspace, actor), role)) return;
+    const { rows: [active] } = await tx.query<{ total: number }>(`SELECT count(*)::int AS total FROM invitation
+      WHERE workspace_id=$1 AND used_at IS NULL AND revoked_at IS NULL AND expires_at>clock_timestamp()`, [workspace]);
+    if (Number(active.total) >= maxActiveInvites) {
+      throw new ResourceLimit(`Limite de ${maxActiveInvites} convites ativos neste workspace. Revogue algum antes de criar outro.`);
+    }
     const code = randomBytes(32).toString('base64url');
     await tx.query('INSERT INTO invitation(workspace_id,creator_id,role,token_hash) VALUES ($1,$2,$3,$4)',
       [workspace, actor, role, hashToken(code)]);

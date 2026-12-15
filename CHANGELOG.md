@@ -1,5 +1,12 @@
 # Alterações
 
+## Ainda sem versão · Tetos de recursos por conta (migração 1029)
+
+- **Tetos com 429 em português**, contados sob trava advisory na mesma transação da inserção (sem estourar em corrida): 25 convites ativos e 100 canais por workspace, 30 importações RSS/Atom por hora e 50 fontes por conta no Feed, 300 ações de moderação por ator e hora em `community_action`, e 120 sessões do agente, diagnósticos remotos e pedidos de status por conta e hora (N5). Código: `apps/web/src/limits.ts`. Testes: `tests/resource-caps.test.ts`, `tests/communities.test.ts`, corrida em `tests/security-audit-postgres.test.ts`.
+- **Migração 1029** `community_action_actor`: índice `(actor_id, created_at)`, aditivo.
+- **`setBlock`** só bloqueia quem ainda é membro ativo de uma comunidade em comum; desbloquear continua livre.
+- **N3**: um dono ocupa no máximo 16 dos 64 anunciantes do Bridge em memória.
+
 ## Ainda sem versão · IP atrás de proxy, bidi em mensagens e Escape em details
 
 - **Limite de login por IP atrás de proxy.** Nova variável opcional `TALKBYTE_TRUSTED_PROXIES` (IPs/CIDR IPv4 e IPv6). Padrão vazio: só o endereço da conexão, `X-Forwarded-For` ignorado. Com proxy confiável, vale o endereço mais à direita do cabeçalho que não seja proxy confiável; `::ffff:` normalizado; valor inválido impede a inicialização. Código: `apps/web/src/client-ip.ts`. Testes: `tests/client-ip.test.ts`. Documentado em `docs/PRIVATE_SETUP.md`.

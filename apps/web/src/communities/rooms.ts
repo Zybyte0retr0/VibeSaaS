@@ -4,7 +4,7 @@ import { wakeLive } from '../live-wake.ts';
 import { accessLockError } from '../access-lock.ts';
 import type { Database, Queryable } from '../database.ts';
 import { containsLink, messageLimit, slugify } from './rules.ts';
-import { CommunityError, audit, lockMembers, outranks, roleOf, run, session, unavailable } from './shared.ts';
+import { CommunityError, audit, auditBudget, lockMembers, outranks, roleOf, run, session, unavailable } from './shared.ts';
 import type { MemberState } from './shared.ts';
 
 export async function createRoom(db: Database, account: string, token: string, community: string, rawName: string) {
@@ -75,6 +75,7 @@ export async function removeMessage(db: Database, actor: string, token: string, 
   if (!/^\d{1,18}$/.test(message)) throw unavailable();
   return run(db, async tx => {
     await session(tx, actor, token);
+    await auditBudget(tx, actor);
     const { rows: [found] } = await tx.query<{ author_id: string }>(
       'SELECT author_id FROM community_message WHERE id=$1 AND community_id=$2 AND removed_at IS NULL', [message, community]);
     if (!found) throw unavailable();
