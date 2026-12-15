@@ -36,7 +36,7 @@ test('contexto (AAD) errado, valor adulterado e formato inválido falham sem vaz
   const plain = base32Encode(randomBytes(20));
   const sealed = box.seal(plain, 'totp:conta-a');
   for (const bad of [() => box.open(sealed, 'totp:conta-b'), () => box.open(sealed, ''),
-    () => { const [v, id, nonce, data, tag] = sealed.split(':'); return box.open([v, id, nonce, data, tag.replace(/.$/, tag.endsWith('A') ? 'B' : 'A')].join(':'), 'totp:conta-a'); },
+    () => { const [v, id, nonce, data, tag] = sealed.split(':'); return box.open([v, id, nonce, data, (tag[0] === 'A' ? 'B' : 'A') + tag.slice(1)].join(':'), 'totp:conta-a'); },
     () => box.open(plain, 'totp:conta-a'), () => box.open('v1:xx', 'totp:conta-a')]) {
     assert.throws(bad, (error: unknown) => error instanceof SecretKeyError && !error.message.includes(plain) && !error.message.includes(sealed));
   }
