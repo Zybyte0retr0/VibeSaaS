@@ -6,6 +6,13 @@
 - **Excluir minha conta.** Zona de perigo em Configurações: `POST /settings/delete` com senha e nome de usuário. Recusa (409) se a pessoa é dona de workspace ou comunidade com outras pessoas (não há transferência de dono ainda). Uma transação (sessão, trava consultiva por conta, organização/comunidade, associações) apaga sessões, associações, workspaces e comunidades próprios (e Bridge, concessões, jobs), skills, Feed, perfil de dev, follows, bloqueios, curtidas, salvos, leituras e conversas diretas; publicações e comentários perdem o texto (mesma forma da moderação); as mensagens de canal, thread e comunidade ficam sob "Conta removida" porque a linha de `account` é anonimizada (e-mail, nome, usuário, código público e senha trocados por valores aleatórios inutilizáveis), não apagada. Streams e sessões caem pela revalidação existente. Nome de usuário e e-mail ficam livres na hora (a identidade não tem quarentena).
 - Código: `apps/web/src/account-data.ts`. Testes: `tests/account-data.test.ts` e `tests/account-delete-postgres.test.ts` (corrida exclusão x escrita no PostgreSQL). Sem migração.
 
+## Ainda sem versão · Tetos de recursos por conta (migração 1029)
+
+- **Tetos com 429 em português**, contados sob trava advisory na mesma transação da inserção (sem estourar em corrida): 25 convites ativos e 100 canais por workspace, 30 importações RSS/Atom por hora e 50 fontes por conta no Feed, 300 ações de moderação por ator e hora em `community_action`, e 120 sessões do agente, diagnósticos remotos e pedidos de status por conta e hora (N5). Código: `apps/web/src/limits.ts`. Testes: `tests/resource-caps.test.ts`, `tests/communities.test.ts`, corrida em `tests/security-audit-postgres.test.ts`.
+- **Migração 1029** `community_action_actor`: índice `(actor_id, created_at)`, aditivo.
+- **`setBlock`** só bloqueia quem ainda é membro ativo de uma comunidade em comum; desbloquear continua livre.
+- **N3**: um dono ocupa no máximo 16 dos 64 anunciantes do Bridge em memória.
+
 ## Ainda sem versão · Ensaio de restauração e carga no PostgreSQL
 
 Novo `scripts/postgres-restore-drill.mjs`: gera dados sintéticos em dois bancos descartáveis, faz `pg_dump -Fc` e `pg_restore`, compara tabelas (contagem e checksum), sequências, índices, restrições e gatilhos, abre o app sobre a restauração sem reaplicar migrações e mede p50/p95 de envio, histórico, DM, Feed e busca de comunidades no pool. Perfil `medium` (462.775 linhas): restauração idêntica, 2.598 ops/s, zero erros. Testes em `tests/postgres-restore-drill.test.ts`. Nada é versionado: dump e bancos são apagados ao fim.

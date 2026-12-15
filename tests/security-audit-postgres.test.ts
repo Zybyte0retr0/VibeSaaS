@@ -5,7 +5,11 @@ import { hashToken } from '../apps/web/src/auth.ts';
 import { CommunityError, joinCommunity } from '../apps/web/src/communities.ts';
 import type { Database } from '../apps/web/src/database.ts';
 import { openPostgres } from '../apps/web/src/postgres.ts';
-import { maxOwnedWorkspaces, selectWorkspace, WorkspaceLimit } from '../apps/web/src/workspaces.ts';
+import { insertWorkspace, maxOwnedWorkspaces, selectWorkspace, WorkspaceLimit } from '../apps/web/src/workspaces.ts';
+import { createInvite } from '../apps/web/src/collaboration.ts';
+import { createChannel } from '../apps/web/src/messages.ts';
+import { importFeed } from '../apps/web/src/feed.ts';
+import { maxActiveInvites, maxChannels, maxFeedImportsPerHour, ResourceLimit } from '../apps/web/src/limits.ts';
 
 // Limites de taxa da auditoria (docs/SECURITY_AUDIT.md) sob concorrência real, em PostgreSQL DESCARTÁVEL,
 // pelo mesmo pool de produção (openPostgres: 4 conexões simultâneas). Opt-in e só com banco próprio:
@@ -87,6 +91,40 @@ test('PostgreSQL: criação paralela de workspaces em 14 sessões da mesma conta
     for (const result of refused) assert.ok(result.reason instanceof WorkspaceLimit, String(result.reason));
     const { rows: [owned] } = await db.query<{ total: number }>('SELECT count(*)::int AS total FROM workspace WHERE owner_id=$1', [owner]);
     assert.equal(Number(owned.total), maxOwnedWorkspaces);
+  } finally {
+    await db.query('DELETE FROM account WHERE email LIKE $1', [`%${domain}`]).catch(() => undefined);
+    await db.close();
+  }
+});
+
+test('PostgreSQL: convites, canais e importações do Feed em corrida nunca passam do teto', { skip, timeout: 120000 }, async () => {
+  const db = await open();
+  try {
+    const owner = await account(db, 'dona');
+    const workspace = await db.transaction(tx => insertWorkspace(tx, owner, 'Teto'));
+    const tokens = await sessions(db, owner, 12);
+    const refusals = (results: PromiseSettledResult<unknown>[]) => results.filter((result): result is PromiseRejectedResult => result.status === 'rejected');
+
+    await db.query(`INSERT INTO invitation (workspace_id, creator_id, role, token_hash)
+      SELECT $1, $2, 'member', 'seed-' || n FROM generate_series(1, $3::int) n`, [workspace, owner, maxActiveInvites - 5]);
+    const invites = await Promise.allSettled(tokens.map(token => createInvite(db, workspace, owner, token, 'member')));
+    assert.equal(invites.length - refusals(invites).length, 5);
+    for (const result of refusals(invites)) assert.ok(result.reason instanceof ResourceLimit && result.reason.status === 429, String(result.reason));
+    assert.equal(Number((await db.query<{ total: number }>('SELECT count(*)::int AS total FROM invitation WHERE workspace_id=$1', [workspace])).rows[0].total), maxActiveInvites);
+
+    // O canal "geral" já existe: sobram 5 vagas depois de semear (teto - 6) canais.
+    await db.query("INSERT INTO channel (workspace_id, name) SELECT $1, 'seed' || n FROM generate_series(1, $2::int) n", [workspace, maxChannels - 6]);
+    const channels = await Promise.allSettled(tokens.map((token, index) => createChannel(db, workspace, owner, token, `novo${index}`)));
+    assert.equal(channels.length - refusals(channels).length, 5);
+    for (const result of refusals(channels)) assert.ok(result.reason instanceof ResourceLimit, String(result.reason));
+    assert.equal(Number((await db.query<{ total: number }>('SELECT count(*)::int AS total FROM channel WHERE workspace_id=$1', [workspace])).rows[0].total), maxChannels);
+
+    await db.query('INSERT INTO feed_import (account_id, added) SELECT $1, 0 FROM generate_series(1, $2::int)', [owner, maxFeedImportsPerHour - 5]);
+    const imports = await Promise.allSettled(Array.from({ length: 12 }, (_, index) =>
+      importFeed(db, owner, [{ url: `https://exemplo.test/${index}`, title: `t${index}` }])));
+    assert.equal(imports.length - refusals(imports).length, 5);
+    for (const result of refusals(imports)) assert.ok(result.reason instanceof ResourceLimit, String(result.reason));
+    assert.equal(Number((await db.query<{ total: number }>('SELECT count(*)::int AS total FROM feed_import WHERE account_id=$1', [owner])).rows[0].total), maxFeedImportsPerHour);
   } finally {
     await db.query('DELETE FROM account WHERE email LIKE $1', [`%${domain}`]).catch(() => undefined);
     await db.close();

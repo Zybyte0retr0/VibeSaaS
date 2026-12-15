@@ -50,6 +50,7 @@ import { openStream, validCursor } from './live.ts';
 import { createGate } from './live-hub.ts';
 import { startSessionCleanup } from './session-cleanup.ts';
 import { sendStatic } from './static-files.ts';
+import { ResourceLimit } from './limits.ts';
 import { acceptInvite, changeMember, createInvite, listCollaboration, revokeAccess } from "./collaboration.ts";
 import { agentPage, accessPage, authPage, devicesPage, feedPage, remotePage, workspacePage, type Channel, type Message } from './views.ts';
 
@@ -251,7 +252,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         if (path.endsWith('/next')) {
           const model = fields.get('model') ?? '';
           if (!validLocalModel(model)) throw new HttpError(400, 'Modelo inválido.');
-          if (!agents.advertise(device.id, model)) throw new HttpError(429, 'Limite de dispositivos atingido.');
+          if (!agents.advertise(device.id, model, device.owner_id)) throw new HttpError(429, 'Limite de dispositivos atingido.');
           const job = await agents.next(device.id, model);
           if (!job) res.writeHead(204).end();
           else res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(job));
@@ -545,6 +546,10 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             if (count === null) throw new HttpError(404, 'Fonte indisponível.');
             return await showFeed(`${count} novas publicações importadas.`);
           } catch (error) {
+            if (error instanceof ResourceLimit) {
+              if (error.retryAfter) res.setHeader('Retry-After', String(error.retryAfter));
+              return await showFeed(error.message, error.status);
+            }
             if (!(error instanceof InvalidFeed)) throw error;
             return await showFeed(error.message, 400);
           }
@@ -556,9 +561,12 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           if (!name || name.length > 80 || category.length > 60 || /\0/.test(name + category)) {
             return await showFeed('Informe um nome válido e uma categoria de até 60 caracteres.', 400);
           }
-          if (!await createFeedSource(db, viewer.id, name, category)) {
-            return await showFeed('Já existe uma fonte com esse nome.', 409);
-          }
+          const created = await createFeedSource(db, viewer.id, name, category).catch(error => {
+            if (error instanceof ResourceLimit) return error;
+            throw error;
+          });
+          if (created instanceof ResourceLimit) return await showFeed(created.message, created.status);
+          if (!created) return await showFeed('Já existe uma fonte com esse nome.', 409);
           return redirect(res, '/feed');
         }
         if (method === 'POST' && path === '/feed/remove-source') {
@@ -1312,6 +1320,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           if (!channel) throw new HttpError(404, 'Workspace indisponível.');
           return redirect(res, `/?channel=${channel}${workspaceQuery}`);
         } catch (error) {
+          if (error instanceof ResourceLimit) return await renderWorkspace(null, error.message, error.status);
           if (!isUniqueViolation(error)) throw error;
           return await renderWorkspace(null, 'Já existe um canal com esse nome.', 409);
         }
@@ -1337,11 +1346,12 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         res.writeHead(503, { "Content-Type": "text/plain; charset=utf-8" }).end(error.message);
         return;
       }
-      const status = error instanceof HttpError ? error.status : 500;
+      const known = error instanceof HttpError || error instanceof ResourceLimit;
+      const status = known ? error.status : 500;
       if (status === 500) console.error('Falha interna ao processar requisição.');
-      if (error instanceof HttpError && error.retryAfter) res.setHeader('Retry-After', String(error.retryAfter));
+      if (known && error.retryAfter) res.setHeader('Retry-After', String(error.retryAfter));
       res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8' })
-        .end(error instanceof HttpError ? error.message : 'Erro interno.');
+        .end(known ? error.message : 'Erro interno.');
     }
   };
   // Aberturas de stream entram em fila (2 por vez): uma rajada de reconexões não estoura a fila do pool com 503.

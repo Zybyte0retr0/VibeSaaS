@@ -304,6 +304,57 @@ function suite(label: string, open: () => Promise<Opened>, skip = false) {
       else process.env.TALKBYTE_COMMUNITY_MESSAGES_PER_MINUTE = previous;
     }
   });
+
+  test(`${label}: auditoria de comunidade tem teto por ator por hora, mesmo em corrida`, { skip, timeout: 120000 }, async () => {
+    const { db, close } = await open();
+    try {
+      const owner = await person(db, 'Dona');
+      const guest = await person(db, 'Visita');
+      const id = await createCommunity(db, owner.id, owner.token, input('Teto de auditoria'));
+      await joinCommunity(db, guest.id, guest.token, id);
+      // 295 ações de moderação já registradas na última hora (fixture sintética): restam 5 vagas.
+      await db.query(`INSERT INTO community_action (community_id, actor_id, target_id, action)
+        SELECT $1, $2, $3, 'mute' FROM generate_series(1, 295)`, [id, owner.id, guest.id]);
+      const results = await Promise.allSettled(Array.from({ length: 8 }, (_, index) =>
+        moderate(db, owner.id, owner.token, id, guest.id, index % 2 ? 'unmute' : 'mute', { minutes: 5 })));
+      const refused = results.filter((item): item is PromiseRejectedResult => item.status === 'rejected');
+      for (const item of refused) assert.ok(item.reason instanceof CommunityError && item.reason.status === 429, String(item.reason));
+      assert.equal(results.length - refused.length, 5);
+      assert.match((refused[0].reason as CommunityError).message, /ações de moderação/);
+      const { rows: [total] } = await db.query<{ n: number }>(
+        "SELECT count(*)::int AS n FROM community_action WHERE actor_id=$1 AND action NOT IN ('join','request','cancel','leave','create')", [owner.id]);
+      assert.equal(Number(total.n), 300);
+      // Ações com mais de uma hora não contam: a vaga volta.
+      await db.query("UPDATE community_action SET created_at=created_at - interval '2 hours' WHERE actor_id=$1", [owner.id]);
+      await moderate(db, owner.id, owner.token, id, guest.id, 'unmute');
+    } finally {
+      await close();
+    }
+  });
+
+  test(`${label}: setBlock exige associação atual em comum (ex-membro e expulso dão 404)`, { skip }, async () => {
+    const { db, close } = await open();
+    try {
+      const owner = await person(db, 'Dona');
+      const mine = await person(db, 'Minha');
+      const left = await person(db, 'Saiu');
+      const expelled = await person(db, 'Expulso');
+      const stay = await person(db, 'Fica');
+      const id = await createCommunity(db, owner.id, owner.token, input('Bloqueio atual'));
+      for (const who of [mine, left, expelled, stay]) await joinCommunity(db, who.id, who.token, id);
+      await leaveCommunity(db, left.id, left.token, id);
+      await moderate(db, owner.id, owner.token, id, expelled.id, 'expel');
+      await rejects(setBlock(db, mine.id, mine.token, left.id, true), 404);
+      await rejects(setBlock(db, mine.id, mine.token, expelled.id, true), 404);
+      await setBlock(db, mine.id, mine.token, stay.id, true);
+      // Desbloquear continua permitido a qualquer momento, mesmo depois de a pessoa sair.
+      await leaveCommunity(db, stay.id, stay.token, id);
+      await setBlock(db, mine.id, mine.token, stay.id, false);
+      assert.equal((await db.query<{ n: number }>('SELECT count(*)::int AS n FROM account_block WHERE blocker_id=$1', [mine.id])).rows[0].n, 0);
+    } finally {
+      await close();
+    }
+  });
 }
 
 suite('PGlite', pglite);
