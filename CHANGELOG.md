@@ -1,5 +1,14 @@
 # Alterações
 
+## Ainda sem versão · Aviso e recurso da denúncia de perfil (1035, 15/12/2026)
+
+Fecha o que a 1034 deixou de fora: quem teve o perfil limpo (ou foi suspenso do Feed) por uma denúncia não ficava sabendo nem podia contestar.
+
+- **Aviso**: ao decidir "limpar" ou "limpar e suspender", a moderação cria um aviso (`profile_notice`) para a pessoa. Aparece em Meu perfil (`/posts/profile`) como "Avisos da moderação": o que foi feito, quando, o motivo da denúncia mais antiga, até quando vai a suspensão e uma cópia do texto removido (é dela, e só ela e a moderação o veem). Arquivar não avisa. Quem denunciou nunca aparece.
+- **Recurso**: um por aviso, em até 14 dias, de 10 a 500 caracteres (controles e bidi removidos, HTML escapado) por `POST /posts/profile/notices/<id>/appeal`. Fila "Recursos de perfis" em `/posts/moderation` com `POST /posts/moderation/appeal/<id>`: manter ou aceitar. Aceitar levanta só a suspensão que aquele aviso criou (uma suspensão mais nova fica) e devolve título, bio e linguagens somente se o perfil ainda está vazio. Recursos do próprio moderador não aparecem para ele. Auditoria em `post_action` (`profile-appeal-uphold|accept`, sem texto).
+- **Travas**: sessão, taxa (advisory `talkbyte.profile.appeal`), linha do aviso, suspensão (advisory), perfil. Recursos e decisões simultâneos: só um vence (409).
+- A exclusão de conta apaga os avisos e a exportação os inclui (`profile_notices`). Migração aditiva **1035** (`profile_notice`; 1017 e 1023 seguem reservadas, 1025 sem uso). Código: `profile-appeals.ts`, `profile-notice-migration.ts`. Testes: `tests/profile-appeal.test.ts` (PGlite e PostgreSQL), `tests/profile-report-http.test.ts`, `tests/browser/profile_appeal.py`.
+
 ## Ainda sem versão · Denúncia de perfil de dev (1034, 15/12/2026)
 
 Fecha a lacuna deixada no perfil público de dev: título e bio só tinham o filtro de palavras. Agora qualquer pessoa que veja um perfil pode denunciá-lo (spam, abuso, assédio, conteúdo ilegal ou outro) e a moderação do Feed decide em `/posts/moderation`: arquivar, limpar título, bio e linguagens, ou limpar e suspender do Feed por 1 a 8760 horas. A fila guarda uma cópia do que foi visto na denúncia, nunca mostra quem denunciou e deixa de fora casos contra o próprio moderador. Migração aditiva 1034 (`profile_report`). A exclusão de conta apaga as denúncias feitas e recebidas. Testes novos em PGlite e PostgreSQL, HTTP e Chromium (1280 e 390 px, sem violação de CSP).
