@@ -1,0 +1,151 @@
+// Roteiro de fumaça do Electron: cadastro, saída, login e abertura de Dashboard, Mensagens diretas,
+// Feed, Comunidades, Skills e Configurações, sem erro de console, exceção nem resposta HTTP 4xx/5xx.
+// Uso: node tests/desktop-smoke.mjs <executável TalkByte> [--perfil-real]
+// Linux: perfil temporário (HOME/XDG_CONFIG_HOME) e janela sem tela (--ozone-platform=headless); use dentro de
+// xvfb-run ou de um namespace sem rede. Windows: o app não aceita perfil separado, então roda no perfil real
+// (%APPDATA%\TalkByte) com uma conta fictícia nova; exige --perfil-real. Dados fictícios, nada é enviado à rede.
+import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+
+const windows = process.platform === 'win32';
+const executable = process.argv[2] && resolve(process.argv[2]);
+if (!executable) { console.error('Informe o executável do TalkByte.'); process.exit(2); }
+if (windows && !process.argv.includes('--perfil-real')) {
+  console.error('No Windows o app usa o perfil real em %APPDATA%\\TalkByte. Repita com --perfil-real para criar uma conta fictícia nele.');
+  process.exit(2);
+}
+
+const home = windows ? undefined : await mkdtemp(join(tmpdir(), 'tb-smoke-'));
+const suffix = randomBytes(4).toString('hex');
+const email = `fumaca-${suffix}@example.test`;
+const password = 'fumaca-' + randomBytes(9).toString('hex');
+// Como root (contêiner de CI) o Chromium exige --no-sandbox; em conta comum a sandbox permanece ligada.
+const root = !windows && process.getuid() === 0;
+const args = ['--remote-debugging-pipe', ...(windows ? [] : ['--ozone-platform=headless']), ...(root ? ['--no-sandbox'] : [])];
+const env = windows ? { ...process.env } : {
+  HOME: home, XDG_CONFIG_HOME: join(home, 'config'), PATH: process.env.PATH, LANG: 'C.UTF-8',
+  ...(process.env.DISPLAY ? { DISPLAY: process.env.DISPLAY } : {})
+};
+const app = spawn(executable, args, { cwd: home ?? process.cwd(), env, stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
+const exited = once(app, 'exit');
+app.stdio[3].on('error', () => {});
+
+let id = 0;
+let sessionId;
+let buffer = '';
+const problems = [];
+const steps = [];
+const replies = app.stdio[4].setEncoding('utf8')[Symbol.asyncIterator]();
+
+function observe(packet) {
+  const { method, params } = packet;
+  if (method === 'Runtime.exceptionThrown') problems.push('exceção: ' + (params.exceptionDetails?.text ?? '') + ' ' + (params.exceptionDetails?.exception?.description ?? '').slice(0, 160));
+  else if (method === 'Runtime.consoleAPICalled' && ['error', 'assert'].includes(params.type)) problems.push('console.' + params.type);
+  else if (method === 'Log.entryAdded' && params.entry.level === 'error') problems.push('log: ' + params.entry.text.slice(0, 160) + ' ' + (params.entry.url ?? ''));
+  else if (method === 'Network.responseReceived' && params.response.status >= 400) problems.push(`HTTP ${params.response.status} ${params.response.url}`);
+}
+async function call(method, params = {}) {
+  app.stdio[3].write(JSON.stringify({ id: ++id, method, params, sessionId }) + '\0');
+  for (;;) {
+    const end = buffer.indexOf('\0');
+    if (end < 0) {
+      const chunk = await replies.next();
+      if (chunk.done) throw new Error('Janela encerrada durante ' + method);
+      buffer += chunk.value;
+      continue;
+    }
+    const packet = JSON.parse(buffer.slice(0, end));
+    buffer = buffer.slice(end + 1);
+    if (packet.id !== id) { observe(packet); continue; }
+    if (packet.error) throw new Error(method + ': ' + packet.error.message);
+    return packet.result;
+  }
+}
+async function evaluate(expression) {
+  const response = await call('Runtime.evaluate', { expression, returnByValue: true });
+  if (response.exceptionDetails) throw new Error('Erro na interface ao avaliar: ' + expression.slice(0, 80));
+  return response.result.value;
+}
+async function until(description, probe, limit = 30000) {
+  const stop = Date.now() + limit;
+  for (;;) {
+    let value;
+    try { value = await probe(); } catch (error) { if (/encerrada/.test(error.message)) throw error; }
+    if (value) return value;
+    if (Date.now() > stop) throw new Error('Tempo esgotado: ' + description);
+    await delay(150);
+  }
+}
+async function step(name, action) {
+  const before = problems.length;
+  await action();
+  await delay(400);
+  await call('Runtime.evaluate', { expression: '0' }).catch(() => {}); // drena eventos pendentes
+  const found = problems.slice(before);
+  steps.push({ name, found });
+  console.log((found.length ? 'FALHOU ' : 'ok     ') + name + found.map(item => '\n         ' + item).join(''));
+}
+const arrive = (path, heading) => until(`${path} (${heading})`, () => evaluate(
+  `location.pathname === ${JSON.stringify(path)} && document.readyState !== 'loading' && !!document.querySelector('h1')?.textContent.includes(${JSON.stringify(heading)})`));
+const visit = async (path, heading, pathname = path.split('?')[0]) => {
+  await evaluate(`location.assign(${JSON.stringify(path)})`);
+  await arrive(pathname, heading);
+};
+const submitForm = (fields, action) => evaluate(`{
+  const form = [...document.forms].find(item => item.getAttribute('action') === ${JSON.stringify(action)});
+  for (const [name, value] of Object.entries(${JSON.stringify(fields)})) form.elements.namedItem(name).value = value;
+  form.requestSubmit(); true;
+}`);
+
+let failure;
+try {
+  const page = await until('janela do app', async () => (await call('Target.getTargets')).targetInfos
+    .find(target => target.type === 'page' && target.url.startsWith('http://127.0.0.1:')), 60000)
+    .catch(async () => (await call('Target.getTargets')).targetInfos.find(target => target.type === 'page'));
+  ({ sessionId } = await call('Target.attachToTarget', { targetId: page.targetId, flatten: true }));
+  for (const domain of ['Runtime', 'Log', 'Network']) await call(domain + '.enable');
+  await until('tela de entrada', () => evaluate(`location.hostname === '127.0.0.1' && !!document.querySelector('form[action="/login"]')`), 60000);
+
+  await step('Cadastro', async () => {
+    await evaluate(`document.querySelector('a[href="/register"]').click()`);
+    await until('formulário de cadastro', () => evaluate('!!document.querySelector("[name=name]")'));
+    await submitForm({ name: 'Fumaça', email, password }, '/register');
+    await until('workspace após o cadastro', () => evaluate('!!document.querySelector(".composer")'));
+  });
+  await step('Sair', async () => {
+    await evaluate(`document.querySelector('form[action="/logout"]').requestSubmit()`);
+    await until('login após sair', () => evaluate(`!!document.querySelector('form[action="/login"]')`));
+  });
+  await step('Login', async () => {
+    await submitForm({ email, password }, '/login');
+    await until('workspace após o login', () => evaluate('!!document.querySelector(".composer")'));
+  });
+  const direct = await evaluate(`[...document.querySelectorAll('a')].map(link => link.getAttribute('href')).find(href => href?.startsWith('/direct?'))`);
+  if (!direct) throw new Error('Link de Mensagens diretas não encontrado no workspace.');
+  await step('Dashboard', () => visit('/dashboard', 'Dashboard'));
+  await step('Mensagens diretas', () => visit(direct.replaceAll('&amp;', '&'), 'Mensagens diretas', '/direct'));
+  await step('Feed', () => visit('/posts', 'Feed'));
+  await step('Comunidades', () => visit('/communities', 'Comunidades'));
+  await step('Skills', () => visit('/skills', 'skills'));
+  await step('Configurações', () => visit('/settings', 'Configurações'));
+  await step('Fechar janela', async () => {
+    await call('Page.close');
+    const [code] = await Promise.race([exited, delay(20000).then(() => { throw new Error('O app não encerrou em 20 s.'); })]);
+    if (code !== 0) throw new Error('Código de saída ' + code);
+  });
+} catch (error) {
+  failure = error;
+} finally {
+  if (app.exitCode === null && !app.signalCode) app.kill();
+  await exited;
+  if (home) await rm(home, { recursive: true, force: true });
+}
+const failed = failure || steps.some(item => item.found.length);
+if (failure) console.log('FALHOU ' + failure.message);
+console.log(failed ? 'FALHOU' : 'PASSOU');
+process.exit(failed ? 1 : 0);

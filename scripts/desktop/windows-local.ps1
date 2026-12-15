@@ -1,13 +1,14 @@
 ﻿<#
 Compila e abre o TalkByte desktop no Windows x64 a partir do clone da main.
 Uso: veja a seção "Windows: puxar e rodar" em docs\TESTES_DESKTOP.md.
-Parâmetros: [-Instalador] [-Limpar]
+Parâmetros: [-Instalador] [-Limpar] [-Fumaca]
 Não eleva privilégios, não mexe em firewall nem na sandbox do Electron.
 #>
 [CmdletBinding()]
 param(
   [switch]$Instalador,
-  [switch]$Limpar
+  [switch]$Limpar,
+  [switch]$Fumaca
 )
 $ErrorActionPreference = 'Stop'
 
@@ -81,7 +82,15 @@ Expand-Archive -LiteralPath $zip -DestinationPath $bundle
 Executar 'node scripts/desktop/stage.mjs' { node scripts/desktop/stage.mjs }
 Rename-Item -LiteralPath (Join-Path $bundle 'electron.exe') -NewName 'TalkByte.exe'
 
-# 5. Instalador ou execução direta
+# 5. Instalador, fumaça ou execução direta
+if ($Fumaca) {
+  Write-Host '==> Roteiro de fumaça (cadastro, saída, login, Dashboard, Mensagens diretas, Feed, Comunidades, Skills, Configurações)'
+  Write-Host 'AVISO: roda no perfil real (%APPDATA%\TalkByte) com uma conta fictícia nova (fumaca-xxxx@example.test). Feche o TalkByte antes.' -ForegroundColor Yellow
+  & node tests\desktop-smoke.mjs (Join-Path $bundle 'TalkByte.exe') --perfil-real
+  if ($LASTEXITCODE -ne 0) { Write-Host 'FALHOU' -ForegroundColor Red; exit 1 }
+  Write-Host 'PASSOU' -ForegroundColor Green
+  exit 0
+}
 if ($Instalador) {
   Executar 'node scripts/desktop/uninstall-list.mjs' { node scripts/desktop/uninstall-list.mjs }
   $makensis = Get-Command makensis -ErrorAction SilentlyContinue

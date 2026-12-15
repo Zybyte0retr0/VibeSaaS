@@ -24,6 +24,8 @@ export function trustedOrigin(value) {
   if (url.protocol === 'https:' && process.env.NODE_TLS_REJECT_UNAUTHORIZED === '0') {
     throw new Error('Reative a verificação de certificado (NODE_TLS_REJECT_UNAUTHORIZED=0 não é aceito).');
   }
+  // O servidor local escuta em 127.0.0.1. No Windows, "localhost" pode resolver primeiro para ::1 e falhar.
+  if (url.protocol === 'http:' && url.hostname === 'localhost') url.hostname = '127.0.0.1';
   return url.origin;
 }
 
@@ -47,7 +49,30 @@ export async function setupDeviceDirectory() {
   await privateDirectory(true);
 }
 
-function dpapi(operation, text) {
+export function powershellPath(env = process.env, api = { join }) {
+  return api.join(env.SystemRoot ?? env.windir ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+}
+
+// Mensagens acionáveis, sem repassar a saída do PowerShell (pode conter dados sensíveis).
+export function dpapiFailure(result, executable) {
+  if (result.error?.code === 'ENOENT') {
+    return `Windows PowerShell 5.1 não encontrado em ${executable}. O Bridge usa o DPAPI por ele. Ative o recurso "Windows PowerShell 2.0/5.1" do Windows ou defina SystemRoot corretamente e tente de novo.`;
+  }
+  if (result.error?.code === 'ETIMEDOUT') {
+    return 'O PowerShell demorou mais de 30 s para acessar o DPAPI. Feche processos travados do PowerShell, confira o antivírus e tente de novo.';
+  }
+  if (result.error) {
+    return `Não foi possível iniciar o PowerShell (${result.error.code ?? 'erro'}). Confira se ${executable} pode ser executado por esta conta.`;
+  }
+  if (result.status !== 0) {
+    return `O DPAPI do Windows falhou (código ${result.status ?? 'desconhecido'}). Use a mesma conta do Windows que fez o pareamento e confira se o PowerShell não está em modo restrito por política.`;
+  }
+  return 'O DPAPI do Windows não devolveu dados. Tente de novo; se persistir, revogue o dispositivo e faça um novo pareamento.';
+}
+
+export function dpapi(operation, text, deps = {}) {
+  const run = deps.spawn ?? spawnSync;
+  const env = deps.env ?? process.env;
   const script = [
     "$ErrorActionPreference = 'Stop'",
     'Add-Type -AssemblyName System.Security',
@@ -57,14 +82,12 @@ function dpapi(operation, text) {
       ? '$bytes = [Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::UTF8.GetBytes($value), $null, $scope); [Console]::Write([Convert]::ToBase64String($bytes))'
       : '$bytes = [Security.Cryptography.ProtectedData]::Unprotect([Convert]::FromBase64String($value), $null, $scope); [Console]::Write([Text.Encoding]::UTF8.GetString($bytes))'
   ].join('; ');
-  const executable = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-  const result = spawnSync(executable, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script], {
+  const executable = powershellPath(env, deps.path);
+  const result = run(executable, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script], {
     input: text, encoding: 'utf8', timeout: 30000, maxBuffer: 8192, windowsHide: true,
     stdio: ['pipe', 'pipe', 'ignore']
   });
-  if (result.error || result.status !== 0 || !result.stdout) {
-    throw new Error('O armazenamento DPAPI do Bridge não está disponível para esta conta.');
-  }
+  if (result.error || result.status !== 0 || !result.stdout) throw new Error(dpapiFailure(result, executable));
   return result.stdout;
 }
 
@@ -112,7 +135,8 @@ export async function readDevice() {
     if (typeof record?.dpapi !== 'string') {
       throw new Error('Credencial legada sem DPAPI. Revogue o dispositivo e faça um novo pareamento.');
     }
-    try { record = JSON.parse(dpapi('unprotect', record.dpapi)); }
+    const opened = dpapi('unprotect', record.dpapi);
+    try { record = JSON.parse(opened); }
     catch { throw new Error('A credencial DPAPI não pôde ser aberta por esta conta.'); }
   }
   if (typeof record?.token !== 'string' || !/^[\w-]{43}$/.test(record.token)) {
