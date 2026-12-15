@@ -1,0 +1,222 @@
+import { randomBytes } from 'node:crypto';
+import { hashToken } from './auth.ts';
+import { accessLockError, denyConflict } from './access-lock.ts';
+import type { Database, Queryable } from './database.ts';
+import { invalidate } from './workspace-events.ts';
+import { normalizeUsername } from './identity.ts';
+
+// Dados da conta (LGPD): exportação em JSON por páginas e exclusão por anonimização.
+// A linha de `account` NÃO some: é esvaziada (e-mail, nome, usuário, código e senha trocados por valores aleatórios
+// inutilizáveis). Assim as mensagens que a pessoa escreveu em canais, threads, conversas diretas e comunidades continuam
+// coerentes para os outros participantes, sob o nome "Conta removida", sem nenhuma chave estrangeira solta. Conversas diretas
+// também ficam: a outra pessoa continua lendo (visão direct_read_access, migração 1030) sem poder responder. A conversa só é
+// apagada quando as duas pontas já foram removidas.
+
+export const removedName = 'Conta removida';
+
+// Janela deslizante simples por chave (processo único, como os demais limites do servidor).
+export class Limiter {
+  private hits = new Map<string, number[]>();
+  constructor(private max: number, private windowMs: number) {}
+  private live(key: string, now: number) {
+    const list = (this.hits.get(key) ?? []).filter(at => at > now - this.windowMs);
+    if (list.length) this.hits.set(key, list); else this.hits.delete(key);
+    return list;
+  }
+  blocked(key: string, now = Date.now()) { return this.live(key, now).length >= this.max; }
+  take(key: string, now = Date.now()) {
+    const list = this.live(key, now);
+    if (list.length >= this.max) return false;
+    this.hits.set(key, [...list, now]);
+    return true;
+  }
+  reset(key: string) { this.hits.delete(key); }
+}
+
+// ---- Exportação ---------------------------------------------------------------------------------------------------------
+
+const pageSize = 500;
+type Section = { name: string; start: string; sql: string; hide?: string[] };
+// Todas as consultas: $1 = conta, $2 = cursor; devolvem a coluna k (texto) usada só para paginar e nunca exportada.
+// Nada de terceiros além do nome público (apelido e usuário) de quem aparece na conversa ou na lista de seguidores.
+const nil = '00000000-0000-0000-0000-000000000000';
+const sections: Section[] = [
+  { name: 'workspaces', start: nil, sql: `
+    SELECT a.workspace_id::text AS k, a.workspace_id AS id, w.name, a.role
+    FROM workspace_access a JOIN workspace w ON w.id = a.workspace_id
+    WHERE a.account_id = $1 AND a.workspace_id > $2::uuid ORDER BY a.workspace_id LIMIT ${pageSize}` },
+  { name: 'devices', start: nil, sql: `
+    SELECT d.id::text AS k, d.id, d.name, d.workspace_id, d.last_seen_at, d.revoked_at
+    FROM device d JOIN workspace w ON w.id = d.workspace_id
+    WHERE w.owner_id = $1 AND d.id > $2::uuid ORDER BY d.id LIMIT ${pageSize}` },
+  { name: 'sessions', start: '', sql: `
+    SELECT token_hash AS k, expires_at FROM session
+    WHERE account_id = $1 AND token_hash COLLATE "C" > $2::text ORDER BY token_hash COLLATE "C" LIMIT ${pageSize}` },
+  { name: 'channel_messages', start: '0', sql: `
+    SELECT m.id::text AS k, m.id::text AS id, c.id AS channel_id, c.name AS channel, w.name AS workspace, m.body, m.created_at
+    FROM message m JOIN channel c ON c.id = m.channel_id JOIN workspace w ON w.id = c.workspace_id
+    WHERE m.author_id = $1 AND m.id > $2::bigint ORDER BY m.id LIMIT ${pageSize}` },
+  { name: 'thread_replies', start: '0', sql: `
+    SELECT r.id::text AS k, r.id::text AS id, r.parent_id::text AS message_id, c.name AS channel, w.name AS workspace, r.body, r.created_at
+    FROM channel_reply r JOIN message p ON p.id = r.parent_id JOIN channel c ON c.id = p.channel_id JOIN workspace w ON w.id = c.workspace_id
+    WHERE r.author_id = $1 AND r.id > $2::bigint ORDER BY r.id LIMIT ${pageSize}` },
+  { name: 'direct_messages', start: '0', sql: `
+    SELECT d.id::text AS k, d.id::text AS id, d.conversation_id, o.name AS with_name, w.name AS workspace, d.body, d.created_at
+    FROM direct_message d JOIN direct_conversation v ON v.id = d.conversation_id
+    JOIN account o ON o.id = CASE WHEN v.first_id = $1 THEN v.second_id ELSE v.first_id END
+    JOIN workspace w ON w.id = v.workspace_id
+    WHERE d.author_id = $1 AND d.id > $2::bigint ORDER BY d.id LIMIT ${pageSize}` },
+  { name: 'community_messages', start: '0', sql: `
+    SELECT m.id::text AS k, m.id::text AS id, c.name AS community, r.name AS room, m.body, m.created_at, m.removed_at
+    FROM community_message m JOIN community c ON c.id = m.community_id
+    JOIN community_room r ON r.community_id = m.community_id AND r.id = m.room_id
+    WHERE m.author_id = $1 AND m.id > $2::bigint ORDER BY m.id LIMIT ${pageSize}` },
+  { name: 'posts', start: '0', sql: `
+    SELECT id::text AS k, id::text AS id, topic, body, code_language, code, created_at, removed_at
+    FROM post WHERE author_id = $1 AND id > $2::bigint ORDER BY id LIMIT ${pageSize}` },
+  { name: 'comments', start: '0', sql: `
+    SELECT id::text AS k, id::text AS id, post_id::text AS post_id, parent_id::text AS parent_id, body, created_at, removed_at
+    FROM post_comment WHERE author_id = $1 AND id > $2::bigint ORDER BY id LIMIT ${pageSize}` },
+  { name: 'likes', start: '0', sql: `
+    SELECT post_id::text AS k, post_id::text AS post_id, created_at FROM post_like
+    WHERE account_id = $1 AND post_id > $2::bigint ORDER BY post_id LIMIT ${pageSize}` },
+  { name: 'saved_posts', start: '0', sql: `
+    SELECT post_id::text AS k, post_id::text AS post_id, created_at FROM post_save
+    WHERE account_id = $1 AND post_id > $2::bigint ORDER BY post_id LIMIT ${pageSize}` },
+  { name: 'following', start: nil, sql: `
+    SELECT f.followed_id::text AS k, a.username, a.name, f.created_at FROM account_follow f JOIN account a ON a.id = f.followed_id
+    WHERE f.follower_id = $1 AND f.followed_id > $2::uuid ORDER BY f.followed_id LIMIT ${pageSize}` },
+  { name: 'followers', start: nil, sql: `
+    SELECT f.follower_id::text AS k, a.username, a.name, f.created_at FROM account_follow f JOIN account a ON a.id = f.follower_id
+    WHERE f.followed_id = $1 AND f.follower_id > $2::uuid ORDER BY f.follower_id LIMIT ${pageSize}` },
+  { name: 'blocked', start: nil, sql: `
+    SELECT b.blocked_id::text AS k, a.username, a.name, b.created_at FROM account_block b JOIN account a ON a.id = b.blocked_id
+    WHERE b.blocker_id = $1 AND b.blocked_id > $2::uuid ORDER BY b.blocked_id LIMIT ${pageSize}` },
+  { name: 'communities', start: nil, sql: `
+    SELECT m.community_id::text AS k, c.id, c.name, m.state, m.role, (c.owner_id = m.account_id) AS owner, m.joined_at
+    FROM community_member m JOIN community c ON c.id = m.community_id
+    WHERE m.account_id = $1 AND m.community_id > $2::uuid ORDER BY m.community_id LIMIT ${pageSize}` },
+  { name: 'skills', start: nil, sql: `
+    SELECT id::text AS k, id, slug, description, license, targets, visibility, latest_version, created_at, removed_at
+    FROM skill WHERE owner_id = $1 AND id > $2::uuid ORDER BY id LIMIT ${pageSize}` },
+  { name: 'feed_sources', start: nil, sql: `
+    SELECT id::text AS k, id, name, category FROM feed_source WHERE account_id = $1 AND id > $2::uuid ORDER BY id LIMIT ${pageSize}` },
+  { name: 'feed_favorites', start: '', sql: `
+    SELECT url AS k, url, title, imported_at FROM feed_entry
+    WHERE account_id = $1 AND favorite AND url COLLATE "C" > $2::text ORDER BY url COLLATE "C" LIMIT ${pageSize}` }
+];
+export const exportSections = sections.map(section => section.name);
+
+// Gera o JSON aos pedaços (nunca monta o arquivo inteiro na memória). O chamador aplica contrapressão.
+export async function* exportChunks(db: Queryable, account: string): AsyncGenerator<string> {
+  const { rows: [profile] } = await db.query(`
+    SELECT id, email, name, username, public_code, discoverable, theme, home_page, registered_at, preferred_workspace
+    FROM account WHERE id = $1`, [account]);
+  const { rows: [dev] } = await db.query(
+    'SELECT headline, bio, languages, updated_at FROM dev_profile WHERE account_id = $1', [account]);
+  yield '{"format":"talkbyte-export-1","generated_at":' + JSON.stringify(new Date().toISOString()) +
+    ',"scope":' + JSON.stringify('Somente dados desta conta. Fora do arquivo: senha e hashes, tokens e chaves, credenciais de dispositivos, ' +
+      'prompts e respostas de IA (voláteis, não são guardados) e dados de outras pessoas além do nome público.') +
+    ',"account":' + JSON.stringify(profile ?? null) + ',"dev_profile":' + JSON.stringify(dev ?? null);
+  for (const section of sections) {
+    yield `,${JSON.stringify(section.name)}:[`;
+    let cursor = section.start;
+    let first = true;
+    for (;;) {
+      const { rows } = await db.query<Record<string, unknown> & { k: string }>(section.sql, [account, cursor]);
+      if (!rows.length) break;
+      yield rows.map(row => { const { k, ...visible } = row; void k; return (first ? (first = false, '') : ',') + JSON.stringify(visible); }).join('');
+      cursor = rows[rows.length - 1].k;
+      if (rows.length < pageSize) break;
+    }
+    yield ']';
+  }
+  yield '}';
+}
+
+// ---- Exclusão -----------------------------------------------------------------------------------------------------------
+
+export type DeleteResult =
+  | { ok: true }
+  | { ok: false; reason: 'session' | 'username' }
+  | { ok: false; reason: 'workspace' | 'community'; name: string };
+
+export function deleteAccount(db: Database, account: string, token: string, username: string): Promise<DeleteResult> {
+  const hash = hashToken(token);
+  const typed = normalizeUsername(username);
+  return db.transaction(async (tx): Promise<DeleteResult> => {
+    // 1. Sessão: trava todas as sessões da conta (ordem fixa). Envios em curso já seguram a sua; os seguintes não a encontram.
+    const { rows: sessions } = await tx.query<{ token_hash: string; scope_version: string; valid: boolean }>(`
+      SELECT token_hash, scope_version, expires_at > clock_timestamp() AS valid FROM session
+      WHERE account_id = $1 ORDER BY token_hash FOR UPDATE`, [account]).catch(accessLockError);
+    if (!sessions.some(item => item.token_hash === hash && item.valid)) return { ok: false, reason: 'session' };
+    // 2. Taxa: uma exclusão por conta de cada vez. 3. A conta, com o usuário relido sob trava.
+    await tx.query("SELECT pg_advisory_xact_lock(hashtext('talkbyte.account.delete'), hashtext($1))", [account]);
+    const { rows: [current] } = await tx.query<{ username: string }>('SELECT username FROM account WHERE id = $1 FOR UPDATE', [account]);
+    if (!current) return { ok: false, reason: 'session' };
+    if (!typed || typed !== current.username) return { ok: false, reason: 'username' };
+
+    // 4. Associações: workspaces próprios (organização, por id) e depois comunidades próprias e participações.
+    await tx.query(`SELECT o.workspace_id FROM organization o JOIN workspace w ON w.id = o.workspace_id
+      WHERE w.owner_id = $1 ORDER BY o.workspace_id FOR UPDATE OF o`, [account]).catch(accessLockError);
+    const { rows: [shared] } = await tx.query<{ name: string }>(`
+      SELECT w.name FROM workspace w WHERE w.owner_id = $1
+        AND EXISTS (SELECT 1 FROM membership m WHERE m.workspace_id = w.id AND m.account_id <> $1) ORDER BY w.name LIMIT 1`, [account]);
+    if (shared) return { ok: false, reason: 'workspace', name: shared.name };
+    await tx.query('SELECT id FROM community WHERE owner_id = $1 ORDER BY id FOR UPDATE', [account]).catch(accessLockError);
+    const { rows: [busy] } = await tx.query<{ name: string }>(`
+      SELECT c.name FROM community c WHERE c.owner_id = $1 AND (
+        EXISTS (SELECT 1 FROM community_member m WHERE m.community_id = c.id AND m.account_id <> $1 AND m.state IN ('active','pending'))
+        OR EXISTS (SELECT 1 FROM community_message x WHERE x.community_id = c.id AND x.author_id <> $1))
+      ORDER BY c.name LIMIT 1`, [account]);
+    if (busy) return { ok: false, reason: 'community', name: busy.name };
+    const { rows: joined } = await tx.query<{ access_version: string }>(
+      'SELECT access_version FROM community_member WHERE account_id = $1 ORDER BY community_id FOR UPDATE', [account]).catch(accessLockError);
+    await tx.query('SELECT workspace_id FROM membership WHERE account_id = $1 ORDER BY workspace_id FOR UPDATE', [account]).catch(accessLockError);
+
+    // Acesso: derruba streams e sessões (mesmo aviso do logout e da remoção de membro).
+    for (const item of sessions) await invalidate(tx, item.scope_version);
+    for (const item of joined) await invalidate(tx, item.access_version);
+    await tx.query("DELETE FROM membership WHERE account_id = $1 RETURNING pg_notify('talkbyte_access', access_version::text)", [account]);
+    await tx.query('DELETE FROM session WHERE account_id = $1', [account]);
+    await tx.query("UPDATE invitation SET revoked_at = clock_timestamp() WHERE creator_id = $1 AND used_at IS NULL AND revoked_at IS NULL", [account]);
+
+    // Tudo que é só da conta: workspaces próprios (cascata: canais, dispositivos Bridge, concessões, jobs), comunidades próprias,
+    // skills, Feed pessoal, perfil de dev, seguidores, bloqueios, curtidas, salvos, leituras e menções recebidas.
+    await tx.query('DELETE FROM workspace WHERE owner_id = $1', [account]);
+    await tx.query('DELETE FROM community WHERE owner_id = $1', [account]);
+    await tx.query('DELETE FROM agent_job WHERE owner_id = $1', [account]);
+    // Conversa direta: fica legível para a outra pessoa (direct_read_access), sem resposta. Só some quando as duas pontas foram removidas.
+    await tx.query(`DELETE FROM direct_conversation c WHERE (c.first_id = $1 OR c.second_id = $1) AND EXISTS (
+      SELECT 1 FROM account o WHERE o.id = CASE WHEN c.first_id = $1 THEN c.second_id ELSE c.first_id END AND o.removed_at IS NOT NULL)`, [account]);
+    for (const sql of [
+      'DELETE FROM skill WHERE owner_id = $1', 'DELETE FROM skill_report WHERE reporter_id = $1',
+      'DELETE FROM post_report WHERE reporter_id = $1', 'DELETE FROM community_report WHERE reporter_id = $1',
+      'DELETE FROM post_like WHERE account_id = $1', 'DELETE FROM post_save WHERE account_id = $1',
+      'DELETE FROM account_follow WHERE follower_id = $1 OR followed_id = $1',
+      'DELETE FROM account_block WHERE blocker_id = $1 OR blocked_id = $1',
+      'DELETE FROM dev_profile WHERE account_id = $1', 'DELETE FROM dashboard_visit WHERE account_id = $1',
+      'DELETE FROM channel_read WHERE account_id = $1', 'DELETE FROM direct_read WHERE account_id = $1',
+      'DELETE FROM mention WHERE account_id = $1',
+      'DELETE FROM feed_entry WHERE account_id = $1', 'DELETE FROM feed_import WHERE account_id = $1',
+      'DELETE FROM feed_source WHERE account_id = $1'
+    ]) await tx.query(sql, [account]);
+    // Publicações e comentários: o texto some, a estrutura da discussão fica (mesma forma da remoção por moderação).
+    await tx.query(`UPDATE post SET body = NULL, code = NULL, code_language = NULL, removed_at = clock_timestamp()
+      WHERE author_id = $1 AND removed_at IS NULL`, [account]);
+    await tx.query('UPDATE post_comment SET body = NULL, removed_at = clock_timestamp() WHERE author_id = $1 AND removed_at IS NULL', [account]);
+    // Comunidades de outros: sai; a linha só fica (como "left") se houver mensagens que dependem dela.
+    await tx.query(`UPDATE community_member SET state = 'left', role = 'member', muted_until = NULL, expelled_at = NULL,
+      access_version = gen_random_uuid() WHERE account_id = $1`, [account]);
+    await tx.query(`DELETE FROM community_member m WHERE m.account_id = $1 AND NOT EXISTS
+      (SELECT 1 FROM community_message x WHERE x.community_id = m.community_id AND x.author_id = m.account_id)`, [account]);
+
+    // Anonimização da conta: o nome de usuário fica livre na hora (sem quarentena; ver PROJECT_STATE).
+    const unusable = `${randomBytes(16).toString('hex')}:${randomBytes(64).toString('hex')}`;
+    await tx.query(`UPDATE account SET email = 'removida-' || gen_random_uuid() || '@talkbyte.invalid', name = $2, password = $3,
+      username = 'removida-' || substr(replace(gen_random_uuid()::text, '-', ''), 1, 12), public_code = talkbyte_public_code(),
+      discoverable = false, removed_at = clock_timestamp(), preferred_workspace = NULL, theme = 'classic', home_page = 'workspace' WHERE id = $1`,
+    [account, removedName, unusable]);
+    return { ok: true };
+  }).catch(denyConflict<DeleteResult>({ ok: false, reason: 'session' }));
+}

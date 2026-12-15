@@ -66,6 +66,8 @@ export const ROUTES: Entry[] = [
   get('/', ['/']), post('/logout', ['/logout']), get('/settings', ['/settings'], { alsoGet: true }),
   post('/settings', [], { body: () => ({ theme: 'classic' }), alsoGet: true }),
   post('/settings/home', ['/settings/home'], { body: () => ({ home: 'workspace' }) }),
+  post('/settings/export', ['/settings/export'], { body: () => ({ password: 'senha-errada-123' }) }),
+  post('/settings/delete', ['/settings/delete'], { body: () => ({ password: 'senha-errada-123', username: 'nao-confere' }) }),
   get('/dashboard', ['/dashboard']), post('/dashboard/read', ['/dashboard/read']),
   get('/profile', ['/profile']), post('/profile', [], { body: f => ({ username: '', name: 'A', visible: f.fake }), alsoGet: true }),
   // Workspaces, acesso, convites

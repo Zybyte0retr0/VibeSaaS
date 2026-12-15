@@ -282,7 +282,7 @@ export function threadPage(viewer: Viewer, access: Access, thread: ChannelThread
   </div>`);
 }
 
-type DirectThread = { id: string; peer: string; messages: Message[]; older?: string; archive: boolean };
+type DirectThread = { id: string; peer: string; removed?: boolean; messages: Message[]; older?: string; archive: boolean };
 
 export function directPage(
   viewer: Viewer, access: Access, contacts: DirectContact[], conversations: DirectContact[], filter: string, scope: string, thread?: DirectThread
@@ -319,13 +319,14 @@ export function directPage(
       <header>${menu}<h1>${thread ? escapeHtml(thread.peer) : 'Mensagens diretas'}</h1>${topNav(access, 'direct')}</header>
       ${thread ? `
         ${thread.archive ? `<p><a href="${selected}">Voltar às mensagens recentes</a></p>` : '<div class="live-status" role="status"></div>'}
-        <section tabindex="0" class="history" aria-label="Histórico de mensagens" ${thread.archive ? '' :
+        <section tabindex="0" class="history" aria-label="Histórico de mensagens" ${thread.archive || thread.removed ? '' :
           `aria-live="polite" data-events="/direct/events${query}&amp;v=${scope}&amp;conversation=${thread.id}&amp;after=${thread.messages.at(-1)?.id ?? '0'}"`}>
           ${thread.older ? `<a href="${selected}&amp;before=${thread.older}">Mensagens anteriores</a>` : ''}
           ${thread.messages.length ? thread.messages.map(message => messageArticle(message)).join('') :
             '<p class="empty">Nenhuma mensagem nesta página.</p>'}
         </section>
-        ${thread.archive ? '' : `<form class="composer" id="composer" method="post" action="/direct/send${query}&amp;v=${scope}">
+        ${thread.removed ? '<p class="empty" role="status">Esta conta foi removida: não é possível responder nesta conversa. O histórico continua aqui para você.</p>' : ''}
+        ${thread.archive || thread.removed ? '' : `<form class="composer" id="composer" method="post" action="/direct/send${query}&amp;v=${scope}">
           <input name="conversation" type="hidden" value="${thread.id}">
           <label>Mensagem<textarea name="body" required maxlength="2000" rows="1" placeholder="Escreva uma mensagem"></textarea></label>
           <button>${icon('send')}Enviar</button>
@@ -657,7 +658,7 @@ const homeChoices: [string, string, string][] = [
   ['dashboard', 'Dashboard', 'Resumo de mensagens, menções, comunidades e Feed.']
 ];
 
-export function settingsPage(selected: Theme, saved: boolean, logo = false, options: { home?: string; homeSaved?: boolean; github?: boolean } = {}) {
+export function settingsPage(selected: Theme, saved: boolean, logo = false, options: { home?: string; homeSaved?: boolean; github?: boolean; exportError?: string; deleteError?: string; username?: string } = {}) {
   return page('Configurações', `<main id="main-content" class="access-panel settings" tabindex="-1">
     <header>${brand}<nav aria-label="Navegação"><a href="/">Voltar ao workspace</a></nav></header>
     <h1>Configurações</h1>
@@ -691,6 +692,25 @@ export function settingsPage(selected: Theme, saved: boolean, logo = false, opti
       <button>Salvar tela inicial</button>
       ${options.homeSaved ? '<span role="status">Tela inicial salva.</span>' : ''}
     </form>
+    <section class="data-zone" aria-labelledby="export-title">
+      <h2 id="export-title">Seus dados</h2>
+      <p>Baixe um arquivo JSON com o que é da sua conta: perfil, mensagens que você escreveu, publicações, comentários, seguidores, preferências, dispositivos e datas das sessões. Não inclui senhas, tokens nem dados de outras pessoas, só o nome público de quem aparece nas suas conversas. Até 3 downloads por hora.</p>
+      <form method="post" action="/settings/export">
+        <label>Senha atual<input type="password" name="password" autocomplete="current-password" required maxlength="128"${options.exportError ? ' aria-describedby="export-error"' : ''}></label>
+        <button>Baixar meus dados</button>
+        ${options.exportError ? `<p id="export-error" class="error" role="alert">${escapeHtml(options.exportError)}</p>` : ''}
+      </form>
+    </section>
+    <section class="danger-zone" aria-labelledby="delete-title">
+      <h2 id="delete-title">Zona de perigo: excluir a conta</h2>
+      <p>A exclusão é definitiva. Sessões, dispositivos do Bridge, perfil de dev, seguidores, bloqueios, skills e Feed pessoal são apagados; publicações e comentários perdem o texto. As mensagens que você enviou em canais, threads, comunidades e conversas diretas permanecem para as outras pessoas como <strong>Conta removida</strong>, sem seu nome, e-mail ou usuário. Seu nome de usuário fica livre e o e-mail pode ser usado em um novo cadastro. Se você é dono de um workspace ou comunidade com outras pessoas, remova-as antes.</p>
+      <form method="post" action="/settings/delete">
+        <label><span>Digite seu nome de usuário${options.username ? ` (<code>${escapeHtml(options.username)}</code>)` : ''}</span><input name="username" autocomplete="off" autocapitalize="none" spellcheck="false" required maxlength="40"${options.deleteError ? ' aria-describedby="delete-error"' : ''}></label>
+        <label>Senha atual<input type="password" name="password" autocomplete="current-password" required maxlength="128"></label>
+        <button>Excluir minha conta</button>
+        ${options.deleteError ? `<p id="delete-error" class="error" role="alert">${escapeHtml(options.deleteError)}</p>` : ''}
+      </form>
+    </section>
     <section class="device-appearance" data-device-appearance hidden aria-labelledby="device-title">
       <h2 id="device-title">Só neste aparelho</h2>
       <p>Estas escolhas ficam guardadas apenas neste navegador e valem mais que o tema da conta. Não mudam a conta nem outros aparelhos.</p>

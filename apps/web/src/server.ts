@@ -1,4 +1,5 @@
 import { cleanMessage } from './message-text.ts';
+import { deleteAccount, exportChunks, Limiter } from './account-data.ts';
 import { clientAddress, type TrustedProxies } from './client-ip.ts';
 import { isTheme, saveTheme, themes } from './themes.ts';
 import {
@@ -34,9 +35,10 @@ import { cancelRemoteSession, createRemoteSession, isRemoteAction, listRemoteSes
 import { streamRemoteSession } from './remote-stream.ts';
 import { cancelBridgeRequest, decideBridgeRequest, listBridgeRequests, nextBridgeRequest, requestBridgeStatus } from './bridge-requests.ts';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { once } from 'node:events';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { listDirect, readDirect, sendDirect, startDirect, streamDirect } from './direct.ts';
+import { directPeerRemoved, listDirect, readDirect, sendDirect, startDirect, streamDirect } from './direct.ts';
 import { directPage, threadPage } from './views.ts';
 import { readChannelThread, sendChannelReply, streamChannelThread } from './threads.ts';
 import { createChannel, sendChannelMessage } from './messages.ts';
@@ -178,6 +180,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
     attempts.set(ip, entry);
   }
 
+  const exportLimit = new Limiter(3, 3_600_000);
+  const passwordMisses = new Limiter(5, 900_000);
   const dummyPassword = hashPassword('dummy-password-for-timing');
   const handle = async (req: IncomingMessage, res: ServerResponse) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -413,17 +417,62 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       }
 
       if (path === '/settings') {
-        if (method === 'GET') {
-          const { rows: [prefs] } = await db.query<{ home_page: HomePage }>('SELECT home_page FROM account WHERE id=$1', [viewer.id]);
-          return html(settingsPage(viewer.theme, url.searchParams.get('saved') === viewer.theme, logo,
-            { home: prefs?.home_page ?? 'workspace', homeSaved: url.searchParams.has('home') }));
-        }
+        if (method === 'GET') return await renderSettings();
         if (method === 'POST') {
           const theme = (await form(req)).get('theme');
           if (!isTheme(theme)) throw new HttpError(400, 'Tema inválido.');
           if (!await saveTheme(db, viewer.id, hashToken(token), theme)) throw new HttpError(403, 'Sessão inválida.');
           return redirect(res, '/settings?saved=' + theme);
         }
+      }
+      async function renderSettings(errors: { exportError?: string; deleteError?: string } = {}, status = 200) {
+        const { rows: [prefs] } = await db.query<{ home_page: HomePage; username: string }>('SELECT home_page, username FROM account WHERE id=$1', [viewer!.id]);
+        return html(settingsPage(viewer!.theme, url.searchParams.get('saved') === viewer!.theme, logo,
+          { home: prefs?.home_page ?? 'workspace', homeSaved: url.searchParams.has('home'), username: prefs?.username, ...errors }), status);
+      }
+      // Dados da conta: reautenticação por senha, com limite de erros por conta (5 em 15 min) antes de qualquer trabalho.
+      async function confirmPassword(password: string) {
+        if (passwordMisses.blocked(viewer!.id)) throw new HttpError(429, 'Muitas senhas incorretas. Aguarde alguns minutos.');
+        const { rows: [row] } = await db.query<{ password: string }>('SELECT password FROM account WHERE id=$1', [viewer!.id]);
+        const matches = await verifyPassword(password, row?.password ?? await dummyPassword);
+        if (!row || !matches) { passwordMisses.take(viewer!.id); return false; }
+        passwordMisses.reset(viewer!.id);
+        return true;
+      }
+      if (method === 'POST' && path === '/settings/export') {
+        const password = (await form(req)).get('password') ?? '';
+        if (!password || password.length > 128 || !await confirmPassword(password)) {
+          return await renderSettings({ exportError: 'Senha incorreta.' }, 403);
+        }
+        if (!exportLimit.take(viewer.id)) throw new HttpError(429, 'Limite de 3 exportações por hora. Tente mais tarde.', 3600);
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8',
+          'Content-Disposition': 'attachment; filename="talkbyte-meus-dados.json"' });
+        try {
+          for await (const chunk of exportChunks(db, viewer.id)) {
+            if (res.destroyed) return;
+            if (!res.write(chunk)) await Promise.race([once(res, 'drain'), once(res, 'close')]);
+          }
+          res.end();
+        } catch { res.destroy(); }
+        return;
+      }
+      if (method === 'POST' && path === '/settings/delete') {
+        const fields = await form(req);
+        const password = fields.get('password') ?? '';
+        if (!password || password.length > 128 || !await confirmPassword(password)) {
+          return await renderSettings({ deleteError: 'Senha incorreta.' }, 403);
+        }
+        const result = await deleteAccount(db, viewer.id, token, fields.get('username') ?? '');
+        if (!result.ok) {
+          if (result.reason === 'session') throw new HttpError(403, 'Sessão inválida.');
+          const message = result.reason === 'username' ? 'O nome de usuário digitado não confere.'
+            : 'name' in result && result.reason === 'workspace'
+              ? `Você é o dono do workspace "${result.name}", que ainda tem outros membros. Remova os membros em Acesso e tente de novo (a transferência de dono ainda não existe).`
+              : `Você é o dono da comunidade "${'name' in result ? result.name : ''}", que ainda tem outras pessoas ou mensagens delas. Resolva isso antes de excluir a conta.`;
+          return await renderSettings({ deleteError: message }, result.reason === 'username' ? 400 : 409);
+        }
+        res.setHeader('Set-Cookie', sessionCookie('', 0, secure));
+        return redirect(res, '/login');
       }
 
       if (method === 'POST' && path === '/settings/home') {
@@ -1230,6 +1279,9 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           const id = fields.get('conversation') ?? '';
           const body = cleanMessage(fields.get('body') ?? '');
           if (!body || body.length > 2000 || body.includes('\0')) throw new HttpError(400, 'Mensagem inválida.');
+          if (uuid.test(id) && await directPeerRemoved(db, workspaceId, accountId, id)) {
+            throw new HttpError(409, 'Esta conta foi removida: não é possível responder nesta conversa.');
+          }
           if (!uuid.test(id) || !await sendDirect(db, workspaceId, accountId, token, id, body)) {
             throw new HttpError(404, 'Conversa indisponível.');
           }
