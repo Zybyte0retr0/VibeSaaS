@@ -10,6 +10,7 @@ import { decodeQr } from './qr-decode.ts';
 
 // Verificação em duas etapas no login (migração 1038), com contas sintéticas e o segredo TOTP gerado no teste.
 const passphrase = 'test-only-passphrase';
+const changed = 'test-only-changed-passphrase';
 const chrome = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
 
 async function setup(publicOrigin?: string) {
@@ -316,19 +317,19 @@ test('trocar a senha e desativar a 2FA apagam dispositivos lembrados e desafios 
     await login(ana.email);
     assert.equal((await db.query('SELECT 1 FROM account_trusted_device')).rows.length, 1);
     assert.equal((await db.query('SELECT 1 FROM account_login_challenge')).rows.length, 1);
-    const changed = await post('/settings/password', { current: passphrase, password: 'outra-senha-bem-longa-1', confirm: 'outra-senha-bem-longa-1', code: await fresh(ana.id) }, third);
-    assert.equal(changed.status, 200, 'troca de senha ok');
+    const swap = await post('/settings/password', { current: passphrase, password: changed, confirm: changed, code: await fresh(ana.id) }, third);
+    assert.equal(swap.status, 200, 'troca de senha ok');
     assert.equal((await db.query('SELECT 1 FROM account_trusted_device')).rows.length, 0);
     assert.equal((await db.query('SELECT 1 FROM account_login_challenge')).rows.length, 0);
     // Desativar a 2FA apaga.
     await db.query("UPDATE account_totp SET enabled_at = enabled_at - interval '8 days'");
-    const next = await post('/login/code', { mode: 'totp', code: await fresh(ana.id), remember: '1' }, jar(await post('/login', { email: ana.email, password: 'outra-senha-bem-longa-1' })));
+    const next = await post('/login/code', { mode: 'totp', code: await fresh(ana.id), remember: '1' }, jar(await post('/login', { email: ana.email, password: changed })));
     assert.equal(next.status, 303);
     assert.equal((await db.query('SELECT 1 FROM account_trusted_device')).rows.length, 1);
-    const off = await post('/settings/2fa/disable', { password: 'outra-senha-bem-longa-1', code: await fresh(ana.id) }, cookiesOf(next)[0].split(';')[0]);
+    const off = await post('/settings/2fa/disable', { password: changed, code: await fresh(ana.id) }, cookiesOf(next)[0].split(';')[0]);
     assert.equal(off.status, 200);
     assert.equal((await db.query('SELECT 1 FROM account_trusted_device')).rows.length, 0);
-    assert.equal((await post('/login', { email: ana.email, password: 'outra-senha-bem-longa-1' })).headers.get('location'), '/');
+    assert.equal((await post('/login', { email: ana.email, password: changed })).headers.get('location'), '/');
   } finally { await close(); }
 });
 
