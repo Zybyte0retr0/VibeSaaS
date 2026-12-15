@@ -2,6 +2,7 @@ import type { ServerResponse } from 'node:http';
 import { hashToken } from './auth.ts';
 import { denyConflict, lockSession } from './access-lock.ts';
 import type { Database } from './database.ts';
+import { recordConsent } from './privacy.ts';
 
 // Presença e digitação efêmeras. Nada é gravado: o estado vive nas conexões SSE já abertas (LiveHub) e some com elas.
 // "Online" = conta com uma sala de canal, thread, conversa direta (escopo: workspace) ou sala de comunidade (escopo: comunidade)
@@ -175,9 +176,10 @@ export async function setPresenceHidden(db: Database, account: string, token: st
   const tokenHash = hashToken(token);
   return db.transaction(async tx => {
     if (!await lockSession(tx, account, tokenHash)) return false;
-    await tx.query('SELECT id FROM account WHERE id=$1 FOR UPDATE', [account]);
+    const { rows: [before] } = await tx.query<{ hidden: boolean }>('SELECT presence_hidden AS hidden FROM account WHERE id=$1 FOR UPDATE', [account]);
     const saved = await tx.query(`UPDATE account SET presence_hidden=$3 WHERE id=$1 AND EXISTS (
       SELECT FROM session WHERE account_id=$1 AND token_hash=$2 AND expires_at>clock_timestamp())`, [account, tokenHash, hidden]);
+    if (saved.affectedRows && before && before.hidden !== hidden) await recordConsent(tx, account, 'presence', !hidden, 'settings');
     return !!saved.affectedRows;
   }).catch(denyConflict(false));
 }
