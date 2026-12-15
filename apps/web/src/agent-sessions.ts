@@ -53,7 +53,8 @@ export class AgentSessions {
 
   private lastRenew = Date.now();
 
-  constructor(private db: Database) {}
+  private db: Database;
+  constructor(db: Database) { this.db = db; }
 
   // Instância só existe em PostgreSQL compartilhado; sem ela (PGlite) não há lease nem fencing.
   private get instance() { return this.db.instance ?? null; }

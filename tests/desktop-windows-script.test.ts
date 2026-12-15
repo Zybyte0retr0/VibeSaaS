@@ -43,7 +43,7 @@ test('script não enfraquece a segurança e só baixa de github.com/electron', (
 });
 
 test('.gitignore cobre cache, bundle e packages', () => {
-  const ignore = readFileSync('.gitignore', 'utf8').split('\n');
+  const ignore = readFileSync('.gitignore', 'utf8').split(/\r?\n/);
   for (const entry of ['.desktop-cache/', 'bundle/', 'packages/']) assert.ok(ignore.includes(entry));
 });
 

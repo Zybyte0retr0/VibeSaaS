@@ -26,7 +26,9 @@ export const limits = { files: 20, fileBytes: 65_536, totalBytes: 262_144, depth
 export const textExtensions = ['.md', '.txt', '.json', '.yaml', '.yml', '.toml'] as const;
 
 export class SkillError extends Error {
-  constructor(public status: number, message: string, public retryAfter?: number) { super(message); }
+  status: number;
+  retryAfter?: number;
+  constructor(status: number, message: string, retryAfter?: number) { super(message); this.status = status; this.retryAfter = retryAfter; }
 }
 
 const conflict = Symbol('conflict');

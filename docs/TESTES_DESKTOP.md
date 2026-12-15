@@ -2,7 +2,7 @@
 
 ## Ambiente isolado no Linux
 
-Em um checkout limpo com Node 24, use `npm ci --ignore-scripts`, `npm run build` e `node --experimental-transform-types --test tests/desktop.test.ts`. Use dados fictícios. O teste exercita um perfil vazio, rotação da chave local, encerramento enquanto o worker inicia, bloqueio de uma segunda abertura pelo caminho alternativo e liberação da reserva após fechar. O bloqueio só protege processos que o respeitam. Evite abrir o perfil com versões antigas em paralelo.
+Em um checkout limpo com Node 24, use `npm ci --ignore-scripts`, `npm run build` e `node --test tests/desktop.test.ts`. Use dados fictícios. O teste exercita um perfil vazio, rotação da chave local, encerramento enquanto o worker inicia, bloqueio de uma segunda abertura pelo caminho alternativo e liberação da reserva após fechar. O bloqueio só protege processos que o respeitam. Evite abrir o perfil com versões antigas em paralelo.
 
 Para validar a janela do Electron, use um DEB x64 do mesmo commit, já conferido contra o manifesto. O roteiro abaixo extrai o pacote sem instalar. Requer Linux com namespaces de usuário e rede habilitados, iproute2, util-linux e as bibliotecas do Electron. Não execute com sudo. Não desative o sandbox.
 
@@ -31,7 +31,7 @@ No Windows, seguir o [roteiro de aceitação](../HANDOFF.md#roteiro-de-aceitaç�
 
 ## Medir peso e memória
 
-Em diretório fora do repo: `npm ci --ignore-scripts && npm run build`; baixe o Electron da matriz de `.github/workflows/desktop.yml`, confira o SHA-256, extraia em `bundle/` e rode `node scripts/desktop/stage.mjs`. Meça com `du -sb bundle bundle/resources/app`. Para o .deb, copie o bundle (`electron` renomeado para `TalkByte`) e use `dpkg-deb -Zxz -z2`. Memória: `xvfb-run -a ./electron --no-sandbox --user-data-dir=<perfil temporário> resources/app`, aguarde 25 s e 1 min e some o RSS de `ps -eo pid,rss,args | grep electron`. Apague o diretório ao fim. O `stage.mjs` já poda o PGlite (`scripts/desktop/prune.mjs`); `node --experimental-transform-types --test tests/desktop-prune.test.ts` confere a poda e abre o banco podado.
+Em diretório fora do repo: `npm ci --ignore-scripts && npm run build`; baixe o Electron da matriz de `.github/workflows/desktop.yml`, confira o SHA-256, extraia em `bundle/` e rode `node scripts/desktop/stage.mjs`. Meça com `du -sb bundle bundle/resources/app`. Para o .deb, copie o bundle (`electron` renomeado para `TalkByte`) e use `dpkg-deb -Zxz -z2`. Memória: `xvfb-run -a ./electron --no-sandbox --user-data-dir=<perfil temporário> resources/app`, aguarde 25 s e 1 min e some o RSS de `ps -eo pid,rss,args | grep electron`. Apague o diretório ao fim. O `stage.mjs` já poda o PGlite (`scripts/desktop/prune.mjs`); `node --test tests/desktop-prune.test.ts` confere a poda e abre o banco podado.
 
 
 ## Windows: puxar e rodar

@@ -1,5 +1,15 @@
 # Alterações
 
+## Ainda sem versão · Compatibilidade com Windows e Node 26 (15/12/2026)
+
+O dono rodou `npm test` no Windows x64 (Node 24.24.0): 382 passaram, 111 foram pulados e 3 falharam.
+
+- **Poda do PGlite (2 testes)**: `tests/desktop-prune.test.ts` comparava caminhos com `/`, mas o Windows devolve `\`. A poda real funcionou. O teste agora normaliza pelo separador e usa `junction` ao ligar `node_modules`.
+- **Pareamento do Bridge (1 teste)**: `tests/workspace.test.ts` lia o token direto de `device.json`. No Windows o arquivo guarda o token protegido por DPAPI (`{"dpapi": ...}`), então o teste mandava `Bearer undefined` e o servidor respondia o texto "Dispositivo indisponível." no lugar de JSON. Agora o teste lê pelo `readDevice()` do próprio Bridge. O código do Bridge estava certo.
+- **Bridge**: o limite de 5 s do PowerShell/DPAPI (partida a frio é lenta) subiu para 30 s. `bridgeDirectoryFor` e `assertPrivate` viraram funções puras e testáveis (path e plataforma injetados).
+- **Outros**: `.gitignore` lido com `\r?\n`; `.gitattributes` com `* text=auto eol=lf` (ps1 continua `-text`); `postgres-restore-drill.mjs` compara com `pathToFileURL` (o `file://${argv[1]}` falha no Windows); `desktopData` aceita `path.win32`; novo teste do instalador Node do Bridge que roda também no Windows. `tests/windows-compat.test.ts` simula `C:\Users\teste\...` com `path.win32`.
+- **Node 26**: `--experimental-transform-types` foi removida. As 7 classes com propriedades de parâmetro (`constructor(public ...)`) viraram campos comuns, `tsconfig` ganhou `erasableSyntaxOnly`, e `npm test` roda `scripts/test.mjs` sem flags (avisa que os testes PostgreSQL ficam pulados sem `TALKBYTE_TEST_SOCKET`). Funciona no Node 24 e no 26.15.
+
 ## Ainda sem versão · Aviso e recurso da denúncia de perfil (1035, 15/12/2026)
 
 Fecha o que a 1034 deixou de fora: quem teve o perfil limpo (ou foi suspenso do Feed) por uma denúncia não ficava sabendo nem podia contestar.

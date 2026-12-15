@@ -13,6 +13,6 @@ for i in {1..60}; do
 done
 docker exec "$id" createdb -U postgres talkbyte_test
 export TALKBYTE_PG_PSQL="docker exec -i $id psql -U postgres -d talkbyte_test"
-node --experimental-transform-types --test tests/postgres-concurrency.test.ts
+node --test tests/postgres-concurrency.test.ts
 docker exec "$id" createdb -U postgres pool_test
-TALKBYTE_TEST_SOCKET="$socket" node --experimental-transform-types --test tests/postgres-pool.test.ts
+TALKBYTE_TEST_SOCKET="$socket" node --test tests/postgres-pool.test.ts

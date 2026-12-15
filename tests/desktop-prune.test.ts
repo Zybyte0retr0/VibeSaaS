@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { execFileSync } from 'node:child_process';
 import { cp, mkdtemp, mkdir, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { prunePglite } from '../scripts/desktop/prune.mjs';
 
 const source = 'node_modules/@electric-sql/pglite';
@@ -13,7 +13,7 @@ async function files(dir: string, base = dir): Promise<string[]> {
   for (const entry of await readdir(dir, { withFileTypes: true })) {
     const path = join(dir, entry.name);
     if (entry.isDirectory()) out.push(...await files(path, base));
-    else out.push(path.slice(base.length + 1));
+    else out.push(path.slice(base.length + 1).split(sep).join('/'));
   }
   return out;
 }
@@ -47,7 +47,7 @@ test('PGlite podado abre, migra por completo e busca com índice trgm', { timeou
   assert.ok(![...after].some(name => name.endsWith('.map') || (name.endsWith('.tar.gz') && !name.endsWith('pg_trgm.tar.gz'))));
   // Mesmo layout do desktop: dist/apps/web/src ao lado de node_modules/@electric-sql/pglite.
   await cp('apps/web/src', join(root, 'apps/web/src'), { recursive: true });
-  for (const dep of ['saxes', 'xmlchars']) await symlink(join(process.cwd(), 'node_modules', dep), join(root, 'node_modules', dep));
+  for (const dep of ['saxes', 'xmlchars']) await symlink(join(process.cwd(), 'node_modules', dep), join(root, 'node_modules', dep), 'junction');
   await writeFile(join(root, 'probe.ts'), `
     import { openDatabase } from './apps/web/src/database.ts';
     import { orderedMigrations } from './apps/web/src/migration-plan.ts';
@@ -59,7 +59,7 @@ test('PGlite podado abre, migra por completo e busca com índice trgm', { timeou
     const hit = (await db.query("SELECT t FROM probe_trgm WHERE t % 'typescrip' OR t ILIKE '%ustace%' ORDER BY t")).rows.map(r => r.t);
     await db.close();
     console.log(JSON.stringify({ applied, expected: orderedMigrations.length, ext, idx, hit }));`);
-  const out = execFileSync(process.execPath, ['--experimental-transform-types', '--no-warnings', 'probe.ts', join(root, 'data')],
+  const out = execFileSync(process.execPath, ['--no-warnings', 'probe.ts', join(root, 'data')],
     { cwd: root, encoding: 'utf8', timeout: 100000 });
   const result = JSON.parse(out.trim().split('\n').pop()!);
   assert.equal(result.applied, result.expected);

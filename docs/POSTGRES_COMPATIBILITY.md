@@ -5,7 +5,7 @@ PGlite continua padrão. Este teste executa o SQL das migrações em PostgreSQL 
 Em um contêiner local isolado, sem porta publicada, verifique a instalação duas vezes e use um segundo banco descartável para testar o restore.
 
 ```sh
-node --experimental-transform-types scripts/verify-postgres-schema.mjs |
+node scripts/verify-postgres-schema.mjs |
   docker exec -i NOME_DO_CONTAINER psql -X -v ON_ERROR_STOP=1 -U postgres -d talkbyte_test
 ```
 
@@ -24,7 +24,7 @@ Cada migração escrita em linha precisa terminar em instrução completa: o ver
 ```sh
 set -euo pipefail
 schema=$(mktemp)
-node --experimental-transform-types scripts/verify-postgres-schema.mjs > "$schema"
+node scripts/verify-postgres-schema.mjs > "$schema"
 check_schema() {
   docker exec -i "$PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d "$1" < "$schema"
 }
@@ -47,10 +47,10 @@ A suíte abaixo também cria um esquema temporário com contas anteriores à 100
 ```sh
 createdb talkbyte_test
 TALKBYTE_PG_PSQL="psql -h /tmp/talkbyte-pg -U postgres -d talkbyte_test" \
-  node --experimental-transform-types --test tests/postgres-concurrency.test.ts
+  node --test tests/postgres-concurrency.test.ts
 # ou, com contêiner sem porta publicada:
 TALKBYTE_PG_PSQL="docker exec -i NOME_DO_CONTAINER psql -U postgres -d talkbyte_test" \
-  node --experimental-transform-types --test tests/postgres-concurrency.test.ts
+  node --test tests/postgres-concurrency.test.ts
 ```
 
 O teste aplica as migrações, recusa a base se houver conta fora do domínio `@concurrency.test`, cria workspaces sintéticos e remove tudo ao final. Para cada escrita (resposta em thread, mensagem de canal, Project, criação e atualização de tarefa) e cada revogação (remoção, rebaixamento a convidado e, nas respostas e nas mensagens de canal, logout), verifica as duas ordens e confirma em `pg_stat_activity` qual conexão esperou a outra. Valores retornados não podem conter quebras de linha. A execução de referência usou PostgreSQL 16.15 local, sem TCP. [Resultado](CRITICAL_ENGINEERING_REPORT.md).
@@ -58,7 +58,7 @@ O teste aplica as migrações, recusa a base se houver conta fora do domínio `@
 Para repetir apenas os dois cenários de canais, com `TALKBYTE_PG_PSQL` exportada para a base descartável, execute
 
 ```sh
-node --experimental-transform-types --test --test-name-pattern='rollback|canais distintos' tests/postgres-concurrency.test.ts
+node --test --test-name-pattern='rollback|canais distintos' tests/postgres-concurrency.test.ts
 ```
 
 Confirme que ambos executaram sem skips. O primeiro exige espera real até o rollback. O segundo limita a espera de trava a três segundos e exige commit em B antes do commit em A. Cada canal retoma pelo próprio cursor.
@@ -81,7 +81,7 @@ Pool de quatro conexões, até 16 esperas, aquisição em 1,5 s, trava em 2 s, l
 
 ```sh
 flock /var/tmp/pg-suite.lock env TALKBYTE_TEST_SOCKET="$S" \
-  node --experimental-transform-types scripts/postgres-restore-drill.mjs
+  node scripts/postgres-restore-drill.mjs
 ```
 
 Passos: cria dois bancos `drill_src_*` e `drill_rst_*` (nomes por regex estrita), aplica as migrações 1..1028 pelo `openPostgres`, gera dados sintéticos com SQL em lote (contas, workspaces, canais, mensagens, respostas, DMs, comunidades, salas, posts, curtidas, comentários, skills com versões e arquivos, perfis, entradas do Feed), faz `pg_dump -Fc` em diretório 0700 sob `/var/tmp`, restaura com `pg_restore --exit-on-error --no-owner` no segundo banco e compara: contagem e soma de hashes de cada tabela, valor de cada sequência, índices, restrições, gatilhos, funções, views, extensões e índices inválidos. Depois abre o app sobre o banco restaurado e exige que as 27 migrações sejam reconhecidas sem reaplicar (linhas de `talkbyte_migration` idênticas), que a sessão restaurada autentique uma leitura HTTP, que `max(id)` de cada coluna identity não passe da sequência e que uma mensagem, uma DM e um post novos recebam ids maiores. Em seguida mede p50/p95 sob concorrência: envio em canal, leitura de histórico, abrir DM, postar no Feed, ler o Feed e buscar comunidades. No fim apaga os bancos e o dump, mesmo em falha. A saída vai só ao terminal e nada é versionado.
