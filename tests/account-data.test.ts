@@ -243,6 +243,7 @@ test('exclusão: confirmação, dono único bloqueado e anonimização coerente 
     const closed = (async () => { for (;;) { const { done } = await reader.read(); if (done) return true; } })();
 
     assert.deepEqual(await eraseDueAccount(db, ana.id), { ok: true });
+    assert.equal(await Promise.race([closed, new Promise(resolve => setTimeout(() => resolve(false), 15000))]), true, 'stream não fechou');
 
     // Login falha (e-mail antigo e senha), sessões (inclusive a segunda) e cookie antigo não valem.
     const login = await post('/login', { email: ana.email, password: passphrase });

@@ -527,7 +527,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         if (!result.ok) {
           if (result.reason === 'session') throw new HttpError(403, 'Sessão inválida.');
           const message = result.reason === 'username' ? 'O nome de usuário digitado não confere.'
-            : result.reason === 'limited' ? codeMessage('limited') : 'Informe um código válido da verificação em duas etapas.';
+            : codeMessage(result.reason);
           return await renderSettings({ flash: { error: { area: 'request', message } } }, result.reason === 'username' ? 400 : result.reason === 'limited' ? 429 : 403);
         }
         return redirect(res, '/settings#delete');

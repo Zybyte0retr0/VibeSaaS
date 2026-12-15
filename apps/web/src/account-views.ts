@@ -30,15 +30,15 @@ export function accountBanners(notice: AccountNotice | undefined) {
   if (!notice) return '';
   let out = '';
   if (notice.deletionDue) {
-    out += `<aside class="account-banner account-banner-danger" role="region" aria-label="Exclusão de conta agendada">
+    out += `<div class="account-banner account-banner-danger" role="region" aria-label="Exclusão de conta agendada">
       <p><strong>Exclusão agendada para ${time(notice.deletionDue)}.</strong> <a href="/settings#cancel-deletion">Cancelar</a>${notice.blockKind
     ? ` <span>A exclusão não foi executada: você ainda é dono ${notice.blockKind === 'workspace' ? 'do workspace' : 'da comunidade'} <q>${esc(notice.blockName ?? '')}</q> com outras pessoas. Resolva isso ou cancele.</span>` : ''}</p>
-    </aside>`;
+    </div>`;
   }
   if (notice.twoFactorSince) {
-    out += `<aside class="account-banner account-banner-warning" role="region" aria-label="Verificação em duas etapas ativada">
+    out += `<div class="account-banner account-banner-warning" role="region" aria-label="Verificação em duas etapas ativada">
       <p>Verificação em duas etapas ativada em ${time(notice.twoFactorSince)}. Não foi você? <a href="/settings#security">Desative</a> e troque a senha.</p>
-    </aside>`;
+    </div>`;
   }
   return out;
 }
@@ -74,7 +74,11 @@ export function securitySection(view: SecurityView, flash: SecurityFlash = {}) {
         <button class="secondary">Desativar verificação em duas etapas</button>${err(flash, 'disable')}
       </form>`;
   } else {
-    factor = `${twoFactor.status === 'pending' ? `<p>Há uma ativação iniciada. Gere uma nova chave para continuar (a anterior deixa de valer).</p>` : ''}
+    factor = `${twoFactor.status === 'pending' ? `<p>Há uma ativação iniciada (vale por 30 minutos). Digite o código do aplicativo para concluir ou gere uma nova chave abaixo (a anterior deixa de valer).</p>
+      <form method="post" action="/settings/2fa/confirm">
+        <label>Código de 6 dígitos do aplicativo<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" required maxlength="8"${describe(flash, 'confirm')}></label>
+        <button>Confirmar e ativar</button>${err(flash, 'confirm')}
+      </form>` : ''}
       <p>Opcional, com um aplicativo autenticador (TOTP). Protege ações sensíveis, como pedir a exclusão da conta. Recomendamos ativar.</p>
       <form method="post" action="/settings/2fa/start">
         <label>Senha atual<input type="password" name="password" autocomplete="current-password" required maxlength="128"${describe(flash, 'start')}></label>
@@ -87,7 +91,7 @@ export function securitySection(view: SecurityView, flash: SecurityFlash = {}) {
       <h3>Verificação em duas etapas</h3>
       ${factor}
       <h3>Sessões</h3>
-      <p>Você tem ${view.otherSessions === 0 ? 'nenhuma outra sessão' : view.otherSessions === 1 ? '1 outra sessão' : `${view.otherSessions} outras sessões`} aberta${view.otherSessions === 1 ? '' : 's'} nesta conta.</p>
+      <p>${view.otherSessions === 0 ? 'Não há outras sessões abertas nesta conta.' : view.otherSessions === 1 ? 'Há 1 outra sessão aberta nesta conta.' : `Há ${view.otherSessions} outras sessões abertas nesta conta.`}</p>
       <form method="post" action="/settings/sessions/revoke-others">
         <button class="secondary"${view.otherSessions === 0 ? ' disabled' : ''}>Sair de todas as outras sessões</button>
       </form>

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import { Client } from 'pg';
-import { eraseDueAccount, exportChunks } from '../apps/web/src/account-data.ts';
+import { cancelDeletion, eraseDueAccount, exportChunks, requestDeletion } from '../apps/web/src/account-data.ts';
 import { hashToken } from '../apps/web/src/auth.ts';
 import { CommunityError, sendCommunityMessage } from '../apps/web/src/communities.ts';
 import type { Database } from '../apps/web/src/database.ts';
@@ -10,6 +10,7 @@ import { sendDirect } from '../apps/web/src/direct.ts';
 import { sendChannelMessage } from '../apps/web/src/messages.ts';
 import { openPostgres } from '../apps/web/src/postgres.ts';
 import { sendChannelReply } from '../apps/web/src/threads.ts';
+import { newSecret, totpCode } from '../apps/web/src/two-factor.ts';
 
 // Corrida exclusão de conta x escrita da própria conta, no pool de PRODUÇÃO, em PostgreSQL descartável (opt-in):
 //   TALKBYTE_TEST_SOCKET=/tmp/talkbyte-pg.XXXXXXXX [TALKBYTE_AUDIT_USER=postgres] [TALKBYTE_ACCOUNT_ROUNDS=25]
@@ -121,4 +122,82 @@ test('PostgreSQL: duas exclusões simultâneas da mesma conta e exportação pag
   const both = await Promise.all([eraseDueAccount(db, f.actor), eraseDueAccount(db, f.actor)]);
   assert.deepEqual(both.map(item => item.ok).sort(), [false, true]);
   assert.equal((await db.query('SELECT count(*)::int AS total FROM message WHERE author_id=$1', [f.actor])).rows[0].total, 1100);
+});
+
+// Exclusão agendada: pedir, cancelar e a varredura correndo juntos, no pool de produção.
+const lapse = (account: string) => db.query(
+  "UPDATE account SET deletion_requested_at = clock_timestamp() - interval '8 days', deletion_due_at = clock_timestamp() - interval '1 second' WHERE id=$1", [account]);
+const state = async (account: string) => (await db.query<{ removed: boolean; due: Date | null; requested: Date | null }>(
+  'SELECT removed_at IS NOT NULL AS removed, deletion_due_at AS due, deletion_requested_at AS requested FROM account WHERE id=$1', [account])).rows[0];
+
+test(`PostgreSQL: cancelar x varredura na conta vencida: ou cancela e fica intacta, ou é excluída (${rounds} rodadas)`, { skip, timeout: 300000 }, async () => {
+  const tally = { cancelled: 0, erased: 0 };
+  for (let round = 0; round < rounds; round++) {
+    const f = await fixture();
+    await db.query('DELETE FROM community_member WHERE account_id=$1', [f.owner]);
+    await db.query('DELETE FROM community WHERE owner_id=$1', [f.owner]);
+    await db.query('DELETE FROM membership WHERE workspace_id=$1 AND account_id<>$2', [f.ws, f.owner]);
+    await db.query('DELETE FROM community_member WHERE account_id=$1', [f.actor]);
+    await db.query('DELETE FROM direct_conversation WHERE id=$1', [f.conv]);
+    await lapse(f.actor);
+    const delay = (round % 3) * 2;
+    const [cancelled, erased] = await Promise.all([
+      (async () => { await sleep(delay * (round % 2)); return cancelDeletion(db, f.actor, f.token); })(),
+      (async () => { await sleep(delay * ((round + 1) % 2)); return eraseDueAccount(db, f.actor, true); })()
+    ]);
+    const now = await state(f.actor);
+    if (cancelled) {
+      assert.equal(now.removed, false, `rodada ${round}: cancelou mas a conta foi removida`);
+      assert.deepEqual([now.due, now.requested], [null, null]);
+      assert(!erased.ok, `rodada ${round}: excluiu após cancelar`);
+      tally.cancelled++;
+    } else {
+      assert.equal(now.removed, true, `rodada ${round}: cancelamento negado mas a conta continua`);
+      assert.deepEqual(erased, { ok: true });
+      tally.erased++;
+    }
+  }
+  console.log(`  cancelar x varredura: ${tally.cancelled} canceladas, ${tally.erased} excluídas (${rounds} rodadas)`);
+});
+
+test(`PostgreSQL: pedir x cancelar x varredura: estado final sempre coerente (${rounds} rodadas)`, { skip, timeout: 300000 }, async () => {
+  for (let round = 0; round < rounds; round++) {
+    const f = await fixture();
+    const results = await Promise.all([
+      requestDeletion(db, f.actor, f.token, f.username, ''), cancelDeletion(db, f.actor, f.token), eraseDueAccount(db, f.actor, true),
+      requestDeletion(db, f.actor, f.token, f.username, '')
+    ]);
+    const now = await state(f.actor);
+    assert.equal(now.removed, false, `rodada ${round}: carência de 7 dias não pode excluir`);
+    assert.equal(now.due === null, now.requested === null, `rodada ${round}: due/requested incoerentes`);
+    if (now.due) assert(now.due.getTime() > Date.now() + 6 * 86_400_000, `rodada ${round}: prazo menor que a carência`);
+    assert(results[0].ok && results[3].ok && results[1] === true, `rodada ${round}: ${JSON.stringify(results)}`);
+    assert.deepEqual(results[2], { ok: false, reason: 'skip' });
+  }
+});
+
+test('PostgreSQL: limite de 5 códigos errados é atômico sob 12 tentativas simultâneas e o replay do TOTP é recusado', { skip, timeout: 120000 }, async () => {
+  const f = await fixture();
+  const secret = newSecret();
+  await db.query("INSERT INTO account_totp (account_id, secret, enabled_at) VALUES ($1,$2,clock_timestamp() - interval '8 days')", [f.actor, secret]);
+  const attempts = await Promise.all(Array.from({ length: 12 }, (_, index) =>
+    requestDeletion(db, f.actor, f.token, f.username, String(index).padStart(6, '0'))));
+  const bad = attempts.filter(item => !item.ok && item.reason === 'code').length;
+  const limited = attempts.filter(item => !item.ok && item.reason === 'limited').length;
+  assert.equal(bad, 5);
+  assert.equal(limited, 7);
+  assert.equal(Number((await db.query<{ n: number }>('SELECT count(*)::int AS n FROM account_code_miss WHERE account_id=$1', [f.actor])).rows[0].n), 5);
+  // Correto, mas bloqueado; depois de 16 min passa; o mesmo código de novo (replay) é recusado.
+  const good = totpCode(secret);
+  assert.deepEqual(await requestDeletion(db, f.actor, f.token, f.username, good), { ok: false, reason: 'limited' });
+  await db.query("UPDATE account_code_miss SET at = at - interval '16 minutes' WHERE account_id=$1", [f.actor]);
+  assert.equal((await requestDeletion(db, f.actor, f.token, f.username, good)).ok, true);
+  assert.equal(await cancelDeletion(db, f.actor, f.token), true);
+  assert.deepEqual(await requestDeletion(db, f.actor, f.token, f.username, good), { ok: false, reason: 'code' });
+  // Dois pedidos simultâneos com o MESMO código: o primeiro grava o pedido e consome o passo; o segundo vê o pedido e é idempotente.
+  await db.query('UPDATE account_totp SET last_step=0 WHERE account_id=$1', [f.actor]);
+  await db.query('DELETE FROM account_code_miss WHERE account_id=$1', [f.actor]);
+  const twin = await Promise.all([requestDeletion(db, f.actor, f.token, f.username, good), requestDeletion(db, f.actor, f.token, f.username, good)]);
+  assert.deepEqual(twin.map(item => item.ok).sort(), [true, true], 'idempotente: o segundo vê o pedido já gravado');
+  assert.equal(Number((await db.query<{ n: number }>('SELECT count(*)::int AS n FROM account_code_miss WHERE account_id=$1', [f.actor])).rows[0].n), 0);
 });

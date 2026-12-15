@@ -6,7 +6,7 @@ import type { Database, Queryable } from './database.ts';
 import { invalidate } from './workspace-events.ts';
 import { normalizeUsername } from './identity.ts';
 
-// Dados da conta (LGPD): exportação em JSON por páginas e exclusão por anonimização.
+// Dados da conta (LGPD): exportação em JSON por páginas e exclusão por anonimização, agendada com 7 dias de carência (ver "Exclusão agendada").
 // A linha de `account` NÃO some: é esvaziada (e-mail, nome, usuário, código e senha trocados por valores aleatórios
 // inutilizáveis). Assim as mensagens que a pessoa escreveu em canais, threads, conversas diretas e comunidades continuam
 // coerentes para os outros participantes, sob o nome "Conta removida", sem nenhuma chave estrangeira solta. Conversas diretas

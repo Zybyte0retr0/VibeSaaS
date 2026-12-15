@@ -34,6 +34,10 @@ Na v6.5, locks e restrições do banco serializam operações de um mesmo dispos
 | Alta antes de réplicas. Ao abrir o banco, o processo interrompe trabalhos ativos. | `openDatabase` chama `interruptAgentJobs` sem identidade de instância. | Operar um único processo por banco. Exigir propriedade da execução e teste de recuperação concorrente antes de operar um pool com réplicas. |
 | Alta antes de redes externas. A cobertura do cliente HTTPS do Feed depende de transporte controlado. | `feed-network.ts` e seus testes; as rotas só importam XML fornecido pelo usuário. | Testar o transporte TLS e a política de saída em rede autorizada antes de habilitar atualização de URLs. |
 
+## Ameaça: terceiro com a senha apaga ou toma a conta
+
+Cenário: amigo ou invasor que sabe a senha. Controles: exclusão só agendada por 7 dias, banner vermelho em todas as sessões, cancelamento só com a senha; 2FA TOTP opcional exigida no pedido e na desativação após 7 dias; nos 7 primeiros dias da 2FA, desativação só com a senha e banner de alerta, para que o invasor não tranque o dono fora; limite de 5 códigos errados em 15 min e anti-replay. Residual: sem 2FA a pessoa ainda agenda a exclusão (o dono precisa ver o aviso dentro da carência), o login não exige 2FA e o segredo TOTP fica em claro no banco (ver SECURITY_AUDIT).
+
 ## Situação conferida em 14/12/2026
 
 Auditoria crítica v7.2: revalidação antes do despacho, 403 no Chromium e concessão vinculada à tentativa estão **corrigidos** (`remote-agent.mjs`, `tests/agent-adapter.test.ts`, `tests/browser/auth_forms.py`, migração 1005). **Abertos**: `interruptAgentJobs` sem identidade de instância (parcial; só um processo por banco), teste de TLS do Feed em rede autorizada (parcial), limite de login por IP atrás de proxy, ausência de MFA e recuperação de conta e retenção/criptografia em repouso. Fila em [HANDOFF](../HANDOFF.md#próximas-correções-auditoria-14122026).

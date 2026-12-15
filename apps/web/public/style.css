@@ -826,8 +826,9 @@ aside footer > a:first-child .name { display: block; white-space: nowrap; overfl
 .settings .data-zone .error, .settings .danger-zone .error { margin: 0; }
 
 /* Segurança da conta e avisos globais (exclusão agendada, 2FA recém-ativada). */
-.account-banner { margin: 0; padding: var(--space-2) var(--space-4); border-bottom: 2px solid var(--danger); background: var(--panel); color: var(--text); }
+.account-banner { flex: none; margin: 0; padding: var(--space-2) var(--space-4); border-bottom: 2px solid var(--danger); background: var(--panel); color: var(--text); }
 .account-banner p { margin: 0; }
+.account-banner time { color: inherit; }
 .account-banner a { color: inherit; font-weight: 700; text-decoration: underline; }
 .account-banner-danger { border-bottom-color: var(--danger); box-shadow: inset 0 -4px 0 var(--danger); }
 .account-banner-danger strong { color: var(--danger); }
