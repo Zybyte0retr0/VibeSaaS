@@ -99,7 +99,10 @@ test('login com 2FA: senha certa gera só um desafio; senha errada, nada; o toke
     assert.match(page, /name="code" inputmode="numeric" autocomplete="one-time-code"/);
     assert.match(page, /name="remember" value="1"/);
     assert.match(page, /Usar código de recuperação/);
-    assert.match(await (await get('/login/code?recovery=1', 'tb_login=' + token)).text(), /Código de recuperação \(10 letras e números\)/);
+    const recoveryPage = await (await get('/login/code?recovery=1', 'tb_login=' + token)).text();
+    assert.match(recoveryPage, /Código de recuperação \(10 letras e números\)/);
+    // O navegador compila pattern com a flag v: a classe precisa ser válida nesse modo.
+    for (const html of [page, recoveryPage]) for (const [, pattern] of html.matchAll(/pattern="([^"]+)"/g)) assert.doesNotThrow(() => new RegExp(`^(?:${pattern})$`, 'v'), pattern);
     // Sem o cookie, ou com cookie desconhecido, o segundo passo não existe; Origin errado é recusado.
     assert.equal((await get('/login/code')).status, 303);
     assert.equal((await get('/login/code', 'tb_login=' + 'a'.repeat(43))).status, 303);

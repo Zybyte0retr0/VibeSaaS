@@ -104,7 +104,7 @@ export function loginCodePage(recovery: boolean, error = '') {
         ${error ? `<p class="error" id="code-error" role="alert">${escapeHtml(error)}</p>` : ''}
         <input type="hidden" name="mode" value="${recovery ? 'recovery' : 'totp'}">
         ${recovery
-    ? `<label>Código de recuperação (10 letras e números)<input name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" required maxlength="12" pattern="[A-Za-z2-7 -]{10,12}"${error ? ' aria-describedby="code-error"' : ''}></label>
+    ? `<label>Código de recuperação (10 letras e números)<input name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" required maxlength="12" pattern="[A-Za-z2-7 \\-]{10,12}"${error ? ' aria-describedby="code-error"' : ''}></label>
         <small>Cada código vale uma vez e é consumido ao entrar.</small>`
     : `<label>Código de 6 dígitos do aplicativo<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" required maxlength="7"${error ? ' aria-describedby="code-error"' : ''}></label>`}
         <label><input type="checkbox" name="remember" value="1">Lembrar este dispositivo por 30 dias</label>
