@@ -1,0 +1,48 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
+
+const script = readFileSync('scripts/desktop/windows-local.ps1', 'utf8');
+const workflow = readFileSync('.github/workflows/desktop.yml', 'utf8');
+const config = JSON.parse(readFileSync('scripts/desktop/electron.json', 'utf8')) as {
+  version: string; baseUrl: string; sha256: Record<string, string>;
+};
+
+test('versão e hash do Electron vêm de um único arquivo, usado por script e workflow', () => {
+  assert.match(config.version, /^\d+\.\d+\.\d+$/);
+  for (const platform of ['win32', 'linux']) assert.match(config.sha256[platform] ?? '', /^[0-9a-f]{64}$/);
+  assert.ok(script.includes('scripts\\desktop\\electron.json'));
+  assert.ok(workflow.includes('scripts/desktop/electron.json'));
+  assert.ok(script.includes('.sha256.win32'));
+  assert.ok(script.includes('Get-FileHash'));
+  // O workflow não repete versão nem hash.
+  assert.ok(!workflow.includes(config.version));
+  for (const hash of Object.values(config.sha256)) {
+    assert.ok(!workflow.includes(hash));
+    assert.ok(!script.includes(hash));
+  }
+  assert.ok(!script.includes(config.version));
+});
+
+test('script não enfraquece a segurança e só baixa de github.com/electron', () => {
+  assert.ok(!/-ExecutionPolicy\s+Bypass/i.test(script));
+  assert.ok(!/Set-ExecutionPolicy/i.test(script));
+  assert.ok(!/RunAs/i.test(script));
+  assert.ok(!/--no-sandbox/i.test(script));
+  assert.ok(!/netsh|New-NetFirewallRule/i.test(script));
+  assert.equal(config.baseUrl, 'https://github.com/electron/electron/releases/download');
+  const urls = [...script.matchAll(/https?:\/\/[^\s'")]+/g)].map(m => m[0]);
+  for (const url of urls) {
+    assert.ok(
+      url.startsWith('https://github.com/electron/') || url === 'https://nodejs.org' || url === 'https://nodejs.org)'
+        || url.startsWith('https://nsis.sourceforge.io'),
+      url
+    );
+  }
+  assert.ok(!urls.some(u => u.includes('electron') && !u.startsWith('https://github.com/electron/')));
+});
+
+test('.gitignore cobre cache, bundle e packages', () => {
+  const ignore = readFileSync('.gitignore', 'utf8').split('\n');
+  for (const entry of ['.desktop-cache/', 'bundle/', 'packages/']) assert.ok(ignore.includes(entry));
+});
