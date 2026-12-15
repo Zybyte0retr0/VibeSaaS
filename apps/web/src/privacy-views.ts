@@ -148,7 +148,7 @@ export function legalDocumentPage(doc: { title: string; version: string; body: s
 export function requestPage(view: { request: RequestView; events: EventView[] }, canWithdraw: boolean) {
   return page('Solicitação ' + view.request.protocol, `<main id="main-content" class="access-panel settings privacy" tabindex="-1">
     <header>${brand}<nav aria-label="Navegação"><a href="/settings/privacy#requests">Central de privacidade</a></nav></header>
-    <h1>Solicitação ${esc(view.request.protocol)}</h1>${fieldsView(view.request)}
+    <h1>Solicitação <span class="nw">${esc(view.request.protocol)}</span></h1>${fieldsView(view.request)}
     <h2>Histórico</h2>${timeline(view.events)}
     ${canWithdraw ? `<form method="post" action="/settings/privacy/requests/${esc(view.request.protocol)}/withdraw"><button class="secondary">Cancelar esta solicitação</button></form>` : ''}</main>`);
 }
@@ -208,7 +208,7 @@ export function queueItemPage(view: { request: QueueRow; events: EventView[] }, 
   const open = !row.closed;
   return page('Solicitação ' + row.protocol, `<main id="main-content" class="access-panel settings privacy" tabindex="-1">
     <header>${brand}<nav aria-label="Navegação"><a href="${role === 'officer' ? '/settings/privacy/queue' : '/settings/privacy#requests'}">Voltar</a></nav></header>
-    <h1>Solicitação ${esc(row.protocol)}</h1>${error ? `<p role="alert" class="error">${esc(error)}</p>` : ''}
+    <h1>Solicitação <span class="nw">${esc(row.protocol)}</span></h1>${error ? `<p role="alert" class="error">${esc(error)}</p>` : ''}
     ${fieldsView(row)}
     <dl class="facts"><dt>Canal</dt><dd>${row.channel === 'public' ? 'Público (sem login)' : 'Conta autenticada'}</dd>
       ${row.requester ? `<dt>Titular</dt><dd>${esc(row.requester)} (@${esc(row.username ?? '')})</dd>` : ''}
@@ -227,7 +227,7 @@ export function queueItemPage(view: { request: QueueRow; events: EventView[] }, 
 
 // Acesso privilegiado sem 2FA ativa (privileged.ts): explica o motivo e leva direto à ativação.
 export function factorRequiredPage(role: 'officer' | 'moderator') {
-  const what = role === 'officer' ? 'a fila e as decisões de privacidade (LGPD)' : 'a moderação do Feed, de perfis e de skills';
+  const what = role === 'officer' ? 'à fila e às decisões de privacidade (LGPD)' : 'à moderação do Feed, de perfis e de skills';
   return page('Verificação em duas etapas necessária', `<main id="main-content" class="access-panel settings privacy" tabindex="-1">
     <header>${brand}<nav aria-label="Navegação"><a href="/settings">Configurações</a></nav></header>
     <h1>Ative a verificação em duas etapas</h1>

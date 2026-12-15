@@ -21,6 +21,7 @@ app.listen(0, '127.0.0.1', () => console.log(app.address().port));
 process.stdin.on('data', async () => {
   const { rows: [ana] } = await db.query("SELECT id FROM account WHERE email = 'ana@example.test'");
   process.env.TALKBYTE_PRIVACY_OFFICERS = ana.id;
+  await db.query("INSERT INTO account_totp (account_id, secret, enabled_at) VALUES ($1, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567', now())", [ana.id]);
   console.log('officer');
 });
 """
