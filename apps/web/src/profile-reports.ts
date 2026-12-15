@@ -84,11 +84,12 @@ export async function decideProfileReport(db: Database, actor: string, token: st
         WHERE target_id=$1 AND state='open'`, [row.target_id, actor, decision]);
     }
     if (decision === 'suspend') {
-      const { rows: [suspended] } = await tx.query<{ until: Date }>(`INSERT INTO account_feed_suspension (account_id, until, reason, created_by)
+      await tx.query(`INSERT INTO account_feed_suspension (account_id, until, reason, created_by)
         VALUES ($1, clock_timestamp() + make_interval(hours => $2::int), 'denúncia de perfil', $3)
         ON CONFLICT (account_id) DO UPDATE SET until=EXCLUDED.until, reason=EXCLUDED.reason, created_by=EXCLUDED.created_by, created_at=now()
-        RETURNING until`, [row.target_id, hours, actor]);
-      await tx.query('UPDATE profile_notice SET suspended_until=$2 WHERE id=$1', [noticeId, suspended.until]);
+        `, [row.target_id, hours, actor]);
+      // Copia o valor na própria consulta: o PostgreSQL guarda microssegundos e um Date do JavaScript só tem milissegundos.
+      await tx.query('UPDATE profile_notice SET suspended_until=(SELECT until FROM account_feed_suspension WHERE account_id=$2) WHERE id=$1', [noticeId, row.target_id]);
     }
     await tx.query('INSERT INTO post_action (actor_id, target_id, post_id, action, detail) VALUES ($1,$2,NULL,$3,$4)',
       [actor, row.target_id, `profile-${decision}`, decision === 'suspend' ? `${hours} h` : '']);

@@ -81,7 +81,9 @@ export async function decideAppeal(db: Database, actor: string, token: string, n
       // Mesma chave do Feed: suspensões da mesma conta se serializam.
       await tx.query("SELECT pg_advisory_xact_lock(hashtext('talkbyte.post.suspension'), hashtext($1))", [row.target_id]);
       // Só levanta a suspensão que este aviso criou; uma suspensão mais nova (outra decisão) fica.
-      if (row.suspended_until) await tx.query('DELETE FROM account_feed_suspension WHERE account_id=$1 AND until=$2', [row.target_id, row.suspended_until]);
+      // Compara dentro do banco (microssegundos); um Date do JavaScript perderia precisão.
+      if (row.suspended_until) await tx.query(`DELETE FROM account_feed_suspension s USING profile_notice n
+        WHERE n.id=$1 AND s.account_id=n.target_id AND s.until=n.suspended_until`, [notice]);
       // Só devolve o texto se a pessoa ainda não escreveu outro.
       await tx.query(`UPDATE dev_profile SET headline=$2, bio=$3, languages=$4, updated_at=now()
         WHERE account_id=$1 AND headline='' AND bio='' AND languages='{}'`, [row.target_id, row.headline_before, row.bio_before, row.languages_before]);
