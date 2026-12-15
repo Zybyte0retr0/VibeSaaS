@@ -34,8 +34,8 @@ function skillForm(action: string, draft: SkillDraft, submit: string, withVisibi
   return `<form class="post-compose skill-form" method="post" action="${e(action)}">
     <div class="field"><label for="skill-license">Licença (obrigatória)</label><select id="skill-license" name="license" required>
       <option value="">Escolha…</option>${skillLicenses.map(item => `<option value="${item}"${item === draft.license ? ' selected' : ''}>${item}</option>`).join('')}</select></div>
-    <fieldset class="field"><legend>Ferramentas</legend>${skillTargets.map(item =>
-    `<label><input type="checkbox" name="target" value="${item}"${draft.targets.includes(item) ? ' checked' : ''}> ${targetLabels[item]}</label>`).join('')}</fieldset>
+    <fieldset class="field"><legend>Ferramentas</legend><div class="chip-options">${skillTargets.map(item =>
+    `<label><input type="checkbox" name="target" value="${item}"${draft.targets.includes(item) ? ' checked' : ''}> ${targetLabels[item]}</label>`).join('')}</div></fieldset>
     ${withVisibility ? `<div class="field"><label for="skill-visibility">Compartilhamento</label><select id="skill-visibility" name="visibility">${skillVisibilities.map(item =>
     `<option value="${item}"${item === draft.visibility ? ' selected' : ''}>${visibilityLabels[item]}</option>`).join('')}</select></div>` : ''}
     <label class="wide">SKILL.md (comece com o frontmatter: <code>name</code> e <code>description</code>)
