@@ -239,3 +239,20 @@ Testes: `tests/security-headers.test.ts` e `tests/browser/csp_guard.py`. Limita�
 | Sessões do agente, diagnósticos remotos e pedidos de status | 120 por conta e hora, cada | 429 + `Retry-After` | advisory por conta antes da trava `FOR UPDATE` do dispositivo | `resource-caps.test.ts` |
 
 Limitação: sem exclusão de publicações do Feed não há teto de linhas em `feed_entry` (um teto permanente travaria a conta); o limite de importações por hora (30 x 100 entradas) é o freio. A contagem de `agent_job` por dono não tem índice próprio: a tabela é expurgada em 7 dias e limitada a 120 linhas por conta e hora.
+
+## Editar e apagar mensagens · `claude/message-edit` (migração 1036)
+
+Rotas novas: `POST /messages/edit` e `POST /messages/delete` (classe de sessão, papel de escrita, Origin obrigatória; entradas na matriz `tests/route-matrix.test.ts`). Revisão:
+
+| Risco | Controle | Teste |
+| --- | --- | --- |
+| Editar ou apagar mensagem alheia (IDOR) | A linha só é lida e atualizada com `author_id` da sessão; "não existe", "não é sua" e "sem acesso" dão o mesmo 404 | `message-edit.test.ts` (membro, convidado, de fora, id inexistente) |
+| Escrita depois de perder o acesso | Sessão, associação (`FOR SHARE`) e papel de escrita conferidos na mesma transação; o `UPDATE` repete a validade da sessão | `message-edit-hub.test.ts` (revogação em corrida, PGlite e PostgreSQL) |
+| Deadlock e ordem de travas | Sessão, taxa (advisory `message.change` por conta), associações (por ordem de conta), sala (canal, mensagem raiz ou conversa) e linha; as mesmas salas do INSERT | `message-edit-hub.test.ts` (edições, exclusões e envios concorrentes, sem erro) |
+| Perda de alteração no tempo real | Cursor `(changed_at, id)` por conexão, avançado só depois da entrega; `changed_at` vem de `clock_timestamp()` sob a trava da sala, então a ordem de commit é a ordem do cursor | idem (todas as alterações chegam com o estado final) |
+| Texto apagado que continua visível | O corpo vira um marcador de 1 caractere, `deleted_at` manda e toda leitura devolve vazio; sai das menções, da exportação da conta e das não lidas. O texto antigo de uma edição não é guardado | `message-edit.test.ts` |
+| Excesso de alterações | 120 por hora e conta (três tabelas somadas), 429 com `Retry-After` | `message-edit.test.ts`, `message-edit-hub.test.ts` (corrida no teto) |
+| XSS e inversão de texto | O mesmo `cleanMessage` do envio, HTML escapado no servidor, nós de texto no cliente (`renderText`), nenhum script inline (CSP validada nos roteiros Chromium) | `message-edit.test.ts`, `tests/browser/message_edit.py` |
+| Vazamento por `since` forjado | `since` só define de onde repetir alterações das mensagens que o cliente já recebeu e que ele pode ler; formato fixo, limite de 7 dias, valor inválido cai no padrão | `message-edit.test.ts` |
+
+Aceito e documentado: moderador ou administrador não apaga mensagem alheia (decisão do dono); não há janela de tempo nem histórico de versões; uma mensagem do próprio autor que chega por outra aba só ganha "Opções" ao recarregar.
