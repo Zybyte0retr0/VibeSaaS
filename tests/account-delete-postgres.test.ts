@@ -179,7 +179,7 @@ test(`PostgreSQL: pedir x cancelar x varredura: estado final sempre coerente (${
 test('PostgreSQL: limite de 5 códigos errados é atômico sob 12 tentativas simultâneas e o replay do TOTP é recusado', { skip, timeout: 120000 }, async () => {
   const f = await fixture();
   const secret = newSecret();
-  await db.query("INSERT INTO account_totp (account_id, secret, enabled_at) VALUES ($1,$2,clock_timestamp() - interval '8 days')", [f.actor, secret]);
+  await db.query("INSERT INTO account_totp (account_id, secret, enabled_at) VALUES ($1,$2,clock_timestamp() - interval '8 days')", [f.actor, db.secrets!.seal(secret, `totp:${f.actor}`)]);
   const attempts = await Promise.all(Array.from({ length: 12 }, (_, index) =>
     requestDeletion(db, f.actor, f.token, f.username, String(index).padStart(6, '0'))));
   const bad = attempts.filter(item => !item.ok && item.reason === 'code').length;

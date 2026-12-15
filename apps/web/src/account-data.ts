@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { hashToken } from './auth.ts';
 import { accessLockError, denyConflict, lockSession } from './access-lock.ts';
-import { checkFactor } from './two-factor.ts';
+import { boxOf, checkFactor } from './two-factor.ts';
 import type { Database, Queryable } from './database.ts';
 import { invalidate } from './workspace-events.ts';
 import { normalizeUsername } from './identity.ts';
@@ -148,6 +148,7 @@ export type RequestResult =
   | { ok: false; reason: 'session' | 'username' | 'code' | 'limited' };
 
 export function requestDeletion(db: Database, account: string, token: string, username: string, code: string, nowMs = Date.now()): Promise<RequestResult> {
+  const box = boxOf(db);
   const typed = normalizeUsername(username);
   return db.transaction(async (tx): Promise<RequestResult> => {
     if (!await lockSession(tx, account, hashToken(token))) return { ok: false, reason: 'session' };
@@ -158,7 +159,7 @@ export function requestDeletion(db: Database, account: string, token: string, us
     if (!typed || typed !== current.username) return { ok: false, reason: 'username' };
     if (current.due) return { ok: true, due: current.due };
     // Com 2FA ativa, o código (TOTP ou de recuperação) é obrigatório; sem 2FA o pedido segue (a tela recomenda ativá-la).
-    const factor = await checkFactor(tx, account, code, 'enabled', nowMs);
+    const factor = await checkFactor(box, tx, account, code, 'enabled', nowMs);
     if (factor === 'bad') return { ok: false, reason: 'code' };
     if (factor === 'limited') return { ok: false, reason: 'limited' };
     const { rows: [row] } = await tx.query<{ due: Date }>(`UPDATE account SET deletion_requested_at = clock_timestamp(),

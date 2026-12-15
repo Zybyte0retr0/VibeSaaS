@@ -14,7 +14,7 @@ import { searchIndexMigration } from './search-migration.ts';
 import { sessionExpiryMigration } from './session-migration.ts';
 import { devProfileMigration } from './devprofile-migration.ts';
 import { accountRemovalMigration } from './account-migration.ts';
-import { accountSecurityMigration } from './security-migration.ts';
+import { accountSecurityMigration, totpSealedMigration } from './security-migration.ts';
 import { presenceMigration } from './presence-migration.ts';
 
 // Keep the same migration order in PGlite and the PostgreSQL schema check.
@@ -58,6 +58,7 @@ export const orderedMigrations = [
   communityActionActorMigration,
   accountRemovalMigration,
   accountSecurityMigration,
+  totpSealedMigration,
   presenceMigration
 ];
 if (new Set(orderedMigrations.map(item => item.version)).size !== orderedMigrations.length) {

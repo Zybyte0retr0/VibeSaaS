@@ -15,8 +15,8 @@ const origin = process.env.TALKBYTE_PUBLIC_ORIGIN
 
 const socket = process.env.TALKBYTE_PG_SOCKET;
 if (socket === undefined) await mkdir(dirname(path), { recursive: true, mode: 0o700 });
-const db = socket === undefined ? await openDatabase(path)
-  : await (await import('./postgres.ts')).openPostgres(socket, process.env.PGDATABASE ?? '', process.env.PGUSER ?? '');
+const db = socket === undefined ? await openDatabase(path, { keyDir: dirname(path) })
+  : await (await import('./postgres.ts')).openPostgres(socket, process.env.PGDATABASE ?? '', process.env.PGUSER ?? '', { keyDir: dirname(path) });
 const server = createTalkByteServer(db, origin, undefined, undefined, parseTrustedProxies(process.env.TALKBYTE_TRUSTED_PROXIES));
 let closing = false;
 async function closeDatabase() {

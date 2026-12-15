@@ -71,7 +71,7 @@ async function setup() {
     await db.query('INSERT INTO session (token_hash, account_id) VALUES ($1,$2)', [hashToken(token), account]);
     return 'tb_session=' + token;
   }
-  const secretOf = async (account: string) => (await db.query<{ secret: string }>('SELECT secret FROM account_totp WHERE account_id=$1', [account])).rows[0].secret;
+  const secretOf = async (account: string) => db.secrets!.open((await db.query<{ secret: string }>('SELECT secret FROM account_totp WHERE account_id=$1', [account])).rows[0].secret, `totp:${account}`);
   const code = async (account: string) => { await db.query('UPDATE account_totp SET last_step=0 WHERE account_id=$1', [account]); return totpCode(await secretOf(account)); };
   // Ativa a 2FA pelas rotas e devolve os códigos de recuperação.
   async function enable(user: { id: string; cookie: string }) {
@@ -174,7 +174,7 @@ test('2FA: banner de ativação em outra sessão; desativar só com senha nos 7 
 });
 
 test('2FA: código de recuperação vale uma vez; replay de TOTP recusado; 5 erros em 15 min bloqueiam a conta', { timeout: 60000 }, async () => {
-  const { db, post, register, code, enable, close } = await setup();
+  const { db, post, register, secretOf, code, enable, close } = await setup();
   try {
     const ana = await register('Ana');
     const recovery = await enable(ana);
@@ -192,7 +192,7 @@ test('2FA: código de recuperação vale uma vez; replay de TOTP recusado; 5 err
     assert.equal((await db.query('SELECT count(*)::int AS n FROM account_recovery_code WHERE used_at IS NULL')).rows[0].n, 7);
     // Replay: o TOTP aceito não serve de novo (mesmo passo), mas um passo seguinte da janela serve.
     await db.query('UPDATE account_totp SET last_step=0');
-    const totp = totpCode((await db.query<{ secret: string }>('SELECT secret FROM account_totp')).rows[0].secret);
+    const totp = totpCode(await secretOf((await db.query<{ account_id: string }>('SELECT account_id FROM account_totp')).rows[0].account_id));
     assert.equal((await request({ code: totp })).status, 303);
     await cancel();
     assert.equal((await request({ code: totp })).status, 403);

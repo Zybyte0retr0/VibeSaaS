@@ -1,6 +1,6 @@
 // Segurança da conta (two-factor.ts, account-data.ts): verificação em duas etapas (TOTP) opcional, códigos de recuperação,
 // limite de tentativas de código e de senha (por tipo) e exclusão agendada com carência. Aditiva: colunas anuláveis em account e três tabelas novas.
-// O segredo TOTP fica em claro na coluna (não há chave de servidor; risco registrado em docs/SECURITY_AUDIT.md).
+// A 1032 (abaixo) passa o segredo TOTP a ser guardado cifrado (secret-box.ts).
 export const accountSecurityMigration = {
   version: 1031,
   sql: `
@@ -31,5 +31,15 @@ export const accountSecurityMigration = {
       at timestamptz NOT NULL DEFAULT clock_timestamp()
     );
     CREATE INDEX account_code_miss_recent ON account_code_miss (account_id, kind, at)
+  `
+} as const;
+
+// Segredo TOTP cifrado em repouso: a coluna aceita o formato `v1:<keyId>:<nonce>:<ct>:<tag>` além do Base32 em claro legado,
+// que o servidor recifra na abertura (secrets-migration.ts). Aditiva: só troca a restrição CHECK.
+export const totpSealedMigration = {
+  version: 1032,
+  sql: `
+    ALTER TABLE account_totp DROP CONSTRAINT account_totp_secret_check,
+      ADD CONSTRAINT account_totp_secret_check CHECK (secret ~ '^[A-Z2-7]{32}$' OR secret ~ '^v1:[0-9a-f]{8}:[A-Za-z0-9_-]{16}:[A-Za-z0-9_-]*:[A-Za-z0-9_-]{22}$')
   `
 } as const;

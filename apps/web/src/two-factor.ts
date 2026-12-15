@@ -2,6 +2,8 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
 import { accessLockError, denyConflict, lockSession } from './access-lock.ts';
 import { hashPassword, hashToken, verifyPassword } from './auth.ts';
 import type { Database, Queryable } from './database.ts';
+import { SecretKeyError, type SecretBox } from './secret-box.ts';
+import { totpContext } from './secrets-migration.ts';
 
 // Verificação em duas etapas (TOTP, RFC 6238: HMAC-SHA-1, 6 dígitos, passo de 30 s, janela de ±1 passo) e códigos de recuperação.
 // Nesta entrega ela protege AÇÕES SENSÍVEIS (pedir a exclusão da conta, desativar a própria 2FA depois da carência), não o login:
@@ -50,6 +52,11 @@ export function hotp(key: Uint8Array, counter: number, length = digits) {
   return String(code).padStart(length, '0');
 }
 
+export function boxOf(db: Pick<Database, 'secrets'>): SecretBox {
+  if (!db.secrets) throw new SecretKeyError('Cofre de segredos do servidor indisponível.');
+  return db.secrets;
+}
+
 export const totpStep = (nowMs: number) => Math.floor(nowMs / 1000 / stepSeconds);
 export const totpCode = (secret: string, nowMs = Date.now()) => hotp(base32Decode(secret), totpStep(nowMs));
 
@@ -83,7 +90,7 @@ export type Factor = 'ok' | 'bad' | 'limited' | 'off';
 
 // Dentro da transação do chamador, DEPOIS de travar a sessão. Erra sem lançar: a transação confirma e a tentativa errada fica
 // registrada (5 por 15 min por conta, sob trava consultiva da conta, valem para TOTP e recuperação juntos).
-export async function checkFactor(tx: Queryable, account: string, input: string, mode: 'enabled' | 'pending' = 'enabled', nowMs = Date.now()): Promise<Factor> {
+export async function checkFactor(box: SecretBox, tx: Queryable, account: string, input: string, mode: 'enabled' | 'pending' = 'enabled', nowMs = Date.now()): Promise<Factor> {
   await tx.query("SELECT pg_advisory_xact_lock(hashtext('talkbyte.account.2fa'), hashtext($1))", [account]);
   const { rows: [row] } = await tx.query<{ secret: string; last_step: string; enabled: boolean; fresh: boolean }>(`
     SELECT secret, last_step::text, enabled_at IS NOT NULL AS enabled,
@@ -96,7 +103,7 @@ export async function checkFactor(tx: Queryable, account: string, input: string,
   [account, missWindowMinutes]);
   if ((misses?.n ?? 0) >= missLimit) return 'limited';
   const typed = input.trim();
-  const step = verifyTotp(row.secret, typed.replace(/\s/g, ''), nowMs, Number(row.last_step));
+  const step = verifyTotp(box.open(row.secret, totpContext(account)), typed.replace(/\s/g, ''), nowMs, Number(row.last_step));
   if (step !== null) {
     await tx.query('UPDATE account_totp SET last_step = $2 WHERE account_id = $1', [account, step]);
     await tx.query("DELETE FROM account_code_miss WHERE account_id = $1 AND kind = 'code'", [account]);
@@ -148,7 +155,7 @@ export function startTwoFactor(db: Database, account: string, token: string, use
     if (current?.enabled) return { ok: false, reason: 'enabled' };
     const secret = newSecret();
     await tx.query(`INSERT INTO account_totp (account_id, secret) VALUES ($1, $2)
-      ON CONFLICT (account_id) DO UPDATE SET secret = EXCLUDED.secret, created_at = clock_timestamp(), last_step = 0`, [account, secret]);
+      ON CONFLICT (account_id) DO UPDATE SET secret = EXCLUDED.secret, created_at = clock_timestamp(), last_step = 0`, [account, boxOf(db).seal(secret, totpContext(account))]);
     return { ok: true, secret, uri: otpauthUri(secret, username) };
   }).catch(denyConflict<StartResult>({ ok: false, reason: 'session' }));
 }
@@ -156,9 +163,10 @@ export function startTwoFactor(db: Database, account: string, token: string, use
 export type ConfirmResult = { ok: true; codes: string[] } | { ok: false; reason: 'session' | 'code' | 'limited' | 'none' };
 
 export function confirmTwoFactor(db: Database, account: string, token: string, code: string, nowMs = Date.now()): Promise<ConfirmResult> {
+  const box = boxOf(db);
   return db.transaction(async (tx): Promise<ConfirmResult> => {
     if (!await lockSession(tx, account, hashToken(token))) return { ok: false, reason: 'session' };
-    const factor = await checkFactor(tx, account, code, 'pending', nowMs);
+    const factor = await checkFactor(box, tx, account, code, 'pending', nowMs);
     if (factor !== 'ok') return { ok: false, reason: factor === 'off' ? 'none' : factor === 'limited' ? 'limited' : 'code' };
     const codes = Array.from({ length: recoveryCodeCount }, () => base32Encode(randomBytes(7)).slice(0, 10));
     await tx.query('DELETE FROM account_recovery_code WHERE account_id = $1', [account]);
@@ -176,6 +184,7 @@ export type DisableResult = { ok: true } | { ok: false; reason: 'session' | 'cod
 // Nos 7 primeiros dias basta a senha (já conferida pelo chamador): quem tomou a conta com a senha não consegue travar o dono
 // fora com uma 2FA própria. Depois disso, exige código TOTP ou de recuperação.
 export function disableTwoFactor(db: Database, account: string, token: string, code: string, nowMs = Date.now()): Promise<DisableResult> {
+  const box = boxOf(db);
   return db.transaction(async (tx): Promise<DisableResult> => {
     if (!await lockSession(tx, account, hashToken(token))) return { ok: false, reason: 'session' };
     await tx.query("SELECT pg_advisory_xact_lock(hashtext('talkbyte.account.2fa'), hashtext($1))", [account]);
@@ -184,7 +193,7 @@ export function disableTwoFactor(db: Database, account: string, token: string, c
       FROM account_totp WHERE account_id = $1 FOR UPDATE`, [account, graceDays]);
     if (!row?.enabled) return { ok: false, reason: 'none' };
     if (!row.recent) {
-      const factor = await checkFactor(tx, account, code, 'enabled', nowMs);
+      const factor = await checkFactor(box, tx, account, code, 'enabled', nowMs);
       if (factor !== 'ok') return { ok: false, reason: factor === 'limited' ? 'limited' : factor === 'off' ? 'none' : 'code' };
     }
     await tx.query('DELETE FROM account_totp WHERE account_id = $1', [account]);
@@ -222,9 +231,10 @@ export function checkPassword(db: Database, account: string, password: string): 
 
 // Segundo fator exigido por ações que entregam dados pessoais (exportação). Sem 2FA ativa, passa.
 export function requireFactor(db: Database, account: string, token: string, code: string, nowMs = Date.now()): Promise<'ok' | 'bad' | 'limited' | 'session'> {
+  const box = boxOf(db);
   return db.transaction(async tx => {
     if (!await lockSession(tx, account, hashToken(token))) return 'session' as const;
-    const factor = await checkFactor(tx, account, code, 'enabled', nowMs);
+    const factor = await checkFactor(box, tx, account, code, 'enabled', nowMs);
     return factor === 'off' ? 'ok' as const : factor;
   }).catch(denyConflict('session' as const));
 }
@@ -236,6 +246,7 @@ export type ChangeResult = { ok: true; revoked: number; deletionDue: Date | null
 // A senha atual já foi conferida pelo chamador. Com 2FA ativa e fora dos 7 dias iniciais, exige código. Derruba TODAS as outras
 // sessões (a atual fica) e não mexe no agendamento de exclusão. Trava as sessões na mesma ordem da exclusão (token_hash).
 export function changePassword(db: Database, account: string, token: string, newPassword: string, code: string, nowMs = Date.now()): Promise<ChangeResult> {
+  const box = boxOf(db);
   return hashPassword(newPassword).then(hash => db.transaction(async (tx): Promise<ChangeResult> => {
     const own = hashToken(token);
     const { rows: sessions } = await tx.query<{ token_hash: string; valid: boolean }>(`
@@ -244,7 +255,7 @@ export function changePassword(db: Database, account: string, token: string, new
     const { rows: [fa] } = await tx.query<{ needed: boolean }>(`SELECT (enabled_at IS NOT NULL AND
       enabled_at <= clock_timestamp() - make_interval(days => $2::int)) AS needed FROM account_totp WHERE account_id = $1`, [account, graceDays]);
     if (fa?.needed) {
-      const factor = await checkFactor(tx, account, code, 'enabled', nowMs);
+      const factor = await checkFactor(box, tx, account, code, 'enabled', nowMs);
       if (factor === 'bad' || factor === 'limited') return { ok: false, reason: factor === 'bad' ? 'code' : 'limited' };
     }
     const { rows: [row] } = await tx.query<{ due: Date | null }>(
