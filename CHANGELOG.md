@@ -1,5 +1,9 @@
 # Alterações
 
+## Ainda sem versão · Segredo TOTP cifrado em repouso (migração 1032)
+
+Risco registrado no #90: o segredo TOTP ficava em claro em `account_totp`. Agora `secret-box.ts` cifra com AES-256-GCM (nonce de 12 bytes, formato `v1:<keyId>:<nonce>:<ct>:<tag>`, AAD `totp:<conta>`). Chave mestra em `server-secret.key` (0600, criada uma vez com O_EXCL/`link()`, nunca sobrescrita) ao lado do banco ou em `TALKBYTE_SECRET_KEY` (base64) para vários processos sobre o mesmo PostgreSQL. Na abertura o legado em claro é cifrado e valores com chave antiga (`server-secret.old.key` ou `TALKBYTE_SECRET_KEY_OLD`) são recifrados, em lotes, idempotente. Chave errada falha fechada (`SecretKeyError`, sem conteúdo no log). Migração aditiva 1032 (CHECK de `account_totp.secret`). Backup: o dump não leva a chave. Testes: `tests/secret-box.test.ts`.
+
 ## Ainda sem versão · Excluir conta com 2FA e prazo de carência (migração 1031)
 
 Pedido do dono: "basta o usuário e a senha, então um amigo que saiba a senha consegue excluir a conta". A exclusão imediata (`POST /settings/delete`) deixou de existir.
