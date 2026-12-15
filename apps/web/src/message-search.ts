@@ -42,7 +42,7 @@ const after = (alias: string, rank: number) =>
 
 // $1 workspace, $2 conta, $3 padrão ILIKE, $4..$6 cursor (data, tipo, id), $7 canais, $8 conversas diretas.
 // Cada ramo traz seus 21 melhores; o filtro "recent" (a mensagem aparece na tela normal da sala?) só roda nas 21 linhas finais.
-const sql = `
+export const searchSql = `
   WITH found AS (
     (SELECT 1 AS rank, m.id, ${stamp('m.created_at')} AS at, m.created_at, m.body, author.name AS author, ch.name AS room,
         ch.id::text AS channel_id, NULL::text AS parent_id, NULL::text AS conversation
@@ -69,9 +69,9 @@ const sql = `
   SELECT page.rank, page.id::text AS id, page.at, page.created_at, page.body, page.author, page.room, page.channel_id, page.parent_id,
     page.conversation, (page.id + 1)::text AS before,
     CASE page.rank
-      WHEN 1 THEN (SELECT count(*) FROM message n WHERE n.channel_id = page.channel_id::uuid AND n.id > page.id) < 100
-      WHEN 2 THEN (SELECT count(*) FROM channel_reply n WHERE n.parent_id = page.parent_id::bigint AND n.id > page.id) < 50
-      ELSE (SELECT count(*) FROM direct_message n WHERE n.conversation_id = page.conversation::uuid AND n.id > page.id) < 50
+      WHEN 1 THEN (SELECT count(*) FROM (SELECT 1 FROM message n WHERE n.channel_id = page.channel_id::uuid AND n.id > page.id LIMIT 100) newer) < 100
+      WHEN 2 THEN (SELECT count(*) FROM (SELECT 1 FROM channel_reply n WHERE n.parent_id = page.parent_id::bigint AND n.id > page.id LIMIT 50) newer) < 50
+      ELSE (SELECT count(*) FROM (SELECT 1 FROM direct_message n WHERE n.conversation_id = page.conversation::uuid AND n.id > page.id LIMIT 50) newer) < 50
     END AS recent
   FROM page ORDER BY page.created_at DESC, page.rank DESC, page.id DESC`;
 
@@ -84,7 +84,7 @@ export async function searchMessages(
   const rows = await db.transaction(async tx => {
     // Teto de tempo por busca: termos muito comuns em bases enormes não seguram o servidor.
     await tx.query("SET LOCAL statement_timeout = '5s'");
-    return (await tx.query<Row>(sql, parameters)).rows;
+    return (await tx.query<Row>(searchSql, parameters)).rows;
   }).catch(error => {
     if ((error as { code?: string })?.code === '57014') throw new SearchTimeout();
     throw error;
