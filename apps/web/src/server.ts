@@ -16,6 +16,7 @@ import {
   parseTab, removeComment, removePost, reportDecisions as postDecisions, reportPost, setFollow, setLike, setSave, suspensionOf
 } from './posts.ts';
 import { getDevProfile, listAuthorPosts, saveDevProfile } from './devprofile.ts';
+import { decideProfileReport, profileDecisions, profileQueue, reportProfile } from './profile-reports.ts';
 import { devProfilePage, editDevProfilePage } from './devprofile-views.ts';
 import { feedPage as postsPage, peoplePage, postModerationPage, postPage } from './post-views.ts';
 import {
@@ -724,7 +725,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         if (profileMatch) {
           const profile = await getDevProfile(db, viewer.id, profileMatch[1]);
           if (!profile) throw new HttpError(404, 'Perfil indisponível.');
-          return html(devProfilePage(viewer.id, moderator, profile, await listAuthorPosts(db, viewer.id, profile.account_id, url.searchParams.get('before') ?? '')));
+          return html(devProfilePage(viewer.id, moderator, profile, await listAuthorPosts(db, viewer.id, profile.account_id, url.searchParams.get('before') ?? ''),
+            url.searchParams.has('reported') ? 'Denúncia enviada à moderação.' : ''));
         }
         if (path === '/posts/profile') {
           const { rows: [me] } = await db.query<{ username: string }>('SELECT username FROM account WHERE id=$1', [viewer.id]);
@@ -748,7 +750,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         if (path === '/posts/moderation' && method === 'GET') {
           const queue = await postQueue(db, viewer.id);
           if (!queue) throw new HttpError(404, 'Página indisponível.');
-          return html(postModerationPage(queue, url.searchParams.has('decided') ? 'Decisão registrada.' : ''));
+          return html(postModerationPage(queue, url.searchParams.has('decided') ? 'Decisão registrada.' : '', false, await profileQueue(db, viewer.id) ?? []));
         }
         if (method === 'POST') {
           const fields = await form(req, 131_072);
@@ -764,6 +766,19 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
               return html(peoplePage(moderator, await listFollowing(db, viewer.id), error.message, true), error.status);
             }
             return redirect(res, destination);
+          }
+          const profileReport = path.match(/^\/posts\/u\/([a-z][a-z0-9_-]{2,29})\/report$/);
+          if (profileReport) {
+            limitAuth('profilereport:' + viewer.id);
+            await reportProfile(db, viewer.id, token, profileReport[1], fields.get('reason') ?? '').catch(fail);
+            return redirect(res, `/posts/u/${profileReport[1]}?reported=1`);
+          }
+          const profileDecision = path.match(/^\/posts\/moderation\/profile\/([0-9a-f-]{36})$/);
+          if (profileDecision) {
+            const choice = fields.get('decision') ?? '';
+            if (!(profileDecisions as readonly string[]).includes(choice)) throw new HttpError(400, 'Decisão inválida.');
+            await decideProfileReport(db, viewer.id, token, profileDecision[1], choice, Number(fields.get('hours') ?? 0)).catch(fail);
+            return redirect(res, '/posts/moderation?decided=1');
           }
           const decision = path.match(/^\/posts\/moderation\/([0-9a-f-]{36})$/);
           if (decision) {
