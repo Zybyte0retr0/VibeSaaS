@@ -4,6 +4,7 @@ import {
   type CommentItem, type moderationQueue, type PostItem, type Tab
 } from './posts.ts';
 import type { ProfileReportItem } from './profile-reports.ts';
+import type { AppealItem } from './profile-appeals.ts';
 
 const e = escapeHtml;
 const dateFormatter = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' });
@@ -133,10 +134,11 @@ export function peoplePage(moderator: boolean, following: { account_id: string; 
   </main>`);
 }
 
-export function postModerationPage(queue: NonNullable<Awaited<ReturnType<typeof moderationQueue>>>, message = '', error = false, profiles: ProfileReportItem[] = []) {
+export function postModerationPage(queue: NonNullable<Awaited<ReturnType<typeof moderationQueue>>>, message = '', error = false, profiles: ProfileReportItem[] = [], appeals: AppealItem[] = []) {
   const labels: Record<string, string> = { dismiss: 'arquivou denúncia contra', remove: 'removeu publicação de', suspend: 'suspendeu do Feed',
     'remove-comment': 'removeu comentário de', 'remove-own': 'apagou a própria publicação', 'remove-comment-own': 'apagou o próprio comentário',
-    'profile-dismiss': 'arquivou denúncia de perfil de', 'profile-clear': 'limpou o perfil de', 'profile-suspend': 'limpou o perfil e suspendeu do Feed' };
+    'profile-dismiss': 'arquivou denúncia de perfil de', 'profile-clear': 'limpou o perfil de', 'profile-suspend': 'limpou o perfil e suspendeu do Feed',
+    'profile-appeal-uphold': 'manteve a decisão sobre o perfil de', 'profile-appeal-accept': 'aceitou o recurso de perfil de' };
   return page('Moderação do Feed', `<main id="main-content" class="access-panel posts-page moderation" tabindex="-1">
     ${header(true, '/posts/moderation')}
     <h1>Moderação do Feed</h1>
@@ -158,6 +160,15 @@ export function postModerationPage(queue: NonNullable<Awaited<ReturnType<typeof 
           <option value="dismiss">Arquivar</option><option value="clear">Limpar o perfil</option><option value="suspend">Limpar e suspender do Feed</option></select>
           <label>Horas de suspensão<input name="hours" type="number" min="1" max="8760" value="24" required></label>
           <button class="secondary">Decidir</button></form></li>`).join('')}</ul>` : '<p>Nenhum perfil denunciado.</p>'}
+    </section>
+    <section aria-labelledby="open-appeals"><h2 id="open-appeals">Recursos de perfis</h2>
+      <p><small>Aceitar devolve o título e a bio se a pessoa ainda não escreveu outros e levanta a suspensão criada por aquele aviso. Recursos sobre você não aparecem aqui.</small></p>
+      ${appeals.length ? `<ul>${appeals.map(item => `<li><div><strong>${e(item.name)}</strong> (@${e(item.username)}) · ${reportReasons[item.reason]}${item.decision === 'suspend' ? ' · suspensão' : ''}
+        <blockquote><small>Texto removido</small><br>${item.headline_before ? `<strong>${e(item.headline_before)}</strong><br>` : ''}${item.bio_before ? e(item.bio_before) : '<em>Sem bio.</em>'}</blockquote>
+        <blockquote><small>Recurso</small><br>${e(item.appeal_text)}</blockquote></div>
+        <form method="post" action="/posts/moderation/appeal/${item.id}"><label for="appeal-decision-${item.id}">Decisão</label><select id="appeal-decision-${item.id}" name="decision">
+          <option value="uphold">Manter a decisão</option><option value="accept">Aceitar o recurso</option></select>
+          <button class="secondary">Decidir</button></form></li>`).join('')}</ul>` : '<p>Nenhum recurso aberto.</p>'}
     </section>
     <section aria-labelledby="post-history"><h2 id="post-history">Histórico</h2>
       ${queue.actions.length ? `<ol>${queue.actions.map(item => `<li><time datetime="${item.created_at.toISOString()}">${dateFormatter.format(item.created_at)}</time>

@@ -68,9 +68,17 @@ export async function decideProfileReport(db: Database, actor: string, token: st
     if (decision === 'suspend' && isModerator(row.target_id)) throw new PostError(403, 'Contas de moderação não são suspensas aqui.');
     // Mesma chave do Feed: suspensões da mesma conta se serializam.
     if (decision === 'suspend') await tx.query("SELECT pg_advisory_xact_lock(hashtext('talkbyte.post.suspension'), hashtext($1))", [row.target_id]);
+    let noticeId = '';
     if (decision === 'dismiss') {
       await tx.query("UPDATE profile_report SET state='dismissed', decision='dismiss', handled_by=$2, decided_at=clock_timestamp() WHERE id=$1", [report, actor]);
     } else {
+      // Aviso à pessoa (sem quem denunciou): motivo da denúncia mais antiga e cópia do texto que está saindo.
+      const { rows: [first] } = await tx.query<{ reason: string }>(
+        "SELECT reason FROM profile_report WHERE target_id=$1 AND state='open' ORDER BY created_at, id LIMIT 1", [row.target_id]);
+      const { rows: [before] } = await tx.query<{ headline: string; bio: string; languages: string[] }>(
+        'SELECT headline, bio, languages FROM dev_profile WHERE account_id=$1', [row.target_id]);
+      noticeId = (await tx.query<{ id: string }>(`INSERT INTO profile_notice (target_id, decision, reason, headline_before, bio_before, languages_before)
+        VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`, [row.target_id, decision, first.reason, before?.headline ?? '', before?.bio ?? '', before?.languages ?? []])).rows[0].id;
       await tx.query(`UPDATE dev_profile SET headline='', bio='', languages='{}', updated_at=now() WHERE account_id=$1`, [row.target_id]);
       await tx.query(`UPDATE profile_report SET state='actioned', decision=$3, handled_by=$2, decided_at=clock_timestamp()
         WHERE target_id=$1 AND state='open'`, [row.target_id, actor, decision]);
@@ -78,8 +86,10 @@ export async function decideProfileReport(db: Database, actor: string, token: st
     if (decision === 'suspend') {
       await tx.query(`INSERT INTO account_feed_suspension (account_id, until, reason, created_by)
         VALUES ($1, clock_timestamp() + make_interval(hours => $2::int), 'denúncia de perfil', $3)
-        ON CONFLICT (account_id) DO UPDATE SET until=EXCLUDED.until, reason=EXCLUDED.reason, created_by=EXCLUDED.created_by, created_at=now()`,
-      [row.target_id, hours, actor]);
+        ON CONFLICT (account_id) DO UPDATE SET until=EXCLUDED.until, reason=EXCLUDED.reason, created_by=EXCLUDED.created_by, created_at=now()
+        `, [row.target_id, hours, actor]);
+      // Copia o valor na própria consulta: o PostgreSQL guarda microssegundos e um Date do JavaScript só tem milissegundos.
+      await tx.query('UPDATE profile_notice SET suspended_until=(SELECT until FROM account_feed_suspension WHERE account_id=$2) WHERE id=$1', [noticeId, row.target_id]);
     }
     await tx.query('INSERT INTO post_action (actor_id, target_id, post_id, action, detail) VALUES ($1,$2,NULL,$3,$4)',
       [actor, row.target_id, `profile-${decision}`, decision === 'suspend' ? `${hours} h` : '']);

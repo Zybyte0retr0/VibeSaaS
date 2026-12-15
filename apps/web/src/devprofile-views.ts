@@ -2,6 +2,7 @@ import { avatar, escapeHtml, page } from './views.ts';
 import { header, postArticle, status } from './post-views.ts';
 import { languageLabels, postLanguages, reportReasons, type PostItem } from './posts.ts';
 import type { DevProfile } from './devprofile.ts';
+import { appealDays, maxAppealText, type ProfileNotice } from './profile-appeals.ts';
 
 const e = escapeHtml;
 
@@ -36,11 +37,12 @@ export function devProfilePage(viewer: string, moderator: boolean, profile: DevP
 }
 
 export function editDevProfilePage(moderator: boolean, username: string, value: { headline: string; bio: string; languages: string[] },
-  message = '', error = false) {
+  message = '', error = false, notices: ProfileNotice[] = []) {
   return page('Meu perfil de dev', `<main id="main-content" class="access-panel posts-page" tabindex="-1">
     ${header(moderator, '/posts/profile')}
     <h1>Meu perfil de dev</h1>
     ${status(message, error)}
+    ${notices.length ? noticesSection(notices) : ''}
     <p class="feed-info">Visível no Feed para quem permitiu ser encontrado em <a href="/profile">Perfil</a>. Sem links, e-mails ou telefones.
       <a href="/posts/u/${e(username)}">Ver meu perfil público</a>.</p>
     <form method="post" action="/posts/profile" class="post-compose">
@@ -51,4 +53,23 @@ export function editDevProfilePage(moderator: boolean, username: string, value: 
       <button>Salvar perfil</button>
     </form>
   </main>`);
+}
+
+const dates = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' });
+const appealLabels = { none: '', open: 'Recurso em análise pela moderação.', upheld: 'Recurso analisado: a decisão foi mantida.',
+  accepted: 'Recurso aceito: a decisão foi revertida.' } as const;
+
+function noticesSection(notices: ProfileNotice[]) {
+  return `<section class="moderation-notices" aria-labelledby="profile-notices"><h2 id="profile-notices">Avisos da moderação</h2>
+    <p><small>Quem denunciou não é revelado. Você pode recorrer uma vez por aviso, em até ${appealDays} dias.</small></p>
+    <ul>${notices.map(item => `<li><p><strong>${item.decision === 'suspend' ? 'Perfil limpo e conta suspensa do Feed' : 'Perfil limpo'}</strong>
+      em <time datetime="${item.created_at.toISOString()}">${dates.format(item.created_at)}</time> · motivo da denúncia: ${reportReasons[item.reason]}.
+      ${item.suspended_until ? `Suspensão até <time datetime="${item.suspended_until.toISOString()}">${dates.format(item.suspended_until)}</time>.` : ''}</p>
+      ${item.headline_before || item.bio_before ? `<blockquote><small>Texto removido</small><br>${item.headline_before ? `<strong>${e(item.headline_before)}</strong><br>` : ''}${e(item.bio_before)}</blockquote>` : ''}
+      ${item.appeal_state === 'none' ? (item.can_appeal ? `<form method="post" action="/posts/profile/notices/${item.id}/appeal" class="post-compose">
+        <label class="wide" for="appeal-${item.id}">Por que esta decisão deve ser revista? (10 a ${maxAppealText} caracteres)</label>
+        <textarea id="appeal-${item.id}" name="text" required minlength="10" maxlength="${maxAppealText}" rows="3"></textarea>
+        <button class="secondary">Enviar recurso</button></form>` : `<p><small>O prazo para recorrer terminou.</small></p>`)
+        : `<p role="status"><small>${appealLabels[item.appeal_state]}</small></p>${item.appeal_text ? `<blockquote>${e(item.appeal_text)}</blockquote>` : ''}`}</li>`).join('')}</ul>
+  </section>`;
 }
