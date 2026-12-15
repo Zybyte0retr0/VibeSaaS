@@ -59,6 +59,7 @@ export const ROUTES: Entry[] = [
   pub('/login'), pub('/register'), pub('/health'), pub('/brand/cezbyte.png'),
   ...assetPaths.map(path => pub(path)),
   { ...post('/login', []), cls: 'public', anon: 400, body: () => ({ email: 'x', password: 'x' }), alsoGet: true },
+  { ...post('/login/code', ['/login/code']), cls: 'public', anon: 401, body: () => ({ mode: 'totp', code: '000000' }), alsoGet: true },
   { ...post('/register', []), cls: 'public', anon: 400, body: () => ({ email: 'x', password: 'x' }), alsoGet: true },
   // Bridge e agentes: credencial própria no cabeçalho, sem Origin
   ...bridgePaths.map(path => post(path, [path], { cls: 'bridge' })),
@@ -74,6 +75,8 @@ export const ROUTES: Entry[] = [
   post('/settings/2fa/start', ['/settings/2fa/start'], { body: () => ({ password: 'senha-errada-123' }) }),
   post('/settings/2fa/confirm', ['/settings/2fa/confirm'], { body: () => ({ code: '000000' }) }),
   post('/settings/2fa/disable', ['/settings/2fa/disable'], { body: () => ({ password: 'senha-errada-123' }) }),
+  post('/settings/trusted/remove', ['/settings/trusted/remove'], { body: f => ({ id: f.fake }) }),
+  post('/settings/trusted/remove-all', ['/settings/trusted/remove-all']),
   post('/settings/sessions/revoke-others', ['/settings/sessions/revoke-others']),
   get('/dashboard', ['/dashboard']), post('/dashboard/read', ['/dashboard/read']),
   get('/profile', ['/profile']), post('/profile', [], { body: f => ({ username: '', name: 'A', visible: f.fake }), alsoGet: true }),
