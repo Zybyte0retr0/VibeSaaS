@@ -2,7 +2,7 @@
 
 | Dados | Finalidade e origem | Retenção atual |
 | --- | --- | --- |
-| Nome, e-mail e hash de senha | Cadastro e autenticação, fornecidos pelo titular | Vida da conta. Exclusão de conta ainda exige procedimento administrativo |
+| Nome, e-mail e hash de senha | Cadastro e autenticação, fornecidos pelo titular | Vida da conta. Exclusão pelo próprio titular em Configurações, com carência de 7 dias (cancelável com a senha); depois disso a conta é anonimizada |
 | Cookie de sessão e hash | Autenticação no navegador e revogação | Validade de 24 horas. Limpeza de registros vencidos pendente |
 | IP em memória | Limitação de tentativas no servidor | Janela de um minuto. Entradas são limpas por novas tentativas ou reinício |
 | Papel, membro e referência ao criador | Administração de acesso ao workspace | Vínculo até revogação. Metadados de convites permanecem para consulta |

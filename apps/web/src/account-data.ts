@@ -1,11 +1,12 @@
 import { randomBytes } from 'node:crypto';
 import { hashToken } from './auth.ts';
-import { accessLockError, denyConflict } from './access-lock.ts';
+import { accessLockError, denyConflict, lockSession } from './access-lock.ts';
+import { checkFactor } from './two-factor.ts';
 import type { Database, Queryable } from './database.ts';
 import { invalidate } from './workspace-events.ts';
 import { normalizeUsername } from './identity.ts';
 
-// Dados da conta (LGPD): exportação em JSON por páginas e exclusão por anonimização.
+// Dados da conta (LGPD): exportação em JSON por páginas e exclusão por anonimização, agendada com 7 dias de carência (ver "Exclusão agendada").
 // A linha de `account` NÃO some: é esvaziada (e-mail, nome, usuário, código e senha trocados por valores aleatórios
 // inutilizáveis). Assim as mensagens que a pessoa escreveu em canais, threads, conversas diretas e comunidades continuam
 // coerentes para os outros participantes, sob o nome "Conta removida", sem nenhuma chave estrangeira solta. Conversas diretas
@@ -134,42 +135,91 @@ export async function* exportChunks(db: Queryable, account: string): AsyncGenera
   yield '}';
 }
 
-// ---- Exclusão -----------------------------------------------------------------------------------------------------------
+// ---- Exclusão agendada --------------------------------------------------------------------------------------------------
+// Pedir a exclusão NÃO apaga nada: grava deletion_requested_at e deletion_due_at (carência de 7 dias). Nesse prazo a conta funciona
+// normalmente, todas as sessões mostram o aviso e a senha basta para cancelar. A varredura (deletion-sweep.ts) executa as vencidas
+// com eraseDueAccount, que mantém as regras da exclusão por anonimização descritas no topo deste arquivo.
 
-export type DeleteResult =
+export const deletionGraceDays = 7;
+const lockSecurity = "SELECT pg_advisory_xact_lock(hashtext('talkbyte.account.delete'), hashtext($1))";
+
+export type RequestResult =
+  | { ok: true; due: Date }
+  | { ok: false; reason: 'session' | 'username' | 'code' | 'limited' };
+
+export function requestDeletion(db: Database, account: string, token: string, username: string, code: string, nowMs = Date.now()): Promise<RequestResult> {
+  const typed = normalizeUsername(username);
+  return db.transaction(async (tx): Promise<RequestResult> => {
+    if (!await lockSession(tx, account, hashToken(token))) return { ok: false, reason: 'session' };
+    await tx.query(lockSecurity, [account]);
+    const { rows: [current] } = await tx.query<{ username: string; removed: boolean; due: Date | null }>(
+      'SELECT username, removed_at IS NOT NULL AS removed, deletion_due_at AS due FROM account WHERE id = $1 FOR UPDATE', [account]);
+    if (!current || current.removed) return { ok: false, reason: 'session' };
+    if (!typed || typed !== current.username) return { ok: false, reason: 'username' };
+    if (current.due) return { ok: true, due: current.due };
+    // Com 2FA ativa, o código (TOTP ou de recuperação) é obrigatório; sem 2FA o pedido segue (a tela recomenda ativá-la).
+    const factor = await checkFactor(tx, account, code, 'enabled', nowMs);
+    if (factor === 'bad') return { ok: false, reason: 'code' };
+    if (factor === 'limited') return { ok: false, reason: 'limited' };
+    const { rows: [row] } = await tx.query<{ due: Date }>(`UPDATE account SET deletion_requested_at = clock_timestamp(),
+      deletion_due_at = clock_timestamp() + make_interval(days => $2::int), deletion_retry_at = NULL,
+      deletion_block_kind = NULL, deletion_block_name = NULL WHERE id = $1 RETURNING deletion_due_at AS due`, [account, deletionGraceDays]);
+    return { ok: true, due: row.due };
+  }).catch(denyConflict<RequestResult>({ ok: false, reason: 'session' }));
+}
+
+// O chamador já conferiu a senha. Cancelar nunca exige 2FA: o dono legítimo sempre consegue.
+export function cancelDeletion(db: Database, account: string, token: string): Promise<boolean> {
+  return db.transaction(async tx => {
+    if (!await lockSession(tx, account, hashToken(token))) return false;
+    await tx.query(lockSecurity, [account]);
+    await tx.query('SELECT id FROM account WHERE id = $1 FOR UPDATE', [account]);
+    await tx.query(`UPDATE account SET deletion_requested_at = NULL, deletion_due_at = NULL, deletion_retry_at = NULL,
+      deletion_block_kind = NULL, deletion_block_name = NULL WHERE id = $1 AND removed_at IS NULL`, [account]);
+    return true;
+  }).catch(denyConflict(false));
+}
+
+export type EraseResult =
   | { ok: true }
-  | { ok: false; reason: 'session' | 'username' }
+  | { ok: false; reason: 'skip' | 'busy' }
   | { ok: false; reason: 'workspace' | 'community'; name: string };
 
-export function deleteAccount(db: Database, account: string, token: string, username: string): Promise<DeleteResult> {
-  const hash = hashToken(token);
-  const typed = normalizeUsername(username);
-  return db.transaction(async (tx): Promise<DeleteResult> => {
-    // 1. Sessão: trava todas as sessões da conta (ordem fixa). Envios em curso já seguram a sua; os seguintes não a encontram.
-    const { rows: sessions } = await tx.query<{ token_hash: string; scope_version: string; valid: boolean }>(`
-      SELECT token_hash, scope_version, expires_at > clock_timestamp() AS valid FROM session
-      WHERE account_id = $1 ORDER BY token_hash FOR UPDATE`, [account]).catch(accessLockError);
-    if (!sessions.some(item => item.token_hash === hash && item.valid)) return { ok: false, reason: 'session' };
-    // 2. Taxa: uma exclusão por conta de cada vez. 3. A conta, com o usuário relido sob trava.
-    await tx.query("SELECT pg_advisory_xact_lock(hashtext('talkbyte.account.delete'), hashtext($1))", [account]);
-    const { rows: [current] } = await tx.query<{ username: string }>('SELECT username FROM account WHERE id = $1 FOR UPDATE', [account]);
-    if (!current) return { ok: false, reason: 'session' };
-    if (!typed || typed !== current.username) return { ok: false, reason: 'username' };
-
+// Executa a exclusão vencida de uma conta. Reconfere sob trava que o pedido segue vigente e vencido (um cancelamento que chegou
+// antes vence a corrida). Dono de workspace ou comunidade com outras pessoas: não exclui, mantém agendada e grava o motivo.
+export function eraseDueAccount(db: Database, account: string, sweepLock = false): Promise<EraseResult> {
+  return db.transaction(async (tx): Promise<EraseResult> => {
+    if (sweepLock) {
+      const { rows: [lock] } = await tx.query<{ locked: boolean }>("SELECT pg_try_advisory_xact_lock(hashtext('talkbyte.account.sweep'), 1) AS locked");
+      if (!lock?.locked) return { ok: false, reason: 'busy' };
+    }
+    // 1. Sessões: trava todas (ordem fixa). Envios em curso já seguram a sua; os seguintes não a encontram.
+    const { rows: sessions } = await tx.query<{ scope_version: string }>(`
+      SELECT token_hash, scope_version FROM session WHERE account_id = $1 ORDER BY token_hash FOR UPDATE`, [account]).catch(accessLockError);
+    // 2. Taxa: uma exclusão por conta de cada vez. 3. A conta, relida sob trava.
+    await tx.query(lockSecurity, [account]);
+    const { rows: [current] } = await tx.query<{ due: boolean }>(`
+      SELECT deletion_due_at <= clock_timestamp() AS due FROM account WHERE id = $1 AND removed_at IS NULL FOR UPDATE`, [account]);
+    if (!current?.due) return { ok: false, reason: 'skip' };
+    const blocked = async (kind: 'workspace' | 'community', name: string): Promise<EraseResult> => {
+      await tx.query(`UPDATE account SET deletion_block_kind = $2, deletion_block_name = $3,
+        deletion_retry_at = clock_timestamp() + interval '1 hour' WHERE id = $1`, [account, kind, name]);
+      return { ok: false, reason: kind, name };
+    };
     // 4. Associações: workspaces próprios (organização, por id) e depois comunidades próprias e participações.
     await tx.query(`SELECT o.workspace_id FROM organization o JOIN workspace w ON w.id = o.workspace_id
       WHERE w.owner_id = $1 ORDER BY o.workspace_id FOR UPDATE OF o`, [account]).catch(accessLockError);
     const { rows: [shared] } = await tx.query<{ name: string }>(`
       SELECT w.name FROM workspace w WHERE w.owner_id = $1
         AND EXISTS (SELECT 1 FROM membership m WHERE m.workspace_id = w.id AND m.account_id <> $1) ORDER BY w.name LIMIT 1`, [account]);
-    if (shared) return { ok: false, reason: 'workspace', name: shared.name };
+    if (shared) return await blocked('workspace', shared.name);
     await tx.query('SELECT id FROM community WHERE owner_id = $1 ORDER BY id FOR UPDATE', [account]).catch(accessLockError);
     const { rows: [busy] } = await tx.query<{ name: string }>(`
       SELECT c.name FROM community c WHERE c.owner_id = $1 AND (
         EXISTS (SELECT 1 FROM community_member m WHERE m.community_id = c.id AND m.account_id <> $1 AND m.state IN ('active','pending'))
         OR EXISTS (SELECT 1 FROM community_message x WHERE x.community_id = c.id AND x.author_id <> $1))
       ORDER BY c.name LIMIT 1`, [account]);
-    if (busy) return { ok: false, reason: 'community', name: busy.name };
+    if (busy) return await blocked('community', busy.name);
     const { rows: joined } = await tx.query<{ access_version: string }>(
       'SELECT access_version FROM community_member WHERE account_id = $1 ORDER BY community_id FOR UPDATE', [account]).catch(accessLockError);
     await tx.query('SELECT workspace_id FROM membership WHERE account_id = $1 ORDER BY workspace_id FOR UPDATE', [account]).catch(accessLockError);
@@ -197,7 +247,8 @@ export function deleteAccount(db: Database, account: string, token: string, user
       'DELETE FROM account_block WHERE blocker_id = $1 OR blocked_id = $1',
       'DELETE FROM dev_profile WHERE account_id = $1', 'DELETE FROM dashboard_visit WHERE account_id = $1',
       'DELETE FROM channel_read WHERE account_id = $1', 'DELETE FROM direct_read WHERE account_id = $1',
-      'DELETE FROM mention WHERE account_id = $1',
+      'DELETE FROM mention WHERE account_id = $1', 'DELETE FROM account_totp WHERE account_id = $1',
+      'DELETE FROM account_recovery_code WHERE account_id = $1', 'DELETE FROM account_code_miss WHERE account_id = $1',
       'DELETE FROM feed_entry WHERE account_id = $1', 'DELETE FROM feed_import WHERE account_id = $1',
       'DELETE FROM feed_source WHERE account_id = $1'
     ]) await tx.query(sql, [account]);
@@ -215,8 +266,9 @@ export function deleteAccount(db: Database, account: string, token: string, user
     const unusable = `${randomBytes(16).toString('hex')}:${randomBytes(64).toString('hex')}`;
     await tx.query(`UPDATE account SET email = 'removida-' || gen_random_uuid() || '@talkbyte.invalid', name = $2, password = $3,
       username = 'removida-' || substr(replace(gen_random_uuid()::text, '-', ''), 1, 12), public_code = talkbyte_public_code(),
-      discoverable = false, removed_at = clock_timestamp(), preferred_workspace = NULL, theme = 'classic', home_page = 'workspace' WHERE id = $1`,
+      discoverable = false, removed_at = clock_timestamp(), preferred_workspace = NULL, theme = 'classic', home_page = 'workspace',
+      deletion_requested_at = NULL, deletion_due_at = NULL, deletion_retry_at = NULL, deletion_block_kind = NULL, deletion_block_name = NULL WHERE id = $1`,
     [account, removedName, unusable]);
     return { ok: true };
-  }).catch(denyConflict<DeleteResult>({ ok: false, reason: 'session' }));
+  }).catch(denyConflict<EraseResult>({ ok: false, reason: 'skip' }));
 }

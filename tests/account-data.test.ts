@@ -6,8 +6,15 @@ import { hashToken } from '../apps/web/src/auth.ts';
 import { openDatabase } from '../apps/web/src/database.ts';
 import { sendDirect, startDirect } from '../apps/web/src/direct.ts';
 import { sendChannelMessage } from '../apps/web/src/messages.ts';
-import { deleteAccount } from '../apps/web/src/account-data.ts';
+import { eraseDueAccount } from '../apps/web/src/account-data.ts';
+import { randomBytes } from 'node:crypto';
 import { createTalkByteServer } from '../apps/web/src/server.ts';
+
+// Agenda com vencimento no passado e executa a exclusão (o que a varredura faz quando o prazo acaba).
+async function eraseNow(db: Awaited<ReturnType<typeof openDatabase>>, account: string) {
+  await db.query("UPDATE account SET deletion_requested_at = clock_timestamp() - interval '8 days', deletion_due_at = clock_timestamp() - interval '1 second' WHERE id=$1", [account]);
+  return eraseDueAccount(db, account);
+}
 
 // Contas e dados sintéticos. Exportação e exclusão de conta pelas rotas /settings/export e /settings/delete.
 const passphrase = 'test-only-passphrase';
@@ -181,33 +188,52 @@ test('exclusão: confirmação, dono único bloqueado e anonimização coerente 
       VALUES ($1,'minha-skill','d','MIT',ARRAY['claude'],'private') RETURNING id`, [ana.id]);
     void skill;
     // Segunda sessão da Ana (outro aparelho).
-    await db.query("INSERT INTO session (token_hash, account_id) VALUES ($1,$2)", [hashToken('segunda-sessao-da-ana'), ana.id]);
+    const secondToken = randomBytes(32).toString('base64url');
+    await db.query('INSERT INTO session (token_hash, account_id) VALUES ($1,$2)', [hashToken(secondToken), ana.id]);
     const before = (await db.query<{ username: string; public_code: string; email: string }>('SELECT username, public_code, email FROM account WHERE id=$1', [ana.id])).rows[0];
 
-    const del = (fields: Record<string, string>, cookie = ana.cookie) => post('/settings/delete', fields, cookie);
+    const del = (fields: Record<string, string>, cookie = ana.cookie) => post('/settings/deletion/request', fields, cookie);
+    const second = 'tb_session=' + secondToken;
+    // Rota antiga de exclusão imediata não existe mais.
+    assert.equal((await post('/settings/delete', { password: passphrase, username: ana.username }, ana.cookie)).status, 404);
     assert.equal((await del({ password: passphrase, username: ana.username }, '')).status, 401);
-    assert.equal((await post('/settings/delete', { password: passphrase, username: ana.username }, ana.cookie, 'http://evil.test')).status, 403);
+    assert.equal((await post('/settings/deletion/request', { password: passphrase, username: ana.username }, ana.cookie, 'http://evil.test')).status, 403);
     const wrongPassword = await del({ password: 'senha-errada-123', username: ana.username });
     assert.equal(wrongPassword.status, 403);
     assert.match(await wrongPassword.text(), /Senha incorreta/);
     const wrongName = await del({ password: passphrase, username: 'outro-nome' });
     assert.equal(wrongName.status, 400);
     assert.match(await wrongName.text(), /não confere/);
-    // Dona de workspace com outro membro: recusa clara e nada muda.
-    const blocked = await del({ password: passphrase, username: ana.username.toUpperCase() });
-    assert.equal(blocked.status, 409);
-    const blockedText = await blocked.text();
-    assert.match(blockedText, /dono do workspace &quot;Workspace de Ana&quot;[\s\S]*outros membros/);
-    assert.equal((await db.query('SELECT 1 FROM account WHERE id=$1 AND email=$2', [ana.id, before.email])).rows.length, 1);
+    assert.equal((await db.query('SELECT 1 FROM account WHERE id=$1 AND deletion_due_at IS NULL', [ana.id])).rows.length, 1);
+    // Pedido: nada é apagado, a data fica 7 dias à frente e as outras sessões continuam valendo (para ver o aviso).
+    const scheduled = await del({ password: passphrase, username: ana.username.toUpperCase() });
+    assert.equal(scheduled.status, 303);
+    assert.equal(scheduled.headers.get('location'), '/settings#delete');
+    const { rows: [due] } = await db.query<{ days: number; email: string }>(
+      "SELECT round(extract(epoch FROM deletion_due_at - deletion_requested_at) / 86400)::int AS days, email FROM account WHERE id=$1", [ana.id]);
+    assert.equal(due.days, 7);
+    assert.equal(due.email, before.email);
+    assert.equal((await db.query('SELECT 1 FROM session WHERE account_id=$1', [ana.id])).rows.length, 2);
     assert.equal((await get('/settings', ana.cookie)).status, 200);
+    for (const cookie of [ana.cookie, second]) {
+      const text = await (await get('/settings', cookie)).text();
+      assert.match(text, /Exclusão agendada para/);
+      assert.match(text, /<a href="\/settings#cancel-deletion">Cancelar<\/a>/);
+    }
+    // Dona de workspace com outro membro: no vencimento NÃO é excluída, segue agendada e o banner mostra o motivo.
+    await db.query("UPDATE account SET deletion_due_at = clock_timestamp() - interval '1 second' WHERE id=$1", [ana.id]);
+    assert.deepEqual(await eraseDueAccount(db, ana.id), { ok: false, reason: 'workspace', name: 'Workspace de Ana' });
+    assert.equal((await db.query('SELECT 1 FROM account WHERE id=$1 AND email=$2 AND removed_at IS NULL', [ana.id, before.email])).rows.length, 1);
+    assert.match(await (await get('/dashboard', second)).text(), /não foi executada[\s\S]*Workspace de Ana/);
+    assert.match(await (await get('/settings', ana.cookie)).text(), /Remova as pessoas ou cancele/);
     // O mesmo vale para comunidade própria com outros membros.
     await db.query("INSERT INTO community (slug, name, description, topic, language, locale, visibility, owner_id) VALUES ('da-ana','Comunidade da Ana','','t','l','p','public',$1)", [ana.id]);
     await db.query("INSERT INTO community_member (community_id, account_id, state) SELECT id,$1,'active' FROM community WHERE slug='da-ana'", [ana.id]);
     await db.query("INSERT INTO community_member (community_id, account_id, state) SELECT id,$1,'active' FROM community WHERE slug='da-ana'", [caio.id]);
     await db.query('DELETE FROM membership WHERE workspace_id=$1 AND account_id=$2', [ana.ws, caio.id]);
-    const community409 = await del({ password: passphrase, username: ana.username });
-    assert.equal(community409.status, 409);
-    assert.match(await community409.text(), /comunidade &quot;Comunidade da Ana&quot;/);
+    await db.query('UPDATE account SET deletion_retry_at = NULL WHERE id=$1', [ana.id]);
+    assert.deepEqual(await eraseDueAccount(db, ana.id), { ok: false, reason: 'community', name: 'Comunidade da Ana' });
+    assert.match(await (await get('/dashboard', second)).text(), /da comunidade <q>Comunidade da Ana<\/q>/);
     await db.query("DELETE FROM community_member WHERE account_id=$1 AND community_id=(SELECT id FROM community WHERE slug='da-ana')", [caio.id]);
 
     // Stream ao vivo da Ana no workspace do Beto precisa cair após a exclusão.
@@ -216,10 +242,7 @@ test('exclusão: confirmação, dono único bloqueado e anonimização coerente 
     const reader = stream.body!.getReader();
     const closed = (async () => { for (;;) { const { done } = await reader.read(); if (done) return true; } })();
 
-    const done = await del({ password: passphrase, username: ana.username });
-    assert.equal(done.status, 303);
-    assert.equal(done.headers.get('location'), '/login');
-    assert.match(done.headers.get('set-cookie')!, /Max-Age=0/);
+    assert.deepEqual(await eraseDueAccount(db, ana.id), { ok: true });
     assert.equal(await Promise.race([closed, new Promise(resolve => setTimeout(() => resolve(false), 15000))]), true, 'stream não fechou');
 
     // Login falha (e-mail antigo e senha), sessões (inclusive a segunda) e cookie antigo não valem.
@@ -288,8 +311,9 @@ test('exclusão: confirmação, dono único bloqueado e anonimização coerente 
     assert.equal((await db.query('SELECT 1 FROM account WHERE username=$1', [before.username])).rows.length, 1);
     // Nenhum resíduo do nome antigo na linha removida nem nas tabelas de identidade.
     assert.equal((await db.query('SELECT 1 FROM account WHERE id=$1 AND (username=$2 OR email=$3)', [ana.id, before.username, before.email])).rows.length, 0);
-    // Segunda exclusão com a mesma sessão: recusada.
+    // Pedir de novo com a sessão antiga: recusada. Executar de novo: nada a fazer.
     assert.equal((await del({ password: passphrase, username: ana.username })).status, 401);
+    assert.deepEqual(await eraseDueAccount(db, ana.id), { ok: false, reason: 'skip' });
   } finally { await close(); }
 });
 
@@ -300,8 +324,9 @@ test('configurações: formulários de dados e zona de perigo acessíveis, sem s
     const html = await (await get('/settings', ana.cookie)).text();
     assert.match(html, /<form method="post" action="\/settings\/export">[\s\S]*type="password" name="password" autocomplete="current-password" required/);
     assert.match(html, /Baixar meus dados/);
-    assert.match(html, /<section class="danger-zone" aria-labelledby="delete-title">/);
-    assert.match(html, /Excluir minha conta/);
+    assert.match(html, /<section class="danger-zone" id="delete" aria-labelledby="delete-title">/);
+    assert.match(html, /Agendar a exclusão da minha conta/);
+    assert.match(html, /Verificação em duas etapas/);
     assert.match(html, /name="username" autocomplete="off"/);
     assert.match(html, new RegExp(`<code>${ana.username}</code>`));
     assert.doesNotMatch(html, /onclick=|<script>/);
@@ -319,12 +344,12 @@ test('exclusão: DM some só quando as duas pontas foram removidas; leitura do r
     const { rows: [conv] } = await db.query<{ id: string }>(`INSERT INTO direct_conversation (workspace_id, first_id, second_id)
       VALUES ($1, LEAST($2::uuid,$3::uuid), GREATEST($2::uuid,$3::uuid)) RETURNING id`, [dono.ws, ana.id, beto.id]);
     await db.query("INSERT INTO direct_message (conversation_id, author_id, body) VALUES ($1,$2,'oi'),($1,$3,'olá')", [conv.id, ana.id, beto.id]);
-    assert.deepEqual(await deleteAccount(db, ana.id, ana.token, ana.username), { ok: true });
+    assert.deepEqual(await eraseNow(db, ana.id), { ok: true });
     assert.equal((await db.query('SELECT count(*)::int AS n FROM direct_message WHERE conversation_id=$1', [conv.id])).rows[0].n, 2);
     assert.equal((await db.query('SELECT count(*)::int AS n FROM direct_read_access WHERE id=$1', [conv.id])).rows[0].n, 1);
     assert.equal((await db.query('SELECT count(*)::int AS n FROM direct_access WHERE id=$1', [conv.id])).rows[0].n, 0);
     // Quando a outra ponta também exclui a conta, a conversa (sem ninguém para ler) é apagada.
-    assert.deepEqual(await deleteAccount(db, beto.id, beto.token, beto.username), { ok: true });
+    assert.deepEqual(await eraseNow(db, beto.id), { ok: true });
     assert.equal((await db.query('SELECT count(*)::int AS n FROM direct_conversation WHERE id=$1', [conv.id])).rows[0].n, 0);
   } finally { await close(); }
 });

@@ -37,7 +37,11 @@ export const roles = ['administrator', 'member', 'guest'] as const;
 export type InviteRole = typeof roles[number];
 export type Role = 'owner' | InviteRole;
 export type Access = { workspace_id: string; workspace_name: string; role: Role; access_version: string };
-export type Viewer = { id: string; name: string; access: Access[]; active: Access | undefined; scope: string; theme: Theme };
+// Avisos que aparecem em todas as páginas de todas as sessões da conta (exclusão agendada, 2FA recém-ativada).
+export type AccountNotice = {
+  deletionDue?: Date; blockKind?: 'workspace' | 'community'; blockName?: string; twoFactorSince?: Date;
+};
+export type Viewer = { id: string; name: string; access: Access[]; active: Access | undefined; scope: string; theme: Theme; notice?: AccountNotice };
 
 const permissions = {
   owner: ['read', 'write', 'channels', 'members', 'manage'],
@@ -52,8 +56,11 @@ export function permits(role: Role, action: 'read' | 'write' | 'channels' | 'mem
 
 export async function getViewer(db: Database, token: string): Promise<Viewer | undefined> {
   if (!token) return undefined;
-  const { rows } = await db.query<{ id: string; name: string; active_workspace: string | null; scope_version: string; theme: Theme } & Access>(`
-    SELECT account.id, account.name, account.theme, workspace.id AS workspace_id,
+  const { rows } = await db.query<{ id: string; name: string; active_workspace: string | null; scope_version: string; theme: Theme;
+    deletion_due_at: Date | null; deletion_block_kind: 'workspace' | 'community' | null; deletion_block_name: string | null; totp_since: Date | null } & Access>(`
+    SELECT account.id, account.name, account.theme, account.deletion_due_at, account.deletion_block_kind, account.deletion_block_name,
+      (SELECT t.enabled_at FROM account_totp t WHERE t.account_id = account.id AND t.enabled_at > now() - interval '7 days') AS totp_since,
+      workspace.id AS workspace_id,
       workspace.name AS workspace_name, access.role, access.access_version, session.active_workspace, session.scope_version
     FROM session
     JOIN account ON account.id = session.account_id
@@ -67,5 +74,11 @@ export async function getViewer(db: Database, token: string): Promise<Viewer | u
   const access = rows.map(({ workspace_id, workspace_name, role, access_version }) =>
     ({ workspace_id, workspace_name, role, access_version }));
   const active = first.active_workspace === null ? access[0] : access.find(item => item.workspace_id === first.active_workspace);
-  return { id: first.id, name: first.name, access, active, scope: first.scope_version, theme: first.theme };
+  const notice: AccountNotice = {};
+  if (first.deletion_due_at) {
+    notice.deletionDue = first.deletion_due_at;
+    if (first.deletion_block_kind && first.deletion_block_name) { notice.blockKind = first.deletion_block_kind; notice.blockName = first.deletion_block_name; }
+  }
+  if (first.totp_since) notice.twoFactorSince = first.totp_since;
+  return { id: first.id, name: first.name, access, active, scope: first.scope_version, theme: first.theme, notice };
 }
