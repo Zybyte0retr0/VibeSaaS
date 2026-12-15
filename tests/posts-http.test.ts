@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { test } from 'node:test';
 import { openDatabase } from '../apps/web/src/database.ts';
 import { createTalkByteServer } from '../apps/web/src/server.ts';
+import { enableFactor } from './lifecycle-seed.ts';
 
 // Contas sintéticas. Fluxo completo pelas rotas /posts, sem tocar no leitor RSS (/feed).
 test('Feed próprio pelas rotas: escape, origem, abas, denúncia, moderação, limite e separação do RSS', { timeout: 60000 }, async () => {
@@ -31,6 +32,7 @@ test('Feed próprio pelas rotas: escape, origem, abas, denúncia, moderação, l
     const beto = await register('Beto');
     const mod = await register('Moderadora');
     process.env.TALKBYTE_FEED_MODERATORS = mod.id;
+    await enableFactor(db, mod.id);
     process.env.TALKBYTE_FEED_POSTS_PER_HOUR = '6';
 
     // Sem sessão, nada; origem inválida, 403; formulário pelo caminho certo.

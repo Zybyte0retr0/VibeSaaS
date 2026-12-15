@@ -8,6 +8,7 @@ import { openDatabase } from '../apps/web/src/database.ts';
 import { exportChunks } from '../apps/web/src/account-data.ts';
 import { deviceLabel, registerLegalDocument } from '../apps/web/src/privacy.ts';
 import { createTalkByteServer } from '../apps/web/src/server.ts';
+import { enableFactor } from './lifecycle-seed.ts';
 
 // Central de privacidade (LGPD, migração 1039). Contas sintéticas, PGlite.
 const passphrase = 'test-only-passphrase';
@@ -134,6 +135,7 @@ test('solicitações LGPD: protocolo, prazo de 15 dias, isolamento, workspace e 
     const bia = await register('Bia');
     const dan = await register('Dan');
     process.env.TALKBYTE_PRIVACY_OFFICERS = dan.id;
+    await enableFactor(db, dan.id);
     assert.equal((await post('/settings/privacy/requests', { kind: 'access' })).status, 401);
     assert.equal((await post('/settings/privacy/requests', { kind: 'inventado' }, ana.cookie)).status, 400);
     assert.equal((await post('/settings/privacy/requests', { kind: 'access', detail: 'x'.repeat(1501) }, ana.cookie)).status, 400);

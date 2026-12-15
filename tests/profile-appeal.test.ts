@@ -9,6 +9,7 @@ import { saveDevProfile } from '../apps/web/src/devprofile.ts';
 import { PostError, suspensionOf } from '../apps/web/src/posts.ts';
 import { decideProfileReport, reportProfile } from '../apps/web/src/profile-reports.ts';
 import { appealNotice, appealQueue, decideAppeal, listNotices } from '../apps/web/src/profile-appeals.ts';
+import { enableFactor } from './lifecycle-seed.ts';
 
 // Contas sintéticas. Denúncia de perfil de dev.
 const socket = process.env.TALKBYTE_TEST_SOCKET;
@@ -50,6 +51,7 @@ function suite(label: string, open: () => Promise<Opened>, skip = false) {
     try {
       const mod = await person(db, 'Moda');
       process.env.TALKBYTE_FEED_MODERATORS = mod.id;
+      await enableFactor(db, mod.id);
       await run(db, mod);
     } finally {
       if (restore === undefined) delete process.env.TALKBYTE_FEED_MODERATORS; else process.env.TALKBYTE_FEED_MODERATORS = restore;
@@ -162,6 +164,8 @@ function suite(label: string, open: () => Promise<Opened>, skip = false) {
     const outra = await person(db, 'Outra');
     const ana = await person(db, 'Ana');
     process.env.TALKBYTE_FEED_MODERATORS = `${mod.id},${outra.id}`;
+    await enableFactor(db, mod.id);
+    await enableFactor(db, outra.id);
     await profile(db, outra);
     await decide(db, mod, outra, ana, 'clear');
     const [notice] = await listNotices(db, outra.id);

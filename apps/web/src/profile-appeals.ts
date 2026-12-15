@@ -3,6 +3,7 @@ import { accessLockError, denyConflict, lockSession } from './access-lock.ts';
 import type { Database, Queryable } from './database.ts';
 import { cleanMessage } from './message-text.ts';
 import { PostError, isModerator, reportReasons } from './posts.ts';
+import { requireActiveFactor } from './privileged.ts';
 
 // Aviso e recurso de perfil de dev (migração 1035). Só lê e grava profile_notice, dev_profile, account_feed_suspension e post_action.
 // Ordem de travas: sessão → taxa (advisory, por conta) → linha do aviso → [suspensão (advisory)] → perfil.
@@ -61,6 +62,7 @@ export type AppealItem = {
 // Só moderação. Recursos de quem é o próprio moderador não aparecem.
 export async function appealQueue(db: Queryable, viewer: string) {
   if (!isModerator(viewer)) return;
+  await requireActiveFactor(db, viewer, 'moderator');
   const { rows } = await db.query<AppealItem>(`
     SELECT n.id, a.name, a.username, n.decision, n.reason, n.headline_before, n.bio_before, n.appeal_text, n.appealed_at
     FROM profile_notice n JOIN account a ON a.id=n.target_id
@@ -70,6 +72,7 @@ export async function appealQueue(db: Queryable, viewer: string) {
 
 export async function decideAppeal(db: Database, actor: string, token: string, notice: string, decision: string) {
   if (!isModerator(actor)) throw new PostError(403, 'Apenas a moderação decide recursos.');
+  await requireActiveFactor(db, actor, 'moderator');
   if (!(appealDecisions as readonly string[]).includes(decision) || !idPattern.test(notice)) throw new PostError(400, 'Decisão inválida.');
   return run(db, async tx => {
     if (!await lockSession(tx, actor, hashToken(token))) throw new PostError(403, 'Sessão inválida.');

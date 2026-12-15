@@ -73,3 +73,9 @@ export async function alive(db: Queryable, seed: Seed) {
     request: await one('SELECT count(*)::int AS n FROM privacy_request WHERE id=$1 AND (detail IS NOT NULL OR contact IS NOT NULL)', [seed.request])
   };
 }
+
+// 2FA confirmada (enabled_at preenchido) para contas privilegiadas nos testes; o segredo é fixo e sintético.
+export async function enableFactor(db: Queryable, account: string) {
+  await db.query(`INSERT INTO account_totp (account_id, secret, enabled_at) VALUES ($1, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567', clock_timestamp())
+    ON CONFLICT (account_id) DO UPDATE SET enabled_at = clock_timestamp()`, [account]);
+}

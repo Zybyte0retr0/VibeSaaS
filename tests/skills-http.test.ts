@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { test } from 'node:test';
 import { openDatabase } from '../apps/web/src/database.ts';
 import { createTalkByteServer } from '../apps/web/src/server.ts';
+import { enableFactor } from './lifecycle-seed.ts';
 
 // Contas e skills sintéticas. Fluxo pelas rotas /skills: escape, origem, exportação byte a byte e privacidade.
 test('Skills pelas rotas: recusas, escape, exportação idêntica, privacidade, denúncia e limite', { timeout: 90000 }, async () => {
@@ -39,6 +40,7 @@ test('Skills pelas rotas: recusas, escape, exportação idêntica, privacidade, 
     const beto = await register('Beto');
     const mod = await register('Moderadora');
     process.env.TALKBYTE_FEED_MODERATORS = mod.id;
+    await enableFactor(db, mod.id);
     process.env.TALKBYTE_SKILLS_PER_HOUR = '8';
 
     assert.equal((await fetch(origin + '/skills', { redirect: 'manual' })).status, 401);

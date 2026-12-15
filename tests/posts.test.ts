@@ -7,6 +7,7 @@ import { openDatabase, type Database } from '../apps/web/src/database.ts';
 import { openPostgres } from '../apps/web/src/postgres.ts';
 import { listFeed } from '../apps/web/src/feed.ts';
 import { setBlock } from '../apps/web/src/communities.ts';
+import { enableFactor } from './lifecycle-seed.ts';
 import {
   PostError, addComment, createPost, decideReport, getPost, listFollowing, listPosts, moderationQueue, myReports, removeComment,
   removePost, reportPost, setFollow, setLike, setSave, suspensionOf
@@ -242,6 +243,7 @@ function suite(label: string, open: () => Promise<Opened>, skip = false) {
       await rejects(removePost(db, a.id, 'x'.repeat(43), post), 403);
       assert.equal(await moderationQueue(db, b.id), undefined);
       process.env.TALKBYTE_FEED_MODERATORS = `lixo, ${b.id.toUpperCase()}`;
+      await enableFactor(db, b.id);
       assert.deepEqual((await moderationQueue(db, b.id))!.reports, []);
       await removePost(db, b.id, b.token, post);
       assert.equal(await getPost(db, a.id, post), undefined);
@@ -263,6 +265,7 @@ function suite(label: string, open: () => Promise<Opened>, skip = false) {
       const other = await person(db, 'Outro');
       const mod = await person(db, 'Moderador');
       process.env.TALKBYTE_FEED_MODERATORS = mod.id;
+      await enableFactor(db, mod.id);
       const post = await publish(db, author, 'conteúdo ofensivo');
       await rejects(reportPost(db, author.id, author.token, post, 'spam'), 400);
       await rejects(reportPost(db, reporter.id, reporter.token, post, 'inventado'), 400);
@@ -312,6 +315,7 @@ function suite(label: string, open: () => Promise<Opened>, skip = false) {
       const reader = await person(db, 'Leitor');
       const mod = await person(db, 'Moderador');
       process.env.TALKBYTE_FEED_MODERATORS = mod.id;
+      await enableFactor(db, mod.id);
       const good = await publish(db, reader, 'boa');
       const own = await publish(db, bad, 'antes');
       const own2 = await publish(db, bad, 'também antes');

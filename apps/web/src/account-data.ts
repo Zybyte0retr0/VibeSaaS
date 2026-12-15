@@ -61,6 +61,9 @@ const sections: Section[] = [
   { name: 'privacy_requests', start: '', sql: `
     SELECT protocol AS k, protocol, kind, scope, status, detail, response, received_at, due_at, responded_at, closed_at FROM privacy_request
     WHERE account_id = $1 AND protocol COLLATE "C" > $2::text ORDER BY protocol COLLATE "C" LIMIT ${pageSize}` },
+  { name: 'processing_blocks', start: '0', sql: `
+    SELECT id::text AS k, blocked_at, released_at FROM data_block
+    WHERE account_id = $1 AND id > $2::bigint ORDER BY id LIMIT ${pageSize}` },
   { name: 'legal_acceptances', start: '0', sql: `
     SELECT a.id::text AS k, d.kind, d.version, a.source, a.accepted_at FROM legal_acceptance a JOIN legal_document d ON d.id = a.document_id
     WHERE a.account_id = $1 AND a.id > $2::bigint ORDER BY a.id LIMIT ${pageSize}` },

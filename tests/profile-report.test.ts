@@ -8,6 +8,7 @@ import { openPostgres } from '../apps/web/src/postgres.ts';
 import { saveDevProfile } from '../apps/web/src/devprofile.ts';
 import { PostError, suspensionOf } from '../apps/web/src/posts.ts';
 import { decideProfileReport, profileQueue, reportProfile } from '../apps/web/src/profile-reports.ts';
+import { enableFactor } from './lifecycle-seed.ts';
 
 // Contas sintéticas. Denúncia de perfil de dev.
 const socket = process.env.TALKBYTE_TEST_SOCKET;
@@ -53,6 +54,7 @@ function suite(label: string, open: () => Promise<Opened>, skip = false) {
       const ana = await person(db, 'Ana');
       const oculto = await person(db, 'Oculto', false);
       process.env.TALKBYTE_FEED_MODERATORS = mod.id;
+      await enableFactor(db, mod.id);
       await profile(db, alvo, 'Titulo <b>', 'Bio original');
       assert.equal(await count(db, 'SELECT count(*)::int AS n FROM profile_report'), 0);
 
@@ -104,6 +106,7 @@ function suite(label: string, open: () => Promise<Opened>, skip = false) {
       const ana = await person(db, 'Ana');
       const beto = await person(db, 'Beto');
       process.env.TALKBYTE_FEED_MODERATORS = mod.id;
+      await enableFactor(db, mod.id);
       await profile(db, alvo, 'Ruim', 'Texto ruim');
       await reportProfile(db, ana.id, ana.token, alvo.username, 'harassment');
       await reportProfile(db, beto.id, beto.token, alvo.username, 'spam');
@@ -146,6 +149,8 @@ function suite(label: string, open: () => Promise<Opened>, skip = false) {
 
       const outroMod = await person(db, 'Outra');
       process.env.TALKBYTE_FEED_MODERATORS = `${mod.id},${outroMod.id}`;
+      await enableFactor(db, mod.id);
+      await enableFactor(db, outroMod.id);
       await profile(db, outroMod, 'Mod', 'Sou moderadora');
       await reportProfile(db, ana.id, ana.token, outroMod.username, 'other');
       const { rows: [onMod] } = await db.query<{ id: string }>("SELECT id FROM profile_report WHERE state='open'");
@@ -171,6 +176,7 @@ function suite(label: string, open: () => Promise<Opened>, skip = false) {
       const alvo = await person(db, 'Alvo');
       const ana = await person(db, 'Ana');
       process.env.TALKBYTE_FEED_MODERATORS = mod.id;
+      await enableFactor(db, mod.id);
       await profile(db, alvo);
       await reportProfile(db, ana.id, ana.token, alvo.username, 'spam');
       const { rows: [row] } = await db.query<{ id: string }>('SELECT id FROM profile_report');

@@ -4,6 +4,7 @@ import { accessLockError, denyConflict, lockSession } from './access-lock.ts';
 import type { Database, Queryable } from './database.ts';
 import { isModerator, reportReasons } from './posts.ts';
 import { skillLicenses, skillTargets, skillVisibilities } from './skill-migration.ts';
+import { requireActiveFactor } from './privileged.ts';
 
 // Repertório de skills. Uma skill é uma pasta com SKILL.md (frontmatter com `name` e `description`) mais
 // arquivos de texto de apoio. Este módulo só guarda e entrega texto: não executa, não instala e não grava
@@ -257,6 +258,7 @@ export async function removeSkill(db: Database, actor: string, token: string, sk
     const { rows: [row] } = await tx.query<{ owner_id: string }>(
       'SELECT owner_id FROM skill WHERE id=$1 AND removed_at IS NULL FOR UPDATE', [skill]).catch(accessLockError);
     if (!row || (row.owner_id !== actor && !isModerator(actor))) throw unavailable();
+    if (row.owner_id !== actor) await requireActiveFactor(tx, actor, 'moderator');
     await tx.query('UPDATE skill SET removed_at=clock_timestamp(), removed_by=$2 WHERE id=$1', [skill, actor]);
     await tx.query("UPDATE skill_report SET state='actioned', handled_by=$2, decided_at=clock_timestamp() WHERE skill_id=$1 AND state='open'", [skill, actor]);
     return true;
@@ -387,6 +389,7 @@ export async function reportSkill(db: Database, reporter: string, token: string,
 // A fila nunca mostra quem denunciou nem casos contra o próprio moderador.
 export async function skillReports(db: Queryable, viewer: string) {
   if (!isModerator(viewer)) return;
+  await requireActiveFactor(db, viewer, 'moderator');
   const { rows } = await db.query<{ id: string; skill_id: string; slug: string; owner: string; reason: keyof typeof reportReasons; created_at: Date }>(`
     SELECT r.id, r.skill_id, s.slug, a.name AS owner, r.reason, r.created_at FROM skill_report r
     JOIN skill s ON s.id=r.skill_id JOIN account a ON a.id=r.target_id
@@ -396,6 +399,7 @@ export async function skillReports(db: Queryable, viewer: string) {
 
 export async function decideSkillReport(db: Database, actor: string, token: string, report: string, decision: string) {
   if (!isModerator(actor)) throw new SkillError(403, 'Apenas a moderação decide denúncias.');
+  await requireActiveFactor(db, actor, 'moderator');
   if ((decision !== 'dismiss' && decision !== 'remove') || !uuidPattern.test(report)) throw new SkillError(400, 'Decisão inválida.');
   return run(db, async tx => {
     await session(tx, actor, token);

@@ -11,7 +11,8 @@ const maybeTime = (date: Date | null) => date ? time(date) : '<span>sem registro
 const statusLabel = (status: keyof typeof requestStatuses) => requestStatuses[status];
 const kindOptions = Object.entries(requestKinds).map(([id, label]) => `<option value="${id}">${esc(label)}</option>`).join('');
 const roleLabels: Record<string, string> = { holder: 'Titular', public: 'Titular (canal público)', officer: 'Responsável de privacidade', controller: 'Dono do workspace', system: 'Sistema' };
-const actionLabels: Record<string, string> = { opened: 'Solicitação aberta', status: 'Situação alterada', assigned: 'Responsável definido', answered: 'Resposta registrada', escalated: 'Escalada', withdrawn: 'Cancelada' };
+const actionLabels: Record<string, string> = { opened: 'Solicitação aberta', status: 'Situação alterada', assigned: 'Responsável definido', answered: 'Resposta registrada', escalated: 'Escalada', withdrawn: 'Cancelada',
+  blocked: 'Tratamento bloqueado', released: 'Tratamento liberado' };
 
 const deadline = (view: Pick<RequestView, 'due' | 'closed'>) => {
   const state = attentionOf(view);
@@ -45,6 +46,8 @@ export function privacyCenterPage(data: Center) {
     <p>Aqui você consulta o que o TalkByte guarda sobre sua conta, controla autorizações opcionais, encerra sessões e exerce seus direitos da LGPD, sem custo e em qualquer plano.</p>
     ${data.notice ? `<p role="status" class="notice">${esc(data.notice)}</p>` : ''}
     ${data.error ? `<p role="alert" class="error">${esc(data.error)}</p>` : ''}
+    ${overview.account.blocked_at ? `<section class="privacy-zone" aria-labelledby="block-notice"><h2 id="block-notice">Tratamento bloqueado a seu pedido</h2>
+      <p>Desde ${time(overview.account.blocked_at)} o uso não essencial dos seus dados está suspenso (art. 18, IV da LGPD): seu perfil não aparece na busca, no perfil público nem no Feed, e você não publica. Nada foi apagado. Para liberar, abra uma solicitação.</p></section>` : ''}
     ${data.officer ? `<section class="privacy-zone" aria-labelledby="officer-title"><h2 id="officer-title">Fila de solicitações LGPD</h2>
       <p>${data.officer.open} aberta(s), <strong${data.officer.overdue > 0 ? ' class="late"' : ''}>${data.officer.overdue} vencida(s)</strong>, ${data.officer.soon} vencendo em até 3 dias. <a href="/settings/privacy/queue">Abrir a fila</a></p></section>` : ''}
     <nav class="privacy-index" aria-label="Seções da central"><ul>
@@ -190,6 +193,16 @@ export function queuePage(data: { rows: QueueRow[]; overdue: number; soon: numbe
         <td class="nw">${row.channel === 'public' ? 'Público' : 'Conta'}</td><td class="nw">${esc(statusLabel(row.status))}${row.escalated ? ' · escalada' : ''}</td><td class="nw">${deadline(row)}</td></tr>`).join('') || '<tr><td colspan="5">Nenhuma solicitação.</td></tr>'}</tbody></table></main>`);
 }
 
+const blockKindsView = new Set(['elimination', 'objection', 'consent_revocation']);
+function blockSection(row: QueueRow) {
+  const form = (action: 'block' | 'release', label: string) => `<form method="post" action="/settings/privacy/queue/${esc(row.protocol)}/${action}"><button class="secondary">${label}</button></form>`;
+  if (row.blocked) return `<section class="privacy-zone" aria-labelledby="block-title"><h2 id="block-title">Bloqueio de dados ativo</h2>
+    <p>Desde ${time(row.blocked)}. A conta não aparece na busca de perfis, no perfil público nem no Feed, e não publica. Nada foi apagado.</p>${form('release', 'Liberar o tratamento')}</section>`;
+  if (row.closed || !blockKindsView.has(row.kind)) return '';
+  return `<section class="privacy-zone" aria-labelledby="block-title"><h2 id="block-title">Bloquear o tratamento (art. 18, IV)</h2>
+    <p>Suspende o uso não essencial dos dados desta conta: sai da busca de perfis, do perfil público e do Feed, e não publica. Não apaga nada e pode ser desfeito. Fica registrado na linha do tempo.</p>${form('block', 'Bloquear o tratamento')}</section>`;
+}
+
 export function queueItemPage(view: { request: QueueRow; events: EventView[] }, role: 'officer' | 'controller', error = '') {
   const row = view.request;
   const open = !row.closed;
@@ -201,6 +214,7 @@ export function queueItemPage(view: { request: QueueRow; events: EventView[] }, 
       ${row.requester ? `<dt>Titular</dt><dd>${esc(row.requester)} (@${esc(row.username ?? '')})</dd>` : ''}
       ${row.contact && role === 'officer' ? `<dt>Contato informado</dt><dd>${esc(row.contact)}</dd>` : ''}
       ${row.assigned ? `<dt>Responsável</dt><dd>${esc(row.assigned)}</dd>` : ''}${row.escalated ? `<dt>Escalada em</dt><dd>${time(row.escalated)}</dd>` : ''}</dl>
+    ${role === 'officer' && row.channel === 'account' ? blockSection(row) : ''}
     ${row.scope === 'workspace' && role === 'officer' ? '<p class="hint">Dados de workspace: a organização é a controladora. Registre o encaminhamento ao dono do workspace.</p>' : ''}
     <h2>Histórico (sem conteúdo sensível)</h2>${timeline(view.events)}
     ${open ? `<h2>Responder</h2>
@@ -209,4 +223,15 @@ export function queueItemPage(view: { request: QueueRow; events: EventView[] }, 
       <label>Decisão<select name="decision" required><option value="in_review">Marcar como em análise (sem resposta)</option><option value="answered">Responder e encerrar</option><option value="rejected">Recusar com justificativa</option>${role === 'officer' ? '<option value="forwarded">Encaminhar ao controlador</option>' : ''}</select></label>
       <button>Registrar</button></form>
     ${role === 'officer' ? `<form method="post" action="/settings/privacy/queue/${esc(row.protocol)}/escalate"><button class="secondary">Escalar à direção ou ao jurídico</button></form>` : ''}` : ''}</main>`);
+}
+
+// Acesso privilegiado sem 2FA ativa (privileged.ts): explica o motivo e leva direto à ativação.
+export function factorRequiredPage(role: 'officer' | 'moderator') {
+  const what = role === 'officer' ? 'a fila e as decisões de privacidade (LGPD)' : 'a moderação do Feed, de perfis e de skills';
+  return page('Verificação em duas etapas necessária', `<main id="main-content" class="access-panel settings privacy" tabindex="-1">
+    <header>${brand}<nav aria-label="Navegação"><a href="/settings">Configurações</a></nav></header>
+    <h1>Ative a verificação em duas etapas</h1>
+    <p role="alert" class="error">Sua conta tem acesso a ${esc(what)}, que exige a verificação em duas etapas ativa. Sem ela, esse acesso fica bloqueado.</p>
+    <p>Leva cerca de um minuto, com um aplicativo autenticador. Depois de ativar, volte a esta página.</p>
+    <p><a class="button" href="/settings#security">Ativar a verificação em duas etapas</a></p></main>`);
 }
