@@ -1,6 +1,8 @@
 import type { AccountNotice } from './auth.ts';
 import { graceDays, groupSecret, type TwoFactorState } from './two-factor.ts';
 import { deletionGraceDays } from './account-data.ts';
+import { trustedDays, type TrustedDevice } from './login.ts';
+import { qrSvg } from './qr.ts';
 
 // HTML da seção Segurança, da zona de perigo e dos avisos globais da conta. Todo texto dinâmico passa por escape.
 const entities: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -12,7 +14,7 @@ export const dateText = (date: Date) => new Intl.DateTimeFormat('pt-BR', {
 const time = (date: Date) => `<time datetime="${date.toISOString()}">${esc(dateText(date))}</time>`;
 
 export type SecurityView = {
-  username: string; twoFactor: TwoFactorState; otherSessions: number;
+  username: string; twoFactor: TwoFactorState; otherSessions: number; trusted?: TrustedDevice[];
   deletion?: { requested: Date; due: Date; blockKind?: 'workspace' | 'community'; blockName?: string };
 };
 export type SecurityFlash = {
@@ -43,6 +45,22 @@ export function accountBanners(notice: AccountNotice | undefined) {
   return out;
 }
 
+function trustedSection(view: SecurityView) {
+  if (view.twoFactor.status !== 'on' && !view.trusted?.length) return '';
+  const list = view.trusted ?? [];
+  const items = list.map(item => `<li>
+        <span><strong>${esc(item.label)}</strong>${item.current ? ' <span class="badge">este dispositivo</span>' : ''}<br>
+          <small>Lembrado em ${time(item.created)} · último uso em ${time(item.lastUsed)} · vale até ${time(item.expires)}</small></span>
+        <form method="post" action="/settings/trusted/remove"><input type="hidden" name="id" value="${esc(item.id)}">
+          <button class="secondary" aria-label="Remover ${esc(item.label)}, lembrado em ${esc(dateText(item.created))}">Remover</button></form>
+      </li>`).join('');
+  return `<h3 id="trusted">Dispositivos lembrados</h3>
+      <p>Nos navegadores marcados com "Lembrar este dispositivo por ${trustedDays} dias" o login pede só a senha. Remova os que você não usa mais ou que não são seus. Trocar a senha ou desativar a verificação em duas etapas remove todos.</p>
+      ${list.length ? `<ul class="trusted-list">${items}</ul>
+      <form method="post" action="/settings/trusted/remove-all"><button class="secondary">Remover todos os dispositivos lembrados</button></form>`
+    : '<p>Nenhum dispositivo lembrado.</p>'}`;
+}
+
 export function securitySection(view: SecurityView, flash: SecurityFlash = {}) {
   const { twoFactor } = view;
   let factor: string;
@@ -53,7 +71,9 @@ export function securitySection(view: SecurityView, flash: SecurityFlash = {}) {
     </div>`;
   } else if (flash.setup) {
     factor = `<div class="totp-setup">
-      <p>No aplicativo autenticador (TOTP), adicione uma conta digitando a chave abaixo. Tipo: baseado em tempo, SHA-1, 6 dígitos, 30 segundos.</p>
+      <p>No Google Authenticator, no Microsoft Authenticator ou em outro aplicativo autenticador (TOTP), escolha adicionar conta e <strong>leia o QR code</strong>. O código só aparece nesta tela e não fica guardado em nenhum lugar do navegador.</p>
+      <div class="qr-box">${qrSvg(flash.setup.uri, 'QR code para o aplicativo autenticador. A mesma informação está na chave escrita abaixo.')}</div>
+      <p>Sem câmera ou sem conseguir ler? Digite a chave. Tipo: baseado em tempo, SHA-1, 6 dígitos, 30 segundos.</p>
       <p><span id="totp-key-label">Chave</span>: <code id="totp-key" class="totp-key" aria-labelledby="totp-key-label">${esc(groupSecret(flash.setup.secret))}</code>
         <button type="button" class="secondary" data-copy-target="totp-key">Copiar chave</button></p>
       <p><span id="totp-uri-label">Endereço otpauth</span> (se o aplicativo aceitar colar): <code id="totp-uri" class="totp-uri" aria-labelledby="totp-uri-label">${esc(flash.setup.uri)}</code></p>
@@ -65,7 +85,7 @@ export function securitySection(view: SecurityView, flash: SecurityFlash = {}) {
   } else if (twoFactor.status === 'on') {
     const grace = twoFactor.recent;
     factor = `<p><strong>Ativada</strong> em ${time(twoFactor.enabledAt as Date)}. Códigos de recuperação restantes: ${twoFactor.recoveryLeft}.</p>
-      <p>Ela protege ações sensíveis: pedir a exclusão da conta e desativar a própria verificação. Ainda não é pedida no login.</p>
+      <p>Ela é pedida no login (senha e depois o código do aplicativo ou um código de recuperação) e protege ações sensíveis: pedir a exclusão da conta, exportar os dados, trocar a senha e desativar a própria verificação.</p>
       <form method="post" action="/settings/2fa/disable">
         <label>Senha atual<input type="password" name="password" autocomplete="current-password" required maxlength="128"${describe(flash, 'disable')}></label>
         ${grace
@@ -79,7 +99,7 @@ export function securitySection(view: SecurityView, flash: SecurityFlash = {}) {
         <label>Código de 6 dígitos do aplicativo<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" required maxlength="8"${describe(flash, 'confirm')}></label>
         <button>Confirmar e ativar</button>${err(flash, 'confirm')}
       </form>` : ''}
-      <p>Opcional, com um aplicativo autenticador (TOTP). Protege ações sensíveis, como pedir a exclusão da conta. Recomendamos ativar.</p>
+      <p>Opcional e sem custo, com um aplicativo autenticador (TOTP). Passa a ser pedida no login e nas ações sensíveis, como pedir a exclusão da conta. Recomendamos ativar. Guarde os códigos de recuperação: sem e-mail nem SMS, são a única saída se você perder o celular.</p>
       <form method="post" action="/settings/2fa/start">
         <label>Senha atual<input type="password" name="password" autocomplete="current-password" required maxlength="128"${describe(flash, 'start')}></label>
         <button>Ativar verificação em duas etapas</button>${err(flash, 'start')}
@@ -90,8 +110,9 @@ export function securitySection(view: SecurityView, flash: SecurityFlash = {}) {
       ${flash.notice ? `<p role="status" class="notice">${esc(flash.notice)}</p>` : ''}
       <h3>Verificação em duas etapas</h3>
       ${factor}
+      ${trustedSection(view)}
       <h3 id="password">Senha</h3>
-      <p>Trocar a senha encerra todas as outras sessões desta conta${twoFactor.status === 'on' && !twoFactor.recent ? ' e exige também um código da verificação em duas etapas' : ''}. Uma exclusão agendada não é cancelada por isso.</p>
+      <p>Trocar a senha encerra todas as outras sessões desta conta e esquece os dispositivos lembrados${twoFactor.status === 'on' && !twoFactor.recent ? ' e exige também um código da verificação em duas etapas' : ''}. Uma exclusão agendada não é cancelada por isso.</p>
       <form method="post" action="/settings/password">
         <label>Senha atual<input type="password" name="current" autocomplete="current-password" required maxlength="128"${describe(flash, 'password')}></label>
         <label>Nova senha (12 a 128 caracteres)<input type="password" name="password" autocomplete="new-password" required minlength="12" maxlength="128"></label>
