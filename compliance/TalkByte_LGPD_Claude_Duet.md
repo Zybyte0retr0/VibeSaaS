@@ -92,7 +92,7 @@ Criar ou evoluir `Configurações > Privacidade e segurança`, respeitando o des
 - [ ] Encerramento remoto de sessões e histórico de dispositivos.
 - [ ] Alertas de acessos suspeitos e alterações críticas.
 - [x] Proteção contra roubo e reutilização de tokens; cookies seguros quando aplicável. — Evidência: sessionCookie HttpOnly, SameSite=Lax, __Host- e Secure em https; tests/security-headers.test.ts
-- [x] Reautenticação para ações críticas: exportação, exclusão, alteração de credenciais e acesso remoto privilegiado. — Evidência: senha atual exigida em exportar, excluir, trocar senha, ativar 2FA; 2FA quando ativa; tests/account-security.test.ts
+- [x] Reautenticação para ações críticas: exportação, exclusão, alteração de credenciais e acesso remoto privilegiado. — Evidência: senha atual exigida em exportar, excluir, trocar senha, ativar 2FA; código da 2FA quando ativa; tests/account-security.test.ts; trocar senha ou desativar 2FA apaga dispositivos lembrados (tests/login-two-factor.test.ts)
 
 ## 4. Segurança do banco de dados — P0
 
