@@ -10,6 +10,9 @@ Pedido do dono: "basta o usuário e a senha, então um amigo que saiba a senha c
 - **Anti-tomada por terceiro.** Nos 7 primeiros dias após ativar, a 2FA se desativa só com a senha e todas as sessões mostram "Verificação em duas etapas ativada em <data>. Não foi você? Desative e troque a senha." Depois disso, desativar exige senha e código (TOTP ou recuperação).
 - **A 2FA protege ações sensíveis, não o login** (por decisão: sem e-mail não há recuperação de acesso, e exigir o código no login deixaria um terceiro com a senha trancar o dono fora). 2FA no login fica para quando houver recuperação por e-mail.
 - **Sair das outras sessões**: botão separado em Segurança (`POST /settings/sessions/revoke-others`).
+- **Troca de senha** em Segurança (`POST /settings/password`): senha atual, nova (12 a 128 caracteres, como no cadastro), confirmação e, com 2FA ativa fora dos 7 dias iniciais, código. Encerra TODAS as outras sessões (mantém a atual), não cancela a exclusão agendada e o resultado avisa se ela existe. O link "troque a senha" do banner aponta para essa seção.
+- **Exportar dados com 2FA ativa exige também o código.**
+- **Limite de senhas erradas no banco.** O limite de 5 erros em 15 min por conta (antes em memória, por processo) agora é gravado em `account_code_miss` (coluna `kind`: `code` ou `password`, contadores separados) sob trava advisory, e vale entre processos. Como a 1031 ainda não estava na main, a coluna entrou na própria 1031.
 - Migração aditiva **1031** (colunas em `account`, tabelas `account_totp`, `account_recovery_code`, `account_code_miss`). Código: `two-factor.ts`, `account-data.ts`, `deletion-sweep.ts`, `account-views.ts`, `security-migration.ts`. Testes: `tests/account-security.test.ts`, `tests/account-data.test.ts`, `tests/account-delete-postgres.test.ts` (pedir x cancelar x varredura e limite atômico no PostgreSQL).
 
 ## Ainda sem versão · Dados da conta: exportação e exclusão (LGPD, item 7 parcial)

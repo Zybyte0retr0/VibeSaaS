@@ -1,5 +1,5 @@
 // Segurança da conta (two-factor.ts, account-data.ts): verificação em duas etapas (TOTP) opcional, códigos de recuperação,
-// limite de tentativas de código e exclusão agendada com carência. Aditiva: colunas anuláveis em account e três tabelas novas.
+// limite de tentativas de código e de senha (por tipo) e exclusão agendada com carência. Aditiva: colunas anuláveis em account e três tabelas novas.
 // O segredo TOTP fica em claro na coluna (não há chave de servidor; risco registrado em docs/SECURITY_AUDIT.md).
 export const accountSecurityMigration = {
   version: 1031,
@@ -27,8 +27,9 @@ export const accountSecurityMigration = {
     CREATE TABLE account_code_miss (
       id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
       account_id uuid NOT NULL REFERENCES account(id) ON DELETE CASCADE,
+      kind text NOT NULL DEFAULT 'code' CHECK (kind IN ('code','password')),
       at timestamptz NOT NULL DEFAULT clock_timestamp()
     );
-    CREATE INDEX account_code_miss_recent ON account_code_miss (account_id, at)
+    CREATE INDEX account_code_miss_recent ON account_code_miss (account_id, kind, at)
   `
 } as const;

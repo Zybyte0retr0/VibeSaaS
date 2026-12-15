@@ -3,14 +3,14 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import { Client } from 'pg';
 import { cancelDeletion, eraseDueAccount, exportChunks, requestDeletion } from '../apps/web/src/account-data.ts';
-import { hashToken } from '../apps/web/src/auth.ts';
+import { hashPassword, hashToken } from '../apps/web/src/auth.ts';
 import { CommunityError, sendCommunityMessage } from '../apps/web/src/communities.ts';
 import type { Database } from '../apps/web/src/database.ts';
 import { sendDirect } from '../apps/web/src/direct.ts';
 import { sendChannelMessage } from '../apps/web/src/messages.ts';
 import { openPostgres } from '../apps/web/src/postgres.ts';
 import { sendChannelReply } from '../apps/web/src/threads.ts';
-import { newSecret, totpCode } from '../apps/web/src/two-factor.ts';
+import { changePassword, checkPassword, newSecret, totpCode } from '../apps/web/src/two-factor.ts';
 
 // Corrida exclusão de conta x escrita da própria conta, no pool de PRODUÇÃO, em PostgreSQL descartável (opt-in):
 //   TALKBYTE_TEST_SOCKET=/tmp/talkbyte-pg.XXXXXXXX [TALKBYTE_AUDIT_USER=postgres] [TALKBYTE_ACCOUNT_ROUNDS=25]
@@ -200,4 +200,38 @@ test('PostgreSQL: limite de 5 códigos errados é atômico sob 12 tentativas sim
   const twin = await Promise.all([requestDeletion(db, f.actor, f.token, f.username, good), requestDeletion(db, f.actor, f.token, f.username, good)]);
   assert.deepEqual(twin.map(item => item.ok).sort(), [true, true], 'idempotente: o segundo vê o pedido já gravado');
   assert.equal(Number((await db.query<{ n: number }>('SELECT count(*)::int AS n FROM account_code_miss WHERE account_id=$1', [f.actor])).rows[0].n), 0);
+});
+
+test('PostgreSQL: limite de 5 senhas erradas é atômico sob 12 tentativas simultâneas e a certa zera o contador', { skip, timeout: 120000 }, async () => {
+  const f = await fixture();
+  await db.query('UPDATE account SET password=$2 WHERE id=$1', [f.actor, await hashPassword('senha-correta-123')]);
+  const tries = await Promise.all(Array.from({ length: 12 }, (_, index) => checkPassword(db, f.actor, 'errada-' + index)));
+  assert.equal(tries.filter(item => item === 'bad').length, 5);
+  assert.equal(tries.filter(item => item === 'limited').length, 7);
+  assert.equal(await checkPassword(db, f.actor, 'senha-correta-123'), 'limited');
+  await db.query("UPDATE account_code_miss SET at = at - interval '16 minutes' WHERE account_id=$1", [f.actor]);
+  assert.equal(await checkPassword(db, f.actor, 'senha-correta-123'), 'ok');
+  assert.equal(Number((await db.query<{ n: number }>("SELECT count(*)::int AS n FROM account_code_miss WHERE account_id=$1 AND kind='password'", [f.actor])).rows[0].n), 0);
+});
+
+test(`PostgreSQL: trocar a senha x exclusão vencida: sem erro, e depois só vale um desfecho coerente (${rounds} rodadas)`, { skip, timeout: 300000 }, async () => {
+  for (let round = 0; round < rounds; round++) {
+    const f = await fixture();
+    await db.query('DELETE FROM community_member WHERE account_id=$1', [f.owner]);
+    await db.query('DELETE FROM community WHERE owner_id=$1', [f.owner]);
+    await db.query('DELETE FROM membership WHERE workspace_id=$1 AND account_id<>$2', [f.ws, f.owner]);
+    await db.query('DELETE FROM direct_conversation WHERE id=$1', [f.conv]);
+    const other = randomBytes(32).toString('base64url');
+    await db.query('INSERT INTO session (token_hash, account_id) VALUES ($1,$2)', [hashToken(other), f.actor]);
+    await lapse(f.actor);
+    const [changed, erased] = await Promise.all([changePassword(db, f.actor, f.token, 'nova-senha-bem-longa', ''), eraseDueAccount(db, f.actor, true)]);
+    const now = await state(f.actor);
+    if (changed.ok) {
+      assert.equal((await db.query('SELECT 1 FROM session WHERE account_id=$1 AND token_hash=$2', [f.actor, hashToken(other)])).rows.length, 0, `rodada ${round}`);
+      assert.equal(now.removed, erased.ok);
+    } else {
+      assert.deepEqual(changed, { ok: false, reason: 'session' });
+      assert.equal(now.removed, true);
+    }
+  }
 });

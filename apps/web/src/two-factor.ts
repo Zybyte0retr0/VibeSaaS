@@ -1,6 +1,6 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { denyConflict, lockSession } from './access-lock.ts';
-import { hashToken } from './auth.ts';
+import { accessLockError, denyConflict, lockSession } from './access-lock.ts';
+import { hashPassword, hashToken, verifyPassword } from './auth.ts';
 import type { Database, Queryable } from './database.ts';
 
 // Verificação em duas etapas (TOTP, RFC 6238: HMAC-SHA-1, 6 dígitos, passo de 30 s, janela de ±1 passo) e códigos de recuperação.
@@ -92,14 +92,14 @@ export async function checkFactor(tx: Queryable, account: string, input: string,
   if (!row || (mode === 'enabled' ? !row.enabled : row.enabled || !row.fresh)) return 'off';
   await tx.query("DELETE FROM account_code_miss WHERE account_id = $1 AND at < clock_timestamp() - interval '1 day'", [account]);
   const { rows: [misses] } = await tx.query<{ n: number }>(`
-    SELECT count(*)::int AS n FROM account_code_miss WHERE account_id = $1 AND at > clock_timestamp() - make_interval(mins => $2::int)`,
+    SELECT count(*)::int AS n FROM account_code_miss WHERE account_id = $1 AND kind = 'code' AND at > clock_timestamp() - make_interval(mins => $2::int)`,
   [account, missWindowMinutes]);
   if ((misses?.n ?? 0) >= missLimit) return 'limited';
   const typed = input.trim();
   const step = verifyTotp(row.secret, typed.replace(/\s/g, ''), nowMs, Number(row.last_step));
   if (step !== null) {
     await tx.query('UPDATE account_totp SET last_step = $2 WHERE account_id = $1', [account, step]);
-    await tx.query('DELETE FROM account_code_miss WHERE account_id = $1', [account]);
+    await tx.query("DELETE FROM account_code_miss WHERE account_id = $1 AND kind = 'code'", [account]);
     return 'ok';
   }
   if (mode === 'enabled' && isRecoveryShape(typed)) {
@@ -113,7 +113,7 @@ export async function checkFactor(tx: Queryable, account: string, input: string,
     }
     if (match) {
       await tx.query('UPDATE account_recovery_code SET used_at = clock_timestamp() WHERE account_id = $1 AND hash = $2', [account, match]);
-      await tx.query('DELETE FROM account_code_miss WHERE account_id = $1', [account]);
+      await tx.query("DELETE FROM account_code_miss WHERE account_id = $1 AND kind = 'code'", [account]);
       return 'ok';
     }
   }
@@ -192,4 +192,65 @@ export function disableTwoFactor(db: Database, account: string, token: string, c
     await tx.query('DELETE FROM account_code_miss WHERE account_id = $1', [account]);
     return { ok: true };
   }).catch(denyConflict<DisableResult>({ ok: false, reason: 'session' }));
+}
+
+// ---- Senha: limite de erros no banco (vale entre processos) e troca de senha ------------------------------------------------
+
+export type PasswordCheck = 'ok' | 'bad' | 'limited';
+let dummy: Promise<string> | undefined;
+
+// Confere a senha atual com limite de 5 erros em 15 min por conta, contado em account_code_miss (kind 'password') sob trava
+// consultiva da conta. Transação própria e curta, antes da ação; o erro é gravado porque a transação confirma normalmente.
+export function checkPassword(db: Database, account: string, password: string): Promise<PasswordCheck> {
+  return db.transaction(async (tx): Promise<PasswordCheck> => {
+    await tx.query("SELECT pg_advisory_xact_lock(hashtext('talkbyte.account.password'), hashtext($1))", [account]);
+    await tx.query("DELETE FROM account_code_miss WHERE account_id = $1 AND at < clock_timestamp() - interval '1 day'", [account]);
+    const { rows: [misses] } = await tx.query<{ n: number }>(`SELECT count(*)::int AS n FROM account_code_miss
+      WHERE account_id = $1 AND kind = 'password' AND at > clock_timestamp() - make_interval(mins => $2::int)`, [account, missWindowMinutes]);
+    if ((misses?.n ?? 0) >= missLimit) return 'limited';
+    const { rows: [row] } = await tx.query<{ password: string }>('SELECT password FROM account WHERE id = $1 AND removed_at IS NULL', [account]);
+    dummy ??= hashPassword('dummy-password-for-timing');
+    const matches = await verifyPassword(password, row?.password ?? await dummy);
+    if (row && matches) {
+      await tx.query("DELETE FROM account_code_miss WHERE account_id = $1 AND kind = 'password'", [account]);
+      return 'ok';
+    }
+    await tx.query("INSERT INTO account_code_miss (account_id, kind) VALUES ($1, 'password')", [account]);
+    return 'bad';
+  });
+}
+
+// Segundo fator exigido por ações que entregam dados pessoais (exportação). Sem 2FA ativa, passa.
+export function requireFactor(db: Database, account: string, token: string, code: string, nowMs = Date.now()): Promise<'ok' | 'bad' | 'limited' | 'session'> {
+  return db.transaction(async tx => {
+    if (!await lockSession(tx, account, hashToken(token))) return 'session' as const;
+    const factor = await checkFactor(tx, account, code, 'enabled', nowMs);
+    return factor === 'off' ? 'ok' as const : factor;
+  }).catch(denyConflict('session' as const));
+}
+
+export const minPasswordLength = 12;
+export const maxPasswordLength = 128;
+export type ChangeResult = { ok: true; revoked: number; deletionDue: Date | null } | { ok: false; reason: 'session' | 'code' | 'limited' };
+
+// A senha atual já foi conferida pelo chamador. Com 2FA ativa e fora dos 7 dias iniciais, exige código. Derruba TODAS as outras
+// sessões (a atual fica) e não mexe no agendamento de exclusão. Trava as sessões na mesma ordem da exclusão (token_hash).
+export function changePassword(db: Database, account: string, token: string, newPassword: string, code: string, nowMs = Date.now()): Promise<ChangeResult> {
+  return hashPassword(newPassword).then(hash => db.transaction(async (tx): Promise<ChangeResult> => {
+    const own = hashToken(token);
+    const { rows: sessions } = await tx.query<{ token_hash: string; valid: boolean }>(`
+      SELECT token_hash, expires_at > clock_timestamp() AS valid FROM session WHERE account_id = $1 ORDER BY token_hash FOR UPDATE`, [account]).catch(accessLockError);
+    if (!sessions.some(item => item.token_hash === own && item.valid)) return { ok: false, reason: 'session' };
+    const { rows: [fa] } = await tx.query<{ needed: boolean }>(`SELECT (enabled_at IS NOT NULL AND
+      enabled_at <= clock_timestamp() - make_interval(days => $2::int)) AS needed FROM account_totp WHERE account_id = $1`, [account, graceDays]);
+    if (fa?.needed) {
+      const factor = await checkFactor(tx, account, code, 'enabled', nowMs);
+      if (factor === 'bad' || factor === 'limited') return { ok: false, reason: factor === 'bad' ? 'code' : 'limited' };
+    }
+    const { rows: [row] } = await tx.query<{ due: Date | null }>(
+      'UPDATE account SET password = $2 WHERE id = $1 AND removed_at IS NULL RETURNING deletion_due_at AS due', [account, hash]);
+    if (!row) return { ok: false, reason: 'session' };
+    const gone = await tx.query("DELETE FROM session WHERE account_id = $1 AND token_hash <> $2 RETURNING pg_notify('talkbyte_access', scope_version::text)", [account, own]);
+    return { ok: true, revoked: gone.affectedRows ?? gone.rows.length, deletionDue: row.due };
+  })).catch(error => { if (error && typeof error === 'object' && 'code' in error && error.code === '40001') return { ok: false as const, reason: 'session' as const }; throw error; });
 }

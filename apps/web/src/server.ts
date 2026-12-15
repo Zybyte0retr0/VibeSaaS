@@ -1,7 +1,7 @@
 import { cleanMessage } from './message-text.ts';
 import { cancelDeletion, exportChunks, Limiter, requestDeletion } from './account-data.ts';
-import { accountBanners, dangerSection, securitySection, type SecurityFlash } from './account-views.ts';
-import { confirmTwoFactor, disableTwoFactor, startTwoFactor, twoFactorState } from './two-factor.ts';
+import { accountBanners, dangerSection, dateText, securitySection, type SecurityFlash } from './account-views.ts';
+import { changePassword, checkPassword, confirmTwoFactor, disableTwoFactor, maxPasswordLength, minPasswordLength, requireFactor, startTwoFactor, twoFactorState } from './two-factor.ts';
 import { startDeletionSweep } from './deletion-sweep.ts';
 import { clientAddress, type TrustedProxies } from './client-ip.ts';
 import { isTheme, saveTheme, themes } from './themes.ts';
@@ -184,7 +184,6 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
   }
 
   const exportLimit = new Limiter(3, 3_600_000);
-  const passwordMisses = new Limiter(5, 900_000);
   const dummyPassword = hashPassword('dummy-password-for-timing');
   const handle = async (req: IncomingMessage, res: ServerResponse) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -445,23 +444,27 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         };
         const flash = extra.flash ?? {};
         return html(settingsPage(viewer!.theme, url.searchParams.get('saved') === viewer!.theme, logo,
-          { home: prefs?.home_page ?? 'workspace', homeSaved: url.searchParams.has('home'), exportError: extra.exportError,
+          { home: prefs?.home_page ?? 'workspace', homeSaved: url.searchParams.has('home'), exportError: extra.exportError, exportCode: view.twoFactor.status === 'on',
             security: securitySection(view, flash), danger: dangerSection(view, flash) }), status);
       }
-      // Dados da conta: reautenticação por senha, com limite de erros por conta (5 em 15 min) antes de qualquer trabalho.
+      // Reautenticação por senha, com limite de 5 erros em 15 min por conta guardado no banco (vale entre processos).
       async function confirmPassword(password: string) {
-        if (passwordMisses.blocked(viewer!.id)) throw new HttpError(429, 'Muitas senhas incorretas. Aguarde alguns minutos.');
-        const { rows: [row] } = await db.query<{ password: string }>('SELECT password FROM account WHERE id=$1', [viewer!.id]);
-        const matches = await verifyPassword(password, row?.password ?? await dummyPassword);
-        if (!row || !matches) { passwordMisses.take(viewer!.id); return false; }
-        passwordMisses.reset(viewer!.id);
-        return true;
+        const result = await checkPassword(db, viewer!.id, password);
+        if (result === 'limited') throw new HttpError(429, 'Muitas senhas incorretas. Aguarde alguns minutos.');
+        return result === 'ok';
       }
+      const codeMessage = (reason: 'code' | 'limited' | 'none') => reason === 'limited'
+        ? 'Muitas tentativas de código erradas. Aguarde 15 minutos.' : reason === 'none' ? 'Verificação em duas etapas indisponível. Comece de novo.' : 'Código inválido ou já usado.';
       if (method === 'POST' && path === '/settings/export') {
-        const password = (await form(req)).get('password') ?? '';
+        const fields = await form(req);
+        const password = fields.get('password') ?? '';
         if (!password || password.length > 128 || !await confirmPassword(password)) {
           return await renderSettings({ exportError: 'Senha incorreta.' }, 403);
         }
+        // Com 2FA ativa, a exportação (dados pessoais) também exige o código.
+        const factor = await requireFactor(db, viewer.id, token, fields.get('code') ?? '');
+        if (factor === 'session') throw new HttpError(403, 'Sessão inválida.');
+        if (factor !== 'ok') return await renderSettings({ exportError: codeMessage(factor === 'limited' ? 'limited' : 'code') }, factor === 'limited' ? 429 : 403);
         if (!exportLimit.take(viewer.id)) throw new HttpError(429, 'Limite de 3 exportações por hora. Tente mais tarde.', 3600);
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8',
           'Content-Disposition': 'attachment; filename="talkbyte-meus-dados.json"' });
@@ -475,16 +478,14 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         return;
       }
       // Segurança da conta. Toda ação sensível reconfirma a senha digitada agora (limite de 5 erros por 15 min por conta).
-      const secure2fa = async (area: NonNullable<SecurityFlash['error']>['area'], fields: URLSearchParams) => {
-        const password = fields.get('password') ?? '';
+      const secure2fa = async (area: NonNullable<SecurityFlash['error']>['area'], fields: URLSearchParams, field = 'password') => {
+        const password = fields.get(field) ?? '';
         if (!password || password.length > 128 || !await confirmPassword(password)) {
           await renderSettings({ flash: { error: { area, message: 'Senha incorreta.' } } }, 403);
           return false;
         }
         return true;
       };
-      const codeMessage = (reason: 'code' | 'limited' | 'none') => reason === 'limited'
-        ? 'Muitas tentativas de código erradas. Aguarde 15 minutos.' : reason === 'none' ? 'Verificação em duas etapas indisponível. Comece de novo.' : 'Código inválido ou já usado.';
       if (method === 'POST' && path === '/settings/2fa/start') {
         if (!await secure2fa('start', await form(req))) return;
         const { rows: [me] } = await db.query<{ username: string }>('SELECT username FROM account WHERE id=$1', [viewer.id]);
@@ -518,6 +519,24 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         if (!valid) throw new HttpError(403, 'Sessão inválida.');
         await db.query("DELETE FROM session WHERE account_id=$1 AND token_hash<>$2 RETURNING pg_notify('talkbyte_access',scope_version::text)", [viewer.id, hashToken(token)]);
         return await renderSettings({ flash: { notice: 'As outras sessões foram encerradas.' } });
+      }
+      if (method === 'POST' && path === '/settings/password') {
+        const fields = await form(req);
+        if (!await secure2fa('password', fields, 'current')) return;
+        const current = fields.get('current') ?? '';
+        const next = fields.get('password') ?? '';
+        const fail = (message: string, status = 400) => renderSettings({ flash: { error: { area: 'password', message } } }, status);
+        if (next.length < minPasswordLength || next.length > maxPasswordLength) return await fail(`A nova senha precisa ter de ${minPasswordLength} a ${maxPasswordLength} caracteres.`);
+        if (next !== (fields.get('confirm') ?? '')) return await fail('A confirmação não confere com a nova senha.');
+        if (next === current) return await fail('A nova senha precisa ser diferente da atual.');
+        const result = await changePassword(db, viewer.id, token, next, fields.get('code') ?? '');
+        if (!result.ok) {
+          if (result.reason === 'session') throw new HttpError(403, 'Sessão inválida.');
+          return await fail(codeMessage(result.reason), result.reason === 'limited' ? 429 : 403);
+        }
+        const sessions = result.revoked === 0 ? 'Nenhuma outra sessão estava aberta.' : result.revoked === 1 ? '1 outra sessão foi encerrada.' : `${result.revoked} outras sessões foram encerradas.`;
+        const due = result.deletionDue ? ` Atenção: a exclusão da conta continua agendada para ${dateText(result.deletionDue)}. Ela só é cancelada se você cancelar.` : '';
+        return await renderSettings({ flash: { notice: `Senha alterada. ${sessions}${due}` } });
       }
       // Exclusão agendada (carência de 7 dias). Não existe mais exclusão imediata.
       if (method === 'POST' && path === '/settings/deletion/request') {

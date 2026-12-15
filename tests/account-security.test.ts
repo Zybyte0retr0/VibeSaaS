@@ -143,7 +143,7 @@ test('2FA: banner de ativação em outra sessão; desativar só com senha nos 7 
     assert.doesNotMatch(await (await get('/dashboard', second)).text(), /duas etapas ativada/);
     const recovery = await enable(ana);
     const banner = await (await get('/dashboard', second)).text();
-    assert.match(banner, /Verificação em duas etapas ativada em <time datetime="[^"]+">[^<]+<\/time>\. Não foi você\? <a href="\/settings#security">Desative<\/a> e troque a senha\./);
+    assert.match(banner, /Verificação em duas etapas ativada em <time datetime="[^"]+">[^<]+<\/time>\. Não foi você\? <a href="\/settings#security">Desative<\/a> e <a href="\/settings#password">troque a senha<\/a>\./);
     // Primeiros 7 dias: só a senha (senha errada falha).
     assert.equal((await post('/settings/2fa/disable', { password: 'senha-errada-123' }, second)).status, 403);
     const off = await post('/settings/2fa/disable', { password: passphrase }, second);
@@ -353,5 +353,108 @@ test('segredos da 2FA não saem na exportação nem na tela de configurações d
     assert(!exported.includes(secret));
     assert(!codes.some(item => exported.includes(item)));
     assert(!(await (await get('/settings', ana.cookie)).text()).includes(secret));
+  } finally { await close(); }
+});
+
+const newPassphrase = 'outra-senha-bem-longa-9';
+const login = (post: (path: string, fields: Record<string, string>) => Promise<Response>, email: string, password: string) => post('/login', { email, password });
+
+test('troca de senha: exige a atual, regras de força e confirmação; derruba as outras sessões e mantém a atual', { timeout: 60000 }, async () => {
+  const { db, post, get, register, otherSession, close } = await setup();
+  try {
+    const ana = await register('Ana');
+    const second = await otherSession(ana.id);
+    const change = (fields: Record<string, string>, cookie = ana.cookie) => post('/settings/password', fields, cookie);
+    const ok = { current: passphrase, password: newPassphrase, confirm: newPassphrase };
+    assert.equal((await change(ok, '')).status, 401);
+    assert.equal((await post('/settings/password', ok, ana.cookie, 'http://evil.test')).status, 403);
+    assert.equal((await change({ ...ok, current: 'senha-errada-123' })).status, 403);
+    for (const bad of [{ password: 'curta', confirm: 'curta' }, { confirm: 'diferente-da-nova-1' }, { password: passphrase, confirm: passphrase },
+      { password: 'x'.repeat(129), confirm: 'x'.repeat(129) }]) {
+      const response = await change({ ...ok, ...bad });
+      assert.equal(response.status, 400, JSON.stringify(Object.keys(bad)));
+    }
+    assert.equal((await login(post, ana.email, newPassphrase)).status, 401);
+    // Agenda a exclusão antes, para provar que a troca não a cancela e avisa.
+    assert.equal((await post('/settings/deletion/request', { password: passphrase, username: ana.username }, ana.cookie)).status, 303);
+    const done = await change(ok);
+    assert.equal(done.status, 200);
+    const text = await done.text();
+    assert.match(text, /Senha alterada\. 1 outra sessão foi encerrada\./);
+    assert.match(text, /exclusão da conta continua agendada para/);
+    assert.equal((await get('/settings', second)).status, 401);
+    assert.equal((await get('/settings', ana.cookie)).status, 200);
+    assert.equal((await db.query('SELECT 1 FROM account WHERE id=$1 AND deletion_due_at IS NOT NULL', [ana.id])).rows.length, 1);
+    assert.equal((await login(post, ana.email, passphrase)).status, 401);
+    // Login só depois de sair: a sessão atual vale, então use outra conta de navegador.
+    await post('/logout', {}, ana.cookie);
+    assert.equal((await login(post, ana.email, newPassphrase)).status, 303);
+    assert.doesNotMatch(await (await get('/dashboard', (await login(post, ana.email, newPassphrase)).headers.get('set-cookie')!.split(';')[0])).text(), /troque a senha/);
+  } finally { await close(); }
+});
+
+test('troca de senha com 2FA: código só fora dos 7 dias iniciais; erros contam no limite de códigos', { timeout: 60000 }, async () => {
+  const { db, post, register, code, enable, close } = await setup();
+  try {
+    const ana = await register('Ana');
+    await enable(ana);
+    const form = { current: passphrase, password: newPassphrase, confirm: newPassphrase };
+    // Nos 7 primeiros dias: só a senha.
+    assert.equal((await post('/settings/password', form, ana.cookie)).status, 200);
+    await db.query("UPDATE account_totp SET enabled_at = clock_timestamp() - interval '8 days'");
+    const back = { current: newPassphrase, password: passphrase + '-2', confirm: passphrase + '-2' };
+    const missing = await post('/settings/password', back, ana.cookie);
+    assert.equal(missing.status, 403);
+    assert.match(await missing.text(), /Código inválido/);
+    assert.equal((await post('/settings/password', { ...back, code: '000000' }, ana.cookie)).status, 403);
+    assert.equal((await post('/settings/password', { ...back, code: await code(ana.id) }, ana.cookie)).status, 200);
+    assert.equal((await login(post, ana.email, passphrase + '-2')).status, 303);
+    for (let i = 0; i < 5; i++) await post('/settings/password', { current: passphrase + '-2', password: newPassphrase, confirm: newPassphrase, code: '00000' + i }, ana.cookie);
+    assert.equal((await post('/settings/password', { current: passphrase + '-2', password: newPassphrase, confirm: newPassphrase, code: await code(ana.id) }, ana.cookie)).status, 429);
+  } finally { await close(); }
+});
+
+test('exportar dados com 2FA ativa exige também o código', { timeout: 60000 }, async () => {
+  const { db, post, get, register, code, enable, close } = await setup();
+  try {
+    const ana = await register('Ana');
+    assert.doesNotMatch(await (await get('/settings', ana.cookie)).text(), /action="\/settings\/export"[^]*name="code"[^]*Baixar meus dados/);
+    await enable(ana);
+    assert.match(await (await get('/settings', ana.cookie)).text(), /action="\/settings\/export"[\s\S]*name="code"[\s\S]*Baixar meus dados/);
+    const denied = await post('/settings/export', { password: passphrase }, ana.cookie);
+    assert.equal(denied.status, 403);
+    assert.match(await denied.text(), /Código inválido ou já usado/);
+    assert.equal((await post('/settings/export', { password: passphrase, code: '000000' }, ana.cookie)).status, 403);
+    assert.equal((await db.query("SELECT 1 FROM account_code_miss WHERE kind='code'")).rows.length, 2);
+    const ok = await post('/settings/export', { password: passphrase, code: await code(ana.id) }, ana.cookie);
+    assert.equal(ok.status, 200);
+    assert.match(ok.headers.get('content-type')!, /application\/json/);
+    await ok.text();
+    assert.equal((await db.query("SELECT 1 FROM account_code_miss WHERE kind='code'")).rows.length, 0);
+  } finally { await close(); }
+});
+
+test('limite de senhas erradas fica no banco: vale entre servidores e é separado do limite de códigos', { timeout: 60000 }, async () => {
+  const { db, post, register, close } = await setup();
+  try {
+    const ana = await register('Ana');
+    for (let i = 0; i < 5; i++) assert.equal((await post('/settings/export', { password: 'errada-' + i }, ana.cookie)).status, 403);
+    assert.equal((await db.query("SELECT 1 FROM account_code_miss WHERE kind='password'")).rows.length, 5);
+    assert.equal((await db.query("SELECT 1 FROM account_code_miss WHERE kind='code'")).rows.length, 0);
+    // Outro processo (outro servidor sobre o mesmo banco) enxerga o bloqueio.
+    const other = createTalkByteServer(db);
+    other.listen(0, '127.0.0.1');
+    await once(other, 'listening');
+    const address = other.address();
+    assert(address && typeof address !== 'string');
+    const origin = `http://127.0.0.1:${address.port}`;
+    const blocked = await fetch(origin + '/settings/export', { method: 'POST', body: new URLSearchParams({ password: passphrase }), redirect: 'manual',
+      headers: { Origin: origin, Cookie: ana.cookie, 'Content-Type': 'application/x-www-form-urlencoded' } });
+    assert.equal(blocked.status, 429);
+    other.closeAllConnections(); other.close();
+    // Passados 16 min a senha certa volta a valer e zera o contador.
+    await db.query("UPDATE account_code_miss SET at = at - interval '16 minutes'");
+    assert.equal((await post('/settings/export', { password: passphrase }, ana.cookie)).status, 200);
+    assert.equal((await db.query("SELECT 1 FROM account_code_miss WHERE kind='password'")).rows.length, 0);
   } finally { await close(); }
 });

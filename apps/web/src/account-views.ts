@@ -6,7 +6,7 @@ import { deletionGraceDays } from './account-data.ts';
 const entities: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const esc = (value: string) => value.replace(/[&<>"']/g, character => entities[character]);
 
-const dateText = (date: Date) => new Intl.DateTimeFormat('pt-BR', {
+export const dateText = (date: Date) => new Intl.DateTimeFormat('pt-BR', {
   timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'
 }).format(date) + ' (horário de Brasília)';
 const time = (date: Date) => `<time datetime="${date.toISOString()}">${esc(dateText(date))}</time>`;
@@ -17,7 +17,7 @@ export type SecurityView = {
 };
 export type SecurityFlash = {
   setup?: { secret: string; uri: string }; codes?: string[]; notice?: string;
-  error?: { area: 'start' | 'confirm' | 'disable' | 'sessions' | 'request' | 'cancel'; message: string };
+  error?: { area: 'start' | 'confirm' | 'disable' | 'sessions' | 'request' | 'cancel' | 'password'; message: string };
 };
 
 const err = (flash: SecurityFlash, area: NonNullable<SecurityFlash['error']>['area']) =>
@@ -37,7 +37,7 @@ export function accountBanners(notice: AccountNotice | undefined) {
   }
   if (notice.twoFactorSince) {
     out += `<div class="account-banner account-banner-warning" role="region" aria-label="Verificação em duas etapas ativada">
-      <p>Verificação em duas etapas ativada em ${time(notice.twoFactorSince)}. Não foi você? <a href="/settings#security">Desative</a> e troque a senha.</p>
+      <p>Verificação em duas etapas ativada em ${time(notice.twoFactorSince)}. Não foi você? <a href="/settings#security">Desative</a> e <a href="/settings#password">troque a senha</a>.</p>
     </div>`;
   }
   return out;
@@ -90,6 +90,15 @@ export function securitySection(view: SecurityView, flash: SecurityFlash = {}) {
       ${flash.notice ? `<p role="status" class="notice">${esc(flash.notice)}</p>` : ''}
       <h3>Verificação em duas etapas</h3>
       ${factor}
+      <h3 id="password">Senha</h3>
+      <p>Trocar a senha encerra todas as outras sessões desta conta${twoFactor.status === 'on' && !twoFactor.recent ? ' e exige também um código da verificação em duas etapas' : ''}. Uma exclusão agendada não é cancelada por isso.</p>
+      <form method="post" action="/settings/password">
+        <label>Senha atual<input type="password" name="current" autocomplete="current-password" required maxlength="128"${describe(flash, 'password')}></label>
+        <label>Nova senha (12 a 128 caracteres)<input type="password" name="password" autocomplete="new-password" required minlength="12" maxlength="128"></label>
+        <label>Confirmar a nova senha<input type="password" name="confirm" autocomplete="new-password" required minlength="12" maxlength="128"></label>
+        ${twoFactor.status === 'on' && !twoFactor.recent ? '<label>Código do aplicativo ou de recuperação<input name="code" autocomplete="one-time-code" required maxlength="16" spellcheck="false"></label>' : ''}
+        <button>Trocar senha</button>${err(flash, 'password')}
+      </form>
       <h3>Sessões</h3>
       <p>${view.otherSessions === 0 ? 'Não há outras sessões abertas nesta conta.' : view.otherSessions === 1 ? 'Há 1 outra sessão aberta nesta conta.' : `Há ${view.otherSessions} outras sessões abertas nesta conta.`}</p>
       <form method="post" action="/settings/sessions/revoke-others">

@@ -206,10 +206,10 @@ Origem: a exclusão exigia só usuário e senha, então quem soubesse a senha ap
 Riscos aceitos e pendentes:
 
 - **Segredo TOTP em claro na coluna `account_totp.secret`.** Não existe chave de servidor nem infraestrutura de chaves no projeto; não foi inventada nenhuma. Quem lê o banco (ou um backup) obtém os segredos e passa a gerar códigos. Mitigações: o segredo nunca é exportado nem reexibido, some na desativação e na exclusão, e a 2FA não protege o login. Cifrar em repouso exige decisão do dono sobre gerenciamento de chave.
-- **A 2FA não protege o login nem a exportação de dados.** Quem sabe a senha ainda entra, exporta e agenda a exclusão se não houver 2FA (a tela recomenda ativar). Com 2FA, só a exclusão e a desativação (após 7 dias) pedem código. 2FA no login depende de recuperação por e-mail.
+- **A 2FA não protege o login.** Quem sabe a senha ainda entra e, se não houver 2FA, exporta e agenda a exclusão (a tela recomenda ativar). Com 2FA, só a exclusão e a desativação (após 7 dias) pedem código. 2FA no login depende de recuperação por e-mail.
 - **Quem sabe a senha pode ativar a própria 2FA** e depois agendar a exclusão. Contramedidas: banner de 7 dias em todas as sessões, desativação só com senha nesse período e cancelamento sempre só com senha. O dono precisa abrir o app dentro da carência para ver o aviso.
-- Sem rota de troca de senha: o aviso "troque a senha" ainda não tem como ser cumprido na interface.
-- O limite de erros de senha (`passwordMisses`) segue em memória, por processo.
+- Troca de senha (`POST /settings/password`): senha atual (com o limite de 5 erros em 15 min, agora no banco em `account_code_miss`, `kind='password'`, valendo entre processos), força mínima do cadastro, código se houver 2FA fora dos 7 dias iniciais; trava todas as sessões (ordem `token_hash`, como a exclusão) e derruba as outras. Não cancela exclusão agendada. Testes em `account-security` e, no PostgreSQL, 12 tentativas simultâneas (5 erros, 7 bloqueios) e troca x exclusão vencida.
+- A exportação de dados passa a exigir também o código quando há 2FA ativa. A verificação de senha segura a trava da conta durante o scrypt (uma tentativa por vez por conta); um dono de sessão pode ocupar conexões do pool com tentativas simultâneas, limitado pelo bloqueio após 5 erros.
 
 ### Tetos de recursos por conta · `claude/caps-batch`
 

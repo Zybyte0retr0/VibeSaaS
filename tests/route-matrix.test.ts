@@ -69,6 +69,7 @@ export const ROUTES: Entry[] = [
   post('/settings/export', ['/settings/export'], { body: () => ({ password: 'senha-errada-123' }) }),
   post('/settings/deletion/request', ['/settings/deletion/request'], { body: () => ({ password: 'senha-errada-123', username: 'nao-confere' }) }),
   post('/settings/deletion/cancel', ['/settings/deletion/cancel'], { body: () => ({ password: 'senha-errada-123' }) }),
+  post('/settings/password', ['/settings/password'], { body: () => ({ current: 'senha-errada-123', password: 'x', confirm: 'x' }) }),
   post('/settings/2fa/start', ['/settings/2fa/start'], { body: () => ({ password: 'senha-errada-123' }) }),
   post('/settings/2fa/confirm', ['/settings/2fa/confirm'], { body: () => ({ code: '000000' }) }),
   post('/settings/2fa/disable', ['/settings/2fa/disable'], { body: () => ({ password: 'senha-errada-123' }) }),

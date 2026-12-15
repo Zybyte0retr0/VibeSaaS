@@ -75,7 +75,7 @@ Teste real no Windows (instalação, remoção, SmartScreen, touchpad) e no celu
 
 ## 5. Próximo Passo Exato
 
-0. **2FA no login** (decisão do dono sobre provedor de e-mail). A 2FA da entrega `claude/secure-delete` protege só ações sensíveis (excluir conta, desativar a própria 2FA depois de 7 dias), NÃO o login: sem recuperação por e-mail, exigir código no login deixaria quem sabe a senha trancar o dono fora. Quando houver recuperação por e-mail, exigir o código no login e criar a rota de troca de senha (o banner já diz "troque a senha"; hoje não existe rota de troca). Também pendente: criptografar `account_totp.secret` em repouso (não há chave de servidor; ver SECURITY_AUDIT).
+0. **2FA no login** (decisão do dono sobre provedor de e-mail). A 2FA da entrega `claude/secure-delete` protege só ações sensíveis (excluir conta, desativar a própria 2FA depois de 7 dias), NÃO o login: sem recuperação por e-mail, exigir código no login deixaria quem sabe a senha trancar o dono fora. Quando houver recuperação por e-mail, exigir o código no login (a troca de senha já existe em Configurações > Segurança). Também pendente: criptografar `account_totp.secret` em repouso (não há chave de servidor; ver SECURITY_AUDIT).
 1. Avisos de limite: em uma branch nova a partir do #54 (`product/limit-notices-a4`), trazer `wip/limit-notices-a4-5` (`d320fa0`), criar `tests/notifications.test.ts` com duas contas e implementar `GET/PUT /api/notification-preferences` reutilizando `notification_pref` da 1015.
 2. Juntar a `main` nessa branch, resolvendo `migration-plan.ts` (1009–1011, 1012–1015 e 1016 juntas) e conferir os 7 temas.
 3. Rodar a suíte com PostgreSQL descartável (`TALKBYTE_PG_PSQL` e `TALKBYTE_TEST_SOCKET` em `/tmp/talkbyte-pg.XXXXXXXX`) e os roteiros Chromium.
