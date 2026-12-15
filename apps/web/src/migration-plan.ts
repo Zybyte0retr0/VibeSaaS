@@ -19,6 +19,7 @@ import { presenceMigration } from './presence-migration.ts';
 import { profileReportMigration } from './profile-report-migration.ts';
 import { profileNoticeMigration } from './profile-notice-migration.ts';
 import { messageEditMigration } from './message-edit-migration.ts';
+import { messageSearchMigration } from './message-search-migration.ts';
 import { loginMigration } from './login-migration.ts';
 
 // Keep the same migration order in PGlite and the PostgreSQL schema check.
@@ -67,6 +68,7 @@ export const orderedMigrations = [
   profileReportMigration,
   profileNoticeMigration,
   messageEditMigration,
+  messageSearchMigration,
   loginMigration
 ];
 if (new Set(orderedMigrations.map(item => item.version)).size !== orderedMigrations.length) {

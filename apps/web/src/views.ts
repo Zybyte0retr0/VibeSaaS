@@ -9,6 +9,7 @@ import type { ChannelThread } from './threads.ts';
 import { hashToken, permits, type Access, type Role, type Viewer } from './auth.ts';
 import type { Invite, Member } from './collaboration.ts';
 import type { Profile } from './identity.ts';
+import { maxTermLength, minTermLength, type SearchScope } from './message-search.ts';
 
 export type Channel = { id: string; name: string; latest?: string };
 export type Message = { id: string; author: string; author_id?: string; body: string; created_at: Date; edited?: boolean; deleted?: boolean };
@@ -188,6 +189,18 @@ export function workspaceTools(access: Access) {
       </details>`);
 }
 
+// Campo de busca da barra lateral (workspace, thread, conversa direta e a própria página de resultados). Formulário nativo: funciona sem script.
+// O atalho "/" (live.js) só foca este campo.
+export function searchForm(access: Access, term = '', scope: SearchScope = 'all') {
+  return `<form class="side-search" role="search" method="get" action="/search">
+        <input type="hidden" name="workspace" value="${access.workspace_id}">
+        ${scope === 'all' ? '' : `<input type="hidden" name="scope" value="${scope}">`}
+        <input type="search" name="q" data-message-search aria-label="Buscar mensagens" placeholder="Buscar mensagens (/)" autocomplete="off"
+          minlength="${minTermLength}" maxlength="${maxTermLength}" required value="${escapeHtml(term)}">
+        <button class="secondary">Buscar</button>
+      </form>`;
+}
+
 // Footer shared by every signed-in sidebar: profile, settings gear and sign out.
 export function sidebarFooter(viewer: Pick<Viewer, 'name'>) {
   return `<footer><a href="/profile" aria-label="Perfil e pessoas" title="Perfil e pessoas · ${escapeHtml(viewer.name)}">${avatar(viewer.name)}<span><span class="name">${escapeHtml(viewer.name)}</span><small>Perfil</small></span></a><a class="gear" href="/settings" aria-label="Configurações" title="Configurações">${icon('gear')}</a><form method="post" action="/logout"><button>Sair</button></form></footer>`;
@@ -231,6 +244,7 @@ export function workspacePage(viewer: Viewer, access: Access, channels: Channel[
       <div class="options" tabindex="0" role="region" aria-label="Opções do workspace">
       ${jump}
       <div class="workspace-label">${escapeHtml(access.workspace_name)} · ${roleLabels[access.role]}</div>
+      ${searchForm(access)}
       <nav aria-label="Canais">
         <h2>Canais</h2>
         <input type="search" class="channel-search" aria-label="Filtrar canais" placeholder="Filtrar canais" autocomplete="off">
@@ -266,11 +280,12 @@ export function workspacePage(viewer: Viewer, access: Access, channels: Channel[
 }
 
 type ArticleOptions = { threadLink?: string; viewer?: string; kind: 'channel' | 'thread' | 'direct'; action: string; root?: boolean; edit?: boolean };
+// `root`: a mensagem raiz vista na página da thread; editar ou apagar volta para a própria thread.
 
 // Só o autor vê "Opções" (editar e apagar); o servidor confere de novo. Funciona sem script: são formulários nativos.
 function messageTools(message: Message, options: ArticleOptions) {
   if (!options.viewer || message.author_id !== options.viewer || message.deleted) return '';
-  const hidden = `<input type="hidden" name="kind" value="${options.kind}"><input type="hidden" name="id" value="${message.id}">`;
+  const hidden = `<input type="hidden" name="kind" value="${options.kind}"><input type="hidden" name="id" value="${message.id}">${options.root ? '<input type="hidden" name="from" value="thread">' : ''}`;
   return `<details class="msg-tools"><summary>Opções</summary>
       ${options.edit === false ? '' : `<form method="post" action="/messages/edit${options.action}">${hidden}
         <label>Editar mensagem<textarea name="body" required maxlength="2000" rows="3">${escapeHtml(message.body)}</textarea></label>
@@ -280,7 +295,7 @@ function messageTools(message: Message, options: ArticleOptions) {
 }
 
 function messageArticle(message: Message, options: ArticleOptions) {
-  return `<article data-id="${message.id}" data-group="${authorGroup(message.author_id)}"${options.root ? ' data-root' : ''}${message.deleted ? ' data-deleted' : ''}>
+  return `<article id="m-${options.kind}-${message.id}" data-id="${message.id}" data-group="${authorGroup(message.author_id)}"${options.root ? ' data-root' : ''}${message.deleted ? ' data-deleted' : ''}>
     ${avatar(message.author)}
     <div class="message"><strong>${escapeHtml(message.author)}</strong>
       <time datetime="${message.created_at.toISOString()}">${dateFormatter.format(message.created_at)}</time>
@@ -301,6 +316,7 @@ export function threadPage(viewer: Viewer, access: Access, thread: ChannelThread
       ${jump}
       <div class="workspace-label">${escapeHtml(access.workspace_name)} · ${roleLabels[access.role]}</div>
       <nav aria-label="Atalhos"><a href="/?workspace=${access.workspace_id}&amp;channel=${thread.channel.id}">${icon('chat')}Voltar ao canal</a></nav>
+      ${searchForm(access)}
       ${workspaceTools(access)}
       </div>
       ${sidebarFooter(viewer)}
@@ -340,6 +356,7 @@ export function directPage(
       ${jump}
       <div class="workspace-label">${escapeHtml(access.workspace_name)} · ${roleLabels[access.role]}</div>
       <a data-switch href="/${query}">← Voltar ao workspace</a>
+      ${searchForm(access)}
       <nav aria-label="Conversas diretas">
         <h2>Conversas</h2>
         ${conversations.map(item => `<a data-switch data-room="${item.id}" data-latest="${item.latest ?? 0}" href="${inbox}&amp;conversation=${item.id}" ${thread?.id === item.id ? 'aria-current="page"' : ''}>${avatar(item.name)}${escapeHtml(item.name)}</a>`).join('')}
