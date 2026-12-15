@@ -115,10 +115,12 @@ export async function* exportChunks(db: Queryable, account: string): AsyncGenera
     FROM account WHERE id = $1`, [account]);
   const { rows: [dev] } = await db.query(
     'SELECT headline, bio, languages, updated_at FROM dev_profile WHERE account_id = $1', [account]);
+  const { rows: notices } = await db.query(`SELECT decision, reason, suspended_until, headline_before, bio_before, created_at, appeal_state, appeal_text, appealed_at, appeal_decided_at
+    FROM profile_notice WHERE target_id = $1 ORDER BY created_at, id LIMIT 100`, [account]);
   yield '{"format":"talkbyte-export-1","generated_at":' + JSON.stringify(new Date().toISOString()) +
     ',"scope":' + JSON.stringify('Somente dados desta conta. Fora do arquivo: senha e hashes, tokens e chaves, credenciais de dispositivos, ' +
       'prompts e respostas de IA (voláteis, não são guardados) e dados de outras pessoas além do nome público.') +
-    ',"account":' + JSON.stringify(profile ?? null) + ',"dev_profile":' + JSON.stringify(dev ?? null);
+    ',"account":' + JSON.stringify(profile ?? null) + ',"dev_profile":' + JSON.stringify(dev ?? null) + ',"profile_notices":' + JSON.stringify(notices);
   for (const section of sections) {
     yield `,${JSON.stringify(section.name)}:[`;
     let cursor = section.start;
@@ -242,7 +244,7 @@ export function eraseDueAccount(db: Database, account: string, sweepLock = false
       SELECT 1 FROM account o WHERE o.id = CASE WHEN c.first_id = $1 THEN c.second_id ELSE c.first_id END AND o.removed_at IS NOT NULL)`, [account]);
     for (const sql of [
       'DELETE FROM skill WHERE owner_id = $1', 'DELETE FROM skill_report WHERE reporter_id = $1',
-      'DELETE FROM post_report WHERE reporter_id = $1', 'DELETE FROM profile_report WHERE reporter_id = $1 OR target_id = $1', 'DELETE FROM community_report WHERE reporter_id = $1',
+      'DELETE FROM post_report WHERE reporter_id = $1', 'DELETE FROM profile_report WHERE reporter_id = $1 OR target_id = $1', 'DELETE FROM profile_notice WHERE target_id = $1', 'DELETE FROM community_report WHERE reporter_id = $1',
       'DELETE FROM post_like WHERE account_id = $1', 'DELETE FROM post_save WHERE account_id = $1',
       'DELETE FROM account_follow WHERE follower_id = $1 OR followed_id = $1',
       'DELETE FROM account_block WHERE blocker_id = $1 OR blocked_id = $1',

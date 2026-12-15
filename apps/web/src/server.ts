@@ -16,6 +16,7 @@ import {
   parseTab, removeComment, removePost, reportDecisions as postDecisions, reportPost, setFollow, setLike, setSave, suspensionOf
 } from './posts.ts';
 import { getDevProfile, listAuthorPosts, saveDevProfile } from './devprofile.ts';
+import { appealDecisions, appealNotice, appealQueue, decideAppeal, listNotices } from './profile-appeals.ts';
 import { decideProfileReport, profileDecisions, profileQueue, reportProfile } from './profile-reports.ts';
 import { devProfilePage, editDevProfilePage } from './devprofile-views.ts';
 import { feedPage as postsPage, peoplePage, postModerationPage, postPage } from './post-views.ts';
@@ -732,7 +733,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           const { rows: [me] } = await db.query<{ username: string }>('SELECT username FROM account WHERE id=$1', [viewer.id]);
           const mine = async () => (await db.query<{ headline: string; bio: string; languages: string[] }>(
             'SELECT headline, bio, languages FROM dev_profile WHERE account_id=$1', [viewer.id])).rows[0] ?? { headline: '', bio: '', languages: [] };
-          if (method === 'GET') return html(editDevProfilePage(moderator, me.username, await mine(), url.searchParams.has('saved') ? 'Perfil salvo.' : ''));
+          if (method === 'GET') return html(editDevProfilePage(moderator, me.username, await mine(),
+            url.searchParams.has('appealed') ? 'Recurso enviado à moderação.' : url.searchParams.has('saved') ? 'Perfil salvo.' : '', false, await listNotices(db, viewer.id)));
           if (method === 'POST') {
             limitAuth('devprofile:' + viewer.id);
             const fields = await form(req);
@@ -742,7 +744,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
               return redirect(res, '/posts/profile?saved=1');
             } catch (error) {
               if (!(error instanceof PostError) || error.status !== 400) return fail(error);
-              return html(editDevProfilePage(moderator, me.username, value, error.message, true), 400);
+              return html(editDevProfilePage(moderator, me.username, value, error.message, true, await listNotices(db, viewer.id)), 400);
             }
           }
         }
@@ -750,7 +752,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         if (path === '/posts/moderation' && method === 'GET') {
           const queue = await postQueue(db, viewer.id);
           if (!queue) throw new HttpError(404, 'Página indisponível.');
-          return html(postModerationPage(queue, url.searchParams.has('decided') ? 'Decisão registrada.' : '', false, await profileQueue(db, viewer.id) ?? []));
+          return html(postModerationPage(queue, url.searchParams.has('decided') ? 'Decisão registrada.' : '', false, await profileQueue(db, viewer.id) ?? [], await appealQueue(db, viewer.id) ?? []));
         }
         if (method === 'POST') {
           const fields = await form(req, 131_072);
@@ -772,6 +774,19 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             limitAuth('profilereport:' + viewer.id);
             await reportProfile(db, viewer.id, token, profileReport[1], fields.get('reason') ?? '').catch(fail);
             return redirect(res, `/posts/u/${profileReport[1]}?reported=1`);
+          }
+          const appeal = path.match(/^\/posts\/profile\/notices\/([0-9a-f-]{36})\/appeal$/);
+          if (appeal) {
+            limitAuth('profileappeal:' + viewer.id);
+            await appealNotice(db, viewer.id, token, appeal[1], fields.get('text') ?? '').catch(fail);
+            return redirect(res, '/posts/profile?appealed=1');
+          }
+          const appealDecision = path.match(/^\/posts\/moderation\/appeal\/([0-9a-f-]{36})$/);
+          if (appealDecision) {
+            const choice = fields.get('decision') ?? '';
+            if (!(appealDecisions as readonly string[]).includes(choice)) throw new HttpError(400, 'Decisão inválida.');
+            await decideAppeal(db, viewer.id, token, appealDecision[1], choice).catch(fail);
+            return redirect(res, '/posts/moderation?decided=1');
           }
           const profileDecision = path.match(/^\/posts\/moderation\/profile\/([0-9a-f-]{36})$/);
           if (profileDecision) {
