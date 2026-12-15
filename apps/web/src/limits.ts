@@ -15,6 +15,7 @@ export const maxFeedImportsPerHour = 30;
 export const maxFeedSources = 50;
 export const maxModerationPerHour = 300;
 export const maxBridgeStartsPerHour = 120;
+export const maxMessageChangesPerHour = 120;
 
 // Trava de transação por (domínio, chave): quem disputa o mesmo teto espera a vez e conta depois do commit anterior.
 export async function lockRate(tx: Queryable, domain: string, key: string) {

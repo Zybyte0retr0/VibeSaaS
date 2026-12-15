@@ -31,8 +31,13 @@ function decorate(article) {
   }
   time.title = time.textContent;
   time.textContent = time.textContent.split(' ').at(-1);
+  if (article.hasAttribute('data-deleted')) return;
   const text = article.querySelector('p');
-  const source = text.textContent;
+  renderText(text, text.textContent);
+}
+
+// Texto da mensagem: menções em destaque e blocos de código com cópia. Sempre por nós de texto, nunca por HTML.
+function renderText(text, source) {
   const fence = /^`{3}([\w+#.-]{0,32})[ \t]*\r?\n([\s\S]*?)^`{3}[ \t]*\r?$/gm;
   const content = document.createDocumentFragment();
   let start = 0;
@@ -62,6 +67,30 @@ function decorate(article) {
   }
   prose(source.slice(start));
   text.replaceChildren(content);
+}
+
+// Edição e exclusão ao vivo: troca só o texto e os sinais do artigo já na tela (sem recriar nem mover o artigo).
+function applyUpdate(history, change) {
+  const article = history.querySelector('article[data-id="' + CSS.escape(String(change.id)) + '"]' + (change.root ? '[data-root]' : ':not([data-root])'));
+  if (!article) return;
+  const message = article.querySelector('.message');
+  const text = message.querySelector('p');
+  if (change.deleted) {
+    article.setAttribute('data-deleted', '');
+    text.className = 'deleted';
+    text.textContent = 'Mensagem apagada.';
+    message.querySelector('.edited')?.remove();
+    message.querySelector('.msg-tools')?.remove();
+    return;
+  }
+  const tools = message.querySelector('.msg-tools');
+  const field = tools?.querySelector('textarea');
+  if (field && !tools.open) field.value = change.body;
+  if (change.edited && !message.querySelector('.edited')) {
+    const mark = element('small', '(editado)', 'edited');
+    text.after(mark);
+  }
+  renderText(text, change.body);
 }
 
 function setupChannelFilter(aside) {
@@ -213,6 +242,10 @@ function listen() {
     back.href = '/workspaces';
     status.append(' ', back);
   }
+  stream.addEventListener('updated', event => {
+    if (stopped || !history.isConnected) return;
+    try { applyUpdate(history, JSON.parse(event.data)); } catch { /* quadro inválido é ignorado */ }
+  });
   stream.addEventListener('message', event => {
     if (stopped || !history.isConnected) return;
     const id = BigInt(event.lastEventId);
@@ -227,7 +260,10 @@ function listen() {
     const body = element('div', '', 'message');
     const time = element('time', dateFormat.format(new Date(message.created_at)));
     time.dateTime = message.created_at;
-    body.append(element('strong', message.author), time, element('p', message.body));
+    body.append(element('strong', message.author), time);
+    body.append(element('p', message.deleted ? 'Mensagem apagada.' : message.body, message.deleted ? 'deleted' : ''));
+    if (message.edited && !message.deleted) body.append(element('small', '(editado)', 'edited'));
+    if (message.deleted) article.setAttribute('data-deleted', '');
     if (history.dataset.threadBase) {
       const threadUrl = new URL(history.dataset.threadBase, location.href);
       threadUrl.searchParams.set('message', event.lastEventId);

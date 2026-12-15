@@ -19,17 +19,20 @@ export async function readChannelThread(
 ): Promise<ChannelThread | undefined> {
   const { rows } = await db.query<{
     channel_name: string; parent_author: string; parent_body: string; parent_created_at: Date; id: string | null;
-    author: string; author_id: string; body: string; created_at: Date; total: string;
+    author: string; author_id: string; body: string; created_at: Date; total: string; edited: boolean; deleted: boolean;
+    parent_author_id: string; parent_edited: boolean; parent_deleted: boolean;
   }>(`
-    SELECT c.name AS channel_name, author.name AS parent_author, m.body AS parent_body,
-      m.created_at AS parent_created_at, recent.id, recent.author, recent.author_id, recent.body, recent.created_at, counts.total
+    SELECT c.name AS channel_name, author.name AS parent_author, m.author_id AS parent_author_id,
+      CASE WHEN m.deleted_at IS NULL THEN m.body ELSE '' END AS parent_body, m.edited_at IS NOT NULL AS parent_edited, m.deleted_at IS NOT NULL AS parent_deleted,
+      m.created_at AS parent_created_at, recent.id, recent.author, recent.author_id, recent.body, recent.created_at, recent.edited, recent.deleted, counts.total
     FROM channel c
     JOIN workspace_access access ON access.workspace_id = c.workspace_id
     JOIN message m ON m.channel_id = c.id
     JOIN account author ON author.id = m.author_id
     CROSS JOIN LATERAL (SELECT count(*)::text AS total FROM channel_reply WHERE parent_id = m.id) counts
     LEFT JOIN LATERAL (
-      SELECT r.id::text AS id, reply_author.name AS author, r.author_id, r.body, r.created_at, r.id AS order_id
+      SELECT r.id::text AS id, reply_author.name AS author, r.author_id, CASE WHEN r.deleted_at IS NULL THEN r.body ELSE '' END AS body, r.created_at, r.id AS order_id,
+        r.edited_at IS NOT NULL AS edited, r.deleted_at IS NOT NULL AS deleted
       FROM channel_reply r JOIN account reply_author ON reply_author.id = r.author_id
       WHERE r.parent_id = m.id AND ($5::bigint IS NULL OR r.id < $5)
       ORDER BY r.id DESC LIMIT 51
@@ -39,11 +42,12 @@ export async function readChannelThread(
   `, [workspace, account, channel, parent, before]);
   if (!rows.length) return;
   const [root] = rows;
-  const replies = rows.slice(0, 50).flatMap(({ id, author, author_id, body, created_at }) =>
-    id ? [{ id, author, author_id, body, created_at }] : []);
+  const replies = rows.slice(0, 50).flatMap(({ id, author, author_id, body, created_at, edited, deleted }) =>
+    id ? [{ id, author, author_id, body, created_at, edited, deleted }] : []);
   return {
     channel: { id: channel, name: root.channel_name },
-    parent: { id: parent, author: root.parent_author, body: root.parent_body, created_at: root.parent_created_at },
+    parent: { id: parent, author: root.parent_author, author_id: root.parent_author_id, body: root.parent_body, created_at: root.parent_created_at,
+      edited: root.parent_edited, deleted: root.parent_deleted },
     total: root.total,
     older: rows.length > 50 ? replies.at(-1)?.id : undefined,
     replies: replies.reverse()
@@ -81,10 +85,10 @@ export async function sendChannelReply(
 }
 
 export function streamChannelThread(
-  db: Database, response: ServerResponse, token: string, workspace: string, channel: string, parent: string, cursor: string, account?: string
+  db: Database, response: ServerResponse, token: string, workspace: string, channel: string, parent: string, cursor: string, account?: string, since?: string | null
 ) {
   const parameters = [hashToken(token), workspace, channel, parent];
-  return streamMessages(db, response, cursor, { kind: 'thread', workspace, target: channel, parent, tokenHash: parameters[0], account }, after => db.query<Message | { id: null }>(`
+  return streamMessages(db, response, cursor, { kind: 'thread', workspace, target: channel, parent, tokenHash: parameters[0], account, since }, after => db.query<Message | { id: null }>(`
     WITH allowed AS (
       SELECT m.id FROM message m JOIN channel c ON c.id = m.channel_id
       JOIN workspace_access access ON access.workspace_id = c.workspace_id
@@ -92,9 +96,10 @@ export function streamChannelThread(
       WHERE session.token_hash = $1 AND session.expires_at > now()
         AND c.workspace_id = $2 AND c.id = $3 AND m.id = $4
     )
-    SELECT next.id, next.author, next.author_id, next.body, next.created_at FROM allowed
+    SELECT next.id, next.author, next.author_id, next.body, next.created_at, next.edited, next.deleted FROM allowed
     LEFT JOIN LATERAL (
-      SELECT r.id::text AS id, account.name AS author, r.author_id, r.body, r.created_at
+      SELECT r.id::text AS id, account.name AS author, r.author_id, CASE WHEN r.deleted_at IS NULL THEN r.body ELSE '' END AS body, r.created_at,
+        r.edited_at IS NOT NULL AS edited, r.deleted_at IS NOT NULL AS deleted
       FROM channel_reply r JOIN account ON account.id = r.author_id
       WHERE r.parent_id = allowed.id AND r.id > $5::bigint ORDER BY r.id LIMIT 100
     ) next ON true

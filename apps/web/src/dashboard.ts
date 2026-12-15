@@ -53,7 +53,7 @@ export async function workspaceNews(db: Queryable, workspace: string, account: s
     JOIN workspace_access access ON access.workspace_id = c.workspace_id AND access.account_id = $2
     JOIN account me ON me.id = $2
     LEFT JOIN channel_read r ON r.channel_id = c.id AND r.account_id = $2
-    JOIN message m ON m.channel_id = c.id AND m.author_id <> $2 AND ${unreadChannel}
+    JOIN message m ON m.channel_id = c.id AND m.author_id <> $2 AND m.deleted_at IS NULL AND ${unreadChannel}
     WHERE c.workspace_id = $1
     GROUP BY c.id, c.name ORDER BY max(m.id) DESC LIMIT 30`, [workspace, account]);
   const { rows: directs } = await db.query<Unread>(`
@@ -62,7 +62,7 @@ export async function workspaceNews(db: Queryable, workspace: string, account: s
     JOIN account peer ON peer.id = access.peer_id
     JOIN account me ON me.id = access.account_id
     LEFT JOIN direct_read r ON r.conversation_id = access.id AND r.account_id = access.account_id
-    JOIN direct_message m ON m.conversation_id = access.id AND m.author_id <> access.account_id AND ${unreadChannel}
+    JOIN direct_message m ON m.conversation_id = access.id AND m.author_id <> access.account_id AND m.deleted_at IS NULL AND ${unreadChannel}
     WHERE access.workspace_id = $1 AND access.account_id = $2
     GROUP BY access.id, peer.name ORDER BY max(m.id) DESC LIMIT 30`, [workspace, account]);
   const { rows: mentions } = await db.query<MentionItem>(`

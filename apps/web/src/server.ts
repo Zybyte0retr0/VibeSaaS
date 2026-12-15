@@ -18,6 +18,7 @@ import {
 import { getDevProfile, listAuthorPosts, saveDevProfile } from './devprofile.ts';
 import { appealDecisions, appealNotice, appealQueue, decideAppeal, listNotices } from './profile-appeals.ts';
 import { decideProfileReport, profileDecisions, profileQueue, reportProfile } from './profile-reports.ts';
+import { changeMessage } from './message-edit.ts';
 import { devProfilePage, editDevProfilePage } from './devprofile-views.ts';
 import { feedPage as postsPage, peoplePage, postModerationPage, postPage } from './post-views.ts';
 import {
@@ -1340,7 +1341,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         const active = selected ? channels.find(channel => channel.id === selected) : channels[0];
         if (!active) throw new HttpError(404, 'Canal indisponível.');
         const { rows: messages } = await db.query<Message>(`
-          SELECT recent.id::text AS id, account.name AS author, recent.author_id, recent.body, recent.created_at
+          SELECT recent.id::text AS id, account.name AS author, recent.author_id, CASE WHEN recent.deleted_at IS NULL THEN recent.body ELSE '' END AS body,
+            recent.created_at, recent.edited_at IS NOT NULL AS edited, recent.deleted_at IS NOT NULL AS deleted
           FROM (SELECT message.* FROM message JOIN channel ON channel.id = message.channel_id
             JOIN workspace_access ON workspace_access.workspace_id = channel.workspace_id
             WHERE channel_id = $1 AND account_id = $2 ORDER BY message.id DESC LIMIT 100) AS recent
@@ -1376,7 +1378,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           const cursor = req.headers['last-event-id'] ?? url.searchParams.get('after') ?? '0';
           if (typeof cursor !== 'string' || !validCursor(cursor)) throw new HttpError(400, 'Cursor inválido.');
           reserveMessageStream(accountId, res);
-          if (!await streamChannelThread(db, res, token, workspaceId, channel, parent, cursor, accountId)) {
+          if (!await streamChannelThread(db, res, token, workspaceId, channel, parent, cursor, accountId, url.searchParams.get('since'))) {
             throw new HttpError(404, 'Thread indisponível.');
           }
           return;
@@ -1427,7 +1429,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           const cursor = req.headers['last-event-id'] ?? url.searchParams.get('after') ?? '0';
           if (typeof cursor !== 'string' || !validCursor(cursor)) throw new HttpError(400, 'Cursor inválido.');
           reserveMessageStream(accountId, res);
-          if (!await streamDirect(db, res, token, workspaceId, conversation, cursor, accountId)) {
+          if (!await streamDirect(db, res, token, workspaceId, conversation, cursor, accountId, url.searchParams.get('since'))) {
             throw new HttpError(404, 'Conversa indisponível.');
           }
           return;
@@ -1458,7 +1460,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         if (!uuid.test(channel)) throw new HttpError(404, 'Canal indisponível.');
         if (typeof cursor !== 'string' || !validCursor(cursor)) throw new HttpError(400, 'Cursor inválido.');
         reserveMessageStream(accountId, res);
-        if (!await openStream(db, res, token, workspaceId, channel, cursor, accountId)) {
+        if (!await openStream(db, res, token, workspaceId, channel, cursor, accountId, url.searchParams.get('since'))) {
           throw new HttpError(404, 'Canal indisponível.');
         }
         return;
@@ -1494,6 +1496,22 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           throw new HttpError(404, 'Canal indisponível.');
         }
         return redirect(res, `/?channel=${channel}${workspaceQuery}#composer`);
+      }
+      if (method === 'POST' && (path === '/messages/edit' || path === '/messages/delete')) {
+        // Só o autor altera a própria mensagem. Resposta idêntica para "não existe", "não é sua" e "sem acesso".
+        if (!permits(access.role, 'write')) throw new HttpError(403, 'Sem permissão para alterar mensagens.');
+        const fields = await form(req);
+        const kind = fields.get('kind');
+        const id = fields.get('id') ?? '';
+        if ((kind !== 'channel' && kind !== 'thread' && kind !== 'direct') || !validCursor(id)) throw new HttpError(404, 'Mensagem indisponível.');
+        const editing = path === '/messages/edit';
+        const body = editing ? cleanMessage(fields.get('body') ?? '') : null;
+        if (body !== null && (!body || body.length > 2000 || body.includes('\0'))) throw new HttpError(400, 'Mensagem inválida.');
+        const where = await changeMessage(db, workspaceId, accountId, token, kind, id, body);
+        if (!where) throw new HttpError(404, 'Mensagem indisponível.');
+        if (where.conversation) return redirect(res, `/direct?workspace=${workspaceId}&conversation=${where.conversation}#composer`);
+        if (where.parent) return redirect(res, `/threads?workspace=${workspaceId}&channel=${where.channel}&message=${where.parent}`);
+        return redirect(res, `/?channel=${where.channel}${workspaceQuery}#composer`);
       }
       throw new HttpError(404, 'Página não encontrada.');
     } catch (error) {

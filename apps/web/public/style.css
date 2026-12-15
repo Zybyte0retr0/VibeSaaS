@@ -409,6 +409,15 @@ header:has(.unread:not([hidden])) .connected { display: none; }
 .continued .avatar { visibility: hidden; }
 .continued strong, .composer label { font-size: 0; }
 .message strong { max-width: 42vw; }
+.message p.deleted { color: var(--muted); font-style: italic; }
+.message .edited, .msg-tools { grid-column: 1 / -1; }
+.message .edited { font-size: var(--fs-xs); }
+.msg-tools { margin-top: var(--space-1); }
+.msg-tools summary { width: fit-content; font-size: var(--fs-xs); color: var(--muted); cursor: pointer; border-radius: var(--radius-sm); padding: 0 var(--space-1); }
+.msg-tools summary:hover { color: var(--text); }
+.msg-tools form { display: grid; gap: var(--space-2); margin-top: var(--space-2); max-width: 36rem; }
+.msg-tools textarea { width: 100%; }
+.msg-tools button { justify-self: start; }
 .continued time { position: absolute; left: .45rem; top: .55rem; font-size: var(--fs-xs); }
 .continued .message p { grid-row: 1; grid-column: 1 / 3; }
 .continued .message { grid-template-columns: 0 1fr auto; }

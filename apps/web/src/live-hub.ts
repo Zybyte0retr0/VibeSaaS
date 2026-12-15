@@ -15,14 +15,18 @@ export function authorGroup(id?: string) {
 // A cada tick (1 s) faz, por processo e não por conexão: uma consulta de novidades por tipo de alvo
 // (com todos os alvos abertos, a partir do menor cursor de cada alvo) e uma consulta de revalidação por tipo
 // (sessão e associação atuais de todas as conexões). Nenhuma consulta usa mais de uma vaga do pool por vez.
-export type Row = { id: string; author: string; author_id: string; body: string; created_at: Date; removed?: boolean };
+export type Row = { id: string; author: string; author_id: string; body: string; created_at: Date; removed?: boolean; edited?: boolean; deleted?: boolean };
 type Base = { res: ServerResponse; tokenHash: string; validatedAt: number };
 export type WorkspaceConn = Base & {
   kind: 'channel' | 'thread' | 'direct'; workspace: string; target: string; parent: string | null;
   after: string; scope: string | null; version: string | null; peer: string | null;
   // Presença e digitação (canal, thread e conversa direta): conta, nome de exibição e preferência de ocultar.
   account?: string; name?: string; hidden?: boolean;
+  // Edições e exclusões: cursor composto (instante UTC com microssegundos, id) das alterações já entregues. Sem `since`, a conexão não recebe alterações.
+  // `rootSince` (thread): mesma ideia para a mensagem raiz, que mora em outra tabela.
+  since?: string; sinceId?: string; rootSince?: string;
 };
+export type Change = { id: string; body: string; edited: boolean; deleted: boolean; changed_at: string; root?: boolean };
 export type CommunityConn = Base & {
   kind: 'community'; account: string; community: string; room: string; version: string;
   after: string; cursor: string; since: string; sinceId: string;
@@ -318,31 +322,116 @@ export class LiveHub {
         this.stats.deliveries++;
       }
     }
+    // Alterações depois das novidades: o cursor de ids já avançou, então nada que acabou de chegar escapa de uma edição seguinte.
+    const changes = await this.workspaceChanges(kind, conns.filter(conn => valid.has(conn) && open(conn.res)));
+    for (const [conn, list] of changes) {
+      for (const change of list) {
+        if (!this.write(conn, `event: updated\ndata: ${JSON.stringify({ id: change.id, body: change.body, edited: change.edited, deleted: change.deleted, root: change.root })}\n\n`)) break;
+        if (change.root) conn.rootSince = change.changed_at;
+        else { conn.since = change.changed_at; conn.sinceId = change.id; }
+        this.stats.deliveries++;
+      }
+    }
+  }
+
+  // Edições e exclusões de mensagens já entregues (id <= cursor da conexão), a partir do cursor composto de cada conexão.
+  // Uma consulta por tipo e por tick para todos os alvos abertos; a página de cada alvo parte do menor cursor do grupo.
+  private async workspaceChanges(kind: WorkspaceConn['kind'], conns: WorkspaceConn[]) {
+    const out = new Map<WorkspaceConn, Change[]>();
+    const live = conns.filter(conn => conn.since !== undefined && conn.sinceId !== undefined);
+    if (!live.length) return out;
+    const groups = new Map<string, WorkspaceConn[]>();
+    for (const conn of live) {
+      const key = kind === 'thread' ? conn.parent! : conn.target;
+      const list = groups.get(key);
+      if (list) list.push(conn); else groups.set(key, [conn]);
+    }
+    const sql = {
+      channel: `
+        SELECT g.target::text AS target, r.id::text AS id, r.body, r.edited_at IS NOT NULL AS edited, r.deleted_at IS NOT NULL AS deleted,
+          to_char(r.changed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS changed_at
+        FROM unnest($1::uuid[], $2::timestamptz[], $3::bigint[], $4::bigint[]) AS g(target, since, since_id, cursor)
+        CROSS JOIN LATERAL (
+          SELECT id, CASE WHEN deleted_at IS NULL THEN body ELSE '' END AS body, edited_at, deleted_at, changed_at FROM message
+          WHERE channel_id = g.target AND changed_at IS NOT NULL AND (changed_at, id) > (g.since, g.since_id) AND id <= g.cursor
+          ORDER BY changed_at, id LIMIT 100
+        ) r ORDER BY g.target, r.changed_at, r.id`,
+      thread: `
+        SELECT g.target::text AS target, r.id::text AS id, r.body, r.edited_at IS NOT NULL AS edited, r.deleted_at IS NOT NULL AS deleted,
+          to_char(r.changed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS changed_at
+        FROM unnest($1::bigint[], $2::timestamptz[], $3::bigint[], $4::bigint[]) AS g(target, since, since_id, cursor)
+        CROSS JOIN LATERAL (
+          SELECT id, CASE WHEN deleted_at IS NULL THEN body ELSE '' END AS body, edited_at, deleted_at, changed_at FROM channel_reply
+          WHERE parent_id = g.target AND changed_at IS NOT NULL AND (changed_at, id) > (g.since, g.since_id) AND id <= g.cursor
+          ORDER BY changed_at, id LIMIT 100
+        ) r ORDER BY g.target, r.changed_at, r.id`,
+      direct: `
+        SELECT g.target::text AS target, r.id::text AS id, r.body, r.edited_at IS NOT NULL AS edited, r.deleted_at IS NOT NULL AS deleted,
+          to_char(r.changed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS changed_at
+        FROM unnest($1::uuid[], $2::timestamptz[], $3::bigint[], $4::bigint[]) AS g(target, since, since_id, cursor)
+        CROSS JOIN LATERAL (
+          SELECT id, CASE WHEN deleted_at IS NULL THEN body ELSE '' END AS body, edited_at, deleted_at, changed_at FROM direct_message
+          WHERE conversation_id = g.target AND changed_at IS NOT NULL AND (changed_at, id) > (g.since, g.since_id) AND id <= g.cursor
+          ORDER BY changed_at, id LIMIT 100
+        ) r ORDER BY g.target, r.changed_at, r.id`
+    }[kind];
+    const keys = [...groups.keys()];
+    for (const part of chunks(keys, targetsPerQuery)) {
+      const lows = part.map(key => groups.get(key)!.reduce((low, conn) => after(low.since!, low.sinceId!, conn.since!, conn.sinceId!) ? conn : low));
+      const rows = await this.query<Change & { target: string }>(sql, [
+        part, lows.map(conn => conn.since), lows.map(conn => conn.sinceId),
+        part.map(key => groups.get(key)!.reduce((top, conn) => bigger(conn.after, top) ? conn.after : top, '0'))
+      ]);
+      for (const key of part) {
+        const mine = rows.filter(row => row.target === key);
+        for (const conn of groups.get(key)!) {
+          const list = mine.filter(row => after(row.changed_at, row.id, conn.since!, conn.sinceId!) && !bigger(row.id, conn.after));
+          if (list.length) out.set(conn, list.slice(0, pageSize));
+        }
+      }
+    }
+    if (kind !== 'thread') return out;
+    // Mensagem raiz da thread (tabela `message`): uma linha por thread aberta.
+    const roots = live.filter(conn => conn.rootSince !== undefined);
+    for (const part of chunks(roots, connectionsPerQuery)) {
+      const rows = await this.query<Change & { n: number }>(`
+        SELECT t.n::int AS n, m.id::text AS id, CASE WHEN m.deleted_at IS NULL THEN m.body ELSE '' END AS body,
+          m.edited_at IS NOT NULL AS edited, m.deleted_at IS NOT NULL AS deleted,
+          to_char(m.changed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS changed_at
+        FROM unnest($1::bigint[], $2::timestamptz[]) WITH ORDINALITY AS t(parent, since, n)
+        JOIN message m ON m.id = t.parent AND m.changed_at IS NOT NULL AND m.changed_at > t.since`,
+      [part.map(conn => conn.parent), part.map(conn => conn.rootSince)]);
+      for (const { n, ...row } of rows) {
+        const conn = part[n - 1];
+        out.set(conn, [...(out.get(conn) ?? []), { ...row, root: true }]);
+      }
+    }
+    return out;
   }
 
   private async workspaceNews(kind: WorkspaceConn['kind'], keys: string[], afters: string[]) {
     const sql = {
       channel: `
-        SELECT g.target::text AS target, m.id::text AS id, m.body, m.created_at, m.author_id, account.name AS author
+        SELECT g.target::text AS target, m.id::text AS id, m.body, m.created_at, m.author_id, account.name AS author, m.edited, m.deleted
         FROM unnest($1::uuid[], $2::bigint[]) AS g(target, after)
         CROSS JOIN LATERAL (
-          SELECT id, body, created_at, author_id FROM message
+          SELECT id, CASE WHEN deleted_at IS NULL THEN body ELSE '' END AS body, created_at, author_id, edited_at IS NOT NULL AS edited, deleted_at IS NOT NULL AS deleted FROM message
           WHERE channel_id = g.target AND id > g.after ORDER BY id LIMIT 100
         ) m JOIN account ON account.id = m.author_id
         ORDER BY g.target, m.id`,
       thread: `
-        SELECT g.target::text AS target, r.id::text AS id, r.body, r.created_at, r.author_id, account.name AS author
+        SELECT g.target::text AS target, r.id::text AS id, r.body, r.created_at, r.author_id, account.name AS author, r.edited, r.deleted
         FROM unnest($1::bigint[], $2::bigint[]) AS g(target, after)
         CROSS JOIN LATERAL (
-          SELECT id, body, created_at, author_id FROM channel_reply
+          SELECT id, CASE WHEN deleted_at IS NULL THEN body ELSE '' END AS body, created_at, author_id, edited_at IS NOT NULL AS edited, deleted_at IS NOT NULL AS deleted FROM channel_reply
           WHERE parent_id = g.target AND id > g.after ORDER BY id LIMIT 100
         ) r JOIN account ON account.id = r.author_id
         ORDER BY g.target, r.id`,
       direct: `
-        SELECT g.target::text AS target, m.id::text AS id, m.body, m.created_at, m.author_id, account.name AS author
+        SELECT g.target::text AS target, m.id::text AS id, m.body, m.created_at, m.author_id, account.name AS author, m.edited, m.deleted
         FROM unnest($1::uuid[], $2::bigint[]) AS g(target, after)
         CROSS JOIN LATERAL (
-          SELECT id, body, created_at, author_id FROM direct_message
+          SELECT id, CASE WHEN deleted_at IS NULL THEN body ELSE '' END AS body, created_at, author_id, edited_at IS NOT NULL AS edited, deleted_at IS NOT NULL AS deleted FROM direct_message
           WHERE conversation_id = g.target AND id > g.after ORDER BY id LIMIT 100
         ) m JOIN account ON account.id = m.author_id
         ORDER BY g.target, m.id`
