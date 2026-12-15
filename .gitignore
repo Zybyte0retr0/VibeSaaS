@@ -22,3 +22,6 @@ TalkByte-Private-Setup.zip
 
 device.json
 secret.txt
+.desktop-cache/
+bundle/
+packages/

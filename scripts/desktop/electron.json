@@ -1,0 +1,8 @@
+{
+  "version": "45.7.0",
+  "baseUrl": "https://github.com/electron/electron/releases/download",
+  "sha256": {
+    "win32": "911cf1d9f6f0af55971f53a3e316b5c22706eaba6c54095f976446932c3cfd82",
+    "linux": "12d485d751fd7b301898d7186704f8826e639d9d246be12edc7f3bb0090e768d"
+  }
+}

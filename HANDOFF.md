@@ -47,6 +47,10 @@ O TalkByte integra comunicação empresarial, comunidades de devs, Feed privado 
 
 Nada migrado para Rust (sem candidato com economia real). Em vez disso, `scripts/desktop/prune.mjs` poda do instalador os mapas e as extensões do PGlite não carregadas (mantém `pg_trgm`): bundle 315,3 para 307,8 MB, .deb 109,9 para 107,6 MB. Números completos no [CHANGELOG](CHANGELOG.md) e método em [docs/TESTES_DESKTOP.md](docs/TESTES_DESKTOP.md#medir-peso-e-memória). Se o app passar a carregar outra extensão do PGlite, inclua-a em `keepExtensions`. Decisão pendente do dono: trocar o Electron (75% do bundle).
 
+## Windows: puxar e rodar (`claude/windows-local`)
+
+O dono testa cada merge na `main` no PC Windows com `scripts/desktop/windows-local.ps1` (ver [TESTES_DESKTOP](docs/TESTES_DESKTOP.md#windows-puxar-e-rodar)). Sem runner Windows do GitHub. Versão e SHA-256 do Electron em `scripts/desktop/electron.json`. A sintaxe PowerShell e a execução real não foram testadas no Linux (sem `pwsh`). Regra nova (15/12/2026): todo PR mergeado traz no corpo as seções "O que mudou" e "Como testar no Windows".
+
 ## 4. Pendências
 
 - **Feed próprio** · Links não são clicáveis e não há SSE nas listas (decisão: só o que funciona). Imagens ficam para depois do 1.0. Falta definir se o dono do servidor deve ser identificado por outro meio além de `TALKBYTE_FEED_MODERATORS`. A 1017 continua reservada.

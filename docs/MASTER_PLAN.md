@@ -69,6 +69,7 @@ Um app estilo Slack e Discord feito para devs, que junta num lugar só:
 - Nunca versionar `.env` e variantes, chaves, tokens, dados pessoais, bancos, logs ou backups.
 - Atualizar HANDOFF.md ("Próximo Passo Exato"), CLAUDE.md, docs/PROJECT_STATE.md, docs/CLAUDE_ROADMAP.md, CHANGELOG.md e marcar a etapa como feita **neste** plano.
 - A interface só mostra o que de fato funciona. Capacidade não verificada aparece como "indisponível".
+- Todo PR mergeado traz no corpo "O que mudou" e "Como testar no Windows" (o dono testa cada merge com `scripts\desktop\windows-local.ps1`; ver docs/TESTES_DESKTOP.md).
 
 ### O que conta como "pronto" no produto inteiro
 

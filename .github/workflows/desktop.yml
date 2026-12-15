@@ -15,10 +15,8 @@ jobs:
         include:
           - os: windows-latest
             platform: win32
-            sha: 911cf1d9f6f0af55971f53a3e316b5c22706eaba6c54095f976446932c3cfd82
           - os: ubuntu-latest
             platform: linux
-            sha: 12d485d751fd7b301898d7186704f8826e639d9d246be12edc7f3bb0090e768d
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -34,8 +32,10 @@ jobs:
       - name: Download and verify Electron
         shell: bash
         run: |
-          curl -fsSL --retry 2 https://github.com/electron/electron/releases/download/v45.7.0/electron-v45.7.0-${{ matrix.platform }}-x64.zip -o runtime.zip
-          echo '${{ matrix.sha }}  runtime.zip' | sha256sum -c -
+          version=$(node -p "require('./scripts/desktop/electron.json').version")
+          sha=$(node -p "require('./scripts/desktop/electron.json').sha256['${{ matrix.platform }}']")
+          curl -fsSL --retry 2 "https://github.com/electron/electron/releases/download/v${version}/electron-v${version}-${{ matrix.platform }}-x64.zip" -o runtime.zip
+          echo "${sha}  runtime.zip" | sha256sum -c -
       - name: Extract Windows runtime
         if: runner.os == 'Windows'
         shell: pwsh

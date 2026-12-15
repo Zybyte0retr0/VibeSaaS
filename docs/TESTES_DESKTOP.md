@@ -33,3 +33,27 @@ No Windows, seguir o [roteiro de aceitação](../HANDOFF.md#roteiro-de-aceitaç�
 
 Em diretório fora do repo: `npm ci --ignore-scripts && npm run build`; baixe o Electron da matriz de `.github/workflows/desktop.yml`, confira o SHA-256, extraia em `bundle/` e rode `node scripts/desktop/stage.mjs`. Meça com `du -sb bundle bundle/resources/app`. Para o .deb, copie o bundle (`electron` renomeado para `TalkByte`) e use `dpkg-deb -Zxz -z2`. Memória: `xvfb-run -a ./electron --no-sandbox --user-data-dir=<perfil temporário> resources/app`, aguarde 25 s e 1 min e some o RSS de `ps -eo pid,rss,args | grep electron`. Apague o diretório ao fim. O `stage.mjs` já poda o PGlite (`scripts/desktop/prune.mjs`); `node --experimental-transform-types --test tests/desktop-prune.test.ts` confere a poda e abre o banco podado.
 
+
+## Windows: puxar e rodar
+
+Para testar cada merge na `main` no PC Windows x64 (Node 24), na raiz do clone, um comando por vez.
+
+Atualizar:
+
+```powershell
+git pull origin main
+```
+
+Compilar e abrir sem instalar (o bypass vale só para esta execução):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\desktop\windows-local.ps1
+```
+
+Gerar também o instalador (precisa de `makensis` no PATH; o script explica como instalar o NSIS) e mostrar caminho e SHA-256 em `packages\`:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\desktop\windows-local.ps1 -Instalador
+```
+
+`-Limpar` apaga `bundle\` e `packages\` antes. O script confere Node 24, roda `npm ci --ignore-scripts` e `npm run build`, baixa o Electron de `scripts/desktop/electron.json` (mesma versão e SHA-256 do CI; cache em `.desktop-cache/`, aborta se divergir), extrai em `bundle\`, roda `stage.mjs` e renomeia para `TalkByte.exe`. Não eleva privilégios nem altera sandbox ou firewall. Limitação: o app não aceita perfil separado (usa `app.getPath('appData')`), então o teste usa o perfil normal em `%APPDATA%\TalkByte`; faça backup antes se houver dados que importem.
