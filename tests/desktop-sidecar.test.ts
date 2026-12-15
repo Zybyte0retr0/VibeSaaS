@@ -15,7 +15,7 @@ test('sidecar Tauri: chave vem por stdin, cookie libera o servidor, "close" fech
   t.after(() => { child.kill(); });
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
   child.stdin.write(JSON.stringify({ root, key }) + '\n');
-  const ready = JSON.parse((await lines.next()).value) as { state: string; origin: string };
+  const ready = JSON.parse((await lines.next()).value as string) as { state: string; origin: string };
   assert.equal(ready.state, 'ready');
   assert.match(ready.origin, /^http:\/\/127\.0\.0\.1:\d+$/);
   assert.equal((await fetch(ready.origin + '/health')).status, 403);
@@ -24,7 +24,7 @@ test('sidecar Tauri: chave vem por stdin, cookie libera o servidor, "close" fech
   const cookie = entered.headers.get('set-cookie')!.split(';')[0]!;
   assert.equal((await fetch(ready.origin + '/health', { headers: { Cookie: cookie } })).status, 200);
   child.stdin.write('close\n');
-  assert.deepEqual(JSON.parse((await lines.next()).value), { state: 'closed' });
+  assert.deepEqual(JSON.parse((await lines.next()).value as string), { state: 'closed' });
   const [code] = await once(child, 'exit');
   assert.equal(code, 0);
 });
@@ -37,7 +37,7 @@ test('sidecar Tauri: segundo processo no mesmo perfil responde busy e chave invÃ
     t.after(() => { child.kill(); });
     const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
     child.stdin.write(JSON.stringify({ root, key }) + '\n');
-    return { child, next: async () => JSON.parse((await lines.next()).value) as { state: string } };
+    return { child, next: async () => JSON.parse((await lines.next()).value as string) as { state: string } };
   };
   const first = start('ef'.repeat(32));
   assert.equal((await first.next()).state, 'ready');
