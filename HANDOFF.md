@@ -42,6 +42,10 @@ O TalkByte integra comunicação empresarial, comunidades de devs, Feed privado 
 - Qualquer conta cria até 5 comunidades. Texto nunca vira link nem gera prévia.
 - `.gitleaksignore` registra um falso positivo revisado (senha sintética de teste já substituída).
 
+## Desktop Tauri "ultra leve" (15/12/2026, branch `claude/desktop-tauri`)
+
+Segunda versão do desktop, ao lado do Electron (que não mudou). Rust/Tauri 2 abre a janela com o WebKitGTK (Linux) ou WebView2 (Windows) e roda o mesmo servidor como processo Node filho. A credencial efêmera nasce no Rust (CSPRNG) e vai por stdin; o WebKit não injeta cabeçalho em cada requisição como o Electron, então a primeira navegação (`/__desktop/enter?k=`) troca a chave por um cookie HttpOnly SameSite=Strict (`desktop-gate.ts`, só no modo cookie; o Electron continua só com o cabeçalho). Sessão da janela em modo privado (como a partição em memória do Electron). Perfil igual ao do Electron (`TalkByte/postgres`): a trava do perfil impede abrir os dois ao mesmo tempo. Sem release; Windows só pelo `scripts/desktop/windows-tauri.ps1` no PC do dono (não validado aqui: sem PowerShell). Detalhes, medições e diferenças em docs/TESTES_DESKTOP.md.
+
 ## Medição de peso e Rust (15/12/2026)
 
 Nada migrado para Rust (sem candidato com economia real). Em vez disso, `scripts/desktop/prune.mjs` poda do instalador os mapas e as extensões do PGlite não carregadas (mantém `pg_trgm`): bundle 315,3 para 307,8 MB, .deb 109,9 para 107,6 MB. Números completos no [CHANGELOG](CHANGELOG.md) e método em [docs/TESTES_DESKTOP.md](docs/TESTES_DESKTOP.md#medir-peso-e-memória). Se o app passar a carregar outra extensão do PGlite, inclua-a em `keepExtensions`. Decisão pendente do dono: trocar o Electron (75% do bundle).

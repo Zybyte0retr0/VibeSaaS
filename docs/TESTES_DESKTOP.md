@@ -33,3 +33,93 @@ No Windows, seguir o [roteiro de aceitação](../HANDOFF.md#roteiro-de-aceitaç�
 
 Em diretório fora do repo: `npm ci --ignore-scripts && npm run build`; baixe o Electron da matriz de `.github/workflows/desktop.yml`, confira o SHA-256, extraia em `bundle/` e rode `node scripts/desktop/stage.mjs`. Meça com `du -sb bundle bundle/resources/app`. Para o .deb, copie o bundle (`electron` renomeado para `TalkByte`) e use `dpkg-deb -Zxz -z2`. Memória: `xvfb-run -a ./electron --no-sandbox --user-data-dir=<perfil temporário> resources/app`, aguarde 25 s e 1 min e some o RSS de `ps -eo pid,rss,args | grep electron`. Apague o diretório ao fim. O `stage.mjs` já poda o PGlite (`scripts/desktop/prune.mjs`); `node --experimental-transform-types --test tests/desktop-prune.test.ts` confere a poda e abre o banco podado.
 
+
+## Versão Tauri (ultra leve)
+
+Segunda versão do desktop, em `apps/desktop-tauri`, ao lado do Electron. Mesmo servidor, mesmas telas, mesmo perfil de dados (`TalkByte/postgres` no perfil do usuário). Nome: TalkByte Ultra Leve, pacote `talkbyte-ultra`. A trava do perfil impede abrir as duas versões ao mesmo tempo (a segunda mostra "Este perfil já está aberto"). Nada é publicado; não há job Windows no GitHub Actions.
+
+### Como funciona
+
+O processo Rust gera a chave efêmera (32 bytes do CSPRNG), inicia `node` (o mesmo Node 24 oficial) com `app/dist/apps/web/src/desktop-sidecar.js` e envia `{root, key}` por stdin (nada em argv nem no ambiente; o ambiente do filho é reduzido a uma lista curta). O sidecar abre o banco, escuta em 127.0.0.1 na porta dinâmica e responde `ready` por stdout. A janela abre `/__desktop/enter?k=...`, que grava o cookie `tb_desktop` (HttpOnly, SameSite=Strict) e responde 200; só então a raiz é aberta. O servidor exige Host `127.0.0.1:porta` e chave (cabeçalho no Electron, cabeçalho ou cookie no Tauri). Fechar a janela envia `close` e espera o banco fechar (12 s, depois oferece Aguardar ou Encerrar agora). Se o Rust morrer, o fim de stdin fecha o banco.
+
+### Linux: compilar, empacotar e rodar
+
+Pacotes apt para compilar: `libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev librsvg2-dev pkg-config build-essential`. Em execução o .deb pede `libwebkit2gtk-4.1-0` e `libgtk-3-0`.
+
+```bash
+npm ci --ignore-scripts && npm run build
+```
+
+```bash
+cargo test --manifest-path apps/desktop-tauri/Cargo.toml
+cargo build --release --manifest-path apps/desktop-tauri/Cargo.toml
+```
+
+```bash
+node scripts/desktop/stage-tauri.mjs
+bash scripts/desktop/tauri-linux.sh "$(command -v node)"   # .deb e AppImage em packages-tauri/
+```
+
+Teste sem instalar: `dpkg -x packages-tauri/*.deb destino` e execute `destino/opt/talkbyte-ultra/talkbyte-ultra`. Em Xvfb sem GPU use `GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 WEBKIT_DISABLE_COMPOSITING_MODE=1`. O AppImage usa o WebKitGTK do sistema (não o embute).
+
+### Windows x64 (PC do dono)
+
+Pré-requisitos: Node 24; Rust via rustup com a toolchain `stable-x86_64-pc-windows-msvc`; Build Tools do Visual Studio com "Desenvolvimento para desktop com C++". O WebView2 já vem no Windows 10 e 11. Não use PowerShell como administrador. Em um clone limpo (por exemplo a pasta de teste do dono, checkout da `main` com esta branch):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\desktop\windows-tauri.ps1
+```
+
+Compila, baixa o `node.exe` da mesma versão do Node instalado, confere o SHA-256 contra o `SHASUMS256.txt` do nodejs.org, roda o stage, compila e abre o app sem instalar (pasta `bundle-tauri\win`). Para gerar também o instalador NSIS por usuário (usa o CLI do Tauri via npx, que não é dependência do projeto) e não abrir o app:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\desktop\windows-tauri.ps1 -Instalador -SemExecutar
+```
+
+O instalador sai em `packages-tauri\`. O script não foi executado nem teve a sintaxe validada (sem PowerShell no ambiente de desenvolvimento). Registre o resultado sanitizado do primeiro teste.
+
+### Funções do processo principal: Electron e Tauri
+
+| Função | Electron | Tauri |
+| --- | --- | --- |
+| Servidor local com PGlite, porta dinâmica em 127.0.0.1, perfil `TalkByte` | worker thread | processo Node filho (sidecar) |
+| Chave efêmera por execução, Host e chave exigidos | gerada no worker, cabeçalho injetado em cada requisição | gerada no Rust (CSPRNG), por stdin; cookie HttpOnly na primeira navegação |
+| Navegar só para a origem local (`origem + '/'`) | `will-navigate` | `on_navigation` (testado em `cargo test`) |
+| Janelas novas e links externos | negados (o Feed mostra "Copiar link") | negados, igual |
+| Permissões (câmera, notificações, localização) | negadas | negadas (padrão do WebKitGTK; sem IPC do Tauri: não há capabilities) |
+| Ferramentas de desenvolvedor | desligadas | desligadas (recurso `devtools` do Tauri não habilitado) |
+| Sessão do navegador em memória | partição sem `persist:` | janela `incognito` |
+| Tela de abertura, título `<página> · TalkByte · versão` | sim | sim (título "TalkByte Ultra") |
+| Falhas: banco ocupado, indisponível, prazo de 45 s, tela sem resposta, servidor parou | caixa de diálogo | página interna com Fechar e Reiniciar; mesmos textos e códigos TB- |
+| Tela travada (processo de renderização morreu) | `render-process-gone` | `web-process-terminated` (Linux); Windows não tem equivalente ligado |
+| Fechamento do banco, espera de 12 s, Aguardar ou Encerrar agora | sim | sim (página interna) |
+| Instância única (segunda abertura foca a primeira) | `requestSingleInstanceLock` | arquivo de trava no perfil; a segunda instância pede foco por arquivo e sai (o foco leva até 1 s) |
+| Recarregar com F5 ou Ctrl+R, zoom com Ctrl +/-/roda | menu padrão | script de inicialização e `zoom_hotkeys_enabled` |
+| Menu de contexto | nenhum | nenhum (bloqueado por script) |
+| Bandeja, atalhos globais, notificações do sistema, música Spotify ou Apple | não existem no processo principal | não existem |
+
+### Diferenças de comportamento
+
+- Motor: WebKitGTK (Linux) e WebView2 (Windows) em vez do Chromium embutido. No Linux a versão do WebKit é a da distribuição; renderização, fontes e CSS futuro dependem dela. Não achei CSS ou JS do app sem suporte; nas cinco telas medidas os pixels diferem só em antialiasing e métricas de fonte (cerca de 2%), mais um tooltip nativo do GTK sobre o item em foco.
+- Sem menu da aplicação: F11 (tela cheia), Ctrl+Q e Ctrl+Shift+R do menu do Electron não existem. Alt+F4 e o botão fechar passam pelo fechamento do banco.
+- Sem chrome-sandbox SUID: o WebKitGTK usa o próprio sandbox (bubblewrap) quando disponível.
+- Atualização: nenhuma automática nas duas versões.
+- O cookie da chave vale para qualquer porta de 127.0.0.1, mas só a janela do app o possui e a navegação para outras origens é negada.
+- Proxy do sistema: o Tauri não filtra o tráfego local; o WebKit respeita `no_proxy` (inclua 127.0.0.1).
+
+### Medições (Linux x64, Xvfb 1280×900, perfil fictício, mediana de 3 execuções)
+
+Ambiente compartilhado com outras suítes (carga variável); RSS soma a árvore de processos e PSS divide as páginas compartilhadas. WebKit com renderização por software; Electron com `--no-sandbox` (execução como root).
+
+| | Electron (Preview 7) | Tauri (Ultra Leve) |
+| --- | --- | --- |
+| .deb | 107.636.996 B (102,7 MiB) | 40.100.684 B (38,2 MiB) |
+| AppImage | 122.014.200 B (116,4 MiB) | 49.052.152 B (46,8 MiB), WebKitGTK do sistema |
+| Instalado (`du -sb`) | 307.820.088 B (293,6 MiB) | 151.704.962 B (144,7 MiB) |
+| RSS na tela de login | 814 MB (6 processos) | 754 MB (4 a 5) |
+| PSS na tela de login | 511 MB | 603 MB |
+| RSS após login e 3 telas | 840 MB | 781 MB |
+| PSS após login e 3 telas | 525 MB | 628 MB |
+| Tempo até a tela de login (banco existente) | 0,88 s | 0,90 s |
+
+O Node com PGlite fica em torno de 500 MB nas duas versões; o Tauri troca o Chromium (3 a 6 processos) por WebKit (2 a 3), o que reduz o RSS somado mas não a memória realmente usada (PSS maior no Tauri nesta medição). O ganho real é o tamanho do instalador e do disco: o Node de 122 MiB é 84% do pacote Tauri. Prints em 1280 px (login, início, dashboard, mensagens diretas, Feed) foram guardados fora do Git.

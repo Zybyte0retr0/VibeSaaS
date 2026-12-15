@@ -1,5 +1,13 @@
 # Alterações
 
+## Ainda sem versão · Desktop Tauri "ultra leve" ao lado do Electron (15/12/2026)
+
+Pedido do dono: manter o desktop Electron intacto e criar uma segunda versão em Tauri com as mesmas funções. Nada foi publicado (sem release, rascunho ou tag). Novo: `apps/desktop-tauri/` (Rust, Tauri 2), `apps/web/src/desktop-sidecar.ts` (servidor local como processo Node filho), `apps/web/src/desktop-gate.ts` (porta do servidor desktop, com modo cookie só para o Tauri), `scripts/desktop/stage-lib.mjs` e `stage-tauri.mjs` (poda e cópia compartilhadas; a saída do `stage.mjs` do Electron é idêntica byte a byte, conferida por hash), `scripts/desktop/tauri-linux.sh` (.deb e AppImage em `packages-tauri/`), `scripts/desktop/windows-tauri.ps1` (compila e roda no PC do dono) e `.github/workflows/desktop-tauri.yml` (Linux, só artefato).
+
+Medições e diferenças: [docs/TESTES_DESKTOP.md](docs/TESTES_DESKTOP.md#versão-tauri-ultra-leve). O ganho está no instalador (.deb 40 MB contra 108 MB) e no disco; a memória não melhora, porque o servidor (Node + PGlite) domina nas duas versões.
+
+Testes: `tests/desktop-gate.test.ts`, `tests/desktop-stage.test.ts`, `tests/desktop-sidecar.test.ts` e `cargo test` (7 testes de credencial, origem, navegação, eventos e título).
+
 ## Ainda sem versão · Poda do PGlite no instalador e medição de peso (15/12/2026)
 
 Pedido do dono: usar Rust só onde reduzisse o peso. A medição (Linux x64, Electron 45.7.0, fora do repo) não achou candidato: não há processo auxiliar (o servidor roda em `worker_threads`), o JS do app tem 0,9 MB (saxes 160 KB é menor que qualquer parser Rust/WASM), o PGlite já é Postgres compilado e o Electron é 75% do bundle. **Nada foi para Rust.** Em vez disso, o `stage.mjs` agora poda o PGlite (`scripts/desktop/prune.mjs`): remove os `*.map` e as extensões `*.tar.gz` que o app não carrega, mantendo só `pg_trgm` (única importada, em `database.ts`). Wasm, data, initdb e JS ficam; nenhuma funcionalidade muda.
