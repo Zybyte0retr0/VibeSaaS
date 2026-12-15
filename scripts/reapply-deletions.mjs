@@ -6,11 +6,10 @@
 //   --all      reconfere todas as entradas do registro, não só as novas.
 //   --export   só grava o registro atual do banco no arquivo indicado (sem reaplicar).
 // Pare o servidor antes: o comando abre o banco como o servidor abriria.
-import { mkdir } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { openDatabase } from '../apps/web/src/database.ts';
 import { exportLedger, reapplyDeletions, syncLedgerFile } from '../apps/web/src/lifecycle.ts';
-import { writeFile } from 'node:fs/promises';
 
 const args = process.argv.slice(2);
 const flag = name => args.includes(name);
