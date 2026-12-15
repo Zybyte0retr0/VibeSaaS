@@ -32,5 +32,7 @@ secret.txt
 /deb-tauri/
 apps/desktop-tauri/target/
 apps/desktop-tauri/gen/
-/runtime/
-/tool/
+/runtime
+/tool
+apps/desktop-tauri/icons/*
+!apps/desktop-tauri/icons/icon.png

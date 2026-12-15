@@ -1,0 +1,43 @@
+name: TalkByte desktop Tauri (ultra leve)
+# Só compila e guarda artefatos. Não cria release, rascunho nem tag. Windows é testado no PC do dono (scripts/desktop/windows-tauri.ps1).
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/desktop-tauri.yml'
+      - 'apps/desktop-tauri/**'
+      - 'scripts/desktop/**'
+      - 'apps/web/src/desktop*.ts'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  tauri-linux:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - name: WebKitGTK e ferramentas de compilação
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev librsvg2-dev pkg-config build-essential
+      - name: Testes Rust
+        run: cargo test --locked --manifest-path apps/desktop-tauri/Cargo.toml
+      - name: Compilar
+        run: cargo build --release --locked --manifest-path apps/desktop-tauri/Cargo.toml
+      - run: node scripts/desktop/stage-tauri.mjs
+      - name: Debian e AppImage (Node oficial do setup-node)
+        run: bash scripts/desktop/tauri-linux.sh "$(command -v node)"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: TalkByteUltra-Linux-amd64
+          path: packages-tauri/*
+          if-no-files-found: error
+          compression-level: 0
