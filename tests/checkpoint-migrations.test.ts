@@ -8,7 +8,7 @@ import { migrate, openDatabase } from '../apps/web/src/database.ts';
 import { orderedMigrations } from '../apps/web/src/migration-plan.ts';
 import { createProject, createProjectTask, listProjects, readProject, updateProjectTask } from '../apps/web/src/projects.ts';
 
-const versions = [1, 2, 3, 4, 5, 6, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1016, 1018, 1019, 1020, 1021, 1022, 1024, 1026, 1027, 1028, 1029, 1030, 1031];
+const versions = [1, 2, 3, 4, 5, 6, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1016, 1018, 1019, 1020, 1021, 1022, 1024, 1026, 1027, 1028, 1029, 1030, 1031, 1033];
 
 // Recreate the three distinct pre-integration schemas, without deleting any migration markers.
 for (const checkpoint of [1003, 1004, 1005]) {
