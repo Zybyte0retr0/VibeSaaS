@@ -711,3 +711,7 @@ Cada prompt abaixo é para colar numa sessão nova do Codex ou do Claude Code no
 | D3 | Guardar ou não o histórico dos chats de IA por padrão | Privacidade contra conveniência | Desligado por padrão, como está no plano |
 | D4 | Pagar ou não a API do X | Ler a timeline pode exigir plano pago | Não pagar no 1.0 e deixar a aba desligada |
 | D5 | Assinatura de código dos instaladores | Sem ela o Windows mostra alerta | Deixar para depois do 1.0 |
+
+### Rust e peso do app (medido em 15/12/2026)
+
+Linux x64: bundle 315,3 MB (Electron 75%), .deb 109,9 MB, RSS ~878 MB. Nenhum helper separado existe, então Rust não reduz peso hoje. A poda do PGlite no `stage.mjs` levou o bundle a 307,8 MB e o .deb a 107,6 MB. Reavaliar Rust só com helper nativo novo ou se o dono decidir trocar o Electron.

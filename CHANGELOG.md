@@ -1,5 +1,21 @@
 # Alterações
 
+## Ainda sem versão · Poda do PGlite no instalador e medição de peso (15/12/2026)
+
+Pedido do dono: usar Rust só onde reduzisse o peso. A medição (Linux x64, Electron 45.7.0, fora do repo) não achou candidato: não há processo auxiliar (o servidor roda em `worker_threads`), o JS do app tem 0,9 MB (saxes 160 KB é menor que qualquer parser Rust/WASM), o PGlite já é Postgres compilado e o Electron é 75% do bundle. **Nada foi para Rust.** Em vez disso, o `stage.mjs` agora poda o PGlite (`scripts/desktop/prune.mjs`): remove os `*.map` e as extensões `*.tar.gz` que o app não carrega, mantendo só `pg_trgm` (única importada, em `database.ts`). Wasm, data, initdb e JS ficam; nenhuma funcionalidade muda.
+
+| Medida | Antes | Depois | Diferença |
+|---|---|---|---|
+| Bundle | 315.329.498 B | 307.802.080 B | -7,53 MB (-2,4%) |
+| `resources/app` | 27.999.022 B | 20.360.769 B | -7,64 MB |
+| PGlite no bundle | 26.962.885 B | 19.432.624 B | -7,53 MB |
+| .deb (xz -2) | 109.949.352 B | 107.624.572 B | -2,32 MB (-2,1%) |
+| RSS do main após abrir | 392 MB | 397 MB | sem mudança (ruído; a poda só tira arquivos não lidos) |
+
+Outros números (antes): Electron 235,3 MB; renderer 118 MB, GPU ~156 MB, rede ~90 MB, 2 zygotes ~63 MB; RSS total ~878 MB. O AppImage não foi medido (o `linux.sh` baixa o appimagetool). Próximo candidato maior, fora de escopo: trocar o Electron (Tauri/webview do sistema) ou reduzir `locales` e swiftshader; decisão do dono.
+
+Testes: `tests/desktop-prune.test.ts` (poda sintética; PGlite podado abre, aplica todas as migrações e busca com índice trgm a partir do mesmo layout do desktop). Verificado também abrindo o Electron com o bundle podado: o banco é criado e migrado.
+
 ## Ainda sem versão · Segredo TOTP cifrado em repouso (migração 1032)
 
 Risco registrado no #90: o segredo TOTP ficava em claro em `account_totp`. Agora `secret-box.ts` cifra com AES-256-GCM (nonce de 12 bytes, formato `v1:<keyId>:<nonce>:<ct>:<tag>`, AAD `totp:<conta>`). Chave mestra em `server-secret.key` (0600, criada uma vez com O_EXCL/`link()`, nunca sobrescrita) ao lado do banco ou em `TALKBYTE_SECRET_KEY` (base64) para vários processos sobre o mesmo PostgreSQL. Na abertura o legado em claro é cifrado e valores com chave antiga (`server-secret.old.key` ou `TALKBYTE_SECRET_KEY_OLD`) são recifrados, em lotes, idempotente. Chave ausente ou errada com segredos cifrados no banco: o app abre em modo degradado (aviso só com keyIds, nenhuma chave nova, nada reescrito); 2FA e ações que dependem dela falham fechado (503 com mensagem clara), contas sem 2FA e cancelar exclusão não são afetadas. Migração aditiva 1032 (CHECK de `account_totp.secret`). Backup: o dump não leva a chave. Testes: `tests/secret-box.test.ts`.
