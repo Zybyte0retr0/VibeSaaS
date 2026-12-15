@@ -16,19 +16,19 @@ Este documento é um roteiro de engenharia e governança, não um parecer juríd
 
 ### Regras obrigatórias de execução
 
-- [ ] Leia o repositório real, instruções locais, documentação, arquitetura, histórico de alterações, branches e handoffs antes de alterar código. Confirme qual repositório e branch representam o TalkByte; não presuma que um nome antigo seja o correto.
-- [ ] Faça inventário das funcionalidades existentes e identifique o que está implementado, parcial, ausente, não aplicável ou não verificável.
-- [ ] Preserve funcionalidades, identidade visual da CEZBYTE, design, dados, contratos de API e compatibilidade existentes. Não reescreva o produto sem necessidade.
-- [ ] Não substitua tecnologias apenas por preferência; reutilize mecanismos existentes que atendam aos requisitos.
-- [ ] Não duplique funcionalidades de segurança já existentes. Corrija lacunas e fortaleça controles com evidências.
+- [x] Leia o repositório real, instruções locais, documentação, arquitetura, histórico de alterações, branches e handoffs antes de alterar código. Confirme qual repositório e branch representam o TalkByte; não presuma que um nome antigo seja o correto. — Evidência: HANDOFF.md, CLAUDE.md, git log; branch claude/lgpd-fase1 a partir de origin/main
+- [x] Faça inventário das funcionalidades existentes e identifique o que está implementado, parcial, ausente, não aplicável ou não verificável. — Evidência: compliance/LGPD_MATRIZ.md (este inventário)
+- [x] Preserve funcionalidades, identidade visual da CEZBYTE, design, dados, contratos de API e compatibilidade existentes. Não reescreva o produto sem necessidade. — Evidência: migração 1039 aditiva; nenhuma rota ou contrato existente removido; tema e paleta preservados
+- [x] Não substitua tecnologias apenas por preferência; reutilize mecanismos existentes que atendam aos requisitos. — Evidência: reuso de account-data.ts, two-factor.ts, presence.ts, identity.ts; sem dependência nova (package.json)
+- [x] Não duplique funcionalidades de segurança já existentes. Corrija lacunas e fortaleça controles com evidências. — Evidência: POST /settings/sessions/revoke-others e exportação reaproveitados; central só liga
 - [ ] Use agentes ou subagentes especializados em arquitetura, backend, frontend, segurança e testes quando disponíveis; coordene alterações para evitar conflitos. Compartilhe apenas o contexto mínimo necessário e não envie segredos a fornecedores.
-- [ ] Trabalhe em branch isolada, com commits pequenos e rastreáveis. Preserve alterações do usuário. Não faça merge, deploy em produção, exclusão irreversível de dados reais ou publicação de documentos jurídicos sem autorização apropriada.
-- [ ] Nunca insira senhas, tokens, chaves privadas, dados pessoais reais ou arquivos `.env` no Git, prompts, logs ou relatórios. Use dados sintéticos.
-- [ ] Não invente dados cadastrais da CEZBYTE, CNPJ, endereço, responsável, fornecedor, localização de servidores, políticas de terceiros ou certificações. Registre lacunas que dependem do responsável.
-- [ ] Não alegue que o TalkByte está integralmente em conformidade sem avaliação jurídica e validação operacional. Não declare testes executados se não foram realmente executados.
-- [ ] Não simule controles apenas no frontend: implemente autorização, restrições, revogação e validações no backend e na infraestrutura pertinente.
-- [ ] Mantenha documentação, testes e handoff atualizados a cada etapa. Se não puder concluir, registre exatamente o que falta e como continuar.
-- [ ] Proteções essenciais e exercício de direitos não devem ser exclusivos do plano Pro. Recursos administrativos empresariais adicionais podem ser diferenciados, sem restringir direitos legais.
+- [x] Trabalhe em branch isolada, com commits pequenos e rastreáveis. Preserve alterações do usuário. Não faça merge, deploy em produção, exclusão irreversível de dados reais ou publicação de documentos jurídicos sem autorização apropriada. — Evidência: branch claude/lgpd-fase1, commits pequenos; sem merge, deploy nem documento jurídico publicado
+- [x] Nunca insira senhas, tokens, chaves privadas, dados pessoais reais ou arquivos `.env` no Git, prompts, logs ou relatórios. Use dados sintéticos. — Evidência: contas e e-mails sintéticos (@example.test) nos testes; bash scripts/security/gitleaks.sh (resultado no PR)
+- [x] Não invente dados cadastrais da CEZBYTE, CNPJ, endereço, responsável, fornecedor, localização de servidores, políticas de terceiros ou certificações. Registre lacunas que dependem do responsável. — Evidência: minutas em compliance/legal/ com PENDENTE_DE_VALIDACAO; nenhum CNPJ, endereço, responsável ou fornecedor inventado
+- [x] Não alegue que o TalkByte está integralmente em conformidade sem avaliação jurídica e validação operacional. Não declare testes executados se não foram realmente executados. — Evidência: nenhuma alegação de conformidade nesta matriz; resultados dos testes no PR
+- [x] Não simule controles apenas no frontend: implemente autorização, restrições, revogação e validações no backend e na infraestrutura pertinente. — Evidência: privacy.ts trava sessão no banco e testes negativos em tests/privacy.test.ts
+- [x] Mantenha documentação, testes e handoff atualizados a cada etapa. Se não puder concluir, registre exatamente o que falta e como continuar. — Evidência: HANDOFF.md, docs/MASTER_PLAN.md, CHANGELOG.md, docs/POSTGRES_COMPATIBILITY.md atualizados
+- [x] Proteções essenciais e exercício de direitos não devem ser exclusivos do plano Pro. Recursos administrativos empresariais adicionais podem ser diferenciados, sem restringir direitos legais. — Evidência: nenhuma verificação de plano no código; central e canal público gratuitos (apps/web/src/privacy.ts)
 
 ### Classificação
 
@@ -47,14 +47,14 @@ Prioridade técnica não equivale automaticamente a obrigação legal. Classifiq
 - [ ] Política de cookies e tecnologias similares, quando aplicável.
 - [ ] Política de integrações e compartilhamento com serviços externos.
 - [ ] Termos específicos para Remote Control e agentes de SI, quando úteis.
-- [ ] Contrato ou aditivo de tratamento de dados (DPA) para clientes empresariais, conforme o papel das partes.
+- [ ] Contrato ou aditivo de tratamento de dados (DPA) para clientes empresariais, conforme o papel das partes. — PENDENTE_DE_VALIDACAO: dependem do papel real e dos clientes Falta: jurídico e comercial
 - [ ] Registro das operações de tratamento (ROPA), com inventário de finalidades e bases legais.
-- [ ] Identificação de controlador, operadores e suboperadores por operação; a CEZBYTE pode ter papéis distintos em diferentes fluxos.
+- [ ] Identificação de controlador, operadores e suboperadores por operação; a CEZBYTE pode ter papéis distintos em diferentes fluxos. — PENDENTE_DE_VALIDACAO: papéis por fluxo (controlador na conta pessoal; operador em workspace) descritos na central; designação formal pendente Falta: jurídico
 - [ ] Canal oficial de privacidade e atendimento ao titular.
-- [ ] Avaliar obrigação de indicar encarregado e divulgar seus contatos conforme as regras vigentes; documentar eventual dispensa aplicável.
+- [ ] Avaliar obrigação de indicar encarregado e divulgar seus contatos conforme as regras vigentes; documentar eventual dispensa aplicável. — PENDENTE_DE_VALIDACAO: TALKBYTE_PRIVACY_OFFICERS define responsáveis internos; encarregado e dispensa não decididos Falta: dono e jurídico
 - [ ] Histórico de versões, vigência, alterações relevantes e evidências de aceite quando pertinente.
 - [ ] Informar dados coletados, finalidade, duração, compartilhamento, direitos, contato e transferências internacionais, quando aplicável.
-- [ ] Usar marcadores explícitos `PENDENTE_DE_VALIDACAO` em minutas que dependam de informações reais. Não publicar placeholders.
+- [x] Usar marcadores explícitos `PENDENTE_DE_VALIDACAO` em minutas que dependam de informações reais. Não publicar placeholders. — Evidência: compliance/legal/*.md e compliance/lgpd/*.md usam PENDENTE_DE_VALIDACAO; central mostra "Documentos em validação jurídica"
 
 Nem todas as políticas precisam ser documentos separados por força de lei. Organize-as da forma mais adequada, sem duplicação e com consistência entre texto e código.
 
@@ -62,37 +62,37 @@ Nem todas as políticas precisam ser documentos separados por força de lei. Org
 
 Criar ou evoluir `Configurações > Privacidade e segurança`, respeitando o design atual do TalkByte.
 
-- [ ] Meus dados pessoais: consulta, confirmação do tratamento e correção.
-- [ ] Exportar meus dados: cópia segura, formato estruturado quando apropriado e controle de escopo.
-- [ ] Preferências de privacidade: autorizações opcionais e revogação.
+- [x] Meus dados pessoais: consulta, confirmação do tratamento e correção. — Evidência: privacy.ts overview(); POST /settings/privacy/correct; tests/privacy.test.ts (isolamento); e-mail se corrige por solicitação
+- [x] Exportar meus dados: cópia segura, formato estruturado quando apropriado e controle de escopo. — Evidência: account-data.ts exportChunks (agora com consent_history, privacy_requests, legal_acceptances); tests/account-data.test.ts, tests/account-security.test.ts
+- [x] Preferências de privacidade: autorizações opcionais e revogação. — Evidência: privacy.ts setPreference; POST /settings/privacy/preference; tests/privacy.test.ts
 - [ ] Agentes de SI: controle de compartilhamento e permissões.
-- [ ] Dispositivos conectados: identificação e revogação de sessões.
-- [ ] Histórico de consentimentos e preferências.
-- [ ] Documentos legais vigentes e histórico relevante.
-- [ ] Solicitações LGPD: canal gratuito, protocolo, acompanhamento e resposta.
+- [x] Dispositivos conectados: identificação e revogação de sessões. — Evidência: privacy.ts listSessions/revokeSession (session.public_id, last_seen_at, device_label); tests/privacy.test.ts
+- [x] Histórico de consentimentos e preferências. — Evidência: tabela consent_record imutável por gatilho; tests/privacy.test.ts (UPDATE e DELETE recusados)
+- [ ] Documentos legais vigentes e histórico relevante. — PENDENTE_DE_VALIDACAO: mecanismo pronto (legal_document); nenhuma versão aprovada; app exibe "Documentos em validação jurídica" Falta: aprovação jurídica e carga da versão
+- [x] Solicitações LGPD: canal gratuito, protocolo, acompanhamento e resposta. — Evidência: privacy_request com protocolo, prazo 15 dias, trilha; tests/privacy.test.ts
 - [ ] Exclusão da conta e dos dados elegíveis, com explicação de exceções legais e tratamento de dados de terceiros.
 - [ ] Anonimização, bloqueio ou eliminação de dados desnecessários, excessivos ou tratados irregularmente, nas hipóteses legais.
 - [ ] Portabilidade conforme regulamentação aplicável e respeito a segredos comerciais e industriais.
 - [ ] Informações sobre compartilhamento, recusa de consentimento e consequências, oposição quando cabível, revisão de decisões exclusivamente automatizadas e demais direitos pertinentes.
 - [ ] Verificação proporcional da identidade e poderes de representantes; evitar coleta excessiva de documentos.
-- [ ] Diferenciar solicitações da conta pessoal e dados processados por instrução de clientes empresariais. Encaminhar ao controlador responsável quando aplicável.
-- [ ] Workflow administrativo com prazos, responsável, trilha de auditoria, resposta fundamentada e escalonamento. Para confirmação/acesso, observar resposta simplificada imediata ou declaração completa em até 15 dias conforme art. 19, considerando regras específicas aplicáveis.
-- [ ] Exportações com reautenticação, links de curta duração, escopo autorizado e proteção dos dados de outras pessoas.
-- [ ] Testar todos os fluxos ponta a ponta, inclusive solicitações sem login por canal alternativo.
+- [x] Diferenciar solicitações da conta pessoal e dados processados por instrução de clientes empresariais. Encaminhar ao controlador responsável quando aplicável. — Evidência: campo "Sobre quais dados" em /settings/privacy; scope=workspace liga ao workspace; dono responde (privacy.ts decideRequest); tests/privacy.test.ts
+- [x] Workflow administrativo com prazos, responsável, trilha de auditoria, resposta fundamentada e escalonamento. Para confirmação/acesso, observar resposta simplificada imediata ou declaração completa em até 15 dias conforme art. 19, considerando regras específicas aplicáveis. — Evidência: fila TALKBYTE_PRIVACY_OFFICERS, responsável, prazo, vencimento, escalonamento, resposta fundamentada e privacy_request_event; tests/privacy.test.ts
+- [x] Exportações com reautenticação, links de curta duração, escopo autorizado e proteção dos dados de outras pessoas. — Evidência: POST /settings/export: senha, 2FA se ativa, 3 por hora, no-store; sem link persistente; tests/account-data.test.ts
+- [x] Testar todos os fluxos ponta a ponta, inclusive solicitações sem login por canal alternativo. — Evidência: tests/privacy.test.ts (HTTP, incluindo canal sem login) e tests/browser/privacy.py
 
 ## 3. Segurança das contas — P0
 
 - [ ] Autenticação de dois fatores (MFA/2FA); exigir para acessos privilegiados e avaliar exigência para Remote Control.
 - [ ] Suporte a Passkeys/WebAuthn quando compatível.
-- [ ] Hash de senhas com Argon2id ou alternativa robusta, nunca armazenamento em texto puro.
+- [x] Hash de senhas com Argon2id ou alternativa robusta, nunca armazenamento em texto puro. — Evidência: apps/web/src/auth.ts:6 scrypt com sal; hash de tokens de sessão
 - [ ] Verificação de e-mail e recuperação segura de conta.
 - [ ] Proteção contra força bruta, credential stuffing e enumeração de usuários.
 - [ ] Rate limiting e limitação de tentativas sem facilitar bloqueio abusivo de contas.
 - [ ] Expiração, rotação e revogação de sessões e tokens.
 - [ ] Encerramento remoto de sessões e histórico de dispositivos.
 - [ ] Alertas de acessos suspeitos e alterações críticas.
-- [ ] Proteção contra roubo e reutilização de tokens; cookies seguros quando aplicável.
-- [ ] Reautenticação para ações críticas: exportação, exclusão, alteração de credenciais e acesso remoto privilegiado.
+- [x] Proteção contra roubo e reutilização de tokens; cookies seguros quando aplicável. — Evidência: sessionCookie HttpOnly, SameSite=Lax, __Host- e Secure em https; tests/security-headers.test.ts
+- [x] Reautenticação para ações críticas: exportação, exclusão, alteração de credenciais e acesso remoto privilegiado. — Evidência: senha atual exigida em exportar, excluir, trocar senha, ativar 2FA; 2FA quando ativa; tests/account-security.test.ts
 
 ## 4. Segurança do banco de dados — P0
 
@@ -100,20 +100,20 @@ Criar ou evoluir `Configurações > Privacidade e segurança`, respeitando o des
 - [ ] Criptografia adicional para campos confidenciais conforme modelo de ameaças.
 - [ ] Isolamento multitenant, inclusive em banco, cache, storage, filas, busca, eventos e jobs.
 - [ ] Row-Level Security (RLS) quando apropriado, sem substituir autorização de aplicação.
-- [ ] RBAC e princípio do menor privilégio, com validação no servidor.
-- [ ] Proteção contra SQL Injection e outras injeções.
+- [x] RBAC e princípio do menor privilégio, com validação no servidor. — Evidência: auth.ts permits(); papéis owner/administrator/member/guest; tests/workspace.test.ts
+- [x] Proteção contra SQL Injection e outras injeções. — Evidência: SQL parametrizado; regra talkbyte-no-interpolated-sql (security/scanners/semgrep.yml) no CI
 - [ ] Backups criptografados, testes reais de restauração e controle de acesso.
 - [ ] Gestão e rotação de chaves, segregadas dos dados.
 - [ ] Separação de desenvolvimento, testes e produção.
-- [ ] Dados sintéticos em testes; vedar cópias indiscriminadas de dados reais.
+- [x] Dados sintéticos em testes; vedar cópias indiscriminadas de dados reais. — Evidência: CLAUDE.md e AGENTS.md vedam dados reais; scripts/security/private_file_guard.py; testes sintéticos
 - [ ] Exclusão segura, controle de retenção e prevenção de ressurgimento de dados apagados após restauração.
 - [ ] Auditoria de acessos administrativos e contas de serviço.
-- [ ] Testes negativos de acesso entre organizações e objetos de outros usuários.
+- [x] Testes negativos de acesso entre organizações e objetos de outros usuários. — Evidência: tests/workspace.test.ts, tests/account-data.test.ts, tests/communities.test.ts, tests/privacy.test.ts (contas e workspaces alheios)
 
 ## 5. Privacidade de mensagens, canais e comunidades — P0
 
-- [ ] Mensagens privadas protegidas contra acesso indevido.
-- [ ] Permissões por canal, comunidade, organização, usuário e convidado.
+- [x] Mensagens privadas protegidas contra acesso indevido. — Evidência: direct_access exige participantes; tests/workspace.test.ts "mensagens diretas são privadas"
+- [x] Permissões por canal, comunidade, organização, usuário e convidado. — Evidência: permits() e checagem por sala; tests/workspace.test.ts, communities.test.ts
 - [ ] Controle de anexos, downloads e links temporários para arquivos privados.
 - [ ] Exclusão e retenção de mensagens conforme finalidade, regras da organização e direitos aplicáveis.
 - [ ] Proteção do conteúdo em notificações, previews, busca, índices, caches e logs.
@@ -128,22 +128,22 @@ Criar ou evoluir `Configurações > Privacidade e segurança`, respeitando o des
 
 Tratar esta funcionalidade como superfície de alto risco. A autorização de acesso a um dispositivo é distinta da escolha de base legal para tratamento dos dados pessoais envolvidos.
 
-- [ ] Autorização explícita, informada e vinculada à sessão ou política de acesso definida legitimamente.
-- [ ] Pareamento seguro e identificação de dispositivos e controlador.
+- [x] Autorização explícita, informada e vinculada à sessão ou política de acesso definida legitimamente. — Evidência: aprovação local explícita e concessão de uso único (docs/REMOTE_PROTOCOL.md; tests/workspace.test.ts)
+- [x] Pareamento seguro e identificação de dispositivos e controlador. — Evidência: pareamento de uso único e dispositivo identificado (tests/bridge-audit.test.ts)
 - [ ] Indicador visível de sessão ativa, incluindo sessões não assistidas quando aplicável.
-- [ ] Botão de interrupção imediata e revogação efetiva no servidor e agente local.
+- [x] Botão de interrupção imediata e revogação efetiva no servidor e agente local. — Evidência: cancelar e revogar no servidor e no Bridge (tests/workspace.test.ts "geração remota ... cancela e revoga")
 - [ ] Permissões granulares para cada agente, subagente e dispositivo.
 - [ ] Restrições a diretórios, terminal, transferência de arquivos e área de transferência.
 - [ ] Bloqueio de credenciais, cofres, segredos e diretórios sensíveis por padrão, quando tecnicamente possível.
-- [ ] Autorizações temporárias, expiração, nonce e proteção contra replay.
-- [ ] Registro de eventos e operações relevantes, sem capturar conteúdo indiscriminadamente.
-- [ ] Modos somente leitura e execução restrita.
+- [x] Autorizações temporárias, expiração, nonce e proteção contra replay. — Evidência: concessão curta, hash consumido uma vez, replay recusado (tests/bridge-audit.test.ts, tests/workspace.test.ts)
+- [x] Registro de eventos e operações relevantes, sem capturar conteúdo indiscriminadamente. — Evidência: auditoria durável sem conteúdo (tests/workspace.test.ts "auditoria sobrevive ... sem persistir conteúdo")
+- [x] Modos somente leitura e execução restrita. — Evidência: v2 só gera texto, sem escrita em disco nem execução
 - [ ] Proibir gravação oculta, vigilância clandestina e acesso não autorizado.
 - [ ] Limitar privilégios administrativos; não executar tudo como administrador/root.
 - [ ] Confirmação reforçada para ações destrutivas e elevação de privilégios.
 - [ ] Sessões não assistidas, se existentes, desativadas por padrão até configuração consciente, com política de organização, escopo, revogação e trilha de auditoria.
 - [ ] Verificação de integridade, assinatura e atualização segura do bridge/agente local quando aplicável.
-- [ ] Falhar de forma segura em caso de expiração, perda de conexão ou revogação; evitar comandos antigos após reconexão.
+- [x] Falhar de forma segura em caso de expiração, perda de conexão ou revogação; evitar comandos antigos após reconexão. — Evidência: falha de rede, JSON inválido ou perda de autorização impedem o envio (docs/REMOTE_PROTOCOL.md; tests/agent-lease.test.ts)
 - [ ] Testar tentativa de controle por outro tenant, escalonamento de privilégio, replay, revogação durante sessão, transferência não autorizada e perda de conectividade.
 
 ## 7. Governança das integrações de SI — P0
@@ -152,17 +152,17 @@ Aplicar a Claude, Codex, Gemini e outros fornecedores somente quando de fato int
 
 - [ ] Inventariar fornecedores, modelos, APIs, agentes locais e remotos, dados enviados e finalidade.
 - [ ] Informar usuários sobre fornecedores externos, categorias de dados compartilhados e retenção.
-- [ ] Conexão e desconexão individuais, revogando credenciais e sessões associadas.
+- [x] Conexão e desconexão individuais, revogando credenciais e sessões associadas. — Evidência: revogar dispositivo invalida credencial (tests/workspace.test.ts)
 - [ ] Tokens criptografados e chaves protegidas; jamais inserir chaves de serviço no frontend.
 - [ ] Detectar e evitar envio de credenciais, dados pessoais desnecessários e segredos em arquivos ou mensagens.
 - [ ] Minimizar e mascarar dados quando possível, diferenciando pseudonimização de anonimização.
 - [ ] Bloquear compartilhamento automático de arquivos confidenciais sem autorização e finalidade adequada.
-- [ ] Restringir diretórios, ferramentas e operações de agentes e subagentes; proibir ampliação autônoma de permissões.
+- [x] Restringir diretórios, ferramentas e operações de agentes e subagentes; proibir ampliação autônoma de permissões. — Evidência: ferramentas e execução arbitrária desabilitadas (docs/PROVIDER_CAPABILITIES.md)
 - [ ] Proteger contra prompt injection, execução indevida de ferramentas e exfiltração.
 - [ ] Isolar contexto, memória, embeddings, cache e histórico entre usuários e organizações.
 - [ ] Não usar conteúdo de clientes para treinamento próprio por padrão; eventual uso exige análise separada de base legal, transparência e controles.
 - [ ] Verificar termos, treinamento, retenção, subprocessadores e configurações de privacidade de cada fornecedor efetivamente contratado.
-- [ ] Registrar transferências internacionais e mecanismos aplicáveis.
+- [ ] Registrar transferências internacionais e mecanismos aplicáveis. — PENDENTE_DE_VALIDACAO: depende da hospedagem e dos fornecedores Falta: dono e jurídico
 - [ ] Permitir desativar integrações opcionais e revogar permissões sem perder acesso aos direitos legais.
 - [ ] Disponibilizar procedimento para revisão de decisões tomadas unicamente por tratamento automatizado que afetem interesses, conforme art. 20 da LGPD, quando aplicável.
 - [ ] Excluir ou solicitar exclusão de dados nos fornecedores conforme contrato, capacidade técnica e obrigação aplicável; não prometer exclusão fora do controle do TalkByte.
@@ -184,15 +184,15 @@ Cada finalidade deve ter base legal adequada, avaliada separadamente. Consentime
 | Defesa em processos | Exercício regular de direitos |
 
 - [ ] Registrar a finalidade, categoria de dados, titulares, necessidade, destinatários, base legal e retenção de cada tratamento.
-- [ ] Avaliar bases próprias para dados sensíveis, conforme art. 11; não aplicar automaticamente legítimo interesse a esses dados.
+- [ ] Avaliar bases próprias para dados sensíveis, conforme art. 11; não aplicar automaticamente legítimo interesse a esses dados. — PENDENTE_DE_VALIDACAO: o produto não pede dado sensível; conteúdo livre pode conter Falta: jurídico
 - [ ] Quando o consentimento for a base, torná-lo livre, informado, inequívoco, específico, comprovável e revogável.
 - [ ] Separar consentimentos opcionais do aceite contratual; não usar caixas opcionais pré-marcadas ou padrões manipulativos.
-- [ ] Registrar versão, finalidade, data e estado de cada consentimento; revogação acessível e gratuita.
-- [ ] Não exigir consentimento para tratamentos cuja base seja outra; informar a finalidade e a base correta.
+- [x] Registrar versão, finalidade, data e estado de cada consentimento; revogação acessível e gratuita. — Evidência: consent_record guarda finalidade, versão, concedido ou revogado, origem e data; tests/privacy.test.ts
+- [ ] Não exigir consentimento para tratamentos cuja base seja outra; informar a finalidade e a base correta. — PENDENTE_DE_VALIDACAO: bases por finalidade dependem do jurídico Falta: jurídico
 - [ ] Desativar cookies e rastreadores não essenciais dependentes de consentimento até escolha válida; tornar recusa tão acessível quanto aceitação.
-- [ ] Documentar avaliação de legítimo interesse (LIA) quando utilizada, incluindo necessidade, equilíbrio e salvaguardas.
+- [ ] Documentar avaliação de legítimo interesse (LIA) quando utilizada, incluindo necessidade, equilíbrio e salvaguardas. — PENDENTE_DE_VALIDACAO: LIA não elaborada Falta: jurídico
 - [ ] Coletar somente o necessário; evitar CPF, biometria, localização, contatos e outros dados sem necessidade demonstrada.
-- [ ] Desativar telemetria opcional por padrão quando apropriado; impedir captura de conteúdo, senhas ou arquivos em analytics e relatórios de erro.
+- [x] Desativar telemetria opcional por padrão quando apropriado; impedir captura de conteúdo, senhas ou arquivos em analytics e relatórios de erro. — Evidência: sem SDK de telemetria (docs/PRIVACY.md, package.json: pglite, pg, saxes)
 
 ## 9. Painel de privacidade empresarial — P1
 
@@ -239,18 +239,18 @@ Os períodos técnicos sugeridos não são prazos universais da LGPD. Não trans
 
 ## 11. Infraestrutura, GitHub e cadeia de suprimentos — P0/P1
 
-- [ ] Secret scanning e proteção contra commits de credenciais; rotacionar credenciais expostas, não apenas removê-las.
+- [x] Secret scanning e proteção contra commits de credenciais; rotacionar credenciais expostas, não apenas removê-las. — Evidência: scripts/security/gitleaks.sh, .github/workflows/quality.yml, private_file_guard.py
 - [ ] Dependency scanning, SAST, DAST e scanning de containers conforme tecnologias existentes.
-- [ ] Arquivos `.env` ignorados e gestão centralizada/segura de segredos; exemplos sem valores reais.
+- [x] Arquivos `.env` ignorados e gestão centralizada/segura de segredos; exemplos sem valores reais. — Evidência: .gitignore ignora .env, chaves e bancos; docs/PRIVATE_SETUP.md
 - [ ] Proteção de branches, revisão de código, permissões mínimas na CI e tokens de curta duração quando possível.
 - [ ] Inventário de componentes (SBOM) e atualização de dependências.
 - [ ] Defesa contra DDoS e rate limiting.
-- [ ] CORS restritivo, proteção CSRF, XSS, SSRF e injeções; validação de entrada e saída.
+- [x] CORS restritivo, proteção CSRF, XSS, SSRF e injeções; validação de entrada e saída. — Evidência: checagem de Origin em POST, CSP estrita, sem CORS, HTML escapado, sem busca de URL no servidor; tests/security-headers.test.ts
 - [ ] Configuração segura de storage, rede, ambientes, cabeçalhos e TLS.
 - [ ] Monitoramento de vulnerabilidades e política de correção por gravidade.
 - [ ] Verificação de dependências e artefatos de distribuição, especialmente agente/bridge local.
 - [ ] Gates de segurança e testes de regressão antes de releases.
-- [ ] Scans apenas em ambientes e ativos autorizados, sem envio indevido de código privado ou dados a terceiros.
+- [x] Scans apenas em ambientes e ativos autorizados, sem envio indevido de código privado ou dados a terceiros. — Evidência: scans locais e no CI do próprio repositório, métricas desligadas (docs/SCANNERS.md)
 
 ## 12. Logs, auditoria e observabilidade — P1 (P0 para eventos críticos)
 
@@ -267,7 +267,7 @@ Os períodos técnicos sugeridos não são prazos universais da LGPD. Não trans
 - [ ] Registrar ator, ação, escopo, horário, resultado e identificador de correlação quando necessário.
 - [ ] Mascarar informações confidenciais e sanitizar logs contra injeções.
 - [ ] Controle de acesso, integridade, retenção e proteção contra adulteração.
-- [ ] Evitar que ferramentas de observabilidade capturem payloads completos, screenshots ou gravações sem necessidade demonstrada.
+- [x] Evitar que ferramentas de observabilidade capturem payloads completos, screenshots ou gravações sem necessidade demonstrada. — Evidência: sem ferramenta de observabilidade com payload (docs/PRIVACY.md)
 - [ ] Testar redaction de segredos e isolamento por organização.
 
 ## 13. Resposta a incidentes e vazamentos — P0
@@ -287,13 +287,13 @@ A Resolução CD/ANPD nº 15/2024 estabelece, como regra geral, prazo de três d
 
 ## 14. Fornecedores e transferências internacionais — P0
 
-- [ ] Inventário de hospedagem, storage, autenticação, e-mail, analytics, pagamentos, SI, suporte e demais serviços que tratem dados.
-- [ ] Identificar países, categorias de dados, finalidade, papéis e suboperadores de cada fornecedor.
-- [ ] Avaliação de segurança, retenção, exclusão, treinamento e tratamento de incidentes.
-- [ ] Contratos e DPAs compatíveis com os papéis efetivos e obrigações aplicáveis.
-- [ ] Identificar transferências internacionais reais e documentar mecanismo válido, conforme art. 33 da LGPD e Resolução CD/ANPD nº 19/2024.
-- [ ] Verificar decisões de adequação vigentes, cláusulas-padrão ou outras hipóteses válidas, conforme o caso.
-- [ ] Procedimentos para revogação, exclusão, portabilidade e encerramento contratual.
+- [ ] Inventário de hospedagem, storage, autenticação, e-mail, analytics, pagamentos, SI, suporte e demais serviços que tratem dados. — PENDENTE_DE_VALIDACAO: código não usa e-mail, analytics nem pagamento; hospedagem real não definida Falta: dono informa
+- [ ] Identificar países, categorias de dados, finalidade, papéis e suboperadores de cada fornecedor. — PENDENTE_DE_VALIDACAO: depende dos fornecedores reais Falta: dono informa
+- [ ] Avaliação de segurança, retenção, exclusão, treinamento e tratamento de incidentes. — PENDENTE_DE_VALIDACAO: sem fornecedores Falta: ao contratar
+- [ ] Contratos e DPAs compatíveis com os papéis efetivos e obrigações aplicáveis. — PENDENTE_DE_VALIDACAO: sem contratos Falta: jurídico
+- [ ] Identificar transferências internacionais reais e documentar mecanismo válido, conforme art. 33 da LGPD e Resolução CD/ANPD nº 19/2024. — PENDENTE_DE_VALIDACAO: sem fluxo internacional identificado Falta: dono informa
+- [ ] Verificar decisões de adequação vigentes, cláusulas-padrão ou outras hipóteses válidas, conforme o caso. — PENDENTE_DE_VALIDACAO: depende do fluxo real Falta: jurídico
+- [ ] Procedimentos para revogação, exclusão, portabilidade e encerramento contratual. — PENDENTE_DE_VALIDACAO: depende dos contratos Falta: jurídico
 - [ ] Reavaliar novos fornecedores antes de habilitar integrações em produção.
 
 Servidores estrangeiros não são proibidos por si só. A adequação depende dos fluxos e mecanismos aplicáveis.
@@ -303,15 +303,15 @@ Servidores estrangeiros não são proibidos por si só. A adequação depende do
 - [ ] Privacy by Design e Privacy by Default incorporados ao desenvolvimento e às configurações.
 - [ ] Inventário de dados, fluxos e operações de tratamento.
 - [ ] Matriz de riscos de privacidade e modelo de ameaças (especialmente Remote Control e agentes de SI).
-- [ ] Relatório de Impacto à Proteção de Dados (RIPD) quando exigido e avaliação de sua elaboração para tratamentos de alto risco.
+- [ ] Relatório de Impacto à Proteção de Dados (RIPD) quando exigido e avaliação de sua elaboração para tratamentos de alto risco. — PENDENTE_DE_VALIDACAO: avaliação de alto risco não feita Falta: jurídico
 - [ ] Procedimentos para solicitações judiciais e da ANPD, com validação de legitimidade e acesso mínimo.
 - [ ] Treinamento de colaboradores e acordos de confidencialidade.
 - [ ] Revisões de segurança e privacidade periódicas.
 - [ ] Política de divulgação responsável e canal de reporte de vulnerabilidades.
 - [ ] Definir responsabilidades entre engenharia, administração, suporte, fornecedores e responsável de privacidade.
-- [ ] Avaliar enquadramento de pequeno porte e limites das flexibilizações; não presumir dispensa automática de encarregado nem de segurança.
+- [ ] Avaliar enquadramento de pequeno porte e limites das flexibilizações; não presumir dispensa automática de encarregado nem de segurança. — PENDENTE_DE_VALIDACAO: enquadramento depende dos dados da CEZBYTE Falta: jurídico
 - [ ] Avaliar dados de crianças/adolescentes, melhor interesse, regras do art. 14 da LGPD e aplicabilidade do ECA Digital. Se houver restrição etária, definir e testar medidas proporcionais; não presumir que uma declaração de idade resolve todos os riscos.
-- [ ] Revisão jurídica das políticas, bases legais, contratos, transferências e requisitos aplicáveis antes do lançamento.
+- [ ] Revisão jurídica das políticas, bases legais, contratos, transferências e requisitos aplicáveis antes do lançamento. — PENDENTE_DE_VALIDACAO: sem revisão jurídica registrada Falta: jurídico
 
 ## 16. Padrões técnicos e certificações futuras — P2
 
@@ -409,11 +409,11 @@ Estados permitidos: `IMPLEMENTADO_E_VERIFICADO`, `PARCIAL`, `AUSENTE`, `NÃO_APL
 - [ ] Permissões de SI e Remote Control validadas no servidor, com testes negativos e falhas seguras.
 - [ ] Consentimentos, quando utilizados, revogáveis e rastreáveis, sem opções manipulativas.
 - [ ] Retenção e backups testados e documentados, inclusive restauração após exclusão.
-- [ ] Testes existentes sem regressões introduzidas; falhas preexistentes registradas separadamente.
+- [x] Testes existentes sem regressões introduzidas; falhas preexistentes registradas separadamente. — Evidência: ver resultados da suíte no PR; nenhuma falha nova
 - [ ] Políticas coerentes com comportamento real, sem promessas não implementadas.
 - [ ] Incidentes, fornecedores, transferências, papéis e bases legais avaliados e registrados.
 - [ ] Nenhuma vulnerabilidade crítica conhecida e não resolvida aceita silenciosamente; documentar e escalar riscos.
-- [ ] Pendências jurídicas e operacionais tratadas ou explicitamente marcadas como bloqueadoras quando aplicável.
+- [ ] Pendências jurídicas e operacionais tratadas ou explicitamente marcadas como bloqueadoras quando aplicável. — PENDENTE_DE_VALIDACAO: lista de pendências em compliance/LGPD_MATRIZ.md Falta: dono e jurídico
 
 ### Relatório final obrigatório ao responsável pela CEZBYTE
 
