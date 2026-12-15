@@ -1,5 +1,11 @@
 # Alterações
 
+## Ainda sem versão · Presença e "digitando…" em threads e salas de comunidade (15/12/2026)
+
+- **Threads**: `POST /typing` aceita `kind=thread` (com `target` do canal e `parent` da mensagem-mãe). Quem está na thread conta como online no workspace e vê "Fulano está digitando…" só de quem está na mesma thread. Convidado não avisa.
+- **Salas de comunidade**: nova rota `POST /communities/<id>/rooms/<sala>/typing` (204 sempre que autorizada; 404 uniforme). Presença e digitação ficam dentro da comunidade (escopo próprio, nenhuma tabela de workspace). Quem bloqueou ou foi bloqueado não se vê online nem digitando; a conta silenciada, expulsa, banida ou que saiu não avisa e tem o stream encerrado no próximo tick.
+- **Privacidade e taxa**: "Ficar oculto" vale também aqui. Um aviso por conta a cada 2 s e 30 pedidos por 10 s (excesso: 429, sem consulta ao banco). Sem migração, sem timer novo por conexão (LiveHub e LISTEN/NOTIFY). Código: `presence.ts`, `live-hub.ts`, `community-live.ts`, `threads.ts`, `server.ts`, `public/live.js`, `public/community.js`. Testes: `tests/presence-rooms-http.test.ts`.
+
 ## Ainda sem versão · Aviso e recurso da denúncia de perfil (1035, 15/12/2026)
 
 Fecha o que a 1034 deixou de fora: quem teve o perfil limpo (ou foi suspenso do Feed) por uma denúncia não ficava sabendo nem podia contestar.
