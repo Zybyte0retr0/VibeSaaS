@@ -18,7 +18,9 @@ export const removedName = 'Conta removida';
 // Janela deslizante simples por chave (processo único, como os demais limites do servidor).
 export class Limiter {
   private hits = new Map<string, number[]>();
-  constructor(private max: number, private windowMs: number) {}
+  private max: number;
+  private windowMs: number;
+  constructor(max: number, windowMs: number) { this.max = max; this.windowMs = windowMs; }
   private live(key: string, now: number) {
     const list = (this.hits.get(key) ?? []).filter(at => at > now - this.windowMs);
     if (list.length) this.hits.set(key, list); else this.hits.delete(key);

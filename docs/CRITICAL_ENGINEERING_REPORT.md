@@ -13,7 +13,7 @@
 Em Linux x64 com Node.js 24 e dependências instaladas, execute na raiz do projeto.
 
 ```sh
-node --experimental-transform-types --test tests/agent-adapter.test.ts tests/workspace.test.ts
+node --test tests/agent-adapter.test.ts tests/workspace.test.ts
 ```
 
 O teste de concessão usa PGlite temporário, HTTP, dois consumidores e contagem de chamadas. Um único consumo válido venceu a disputa. Houve zero chamadas com cancelamento ou revogação durante a resposta do despacho. A tentativa repetida de confirmar o cancelamento recebeu 409. O teste de conclusão tardia registrou `transport_abort_unconfirmed`. O teste de streaming em loopback manteve a resposta HTTP aberta e observou o fechamento da conexão pelo cliente após o primeiro fragmento. Nenhum serviço externo ou modelo foi usado.
@@ -30,7 +30,7 @@ Ensaio pendente em dispositivo autorizado com Ollama já instalado. Após confir
 
 A validação passou a ocorrer em `apps/bridge/adapters/ollama.mjs`, no caminho comum de envio. `ollama-validation.mjs` usa a mesma verificação. `local-session.mjs` e `remote-agent.mjs` preservam a aprovação, propagam o cancelamento e conferem a autorização depois da consulta. O custo é uma leitura local e, no fluxo remoto, uma consulta adicional de estado dentro da concessão existente. [Contrato e limites](REMOTE_PROTOCOL.md).
 
-Reproduza com `node --experimental-transform-types --test tests/agent-adapter.test.ts tests/ollama-validation.test.ts tests/workspace.test.ts`. As respostas sintéticas de `tests/ollama-fixture.ts` permitem contar as requisições. Modelo removido, alias remoto, conflito de identidade, campos ausentes ou duplicados, catálogo inválido, falha de rede e expiração impediram o envio. A consulta HTTP travada em loopback atingiu o timeout sem chamar chat. O caso autorizado chamou chat uma vez. A interrupção durante streaming continuou fechando a conexão. Falta o [ensaio com provedor real](BRIDGE_LOCAL_TESTING.md).
+Reproduza com `node --test tests/agent-adapter.test.ts tests/ollama-validation.test.ts tests/workspace.test.ts`. As respostas sintéticas de `tests/ollama-fixture.ts` permitem contar as requisições. Modelo removido, alias remoto, conflito de identidade, campos ausentes ou duplicados, catálogo inválido, falha de rede e expiração impediram o envio. A consulta HTTP travada em loopback atingiu o timeout sem chamar chat. O caso autorizado chamou chat uma vez. A interrupção durante streaming continuou fechando a conexão. Falta o [ensaio com provedor real](BRIDGE_LOCAL_TESTING.md).
 
 # CRITICAL-01 · Integração estrutural dos seis checkpoints
 
@@ -77,7 +77,7 @@ Em `6b185c2`, `sendChannelMessage` preserva a ordem de travas dentro de uma tran
 Siga [o procedimento com psql](POSTGRES_COMPATIBILITY.md) em PostgreSQL descartável. Configure `TALKBYTE_PG_PSQL` para o comando psql do contêiner sem rede, com TCP desativado. Execute duas vezes, com base nova em cada rodada.
 
 ```sh
-node --experimental-transform-types --test tests/postgres-concurrency.test.ts
+node --test tests/postgres-concurrency.test.ts
 ```
 
 O arquivo agora contém cinco testes. O controle negativo usa SQL direto em duas conexões reais para reproduzir a inversão. O teste protegido chama a função de produção nas duas conexões, suspende a primeira antes do commit e confirma a espera por `pg_blocking_pids`. Uma conexão observadora consulta o leitor real de SSE. Somente a saída HTTP é capturada em memória. Antes da liberação, nenhum ID novo fica visível. Após os commits, o cursor inicial entrega os dois IDs na ordem, o intermediário entrega apenas o segundo e o final não repete nenhum.

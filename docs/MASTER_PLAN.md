@@ -18,6 +18,7 @@ Cada etapa da seção 8 traz arquivos, dados, telas, testes e critério de pront
 | --- | --- | --- |
 | Base (canais, convites, mensagens diretas, threads, Feed RSS/Atom, Bridge, Remote Control com Ollama) | Pronta e testada, com correções de concorrência CRITICAL-01, 09, 10, 13 e 14 | PRs #19 a #46 |
 | Desktop Windows e Linux (Electron, NSIS, DEB, AppImage) | Preview 7 em rascunho. Instalação nativa no Windows ainda não testada | PR #46 |
+| Compatibilidade Windows e Node 26 | `npm test` no Windows tinha 3 falhas de teste (caminho `\\` e token DPAPI), corrigidas; testes rodam sem flags experimentais no Node 24 e 26. Falta o dono repetir no Windows | `claude/windows-compat` |
 | A · IAs e avisos | **Parcial.** Registro de adaptadores existe, mas só o Ollama executa. Claude e Codex têm apenas contratos experimentais. A sala de avisos guarda tudo em memória e some ao reiniciar | `apps/bridge/adapters`, `agent-notices.ts` |
 | B · Identidade | **Feita.** Nome de usuário único, apelido com filtro, código de 11 caracteres, busca privada, migrações 1006 e 1007 | PR #48 (`0b33429`) |
 | C · Workspaces | **Em andamento.** Dados (migração 1008) e acesso (papéis, convites, revogação e fechamento de SSE) prontos. Falta a interface | PR #49 (`deaf531`, `5fbc2cc`) |

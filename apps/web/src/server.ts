@@ -89,7 +89,9 @@ const assets = new Map([
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 class HttpError extends Error {
-  constructor(public status: number, message: string, public retryAfter?: number) { super(message); }
+  status: number;
+  retryAfter?: number;
+  constructor(status: number, message: string, retryAfter?: number) { super(message); this.status = status; this.retryAfter = retryAfter; }
 }
 
 function redirect(res: ServerResponse, location: string) {

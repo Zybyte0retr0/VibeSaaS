@@ -27,7 +27,9 @@ export type Tab = 'seguindo' | 'topicos' | 'recentes' | 'salvos';
 export const pageSize = 20;
 
 export class PostError extends Error {
-  constructor(public status: number, message: string, public retryAfter?: number) { super(message); }
+  status: number;
+  retryAfter?: number;
+  constructor(status: number, message: string, retryAfter?: number) { super(message); this.status = status; this.retryAfter = retryAfter; }
 }
 
 const conflict = Symbol('conflict');

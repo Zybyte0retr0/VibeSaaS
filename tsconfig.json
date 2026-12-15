@@ -5,6 +5,7 @@
     "moduleResolution": "NodeNext",
     "rewriteRelativeImportExtensions": true,
     "strict": true,
+    "erasableSyntaxOnly": true,
     "outDir": "dist",
     "rootDir": ".",
     "skipLibCheck": true,

@@ -8,6 +8,25 @@ import { promisify } from 'node:util';
 
 const exec = promisify(execFile);
 
+test('instalador Node funciona em qualquer sistema: instala, atualiza e remove sem tocar na credencial', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'talkbyte-desktop-'));
+  const directory = join(root, 'private');
+  const env = { ...process.env, TALKBYTE_BRIDGE_DIR: directory };
+  const install = (action: string) => exec(process.execPath, ['scripts/bridge/install.mjs', action], { env });
+  const cli = (...args: string[]) => exec(process.execPath, ['apps/bridge/desktop.mjs', ...args], { env });
+  const launcher = process.platform === 'win32' ? 'talkbyte-bridge.cmd' : 'talkbyte-bridge';
+  try {
+    await install('install');
+    assert((await stat(join(directory, 'install', launcher))).isFile());
+    if (process.platform !== 'win32') assert.equal((await stat(directory)).mode & 0o777, 0o700);
+    assert.deepEqual(JSON.parse((await cli('status')).stdout), { pairing: 'missing' });
+    await assert.rejects(install('install'), /já está instalado/);
+    await install('update');
+    await install('uninstall');
+    await assert.rejects(stat(join(directory, 'install')), { code: 'ENOENT' });
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test('instalador POSIX valida a instalação e preserva a credencial ao atualizar ou remover', {
   skip: process.platform === 'win32'
 }, async () => {

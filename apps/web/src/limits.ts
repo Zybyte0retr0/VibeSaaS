@@ -4,7 +4,9 @@
 import type { Queryable } from './database.ts';
 
 export class ResourceLimit extends Error {
-  constructor(message: string, public status = 429, public retryAfter?: number) { super(message); }
+  status: number;
+  retryAfter?: number;
+  constructor(message: string, status = 429, retryAfter?: number) { super(message); this.status = status; this.retryAfter = retryAfter; }
 }
 
 export const maxActiveInvites = 25;

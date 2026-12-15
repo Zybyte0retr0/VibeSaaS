@@ -7,12 +7,12 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "node --watch --experimental-transform-types apps/web/src/main.ts",
+    "dev": "node --watch apps/web/src/main.ts",
     "start": "node dist/apps/web/src/main.js",
     "build": "tsc",
     "typecheck": "tsc --noEmit",
     "lint": "eslint apps tests",
-    "test": "npm run build && node --experimental-transform-types --test tests/*.test.ts"
+    "test": "npm run build && node scripts/test.mjs"
   },
   "dependencies": {
     "@electric-sql/pglite": "0.6.2",
