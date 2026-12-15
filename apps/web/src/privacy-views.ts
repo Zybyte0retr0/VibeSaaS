@@ -1,0 +1,212 @@
+import { dateText } from './account-views.ts';
+import { brand, escapeHtml as esc, page } from './views.ts';
+import {
+  attentionOf, consentPurposes, daysLeft, legalKinds, requestDays, requestKinds, requestStatuses,
+  type ConsentRow, type EventView, type LegalRow, type Overview, type Preference, type QueueRow, type RequestView, type SessionRow
+} from './privacy.ts';
+
+// Páginas da central de privacidade (LGPD). Todo texto dinâmico passa por escape; sem script nem estilo inline (CSP).
+const time = (date: Date) => `<time datetime="${date.toISOString()}">${esc(dateText(date))}</time>`;
+const maybeTime = (date: Date | null) => date ? time(date) : '<span>sem registro</span>';
+const statusLabel = (status: keyof typeof requestStatuses) => requestStatuses[status];
+const kindOptions = Object.entries(requestKinds).map(([id, label]) => `<option value="${id}">${esc(label)}</option>`).join('');
+const roleLabels: Record<string, string> = { holder: 'Titular', public: 'Titular (canal público)', officer: 'Responsável de privacidade', controller: 'Dono do workspace', system: 'Sistema' };
+const actionLabels: Record<string, string> = { opened: 'Solicitação aberta', status: 'Situação alterada', assigned: 'Responsável definido', answered: 'Resposta registrada', escalated: 'Escalada', withdrawn: 'Cancelada' };
+
+const deadline = (view: Pick<RequestView, 'due' | 'closed'>) => {
+  const state = attentionOf(view);
+  if (state === 'done') return '<span>Encerrada</span>';
+  const left = daysLeft(view.due);
+  if (state === 'overdue') return `<strong class="late">VENCIDA há ${Math.abs(left)} dia(s)</strong>`;
+  return state === 'soon' ? `<strong class="late">Vence em ${Math.max(left, 0)} dia(s)</strong>` : `<span>Vence em ${left} dias</span>`;
+};
+const timeline = (events: EventView[]) => `<ol class="timeline">${events.map(event => `<li>${time(event.at)}: ${esc(actionLabels[event.action] ?? event.action)}${event.status ? ` (${esc(statusLabel(event.status))})` : ''} · ${esc(roleLabels[event.role] ?? event.role)}</li>`).join('')}</ol>`;
+const fieldsView = (view: RequestView) => `<dl class="facts">
+  <dt>Protocolo</dt><dd><code>${esc(view.protocol)}</code></dd>
+  <dt>Tipo</dt><dd>${esc(requestKinds[view.kind])}</dd>
+  <dt>Situação</dt><dd>${esc(statusLabel(view.status))}</dd>
+  <dt>Recebida em</dt><dd>${time(view.received)}</dd>
+  <dt>Prazo da resposta</dt><dd>${time(view.due)} · ${deadline(view)}</dd>
+  ${view.workspace ? `<dt>Workspace</dt><dd>${esc(view.workspace)}</dd>` : ''}
+  ${view.detail ? `<dt>Detalhe informado</dt><dd class="wrap">${esc(view.detail)}</dd>` : ''}
+</dl>${view.response ? `<h4>Resposta</h4><p class="wrap">${esc(view.response)}</p>${view.responded ? `<p class="hint">Registrada em ${time(view.responded)}.</p>` : ''}` : ''}`;
+
+export type Center = {
+  overview: Overview; preferences: Preference[]; history: ConsentRow[]; sessions: SessionRow[]; requests: RequestView[];
+  workspaces: { id: string; name: string }[]; legal: { current: LegalRow[]; history: LegalRow[] }; ownerRequests: QueueRow[];
+  officer?: { overdue: number; soon: number; open: number }; notice?: string; error?: string; opened?: string;
+};
+
+export function privacyCenterPage(data: Center) {
+  const { overview } = data;
+  return page('Privacidade e segurança', `<main id="main-content" class="access-panel settings privacy" tabindex="-1">
+    <header>${brand}<nav aria-label="Navegação"><a href="/settings">Configurações</a> <a href="/">Voltar ao workspace</a></nav></header>
+    <h1>Privacidade e segurança</h1>
+    <p>Aqui você consulta o que o TalkByte guarda sobre sua conta, controla autorizações opcionais, encerra sessões e exerce seus direitos da LGPD, sem custo e em qualquer plano.</p>
+    ${data.notice ? `<p role="status" class="notice">${esc(data.notice)}</p>` : ''}
+    ${data.error ? `<p role="alert" class="error">${esc(data.error)}</p>` : ''}
+    ${data.officer ? `<section class="privacy-zone" aria-labelledby="officer-title"><h2 id="officer-title">Fila de solicitações LGPD</h2>
+      <p>${data.officer.open} aberta(s), <strong${data.officer.overdue > 0 ? ' class="late"' : ''}>${data.officer.overdue} vencida(s)</strong>, ${data.officer.soon} vencendo em até 3 dias. <a href="/settings/privacy/queue">Abrir a fila</a></p></section>` : ''}
+    <nav class="privacy-index" aria-label="Seções da central"><ul>
+      <li><a href="#data">Meus dados</a></li><li><a href="#preferences">Preferências</a></li><li><a href="#history">Histórico</a></li>
+      <li><a href="#sessions">Sessões</a></li><li><a href="#requests">Solicitações</a></li><li><a href="#documents">Documentos</a></li><li><a href="#more">Exportar e excluir</a></li></ul></nav>
+
+    <section class="privacy-zone" id="data" aria-labelledby="data-title">
+      <h2 id="data-title">Meus dados</h2>
+      <p>Sim, o TalkByte trata dados da sua conta para fornecer o serviço. Esta é a confirmação e o resumo do que está guardado:</p>
+      <dl class="facts">
+        <dt>E-mail</dt><dd>${esc(overview.account.email)}</dd><dt>Apelido</dt><dd>${esc(overview.account.name)}</dd>
+        <dt>Nome de usuário</dt><dd>${esc(overview.account.username)}</dd><dt>Código público</dt><dd><code>${esc(overview.account.public_code)}</code></dd>
+        <dt>Conta criada em</dt><dd>${maybeTime(overview.account.registered_at)}</dd>
+      </dl>
+      <table class="privacy-table"><caption>O que você produziu ou tem na conta</caption><thead><tr><th scope="col">Categoria</th><th scope="col">Quantidade</th></tr></thead>
+        <tbody>${overview.counts.map(row => `<tr><th scope="row">${esc(row.label)}</th><td>${row.value}</td></tr>`).join('')}</tbody></table>
+      <h3>Corrigir apelido e nome de usuário</h3>
+      <form method="post" action="/settings/privacy/correct">
+        <label>Apelido<input name="name" required maxlength="60" autocomplete="nickname" value="${esc(overview.account.name)}"></label>
+        <label>Nome de usuário<input name="username" required maxlength="30" autocomplete="username" autocapitalize="none" spellcheck="false" value="${esc(overview.account.username)}"></label>
+        <button>Salvar correção</button>
+      </form>
+      <p>O perfil de dev (apresentação, biografia, linguagens) se corrige em <a href="/posts/profile">Perfil de dev</a>. Para corrigir o e-mail ou outro dado, abra uma solicitação de correção abaixo.</p>
+      <p><strong>Contas de empresa:</strong> mensagens e arquivos de um workspace corporativo são tratados por instrução da organização, que é a controladora desses dados. Para esses dados, abra a solicitação indicando o workspace: ela fica registrada e é encaminhada ao dono do workspace.</p>
+      <p><strong>Agentes de SI:</strong> o texto de prompts e respostas é volátil e não é guardado pelo TalkByte. Conectar um agente não libera conversas, projetos nem arquivos para ele; o que cada dispositivo pode fazer é aprovado por você no Bridge.</p>
+    </section>
+
+    <section class="privacy-zone" id="preferences" aria-labelledby="pref-title">
+      <h2 id="pref-title">Preferências e autorizações opcionais</h2>
+      <p>Você pode mudar a qualquer momento, sem custo. Cada mudança é registrada no histórico abaixo. Nenhuma opção opcional vem marcada à força para você.</p>
+      ${data.preferences.map(item => `<form method="post" action="/settings/privacy/preference" class="pref">
+        <input type="hidden" name="purpose" value="${item.purpose}"><input type="hidden" name="choice" value="${item.granted ? 'off' : 'on'}">
+        <p><strong>${esc(item.label)}</strong>: ${item.granted ? 'ativado' : 'desativado'}${item.since ? ` desde ${time(item.since)}` : ' (sem mudança registrada)'}<br><small>${esc(item.detail)} Versão do texto: ${esc(consentPurposes[item.purpose].version)}.</small></p>
+        <button class="secondary">${item.granted ? 'Desativar' : 'Ativar'}</button></form>`).join('')}
+      <p>Notificações de limites de IA usam a permissão do próprio navegador, que você controla nele; o TalkByte não guarda essa escolha.</p>
+    </section>
+
+    <section class="privacy-zone" id="history" aria-labelledby="hist-title">
+      <h2 id="hist-title">Histórico de preferências</h2>
+      ${data.history.length ? `<table class="privacy-table"><caption>Registro imutável, do mais recente ao mais antigo</caption><thead><tr><th scope="col">Quando</th><th scope="col">Preferência (versão)</th><th scope="col">Resultado</th><th scope="col">Origem</th></tr></thead>
+        <tbody>${data.history.map(row => `<tr><td>${time(row.at)}</td><td>${esc(consentPurposes[row.purpose]?.label ?? row.purpose)} (${esc(row.version)})</td><td>${row.granted ? 'Concedido' : 'Revogado'}</td><td>${esc({ signup: 'Cadastro', settings: 'Central de privacidade', profile: 'Perfil', system: 'Sistema' }[row.source])}</td></tr>`).join('')}</tbody></table>`
+    : '<p>Ainda não há mudanças registradas. Contas anteriores a este registro mostram só o estado atual acima.</p>'}
+    </section>
+
+    <section class="privacy-zone" id="sessions" aria-labelledby="sess-title">
+      <h2 id="sess-title">Sessões ativas (dispositivos conectados)</h2>
+      <table class="privacy-table"><caption>Sessões abertas nesta conta</caption><thead><tr><th scope="col">Aparelho</th><th scope="col">Aberta em</th><th scope="col">Última atividade</th><th scope="col">Ação</th></tr></thead>
+        <tbody>${data.sessions.map(row => `<tr><td>${esc(row.label ?? 'Aparelho não identificado')}${row.current ? ' <strong>(esta sessão)</strong>' : ''}</td><td>${maybeTime(row.created)}</td><td>${maybeTime(row.seen)}</td>
+          <td>${row.current ? '<span>Use Sair para encerrar</span>' : `<form method="post" action="/settings/privacy/sessions/revoke"><input type="hidden" name="id" value="${esc(row.id)}"><button class="secondary">Encerrar</button></form>`}</td></tr>`).join('')}</tbody></table>
+      <form method="post" action="/settings/sessions/revoke-others"><button class="secondary"${data.sessions.length < 2 ? ' disabled' : ''}>Sair de todas as outras sessões</button></form>
+      <p class="hint">Guardamos só navegador e sistema (resumo), nunca o texto completo do aparelho. O endereço de rede não é mostrado aqui.</p>
+    </section>
+
+    <section class="privacy-zone" id="requests" aria-labelledby="req-title">
+      <h2 id="req-title">Solicitações LGPD</h2>
+      <p>Canal gratuito para exercer seus direitos (art. 18). Cada pedido recebe um protocolo; a resposta é registrada em até ${requestDays} dias. Não envie documentos: sua conta já identifica você.</p>
+      ${data.opened ? `<p role="status" class="notice">Solicitação registrada. Protocolo: <code>${esc(data.opened)}</code></p>` : ''}
+      <form method="post" action="/settings/privacy/requests">
+        <label>O que você quer pedir<select name="kind" required>${kindOptions}</select></label>
+        <label>Sobre quais dados<select name="scope"><option value="account">Minha conta pessoal no TalkByte</option><option value="workspace">Dados tratados em um workspace de organização</option></select></label>
+        <label>Workspace (só se escolheu workspace)<select name="workspace"><option value="">Nenhum</option>${data.workspaces.map(item => `<option value="${esc(item.id)}">${esc(item.name)}</option>`).join('')}</select></label>
+        <label>Detalhes (opcional, até 1500 caracteres)<textarea name="detail" rows="4" maxlength="1500"></textarea></label>
+        <p class="hint">Em dados de workspace, a organização é a controladora: o pedido fica registrado e é encaminhado ao dono do workspace.</p>
+        <button>Abrir solicitação</button>
+      </form>
+      ${data.requests.length ? `<table class="privacy-table"><caption>Minhas solicitações</caption><thead><tr><th scope="col">Protocolo</th><th scope="col">Tipo</th><th scope="col">Situação</th><th scope="col">Prazo</th></tr></thead>
+        <tbody>${data.requests.map(row => `<tr><th scope="row" class="nw"><a href="/settings/privacy/requests/${esc(row.protocol)}">${esc(row.protocol)}</a></th><td>${esc(requestKinds[row.kind])}</td><td class="nw">${esc(statusLabel(row.status))}</td><td class="nw">${deadline(row)}</td></tr>`).join('')}</tbody></table>` : '<p>Você ainda não abriu solicitações.</p>'}
+      ${data.ownerRequests.length ? `<h3>Pedidos de pessoas do seu workspace</h3><p>Você é o controlador desses dados. Responda dentro do prazo.</p>
+        <table class="privacy-table"><caption>Solicitações dos seus workspaces</caption><thead><tr><th scope="col">Protocolo</th><th scope="col">Workspace</th><th scope="col">Tipo</th><th scope="col">Situação</th><th scope="col">Prazo</th></tr></thead>
+        <tbody>${data.ownerRequests.map(row => `<tr><th scope="row" class="nw"><a href="/settings/privacy/queue/${esc(row.protocol)}">${esc(row.protocol)}</a></th><td>${esc(row.workspace ?? '')}</td><td>${esc(requestKinds[row.kind])}</td><td class="nw">${esc(statusLabel(row.status))}</td><td class="nw">${deadline(row)}</td></tr>`).join('')}</tbody></table>` : ''}
+      <p>Sem conta ou sem acesso? Use o <a href="/privacidade">canal público de privacidade</a>.</p>
+    </section>
+
+    <section class="privacy-zone" id="documents" aria-labelledby="doc-title">${legalSection(data.legal, true, 'h2', 'doc-title')}</section>
+
+    <section class="privacy-zone" id="more" aria-labelledby="more-title">
+      <h2 id="more-title">Exportar e excluir</h2>
+      <p><a href="/settings#export-title">Baixar meus dados</a>: arquivo JSON, com senha e, se ativa, verificação em duas etapas.</p>
+      <p><a href="/settings#delete">Excluir minha conta</a>: agendada com carência de 7 dias e cancelável. Mensagens que você enviou a outras pessoas permanecem como Conta removida.</p>
+    </section>
+  </main>`);
+}
+
+export function legalSection(legal: { current: LegalRow[]; history: LegalRow[] }, signedIn: boolean, level: 'h2' | 'h1', id: string) {
+  if (!legal.current.length && !legal.history.length) return `<${level} id="${id}">Documentos em validação jurídica</${level}>
+    <p>As minutas da Política de Privacidade, dos Termos de Uso e dos demais documentos ainda estão em revisão jurídica e <strong>não estão em vigor</strong>. Quando houver uma versão aprovada, ela aparece aqui com data de vigência e histórico.</p>`;
+  const row = (item: LegalRow) => `<li><a href="/privacidade/documentos/${esc(item.id)}">${esc(item.title)}</a> · versão ${esc(item.version)} · em vigor desde ${time(item.effective)}${
+    signedIn ? (item.accepted ? ` · aceita em ${time(item.accepted)}` : item.state === 'approved' ? `<form method="post" action="/settings/privacy/documents/accept" class="inline"><input type="hidden" name="id" value="${esc(item.id)}"><button class="secondary">Registrar ciência</button></form>` : '') : ''}</li>`;
+  return `<${level} id="${id}">Documentos legais</${level}><ul>${legal.current.map(row).join('')}</ul>
+    ${legal.history.length ? `<h3>Versões anteriores</h3><ul>${legal.history.map(item => `<li>${esc(legalKinds[item.kind])}, versão ${esc(item.version)}: <a href="/privacidade/documentos/${esc(item.id)}">${esc(item.title)}</a></li>`).join('')}</ul>` : ''}`;
+}
+
+export function legalDocumentPage(doc: { title: string; version: string; body: string }) {
+  return page(doc.title, `<main id="main-content" class="access-panel settings privacy" tabindex="-1"><header>${brand}<nav aria-label="Navegação"><a href="/privacidade">Privacidade</a></nav></header>
+    <h1>${esc(doc.title)}</h1><p>Versão ${esc(doc.version)}</p><div class="wrap legal-body">${esc(doc.body)}</div></main>`);
+}
+
+export function requestPage(view: { request: RequestView; events: EventView[] }, canWithdraw: boolean) {
+  return page('Solicitação ' + view.request.protocol, `<main id="main-content" class="access-panel settings privacy" tabindex="-1">
+    <header>${brand}<nav aria-label="Navegação"><a href="/settings/privacy#requests">Central de privacidade</a></nav></header>
+    <h1>Solicitação ${esc(view.request.protocol)}</h1>${fieldsView(view.request)}
+    <h2>Histórico</h2>${timeline(view.events)}
+    ${canWithdraw ? `<form method="post" action="/settings/privacy/requests/${esc(view.request.protocol)}/withdraw"><button class="secondary">Cancelar esta solicitação</button></form>` : ''}</main>`);
+}
+
+export function publicPrivacyPage(legal: { current: LegalRow[]; history: LegalRow[] }, signedIn: boolean, flash: { error?: string; created?: { protocol: string; code: string } } = {}) {
+  return page('Privacidade', `<main id="main-content" class="access-panel settings privacy" tabindex="-1">
+    <header>${brand}<nav aria-label="Navegação">${signedIn ? '<a href="/settings/privacy">Central de privacidade</a>' : '<a href="/login">Entrar</a>'}</nav></header>
+    <h1>Canal de privacidade</h1>
+    <section class="privacy-zone" aria-labelledby="legal-title">${legalSection(legal, signedIn, 'h2', 'legal-title')}</section>
+    <section class="privacy-zone" aria-labelledby="public-title"><h2 id="public-title">Solicitação sem login</h2>
+      <p>Gratuito. Use se não consegue entrar na conta. <strong>Não envie documentos, senhas nem dados sensíveis.</strong> Por segurança, pedidos de acesso ou exportação de dados são atendidos com a conta; este canal registra e orienta. Para dados de um workspace corporativo, fale com a organização.</p>
+      ${flash.created ? `<div class="recovery" role="status"><p>Solicitação registrada. Protocolo: <code>${esc(flash.created.protocol)}</code></p>
+        <p>Código de acompanhamento (<strong>aparece só esta vez</strong>, guarde-o): <code>${esc(flash.created.code)}</code></p></div>` : ''}
+      ${flash.error ? `<p role="alert" class="error">${esc(flash.error)}</p>` : ''}
+      <form method="post" action="/privacidade/solicitar">
+        <label>O que você quer pedir<select name="kind" required>${kindOptions}</select></label>
+        <label>E-mail para contato (opcional)<input name="contact" type="email" autocomplete="email" maxlength="254"></label>
+        <label>Descreva o pedido (até 1500 caracteres)<textarea name="detail" rows="4" maxlength="1500" required></textarea></label>
+        <button>Enviar solicitação</button>
+      </form>
+      <h3>Acompanhar</h3>
+      <form method="get" action="/privacidade/acompanhar">
+        <label>Protocolo<input name="protocol" required maxlength="20" autocomplete="off" spellcheck="false" placeholder="LGPD-2026-XXXXXXXX"></label>
+        <label>Código de acompanhamento<input name="code" required maxlength="40" autocomplete="off" spellcheck="false"></label>
+        <button class="secondary">Ver andamento</button>
+      </form>
+    </section></main>`);
+}
+
+export function trackPage(view: { request: RequestView; events: EventView[] } | undefined) {
+  return page('Acompanhar solicitação', `<main id="main-content" class="access-panel settings privacy" tabindex="-1">
+    <header>${brand}<nav aria-label="Navegação"><a href="/privacidade">Canal de privacidade</a></nav></header><h1>Acompanhar solicitação</h1>
+    ${view ? `${fieldsView({ ...view.request, detail: null })}<h2>Histórico</h2>${timeline(view.events)}` : '<p role="alert" class="error">Protocolo ou código não conferem.</p>'}</main>`);
+}
+
+export function queuePage(data: { rows: QueueRow[]; overdue: number; soon: number }, all: boolean) {
+  return page('Fila LGPD', `<main id="main-content" class="access-panel settings privacy" tabindex="-1">
+    <header>${brand}<nav aria-label="Navegação"><a href="/settings/privacy">Central de privacidade</a></nav></header><h1>Fila de solicitações LGPD</h1>
+    <p><strong${data.overdue > 0 ? ' class="late"' : ''}>${data.overdue} vencida(s)</strong>, ${data.soon} vencendo em até 3 dias. Prazo padrão: ${requestDays} dias (art. 19, II). <a href="/settings/privacy/queue${all ? '' : '?all=1'}">${all ? 'Só abertas' : 'Incluir encerradas'}</a></p>
+    <table class="privacy-table"><caption>Solicitações, mais urgentes primeiro</caption><thead><tr><th scope="col">Protocolo</th><th scope="col">Tipo</th><th scope="col">Canal</th><th scope="col">Situação</th><th scope="col">Prazo</th></tr></thead>
+      <tbody>${data.rows.map(row => `<tr><th scope="row" class="nw"><a href="/settings/privacy/queue/${esc(row.protocol)}">${esc(row.protocol)}</a></th><td>${esc(requestKinds[row.kind])}${row.scope === 'workspace' ? ' (workspace)' : ''}</td>
+        <td class="nw">${row.channel === 'public' ? 'Público' : 'Conta'}</td><td class="nw">${esc(statusLabel(row.status))}${row.escalated ? ' · escalada' : ''}</td><td class="nw">${deadline(row)}</td></tr>`).join('') || '<tr><td colspan="5">Nenhuma solicitação.</td></tr>'}</tbody></table></main>`);
+}
+
+export function queueItemPage(view: { request: QueueRow; events: EventView[] }, role: 'officer' | 'controller', error = '') {
+  const row = view.request;
+  const open = !row.closed;
+  return page('Solicitação ' + row.protocol, `<main id="main-content" class="access-panel settings privacy" tabindex="-1">
+    <header>${brand}<nav aria-label="Navegação"><a href="${role === 'officer' ? '/settings/privacy/queue' : '/settings/privacy#requests'}">Voltar</a></nav></header>
+    <h1>Solicitação ${esc(row.protocol)}</h1>${error ? `<p role="alert" class="error">${esc(error)}</p>` : ''}
+    ${fieldsView(row)}
+    <dl class="facts"><dt>Canal</dt><dd>${row.channel === 'public' ? 'Público (sem login)' : 'Conta autenticada'}</dd>
+      ${row.requester ? `<dt>Titular</dt><dd>${esc(row.requester)} (@${esc(row.username ?? '')})</dd>` : ''}
+      ${row.contact && role === 'officer' ? `<dt>Contato informado</dt><dd>${esc(row.contact)}</dd>` : ''}
+      ${row.assigned ? `<dt>Responsável</dt><dd>${esc(row.assigned)}</dd>` : ''}${row.escalated ? `<dt>Escalada em</dt><dd>${time(row.escalated)}</dd>` : ''}</dl>
+    ${row.scope === 'workspace' && role === 'officer' ? '<p class="hint">Dados de workspace: a organização é a controladora. Registre o encaminhamento ao dono do workspace.</p>' : ''}
+    <h2>Histórico (sem conteúdo sensível)</h2>${timeline(view.events)}
+    ${open ? `<h2>Responder</h2>
+    <form method="post" action="/settings/privacy/queue/${esc(row.protocol)}/decide">
+      <label>Resposta fundamentada (10 a 4000 caracteres; não inclua dados pessoais nem documentos)<textarea name="response" rows="6" maxlength="4000"></textarea></label>
+      <label>Decisão<select name="decision" required><option value="in_review">Marcar como em análise (sem resposta)</option><option value="answered">Responder e encerrar</option><option value="rejected">Recusar com justificativa</option>${role === 'officer' ? '<option value="forwarded">Encaminhar ao controlador</option>' : ''}</select></label>
+      <button>Registrar</button></form>
+    ${role === 'officer' ? `<form method="post" action="/settings/privacy/queue/${esc(row.protocol)}/escalate"><button class="secondary">Escalar à direção ou ao jurídico</button></form>` : ''}` : ''}</main>`);
+}

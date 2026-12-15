@@ -2,6 +2,7 @@ import { randomInt } from 'node:crypto';
 import type { Database, Queryable } from './database.ts';
 import { hashToken } from './auth.ts';
 import { lockSession, denyConflict } from './access-lock.ts';
+import { recordConsent } from './privacy.ts';
 
 export type Profile = { username: string; name: string; public_code: string; discoverable: boolean };
 // Fold compatibility forms (including full-width letters), then restrict scripts
@@ -57,7 +58,10 @@ export async function insertAccount(tx: Queryable, email: string, name: string, 
       INSERT INTO account(email,name,password,username,public_code,discoverable)
       VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (public_code) DO NOTHING RETURNING id
     `, [email, name, password, handle, generate(), visible]);
-    if (created) return created.id;
+    if (created) {
+      await recordConsent(tx, created.id, 'discoverable', visible, 'signup');
+      return created.id;
+    }
   }
   throw new PublicCodeExhausted('Não foi possível reservar o código público.');
 }
@@ -67,10 +71,11 @@ export function editProfile(db: Database, account: string, token: string, userna
   const handle = normalizeUsername(username);
   return db.transaction(async tx => {
     if (!handle || !validNickname(name) || !await lockSession(tx, account, hash)) return false;
-    await tx.query('SELECT id FROM account WHERE id=$1 FOR UPDATE', [account]);
+    const { rows: [before] } = await tx.query<{ discoverable: boolean }>('SELECT discoverable FROM account WHERE id=$1 FOR UPDATE', [account]);
     const result = await tx.query(`UPDATE account SET username=$2, name=$3, discoverable=$4
       WHERE id=$1 AND EXISTS (SELECT 1 FROM session WHERE account_id=$1 AND token_hash=$5 AND expires_at>clock_timestamp())`,
       [account, handle, name, visible, hash]);
+    if (result.affectedRows && before && before.discoverable !== visible) await recordConsent(tx, account, 'discoverable', visible, 'profile');
     return !!result.affectedRows;
   }).catch(denyConflict(false));
 }

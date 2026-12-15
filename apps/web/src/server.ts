@@ -35,6 +35,12 @@ import { workspaceEvents, currentStream } from './workspace-events.ts';
 import { insertWorkspace, maxOwnedWorkspaces, selectWorkspace, WorkspaceLimit } from './workspaces.ts';
 import { findProfile, editProfile, insertAccount, normalizeUsername, PublicCodeExhausted, validNickname, type Profile } from './identity.ts';
 import { profilePage, settingsPage, workspacesPage } from './views.ts';
+import {
+  PrivacyError, acceptLegal, consentHistory, decideRequest, deviceLabel, escalateRequest, getMine, isOfficer, isPurpose, legalBody, legalDocuments,
+  listMine, listSessions, officerCounts, openPublicRequest, openRequest, overview as privacyOverview, preferences as privacyPreferences, queue as privacyQueue,
+  queueItem, revokeSession, setPreference, touchSession, trackPublic, withdrawRequest, workspaceItem, workspaceRequests
+} from './privacy.ts';
+import { legalDocumentPage, privacyCenterPage, publicPrivacyPage, queueItemPage, queuePage, requestPage, trackPage } from './privacy-views.ts';
 import { loadDashboard, touchVisit } from './dashboard.ts';
 import { dashboardPage } from './dashboard-views.ts';
 import { isHomePage, markAllRead, markRead, setHomePage, type HomePage } from './read-state.ts';
@@ -198,6 +204,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
   }
 
   const exportLimit = new Limiter(3, 3_600_000);
+  const publicPrivacyLimit = new Limiter(5, 3_600_000);
   // Busca de mensagens: 30 por minuto por conta (processo único, como os demais limites em memória).
   const searchLimit = new Limiter(30, 60_000);
   const dummyPassword = hashPassword('dummy-password-for-timing');
@@ -369,6 +376,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       // Em https só vale o cookie __Host-: um tb_session sem prefixo (injetado por subdomínio) é ignorado.
       const token = req.headers.cookie?.match(secure ? hostCookie : plainCookie)?.[1] ?? '';
       const viewer = await getViewer(db, token);
+      if (viewer) await touchSession(db, hashToken(token), deviceLabel(req.headers['user-agent']));
       const html = (render: ReturnType<typeof authPage>, status = 200) => {
         let content = render(viewer?.theme ?? 'classic');
         // Avisos da conta (exclusão agendada, 2FA recém-ativada) no topo de toda página de sessão.
@@ -376,6 +384,34 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         if (banners) content = content.replace('<p class="network-status" data-connection-status role="status"></p>', marker => marker + banners);
         res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8' }).end(content);
       };
+      // Canal público de privacidade (LGPD): vale sem login. Só tipo, texto curto e contato opcional; limite de taxa por IP.
+      if (path === '/privacidade' || path.startsWith('/privacidade/')) {
+        const asPrivacy = (error: unknown) => { if (error instanceof PrivacyError) throw new HttpError(error.status, error.message); throw error; };
+        if (method === 'GET' && path === '/privacidade') return html(publicPrivacyPage(await legalDocuments(db, viewer?.id), Boolean(viewer)));
+        if (method === 'POST' && path === '/privacidade/solicitar') {
+          if (!publicPrivacyLimit.take(clientIp(req))) throw new HttpError(429, 'Limite de solicitações por hora atingido. Tente mais tarde.', 3600);
+          const fields = await form(req);
+          try {
+            const created = await openPublicRequest(db, { kind: fields.get('kind') ?? '', detail: fields.get('detail') ?? '', contact: fields.get('contact') ?? '' });
+            return html(publicPrivacyPage(await legalDocuments(db, viewer?.id), Boolean(viewer), { created }), 201);
+          } catch (error) {
+            if (error instanceof PrivacyError && error.status === 400) return html(publicPrivacyPage(await legalDocuments(db, viewer?.id), Boolean(viewer), { error: error.message }), 400);
+            return asPrivacy(error);
+          }
+        }
+        if (method === 'GET' && path === '/privacidade/acompanhar') {
+          limitAuth('privacy-track:' + clientIp(req));
+          const found = await trackPublic(db, (url.searchParams.get('protocol') ?? '').trim().toUpperCase(), (url.searchParams.get('code') ?? '').trim());
+          return html(trackPage(found), found ? 200 : 404);
+        }
+        const doc = method === 'GET' ? path.match(/^\/privacidade\/documentos\/([0-9a-f-]{36})$/) : null;
+        if (doc) {
+          const body = await legalBody(db, doc[1]);
+          if (!body) throw new HttpError(404, 'Documento indisponível.');
+          return html(legalDocumentPage(body));
+        }
+        throw new HttpError(404, 'Página não encontrada.');
+      }
       if (path === '/login' || path === '/register') {
         const mode = path === '/login' ? 'login' : 'register';
         if (viewer) return redirect(res, '/');
@@ -641,6 +677,108 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         if (!isHomePage(home) || home === 'github') throw new HttpError(400, 'Tela inicial inválida.');
         if (!await setHomePage(db, viewer.id, token, home)) throw new HttpError(403, 'Sessão inválida.');
         return redirect(res, '/settings?home=1');
+      }
+
+      // Central de privacidade (LGPD). Tudo é da própria conta; a fila só abre para responsáveis (TALKBYTE_PRIVACY_OFFICERS) e donos de workspace.
+      if (path === '/settings/privacy' || path.startsWith('/settings/privacy/')) {
+        const asPrivacy = (error: unknown): never => { if (error instanceof PrivacyError) throw new HttpError(error.status, error.message); throw error; };
+        const center = async (extra: { notice?: string; error?: string; opened?: string } = {}, status = 200) => {
+          const mine = viewer.id;
+          const [overview, preferences, history, sessions, requests, legal, ownerRequests, counts] = await Promise.all([
+            privacyOverview(db, mine), privacyPreferences(db, mine), consentHistory(db, mine), listSessions(db, mine, token), listMine(db, mine),
+            legalDocuments(db, mine), workspaceRequests(db, mine), officerCounts(db, mine)]);
+          if (!overview) throw new HttpError(403, 'Sessão inválida.');
+          const { rows: workspaces } = await db.query<{ id: string; name: string }>(`SELECT w.id::text AS id, w.name FROM workspace_access a
+            JOIN workspace w ON w.id = a.workspace_id WHERE a.account_id = $1 ORDER BY w.name, w.id LIMIT 50`, [mine]);
+          return html(privacyCenterPage({ overview, preferences, history, sessions, requests, workspaces, legal, ownerRequests, officer: counts, ...extra }), status);
+        };
+        if (method === 'GET' && path === '/settings/privacy') {
+          return await center({ opened: /^LGPD-[0-9]{4}-[A-Z0-9]{8}$/.test(url.searchParams.get('opened') ?? '') ? url.searchParams.get('opened') ?? undefined : undefined,
+            notice: url.searchParams.has('ok') ? 'Alteração registrada.' : undefined });
+        }
+        if (method === 'POST' && path === '/settings/privacy/correct') {
+          const fields = await form(req);
+          const { rows: [me] } = await db.query<{ discoverable: boolean }>('SELECT discoverable FROM account WHERE id=$1', [viewer.id]);
+          try {
+            if (!me || !await editProfile(db, viewer.id, token, (fields.get('username') ?? '').trim(), (fields.get('name') ?? '').trim(), me.discoverable)) {
+              return await center({ error: 'Revise o apelido e o nome de usuário.' }, 400);
+            }
+          } catch (error) {
+            if (isUniqueViolation(error)) return await center({ error: 'Nome de usuário indisponível.' }, 409);
+            throw error;
+          }
+          return redirect(res, '/settings/privacy?ok=1');
+        }
+        if (method === 'POST' && path === '/settings/privacy/preference') {
+          const fields = await form(req);
+          const purpose = fields.get('purpose');
+          const choice = fields.get('choice');
+          if (!isPurpose(purpose) || (choice !== 'on' && choice !== 'off')) throw new HttpError(400, 'Preferência inválida.');
+          if (!await setPreference(db, viewer.id, token, purpose, choice === 'on')) throw new HttpError(403, 'Sessão inválida.');
+          if (purpose === 'presence') liveHub(db).presence.setHidden(viewer.id, choice === 'off');
+          return redirect(res, '/settings/privacy?ok=1#preferences');
+        }
+        if (method === 'POST' && path === '/settings/privacy/sessions/revoke') {
+          const id = (await form(req)).get('id') ?? '';
+          if (!await revokeSession(db, viewer.id, token, id)) throw new HttpError(404, 'Sessão indisponível.');
+          return redirect(res, '/settings/privacy?ok=1#sessions');
+        }
+        if (method === 'POST' && path === '/settings/privacy/documents/accept') {
+          if (!await acceptLegal(db, viewer.id, token, (await form(req)).get('id') ?? '')) throw new HttpError(404, 'Documento indisponível.');
+          return redirect(res, '/settings/privacy?ok=1#documents');
+        }
+        if (method === 'POST' && path === '/settings/privacy/requests') {
+          limitAuth('privacy-request:' + viewer.id);
+          const fields = await form(req);
+          try {
+            const protocol = await openRequest(db, viewer.id, token, { kind: fields.get('kind') ?? '', detail: fields.get('detail') ?? '',
+              scope: fields.get('scope') ?? '', workspace: fields.get('workspace') ?? '' });
+            return redirect(res, `/settings/privacy?opened=${protocol}#requests`);
+          } catch (error) {
+            if (error instanceof PrivacyError && error.status === 400) return await center({ error: error.message }, 400);
+            return asPrivacy(error);
+          }
+        }
+        const mineRoute = path.match(/^\/settings\/privacy\/requests\/(LGPD-[0-9]{4}-[A-Z0-9]{8})(\/withdraw)?$/);
+        if (mineRoute) {
+          if (method === 'GET' && !mineRoute[2]) {
+            const found = await getMine(db, viewer.id, mineRoute[1]);
+            if (!found) throw new HttpError(404, 'Solicitação indisponível.');
+            return html(requestPage(found, !found.request.closed));
+          }
+          if (method === 'POST' && mineRoute[2]) {
+            if (!await withdrawRequest(db, viewer.id, token, mineRoute[1])) throw new HttpError(404, 'Solicitação indisponível.');
+            return redirect(res, `/settings/privacy/requests/${mineRoute[1]}`);
+          }
+        }
+        // Fila administrativa. Responsável de privacidade vê tudo; dono de workspace só os pedidos dos próprios workspaces.
+        if (path === '/settings/privacy/queue' && method === 'GET') {
+          if (!isOfficer(viewer.id)) throw new HttpError(404, 'Página indisponível.');
+          return html(queuePage(await privacyQueue(db, viewer.id, url.searchParams.has('all') ? 'all' : 'open'), url.searchParams.has('all')));
+        }
+        const queueRoute = path.match(/^\/settings\/privacy\/queue\/(LGPD-[0-9]{4}-[A-Z0-9]{8})(?:\/(decide|escalate))?$/);
+        if (queueRoute) {
+          const protocol = queueRoute[1];
+          const role = isOfficer(viewer.id) ? 'officer' as const : 'controller' as const;
+          const show = async (error = '', status = 200) => {
+            const found = role === 'officer' ? await queueItem(db, viewer.id, protocol) : await workspaceItem(db, viewer.id, protocol);
+            if (!found) throw new HttpError(404, 'Solicitação indisponível.');
+            return html(queueItemPage(found, role, error), status);
+          };
+          if (method === 'GET' && !queueRoute[2]) return await show();
+          if (method === 'POST' && queueRoute[2]) {
+            const fields = await form(req);
+            try {
+              if (queueRoute[2] === 'decide') await decideRequest(db, viewer.id, token, protocol, fields.get('decision') ?? '', fields.get('response') ?? '');
+              else await escalateRequest(db, viewer.id, token, protocol);
+            } catch (error) {
+              if (error instanceof PrivacyError && error.status === 400) return await show(error.message, 400);
+              return asPrivacy(error);
+            }
+            return redirect(res, `/settings/privacy/queue/${protocol}`);
+          }
+        }
+        throw new HttpError(404, 'Página não encontrada.');
       }
 
       if (path === '/dashboard' || path === '/dashboard/read') {

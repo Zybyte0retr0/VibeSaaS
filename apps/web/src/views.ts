@@ -765,8 +765,13 @@ export function settingsPage(selected: Theme, saved: boolean, logo = false, opti
       <button>Salvar presença</button>
       ${options.presenceSaved ? '<span role="status">Presença salva.</span>' : ''}
     </form>
+    <section class="data-zone" aria-labelledby="privacy-link-title">
+      <h2 id="privacy-link-title">Privacidade e segurança</h2>
+      <p>Meus dados, preferências e histórico, sessões ativas, solicitações LGPD e documentos legais. Gratuito, em qualquer plano.</p>
+      <p><a href="/settings/privacy">Abrir a central de privacidade</a> · <a href="/privacidade">Canal público de privacidade</a></p>
+    </section>
     ${options.security ?? ''}
-    <section class="data-zone" aria-labelledby="export-title">
+    <section class="data-zone" id="export" aria-labelledby="export-title">
       <h2 id="export-title">Seus dados</h2>
       <p>Baixe um arquivo JSON com o que é da sua conta: perfil, mensagens que você escreveu, publicações, comentários, seguidores, preferências, dispositivos e datas das sessões. Não inclui senhas, tokens nem dados de outras pessoas, só o nome público de quem aparece nas suas conversas. Até 3 downloads por hora.</p>
       <form method="post" action="/settings/export">

@@ -53,8 +53,17 @@ const sections: Section[] = [
     FROM device d JOIN workspace w ON w.id = d.workspace_id
     WHERE w.owner_id = $1 AND d.id > $2::uuid ORDER BY d.id LIMIT ${pageSize}` },
   { name: 'sessions', start: '', sql: `
-    SELECT token_hash AS k, expires_at FROM session
+    SELECT token_hash AS k, expires_at, created_at, last_seen_at, device_label FROM session
     WHERE account_id = $1 AND token_hash COLLATE "C" > $2::text ORDER BY token_hash COLLATE "C" LIMIT ${pageSize}` },
+  { name: 'consent_history', start: '0', sql: `
+    SELECT id::text AS k, purpose, version, granted, source, recorded_at FROM consent_record
+    WHERE account_id = $1 AND id > $2::bigint ORDER BY id LIMIT ${pageSize}` },
+  { name: 'privacy_requests', start: '', sql: `
+    SELECT protocol AS k, protocol, kind, scope, status, detail, response, received_at, due_at, responded_at, closed_at FROM privacy_request
+    WHERE account_id = $1 AND protocol COLLATE "C" > $2::text ORDER BY protocol COLLATE "C" LIMIT ${pageSize}` },
+  { name: 'legal_acceptances', start: '0', sql: `
+    SELECT a.id::text AS k, d.kind, d.version, a.source, a.accepted_at FROM legal_acceptance a JOIN legal_document d ON d.id = a.document_id
+    WHERE a.account_id = $1 AND a.id > $2::bigint ORDER BY a.id LIMIT ${pageSize}` },
   { name: 'channel_messages', start: '0', sql: `
     SELECT m.id::text AS k, m.id::text AS id, c.id AS channel_id, c.name AS channel, w.name AS workspace, m.body, m.created_at
     FROM message m JOIN channel c ON c.id = m.channel_id JOIN workspace w ON w.id = c.workspace_id
@@ -231,6 +240,14 @@ export function eraseDueAccount(db: Database, account: string, sweepLock = false
     const { rows: joined } = await tx.query<{ access_version: string }>(
       'SELECT access_version FROM community_member WHERE account_id = $1 ORDER BY community_id FOR UPDATE', [account]).catch(accessLockError);
     await tx.query('SELECT workspace_id FROM membership WHERE account_id = $1 ORDER BY workspace_id FOR UPDATE', [account]).catch(accessLockError);
+
+    // Privacidade: preferências e aceites saem; solicitações ficam só como registro (tipo, datas, situação), sem texto nem contato.
+    await tx.query("SELECT set_config('talkbyte.erasing', 'on', true)");
+    await tx.query('DELETE FROM consent_record WHERE account_id = $1', [account]);
+    await tx.query('DELETE FROM legal_acceptance WHERE account_id = $1', [account]);
+    await tx.query(`UPDATE privacy_request SET detail = NULL, contact = NULL, response = NULL, workspace_id = NULL,
+      status = CASE WHEN closed_at IS NULL THEN 'withdrawn' ELSE status END, closed_at = COALESCE(closed_at, clock_timestamp())
+      WHERE account_id = $1`, [account]);
 
     // Acesso: derruba streams e sessões (mesmo aviso do logout e da remoção de membro).
     for (const item of sessions) await invalidate(tx, item.scope_version);

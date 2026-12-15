@@ -112,7 +112,7 @@ test('exportação: exige sessão, origem e senha; limita a 3 por hora; JSON ane
     assert.equal(data.devices[0].name, 'Notebook');
     assert.equal(data.feed_sources[0].name, 'Fonte');
     assert.equal(data.sessions.length, 1);
-    assert.deepEqual(Object.keys(data.sessions[0]), ['expires_at']);
+    assert.deepEqual(Object.keys(data.sessions[0]), ['expires_at', 'created_at', 'last_seen_at', 'device_label']);
     assert.equal(data.workspaces.length, 2);
 
     // Nada de segredos nem de terceiros.

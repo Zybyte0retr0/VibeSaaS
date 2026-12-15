@@ -242,6 +242,9 @@ Testes: `tests/security-headers.test.ts` e `tests/browser/csp_guard.py`. Limita�
 
 Limitação: sem exclusão de publicações do Feed não há teto de linhas em `feed_entry` (um teto permanente travaria a conta); o limite de importações por hora (30 x 100 entradas) é o freio. A contagem de `agent_job` por dono não tem índice próprio: a tabela é expurgada em 7 dias e limitada a 120 linhas por conta e hora.
 
+## Central de privacidade · `claude/lgpd-fase1` (migração 1039)
+
+Rotas novas: `GET /privacidade`, `POST /privacidade/solicitar` (público, 5 por hora por IP, 200 por dia no total, código de acompanhamento só em hash), `GET /privacidade/acompanhar` (limitado por IP), `GET /privacidade/documentos/:id` (só versões aprovadas) e `/settings/privacy*` (sessão; fila só para `TALKBYTE_PRIVACY_OFFICERS` ou dono do workspace do pedido; os demais recebem 404). Testes negativos: outra conta não vê pedidos, preferências, sessões nem aceites alheios (`tests/privacy.test.ts`, matriz de rotas). A trilha `privacy_request_event` não guarda texto. Limitação: limites de taxa em memória (processo único).
 ## Busca de mensagens · `claude/message-search` (migração 1037)
 
 Rota nova: `GET /search` (classe de sessão, workspace atual, sem papel mínimo: convidado busca canais; entrada na matriz `tests/route-matrix.test.ts`). Revisão:

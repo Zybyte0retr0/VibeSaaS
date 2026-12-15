@@ -1,5 +1,13 @@
 # Alterações
 
+## Ainda sem versão · LGPD fase 1: central de privacidade (15/12/2026, migração 1039)
+
+- **O que muda para quem usa**: Configurações ganha "Privacidade e segurança" (`/settings/privacy`): resumo do que o TalkByte guarda, correção de apelido e usuário, preferências opcionais (ser encontrado na busca, presença) com histórico imutável, sessões ativas com última atividade e aparelho resumido (encerrar uma ou todas as outras), solicitações LGPD com protocolo e prazo de 15 dias, e documentos legais ("em validação jurídica" até existir versão aprovada). Canal público sem login em `/privacidade`, com código de acompanhamento mostrado uma vez. Tudo gratuito, em qualquer plano.
+- **Responsáveis**: `TALKBYTE_PRIVACY_OFFICERS` (ids de conta, como `TALKBYTE_FEED_MODERATORS`) abre a fila em `/settings/privacy/queue` (prazo, vencimento, escalonamento, resposta fundamentada, trilha sem conteúdo). Dono de workspace responde os pedidos sobre dados do próprio workspace.
+- **Migração 1039 (aditiva)**: `session` ganha `public_id`, `created_at`, `last_seen_at`, `device_label`; tabelas `consent_record` (imutável por gatilho), `privacy_request`, `privacy_request_event`, `legal_document`, `legal_acceptance`. Nenhum padrão de comportamento muda.
+- **Exportação e exclusão**: a exportação inclui histórico de preferências, solicitações e aceites; a exclusão apaga preferências e aceites e limpa texto, contato e resposta das solicitações (ficam protocolo, tipo e datas).
+- **Documentos**: `compliance/TalkByte_LGPD_Claude_Duet.md` (referência, sem alteração de conteúdo, só marcações com evidência), `compliance/LGPD_MATRIZ.md` (202 itens), minutas em `compliance/legal/` (PENDENTE_DE_VALIDACAO) e `compliance/lgpd/DATA_INVENTORY.md`.
+- **Testes**: `tests/privacy.test.ts` (9), matriz de rotas (13 entradas novas), `tests/browser/privacy.py` (Chromium 1280 e 390 px, sem violação de CSP).
 ## Ainda sem versão · Busca de mensagens (15/12/2026, migração 1037)
 
 - **O que muda para quem usa**: um campo "Buscar mensagens" na barra lateral do workspace, da thread e das mensagens diretas (atalho `/` fora de campos de texto; no celular abre o menu e foca o campo). A página de resultados mostra o trecho com o termo destacado, quem escreveu, onde e quando, e leva à mensagem (canal, thread ou conversa direta), que fica em destaque. Procura em canais e threads do workspace atual e nas conversas diretas em que a conta participa; mensagens apagadas nunca aparecem e quem excluiu a conta aparece como "Conta removida". Mínimo de 3 caracteres, sem maiúsculas ou minúsculas, 20 por página, "Resultados mais antigos" para continuar. Comunidades ficam de fora (isoladas dos workspaces).
