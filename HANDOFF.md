@@ -56,6 +56,10 @@ Nada foi migrado para Rust: sem candidato com economia real. Números e recomend
 
 - **Auditoria** · Falta Semgrep, Trivy e OSV no PC do dono ou na CI, a auditoria do Bridge, medir em computador modesto (HDD) e o índice `(actor_id, created_at)` em `community_action` numa próxima migração (1022 em diante; a 1021 é o índice do catálogo).
 
+## Chips e cabeçalhos (`claude/chips-headers`)
+
+Corrigido o bug "Rust" quebrado em "Ru" / "st" na edição do perfil de dev (causa: `label:has(> input)` em flex de bloco mais `overflow-wrap: anywhere` herdado; ver CHANGELOG) com a classe `.chip-options` e checagem automática em `tests/browser/devprofile.py`. Cabeçalhos de segurança centralizados em `apps/web/src/security-headers.ts`; em https o cookie é `__Host-tb_session` (quem usa https entra de novo uma vez; em loopback segue `tb_session`). Para conferir CSP em um roteiro: `python tests/browser/csp_guard.py tests/browser/<roteiro>.py`. Sem migração (1032 e 1033 seguem reservadas). Qualquer HTML novo não pode ter script, `<style>` ou `style=` inline.
+
 ## Próximas correções (auditoria 14/12/2026)
 
 Conferência item a item do que está registrado na `main` (`39b2f15`) contra o código e os testes: 55 itens, 26 corrigidos, 4 parciais, 16 não corrigidos e 9 que aguardam o dono (lista abaixo). Evidências dos corrigidos estão nas seções "Situação conferida" de [SECURITY_AUDIT](docs/SECURITY_AUDIT.md), [THREAT_MODEL](docs/THREAT_MODEL.md), [AUDITORIA_DESKTOP](docs/AUDITORIA_DESKTOP.md) e [CRITICAL_ENGINEERING_REPORT](docs/CRITICAL_ENGINEERING_REPORT.md). Fazer na ordem (mais grave primeiro), uma por branch, cada correção com teste:
