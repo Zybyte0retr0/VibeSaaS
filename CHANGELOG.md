@@ -1,5 +1,21 @@
 # Alterações
 
+## Ainda sem versão · Medição de peso e Rust (15/12/2026): nada migrado
+
+Pedido do dono: escrever em Rust só o que reduzir o peso do app. Medido no Linux x64 (Electron 45.7.0, checkout limpo, fora do repo). Decisão: **nenhuma parte foi para Rust**, porque nenhum candidato dá economia real. Só documentação.
+
+| Item | Medido |
+|---|---|
+| Bundle total | 315,3 MB (Electron 235,3 MB = 75%; resources 28,0 MB) |
+| App em resources/app | 28,0 MB; PGlite 27,0 MB (wasm 9,5 + data 6,3 + sourcemaps 6,0 + extensões não usadas 1,5), app compilado 0,56 MB, saxes+xmlchars 0,22 MB, public 0,13 MB |
+| .deb (xz) | 109,9 MB |
+| RSS após abrir / 1 min | main 392/386 MB (inclui o Worker do servidor com PGlite), renderer 118 MB, GPU ~156 MB, rede ~90 MB, 2 zygotes ~63 MB; total ~878/~870 MB (compartilhado contado em dobro) |
+| Processos auxiliares | nenhum além do Chromium: o servidor roda em `worker_threads` (`desktop-host.ts`); `spawn`/`execFile` só no Bridge, fora do instalador |
+
+Por que não: não há processo Node auxiliar para trocar por binário; o código JS do app tem 0,9 MB e o saxes (160 KB) é menor que qualquer parser Rust/WASM; PGlite é Postgres compilado (não há equivalente em Rust sem reescrever o banco); trocar o Electron (75% do peso, ~880 MB de RAM) é decisão grande (Tauri/webview do sistema) e fica para o dono. Antes e depois são idênticos (sem mudança de código).
+
+Recomendações, sem mudar nada agora: (1) excluir de `stage.mjs` os `.map` do PGlite (~6,0 MB) e as extensões `*.tar.gz` não usadas, mantendo `pg_trgm` (~1,5 MB), em JS e sem tocar comportamento; (2) avaliar, se peso importar mais que paridade de renderização, Tauri ou Electron com menos recursos (`locales`, `libvulkan`/swiftshader só em teste); (3) reavaliar Rust se surgir helper nativo próprio (ex.: Bridge como binário único).
+
 ## Ainda sem versão · Presença opcional e digitação efêmera (migração 1033)
 
 - **Online e digitando** nas telas de canal e de conversa direta. Linha de status sob o cabeçalho (`role="status"`, `aria-live="polite"`): "N pessoas online: Ana, Beto" e "Beto está digitando…". Online = conta com sala de canal ou DM aberta no workspace (derivado das conexões SSE do LiveHub: sem consulta nova, sem polling). A difusão é agrupada em 750 ms por workspace e quem conecta recebe o retrato na hora; até 12 nomes.

@@ -40,6 +40,10 @@ O TalkByte integra comunicação empresarial, comunidades de devs, Feed privado 
 - Qualquer conta cria até 5 comunidades. Texto nunca vira link nem gera prévia.
 - `.gitleaksignore` registra um falso positivo revisado (senha sintética de teste já substituída).
 
+## Medição de peso e Rust (15/12/2026)
+
+Nada foi migrado para Rust: sem candidato com economia real. Números e recomendações em [CHANGELOG.md](CHANGELOG.md) (primeira seção) e método em [docs/TESTES_DESKTOP.md](docs/TESTES_DESKTOP.md#medir-peso-e-memória). Decisão pendente do dono: podar mapas e extensões do PGlite no `stage.mjs` (~7,5 MB) e avaliar trocar o Electron (75% do bundle).
+
 ## 4. Pendências
 
 - **Feed próprio** · Links não são clicáveis e não há SSE nas listas (decisão: só o que funciona). Imagens ficam para depois do 1.0. Falta definir se o dono do servidor deve ser identificado por outro meio além de `TALKBYTE_FEED_MODERATORS`. A 1017 continua reservada.
