@@ -1,20 +1,20 @@
 # Alterações
 
-## Ainda sem versão · Medição de peso e Rust (15/12/2026): nada migrado
+## Ainda sem versão · Poda do PGlite no instalador e medição de peso (15/12/2026)
 
-Pedido do dono: escrever em Rust só o que reduzir o peso do app. Medido no Linux x64 (Electron 45.7.0, checkout limpo, fora do repo). Decisão: **nenhuma parte foi para Rust**, porque nenhum candidato dá economia real. Só documentação.
+Pedido do dono: usar Rust só onde reduzisse o peso. A medição (Linux x64, Electron 45.7.0, fora do repo) não achou candidato: não há processo auxiliar (o servidor roda em `worker_threads`), o JS do app tem 0,9 MB (saxes 160 KB é menor que qualquer parser Rust/WASM), o PGlite já é Postgres compilado e o Electron é 75% do bundle. **Nada foi para Rust.** Em vez disso, o `stage.mjs` agora poda o PGlite (`scripts/desktop/prune.mjs`): remove os `*.map` e as extensões `*.tar.gz` que o app não carrega, mantendo só `pg_trgm` (única importada, em `database.ts`). Wasm, data, initdb e JS ficam; nenhuma funcionalidade muda.
 
-| Item | Medido |
-|---|---|
-| Bundle total | 315,3 MB (Electron 235,3 MB = 75%; resources 28,0 MB) |
-| App em resources/app | 28,0 MB; PGlite 27,0 MB (wasm 9,5 + data 6,3 + sourcemaps 6,0 + extensões não usadas 1,5), app compilado 0,56 MB, saxes+xmlchars 0,22 MB, public 0,13 MB |
-| .deb (xz) | 109,9 MB |
-| RSS após abrir / 1 min | main 392/386 MB (inclui o Worker do servidor com PGlite), renderer 118 MB, GPU ~156 MB, rede ~90 MB, 2 zygotes ~63 MB; total ~878/~870 MB (compartilhado contado em dobro) |
-| Processos auxiliares | nenhum além do Chromium: o servidor roda em `worker_threads` (`desktop-host.ts`); `spawn`/`execFile` só no Bridge, fora do instalador |
+| Medida | Antes | Depois | Diferença |
+|---|---|---|---|
+| Bundle | 315.329.498 B | 307.802.080 B | -7,53 MB (-2,4%) |
+| `resources/app` | 27.999.022 B | 20.360.769 B | -7,64 MB |
+| PGlite no bundle | 26.962.885 B | 19.432.624 B | -7,53 MB |
+| .deb (xz -2) | 109.949.352 B | 107.624.572 B | -2,32 MB (-2,1%) |
+| RSS do main após abrir | 392 MB | 397 MB | sem mudança (ruído; a poda só tira arquivos não lidos) |
 
-Por que não: não há processo Node auxiliar para trocar por binário; o código JS do app tem 0,9 MB e o saxes (160 KB) é menor que qualquer parser Rust/WASM; PGlite é Postgres compilado (não há equivalente em Rust sem reescrever o banco); trocar o Electron (75% do peso, ~880 MB de RAM) é decisão grande (Tauri/webview do sistema) e fica para o dono. Antes e depois são idênticos (sem mudança de código).
+Outros números (antes): Electron 235,3 MB; renderer 118 MB, GPU ~156 MB, rede ~90 MB, 2 zygotes ~63 MB; RSS total ~878 MB. O AppImage não foi medido (o `linux.sh` baixa o appimagetool). Próximo candidato maior, fora de escopo: trocar o Electron (Tauri/webview do sistema) ou reduzir `locales` e swiftshader; decisão do dono.
 
-Recomendações, sem mudar nada agora: (1) excluir de `stage.mjs` os `.map` do PGlite (~6,0 MB) e as extensões `*.tar.gz` não usadas, mantendo `pg_trgm` (~1,5 MB), em JS e sem tocar comportamento; (2) avaliar, se peso importar mais que paridade de renderização, Tauri ou Electron com menos recursos (`locales`, `libvulkan`/swiftshader só em teste); (3) reavaliar Rust se surgir helper nativo próprio (ex.: Bridge como binário único).
+Testes: `tests/desktop-prune.test.ts` (poda sintética; PGlite podado abre, aplica todas as migrações e busca com índice trgm a partir do mesmo layout do desktop). Verificado também abrindo o Electron com o bundle podado: o banco é criado e migrado.
 
 ## Ainda sem versão · Chips de linguagem sem quebra e cabeçalhos de segurança
 

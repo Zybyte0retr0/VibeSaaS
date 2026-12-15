@@ -714,4 +714,4 @@ Cada prompt abaixo é para colar numa sessão nova do Codex ou do Claude Code no
 
 ### Rust e peso do app (medido em 15/12/2026)
 
-Linux x64: bundle 315,3 MB (Electron 75%, PGlite 8,6%), .deb 109,9 MB, RSS ~878 MB (main 392 MB com o worker do PGlite). Nenhum helper separado existe, então Rust não reduz peso hoje; só reavaliar com helper nativo novo ou se o dono decidir trocar o Electron. Detalhes no CHANGELOG.
+Linux x64: bundle 315,3 MB (Electron 75%), .deb 109,9 MB, RSS ~878 MB. Nenhum helper separado existe, então Rust não reduz peso hoje. A poda do PGlite no `stage.mjs` levou o bundle a 307,8 MB e o .deb a 107,6 MB. Reavaliar Rust só com helper nativo novo ou se o dono decidir trocar o Electron.

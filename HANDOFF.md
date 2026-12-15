@@ -42,7 +42,7 @@ O TalkByte integra comunicação empresarial, comunidades de devs, Feed privado 
 
 ## Medição de peso e Rust (15/12/2026)
 
-Nada foi migrado para Rust: sem candidato com economia real. Números e recomendações em [CHANGELOG.md](CHANGELOG.md) (primeira seção) e método em [docs/TESTES_DESKTOP.md](docs/TESTES_DESKTOP.md#medir-peso-e-memória). Decisão pendente do dono: podar mapas e extensões do PGlite no `stage.mjs` (~7,5 MB) e avaliar trocar o Electron (75% do bundle).
+Nada migrado para Rust (sem candidato com economia real). Em vez disso, `scripts/desktop/prune.mjs` poda do instalador os mapas e as extensões do PGlite não carregadas (mantém `pg_trgm`): bundle 315,3 para 307,8 MB, .deb 109,9 para 107,6 MB. Números completos no [CHANGELOG](CHANGELOG.md) e método em [docs/TESTES_DESKTOP.md](docs/TESTES_DESKTOP.md#medir-peso-e-memória). Se o app passar a carregar outra extensão do PGlite, inclua-a em `keepExtensions`. Decisão pendente do dono: trocar o Electron (75% do bundle).
 
 ## 4. Pendências
 
