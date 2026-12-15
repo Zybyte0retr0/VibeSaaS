@@ -1,2 +1,7 @@
 # Falso positivo revisado: senha sintética de teste (não é credencial), substituída no commit seguinte.
 a31b4f705528d46f46e62885a94ab132663143b4:tests/communities-http.test.ts:generic-api-key:37
+# Falso positivo revisado: senha sintética de teste em tests/login-two-factor.test.ts (não é credencial), substituída no commit seguinte.
+f757447b7347b927ebd6d380c05f55cca3ce691c:tests/login-two-factor.test.ts:generic-api-key:316
+f757447b7347b927ebd6d380c05f55cca3ce691c:tests/login-two-factor.test.ts:generic-api-key:322
+f757447b7347b927ebd6d380c05f55cca3ce691c:tests/login-two-factor.test.ts:generic-api-key:325
+f757447b7347b927ebd6d380c05f55cca3ce691c:tests/login-two-factor.test.ts:generic-api-key:328

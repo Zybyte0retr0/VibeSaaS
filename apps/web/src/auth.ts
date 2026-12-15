@@ -1,7 +1,7 @@
 import type { Theme } from './themes.ts';
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
-import type { Database } from './database.ts';
+import type { Database, Queryable } from './database.ts';
 
 const deriveKey = promisify(scrypt);
 
@@ -22,7 +22,7 @@ export async function verifyPassword(password: string, encoded: string) {
   return timingSafeEqual(expected, actual);
 }
 
-export async function createSession(db: Database, accountId: string) {
+export async function createSession(db: Queryable, accountId: string) {
   const token = randomBytes(32).toString('base64url');
   await db.query(`INSERT INTO session (token_hash, account_id, active_workspace)
     SELECT $1, id, COALESCE(preferred_workspace,
