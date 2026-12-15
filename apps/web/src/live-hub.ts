@@ -316,7 +316,8 @@ export class LiveHub {
       const rows = news.get(conn) ?? [];
       if (!rows.length) { this.write(conn, ': heartbeat\n\n'); continue; }
       for (const row of rows) {
-        const data = JSON.stringify({ ...row, group: authorGroup(row.author_id), author_id: undefined });
+        // `mine` só diz à própria conexão se ela é a autora (para mostrar "Opções"); o id da conta nunca sai.
+        const data = JSON.stringify({ ...row, group: authorGroup(row.author_id), author_id: undefined, mine: conn.account !== undefined && conn.account === row.author_id });
         if (!this.write(conn, `id: ${row.id}\nevent: message\ndata: ${data}\n\n`)) break;
         conn.after = row.id;
         this.stats.deliveries++;

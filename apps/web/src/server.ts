@@ -18,6 +18,8 @@ import {
 import { getDevProfile, listAuthorPosts, saveDevProfile } from './devprofile.ts';
 import { appealDecisions, appealNotice, appealQueue, decideAppeal, listNotices } from './profile-appeals.ts';
 import { decideProfileReport, profileDecisions, profileQueue, reportProfile } from './profile-reports.ts';
+import { cleanTerm, parseCursor, searchMessages, SearchTimeout, type SearchScope } from './message-search.ts';
+import { searchPage } from './message-search-views.ts';
 import { changeMessage } from './message-edit.ts';
 import { devProfilePage, editDevProfilePage } from './devprofile-views.ts';
 import { feedPage as postsPage, peoplePage, postModerationPage, postPage } from './post-views.ts';
@@ -195,6 +197,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
   }
 
   const exportLimit = new Limiter(3, 3_600_000);
+  // Busca de mensagens: 30 por minuto por conta (processo único, como os demais limites em memória).
+  const searchLimit = new Limiter(30, 60_000);
   const dummyPassword = hashPassword('dummy-password-for-timing');
   const handle = async (req: IncomingMessage, res: ServerResponse) => {
     applySecurityHeaders(res);
@@ -1353,6 +1357,25 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         html(workspacePage(signedInViewer, access!, channels, active, messages, error, revision), status);
       }
 
+      if (method === 'GET' && path === '/search') {
+        // Busca de mensagens do workspace atual e das conversas diretas da conta. O acesso é decidido dentro da própria consulta.
+        const scope = url.searchParams.get('scope') ?? 'all';
+        if (scope !== 'all' && scope !== 'channels' && scope !== 'direct') throw new HttpError(400, 'Escopo de busca inválido.');
+        const raw = url.searchParams.get('q');
+        if (raw === null) return html(searchPage(viewer, access, '', scope as SearchScope, undefined));
+        const checked = cleanTerm(raw.slice(0, 400));
+        if ('error' in checked) return html(searchPage(viewer, access, raw.slice(0, 80), scope as SearchScope, undefined, checked.error), 400);
+        const before = url.searchParams.get('before');
+        const cursor = before === null ? undefined : parseCursor(before);
+        if (before !== null && !cursor) throw new HttpError(400, 'Cursor inválido.');
+        if (!searchLimit.take(accountId)) throw new HttpError(429, 'Muitas buscas. Aguarde um minuto e tente de novo.', 60);
+        const result = await searchMessages(db, workspaceId, accountId, checked.term, scope as SearchScope, cursor).catch(error => {
+          if (error instanceof SearchTimeout) throw new HttpError(503, 'A busca demorou demais. Use um termo mais específico.', 5);
+          throw error;
+        });
+        return html(searchPage(viewer, access, checked.term, scope as SearchScope, result, '', cursor !== undefined));
+      }
+
       if (path === '/threads' || path.startsWith('/threads/')) {
         const channel = url.searchParams.get('channel') ?? '';
         const parent = url.searchParams.get('message') ?? '';
@@ -1509,6 +1532,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         if (body !== null && (!body || body.length > 2000 || body.includes('\0'))) throw new HttpError(400, 'Mensagem inválida.');
         const where = await changeMessage(db, workspaceId, accountId, token, kind, id, body);
         if (!where) throw new HttpError(404, 'Mensagem indisponível.');
+        // Editar ou apagar a mensagem raiz pela página da thread volta para a thread (o endereço vem do servidor).
+        if (kind === 'channel' && fields.get('from') === 'thread') return redirect(res, `/threads?workspace=${workspaceId}&channel=${where.channel}&message=${id}`);
         if (where.conversation) return redirect(res, `/direct?workspace=${workspaceId}&conversation=${where.conversation}#composer`);
         if (where.parent) return redirect(res, `/threads?workspace=${workspaceId}&channel=${where.channel}&message=${where.parent}`);
         return redirect(res, `/?channel=${where.channel}${workspaceQuery}#composer`);
