@@ -1,5 +1,13 @@
 # Alterações
 
+## Ainda sem versão · Chips de linguagem sem quebra e cabeçalhos de segurança
+
+- **Bug (dono): "Rust" virava "Ru" / "st" ao editar o perfil de dev.** Causa: `label:has(> input[type=checkbox])` (display:flex de bloco, mais específico que `.dev-language-options label`) fazia cada opção ocupar a largura de uma coluna, e o `overflow-wrap: anywhere` herdado do `body` reduz o tamanho mínimo do texto a uma letra, então o flex encolhia o rótulo e quebrava no meio da palavra. Correção: classe `.chip-options` (flex-wrap, `white-space: nowrap`, `overflow-wrap: normal`, altura mínima de 44 px, foco visível por `:focus-within`, borda de destaque quando marcado). Aplicada às linguagens do perfil e às ferramentas das skills; `.dev-languages li` (perfil público) também em `nowrap`. Varredura de quebra no meio de palavra em 11 páginas (1280 e 390 px): sem outros casos.
+- **Teste:** `tests/browser/devprofile.py` confere, em 1280, 1024, 768 e 390 px, uma linha por rótulo, dentro da largura, alvo de 44 px e sem rolagem horizontal, na edição e no perfil público (falha com o CSS antigo).
+- **Cabeçalhos** centralizados em `apps/web/src/security-headers.ts` e aplicados antes de qualquer resposta (inclusive o 403 do desktop): CSP estrita sem `unsafe-inline`, `Permissions-Policy` restritiva (só `clipboard-write=(self)`), `Cross-Origin-Opener-Policy` e `Cross-Origin-Resource-Policy` `same-origin`, `X-Frame-Options: DENY`, além de `nosniff`, `Referrer-Policy: same-origin` e `no-store`. HSTS segue só com origem pública https.
+- **Cookie de sessão** com origem pública https passa a se chamar `__Host-tb_session` (Secure, Path=/, sem Domain) e o nome sem prefixo deixa de valer em https. Em loopback http (desktop, dev) continua `tb_session`, pois o prefixo exige Secure. Efeito: quem está em https precisa entrar de novo uma vez.
+- **Testes:** `tests/security-headers.test.ts` (cabeçalhos em toda rota literal do `server.ts`, estáticos, 404 e método errado; nenhuma página com script, estilo, handler ou `javascript:` inline; cookie) e `tests/browser/csp_guard.py` (roda um roteiro Chromium e falha em qualquer violação de CSP no console). Sem migração.
+
 ## Ainda sem versão · Excluir conta com 2FA e prazo de carência (migração 1031)
 
 Pedido do dono: "basta o usuário e a senha, então um amigo que saiba a senha consegue excluir a conta". A exclusão imediata (`POST /settings/delete`) deixou de existir.
