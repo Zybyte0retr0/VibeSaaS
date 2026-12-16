@@ -6,6 +6,7 @@ import { Client } from 'pg';
 import { createSession } from '../apps/web/src/auth.ts';
 import { openDatabase, type Database } from '../apps/web/src/database.ts';
 import { openPostgres } from '../apps/web/src/postgres.ts';
+import { enableFactor } from './lifecycle-seed.ts';
 import {
   SkillError, addVersion, checkFiles, createSkill, decideSkillReport, diffVersions, getSkill, getVersion, listCatalog, manifestOf,
   packageHash, parseFrontmatter, removeSkill, reportSkill, setVisibility, skillReports, type SkillFileInput, type SkillInput
@@ -211,6 +212,7 @@ function suite(label: string, open: () => Promise<Opened>, skip = false) {
       const beto = await person(db, 'Beto');
       const mod = await person(db, 'Moderadora');
       process.env.TALKBYTE_FEED_MODERATORS = mod.id;
+      await enableFactor(db, mod.id);
       const results = await Promise.allSettled(Array.from({ length: 8 }, (_, index) =>
         createSkill(db, ana.id, ana.token, input({ visibility: 'public' }, [{ path: 'SKILL.md', content: skillMd(`s${index}`) }]))));
       assert.equal(results.filter(item => item.status === 'fulfilled').length, 3);

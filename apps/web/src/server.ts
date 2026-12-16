@@ -4,7 +4,7 @@ import { accountBanners, dangerSection, dateText, securitySection, type Security
 import { SecretKeyError, SecretUnavailable } from './secret-box.ts';
 import { challengeCookieName, challengeLive, challengeMaxAge, completeChallenge, listTrustedDevices, loginCookie, readCookie, removeTrustedDevices, startChallenge, trustedCookieName, trustedMaxAge, twoFactorActive, useTrustedDevice } from './login.ts';
 import { changePassword, checkPassword, confirmTwoFactor, disableTwoFactor, maxPasswordLength, minPasswordLength, isRecoveryShape, requireFactor, startTwoFactor, twoFactorState } from './two-factor.ts';
-import { startDeletionSweep } from './deletion-sweep.ts';
+import { startRetention } from './retention.ts';
 import { clientAddress, type TrustedProxies } from './client-ip.ts';
 import { isTheme, saveTheme, themes } from './themes.ts';
 import {
@@ -38,9 +38,10 @@ import { profilePage, settingsPage, workspacesPage } from './views.ts';
 import {
   PrivacyError, acceptLegal, consentHistory, decideRequest, deviceLabel, escalateRequest, getMine, isOfficer, isPurpose, legalBody, legalDocuments,
   listMine, listSessions, officerCounts, openPublicRequest, openRequest, overview as privacyOverview, preferences as privacyPreferences, queue as privacyQueue,
-  queueItem, revokeSession, setPreference, touchSession, trackPublic, withdrawRequest, workspaceItem, workspaceRequests
+  queueItem, revokeSession, setPreference, setProcessingBlock, touchSession, trackPublic, withdrawRequest, workspaceItem, workspaceRequests
 } from './privacy.ts';
-import { legalDocumentPage, privacyCenterPage, publicPrivacyPage, queueItemPage, queuePage, requestPage, trackPage } from './privacy-views.ts';
+import { FactorRequired } from './privileged.ts';
+import { factorRequiredPage, legalDocumentPage, privacyCenterPage, publicPrivacyPage, queueItemPage, queuePage, requestPage, trackPage } from './privacy-views.ts';
 import { loadDashboard, touchVisit } from './dashboard.ts';
 import { dashboardPage } from './dashboard-views.ts';
 import { isHomePage, markAllRead, markRead, setHomePage, type HomePage } from './read-state.ts';
@@ -65,7 +66,6 @@ import { getBridgeIdentity, heartbeat, listDevices, newPairing, pairDevice, revo
 import { openStream, validCursor } from './live.ts';
 import { createGate, liveHub } from './live-hub.ts';
 import { canType, canTypeInCommunity, setPresenceHidden } from './presence.ts';
-import { startSessionCleanup } from './session-cleanup.ts';
 import { applySecurityHeaders, sessionCookieName } from './security-headers.ts';
 import { sendStatic } from './static-files.ts';
 import { ResourceLimit } from './limits.ts';
@@ -756,7 +756,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           if (!isOfficer(viewer.id)) throw new HttpError(404, 'Página indisponível.');
           return html(queuePage(await privacyQueue(db, viewer.id, url.searchParams.has('all') ? 'all' : 'open'), url.searchParams.has('all')));
         }
-        const queueRoute = path.match(/^\/settings\/privacy\/queue\/(LGPD-[0-9]{4}-[A-Z0-9]{8})(?:\/(decide|escalate))?$/);
+        const queueRoute = path.match(/^\/settings\/privacy\/queue\/(LGPD-[0-9]{4}-[A-Z0-9]{8})(?:\/(decide|escalate|block|release))?$/);
         if (queueRoute) {
           const protocol = queueRoute[1];
           const role = isOfficer(viewer.id) ? 'officer' as const : 'controller' as const;
@@ -770,6 +770,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             const fields = await form(req);
             try {
               if (queueRoute[2] === 'decide') await decideRequest(db, viewer.id, token, protocol, fields.get('decision') ?? '', fields.get('response') ?? '');
+              else if (queueRoute[2] === 'block' || queueRoute[2] === 'release') await setProcessingBlock(db, viewer.id, token, protocol, queueRoute[2] === 'block');
               else await escalateRequest(db, viewer.id, token, protocol);
             } catch (error) {
               if (error instanceof PrivacyError && error.status === 400) return await show(error.message, 400);
@@ -1753,6 +1754,10 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Chave do servidor incompatível. Veja o log do servidor.');
         return;
       }
+      if (error instanceof FactorRequired) {
+        res.writeHead(403, { 'Content-Type': 'text/html; charset=utf-8' }).end(factorRequiredPage(error.role)('classic'));
+        return;
+      }
       const known = error instanceof HttpError || error instanceof ResourceLimit;
       const status = known ? error.status : 500;
       if (status === 500) console.error('Falha interna ao processar requisição.');
@@ -1786,8 +1791,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
     try { await agents.renewLeases(); } catch { console.error('Falha ao renovar o lease dos jobs de agente.'); }
     finally { renewing = false; }
   }, renewMs).unref();
-  const stopSessionCleanup = startSessionCleanup(db);
-  const stopDeletionSweep = startDeletionSweep(db);
-  server.once('close', () => { clearInterval(cleanup); clearInterval(lease); stopSessionCleanup(); stopDeletionSweep(); });
+  const stopRetention = startRetention(db);
+  server.once('close', () => { clearInterval(cleanup); clearInterval(lease); stopRetention(); });
   return server;
 }

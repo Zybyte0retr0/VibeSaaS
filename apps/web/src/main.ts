@@ -3,6 +3,7 @@ import { dirname, resolve } from 'node:path';
 import { openDatabase } from './database.ts';
 import { parseTrustedProxies } from './client-ip.ts';
 import { createTalkByteServer } from './server.ts';
+import { syncLedgerFile } from './lifecycle.ts';
 
 import { homedir } from 'node:os';
 import { desktopData, userDataRoot } from './desktop.ts';
@@ -18,6 +19,18 @@ const socket = process.env.TALKBYTE_PG_SOCKET;
 if (socket === undefined) await mkdir(dirname(path), { recursive: true, mode: 0o700 });
 const db = socket === undefined ? await openDatabase(path, { keyDir: dirname(path) })
   : await (await import('./postgres.ts')).openPostgres(socket, process.env.PGDATABASE ?? '', process.env.PGUSER ?? '', { keyDir: dirname(path) });
+// Depois de restaurar um backup: reaplica as exclusões do registro externo antes de abrir a porta (nada apagado volta a ser servido).
+if (process.env.TALKBYTE_DELETION_LEDGER_FILE) {
+  try {
+    const synced = await syncLedgerFile(db, process.env.TALKBYTE_DELETION_LEDGER_FILE);
+    const back = Object.entries(synced.reapplied).filter(([key, value]) => key !== 'checked' && value > 0);
+    console.log(`Registro de exclusões: ${synced.imported} novas, ${back.length ? 'reaplicadas ' + back.map(([key, value]) => `${key}=${value}`).join(', ') : 'nada ressurgiu'}.`);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : 'Falha ao sincronizar o registro de exclusões.');
+    await db.close();
+    process.exit(1);
+  }
+}
 const server = createTalkByteServer(db, origin, undefined, undefined, parseTrustedProxies(process.env.TALKBYTE_TRUSTED_PROXIES));
 let closing = false;
 async function closeDatabase() {

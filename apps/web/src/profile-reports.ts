@@ -3,6 +3,7 @@ import { accessLockError, denyConflict, lockSession } from './access-lock.ts';
 import type { Database, Queryable } from './database.ts';
 import { getDevProfile } from './devprofile.ts';
 import { PostError, isModerator, reportReasons } from './posts.ts';
+import { requireActiveFactor } from './privileged.ts';
 
 // Denúncia de perfil de dev (migração 1034). Só lê e grava profile_report, dev_profile, account, post_action e
 // account_feed_suspension (mesma moderação do Feed). Nada de workspace ou comunidade.
@@ -47,6 +48,7 @@ export type ProfileReportItem = {
 // Só moderação. Nunca inclui quem denunciou, nem casos contra o próprio moderador.
 export async function profileQueue(db: Queryable, viewer: string) {
   if (!isModerator(viewer)) return;
+  await requireActiveFactor(db, viewer, 'moderator');
   const { rows } = await db.query<ProfileReportItem & { id: string }>(`
     SELECT r.id, r.reason, a.name AS target, a.username, r.headline_seen, r.bio_seen, r.created_at
     FROM profile_report r JOIN account a ON a.id=r.target_id
@@ -56,6 +58,7 @@ export async function profileQueue(db: Queryable, viewer: string) {
 
 export async function decideProfileReport(db: Database, actor: string, token: string, report: string, decision: string, hours: number) {
   if (!isModerator(actor)) throw new PostError(403, 'Apenas a moderação decide denúncias.');
+  await requireActiveFactor(db, actor, 'moderator');
   if (!(profileDecisions as readonly string[]).includes(decision) || !idPattern.test(report) ||
       (decision === 'suspend' && !(Number.isInteger(hours) && hours >= 1 && hours <= 8760))) {
     throw new PostError(400, 'Decisão inválida.');

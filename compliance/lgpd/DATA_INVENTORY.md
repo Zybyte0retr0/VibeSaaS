@@ -16,3 +16,7 @@ Fonte: esquema do banco (`apps/web/src/*migration*.ts`) e `docs/PRIVACY.md`. Bas
 | IP | memória do servidor (limites de taxa) | segurança | visitante | nenhum | janela de minutos; não gravado em banco |
 
 Não coletados: CPF, biometria, localização, contatos, telemetria. Prompts e respostas de IA são voláteis.
+
+## Retenção (fase 2)
+
+Prazos configuráveis e padrões conservadores: `docs/PRIVACY.md` (Retenção configurável). Registro de exclusões (`deletion_ledger`): só tipo e identificador, sem expiração, para impedir o ressurgimento de dados apagados após restauração. Bloqueio de dados (`data_block`): ator, solicitação e datas, sem conteúdo. PENDENTE_DE_VALIDACAO: prazos legais.

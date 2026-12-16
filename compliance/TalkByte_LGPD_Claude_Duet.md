@@ -71,7 +71,7 @@ Criar ou evoluir `Configurações > Privacidade e segurança`, respeitando o des
 - [ ] Documentos legais vigentes e histórico relevante. — PENDENTE_DE_VALIDACAO: mecanismo pronto (legal_document); nenhuma versão aprovada; app exibe "Documentos em validação jurídica" Falta: aprovação jurídica e carga da versão
 - [x] Solicitações LGPD: canal gratuito, protocolo, acompanhamento e resposta. — Evidência: privacy_request com protocolo, prazo 15 dias, trilha; tests/privacy.test.ts
 - [ ] Exclusão da conta e dos dados elegíveis, com explicação de exceções legais e tratamento de dados de terceiros.
-- [ ] Anonimização, bloqueio ou eliminação de dados desnecessários, excessivos ou tratados irregularmente, nas hipóteses legais.
+- [x] Anonimização, bloqueio ou eliminação de dados desnecessários, excessivos ou tratados irregularmente, nas hipóteses legais. — Evidência: bloqueio reversível por responsável de privacidade (apps/web/src/privacy.ts setProcessingBlock, migração 1040); eliminação e anonimização pela exclusão da conta (apps/web/src/account-data.ts); tests/data-block.test.ts; PR claude/lgpd-fase2
 - [ ] Portabilidade conforme regulamentação aplicável e respeito a segredos comerciais e industriais.
 - [ ] Informações sobre compartilhamento, recusa de consentimento e consequências, oposição quando cabível, revisão de decisões exclusivamente automatizadas e demais direitos pertinentes.
 - [ ] Verificação proporcional da identidade e poderes de representantes; evitar coleta excessiva de documentos.
@@ -82,7 +82,7 @@ Criar ou evoluir `Configurações > Privacidade e segurança`, respeitando o des
 
 ## 3. Segurança das contas — P0
 
-- [ ] Autenticação de dois fatores (MFA/2FA); exigir para acessos privilegiados e avaliar exigência para Remote Control.
+- [x] Autenticação de dois fatores (MFA/2FA); exigir para acessos privilegiados e avaliar exigência para Remote Control. — Evidência: 2FA no login (PR #103) e 2FA confirmada exigida de responsáveis de privacidade e moderadores (apps/web/src/privileged.ts); Remote Control avaliado e decisão documentada em docs/SECURITY_AUDIT.md; tests/data-block.test.ts, tests/login-two-factor.test.ts; PR claude/lgpd-fase2
 - [ ] Suporte a Passkeys/WebAuthn quando compatível.
 - [x] Hash de senhas com Argon2id ou alternativa robusta, nunca armazenamento em texto puro. — Evidência: apps/web/src/auth.ts:6 scrypt com sal; hash de tokens de sessão
 - [ ] Verificação de e-mail e recuperação segura de conta.
@@ -106,7 +106,7 @@ Criar ou evoluir `Configurações > Privacidade e segurança`, respeitando o des
 - [ ] Gestão e rotação de chaves, segregadas dos dados.
 - [ ] Separação de desenvolvimento, testes e produção.
 - [x] Dados sintéticos em testes; vedar cópias indiscriminadas de dados reais. — Evidência: CLAUDE.md e AGENTS.md vedam dados reais; scripts/security/private_file_guard.py; testes sintéticos
-- [ ] Exclusão segura, controle de retenção e prevenção de ressurgimento de dados apagados após restauração.
+- [x] Exclusão segura, controle de retenção e prevenção de ressurgimento de dados apagados após restauração. — Evidência: apps/web/src/lifecycle.ts (registro de exclusões e reaplicação), apps/web/src/retention.ts; tests/lifecycle-postgres.test.ts (pg_dump e pg_restore reais), tests/retention.test.ts; PR claude/lgpd-fase2
 - [ ] Auditoria de acessos administrativos e contas de serviço.
 - [x] Testes negativos de acesso entre organizações e objetos de outros usuários. — Evidência: tests/workspace.test.ts, tests/account-data.test.ts, tests/communities.test.ts, tests/privacy.test.ts (contas e workspaces alheios)
 
@@ -230,10 +230,10 @@ Criar ou evoluir `Enterprise Privacy Center` sem duplicar painéis existentes.
 Os períodos técnicos sugeridos não são prazos universais da LGPD. Não transformar os registros exigidos pelo Marco Civil em obrigação de armazenar conversas, capturas de tela ou conteúdo de arquivos. Confirmar aplicabilidade e exceções antes de configurar os prazos.
 
 - [ ] Inventário de retenção com base, finalidade, início, expiração, responsável e exceções.
-- [ ] Jobs de expiração e purga idempotentes, monitorados e auditáveis.
+- [x] Jobs de expiração e purga idempotentes, monitorados e auditáveis. — Evidência: apps/web/src/retention.ts (agendador único, trava consultiva, contagens em retention_run); tests/retention.test.ts, tests/lifecycle-postgres.test.ts; PR claude/lgpd-fase2
 - [ ] Exclusão em banco, objetos, caches, índices, filas, embeddings e réplicas pertinentes.
 - [ ] Fluxo de exclusão em fornecedores e backups, com regras de isolamento e expiração.
-- [ ] Prevenir reintrodução de dados excluídos em restaurações.
+- [x] Prevenir reintrodução de dados excluídos em restaurações. — Evidência: apps/web/src/lifecycle.ts, scripts/reapply-deletions.mjs, migração 1040; tests/lifecycle-postgres.test.ts; PR claude/lgpd-fase2
 - [ ] Tratar obrigações de guarda e exercício regular de direitos, com bloqueio de uso incompatível; justificar exceções.
 - [ ] Testar falha parcial, repetição de jobs, restauração e corrida entre exclusão e sincronização.
 

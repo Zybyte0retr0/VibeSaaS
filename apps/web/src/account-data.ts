@@ -61,6 +61,9 @@ const sections: Section[] = [
   { name: 'privacy_requests', start: '', sql: `
     SELECT protocol AS k, protocol, kind, scope, status, detail, response, received_at, due_at, responded_at, closed_at FROM privacy_request
     WHERE account_id = $1 AND protocol COLLATE "C" > $2::text ORDER BY protocol COLLATE "C" LIMIT ${pageSize}` },
+  { name: 'processing_blocks', start: '0', sql: `
+    SELECT id::text AS k, blocked_at, released_at FROM data_block
+    WHERE account_id = $1 AND id > $2::bigint ORDER BY id LIMIT ${pageSize}` },
   { name: 'legal_acceptances', start: '0', sql: `
     SELECT a.id::text AS k, d.kind, d.version, a.source, a.accepted_at FROM legal_acceptance a JOIN legal_document d ON d.id = a.document_id
     WHERE a.account_id = $1 AND a.id > $2::bigint ORDER BY a.id LIMIT ${pageSize}` },
@@ -204,7 +207,9 @@ export type EraseResult =
 
 // Executa a exclusão vencida de uma conta. Reconfere sob trava que o pedido segue vigente e vencido (um cancelamento que chegou
 // antes vence a corrida). Dono de workspace ou comunidade com outras pessoas: não exclui, mantém agendada e grava o motivo.
-export function eraseDueAccount(db: Database, account: string, sweepLock = false): Promise<EraseResult> {
+// `force` é só da reaplicação após restauração (lifecycle.ts): a exclusão já foi decidida e executada antes do backup ser restaurado, então
+// não espera o prazo nem recua por haver outras pessoas no workspace ou na comunidade (as linhas voltaram com o backup).
+export function eraseDueAccount(db: Database, account: string, sweepLock = false, force = false): Promise<EraseResult> {
   return db.transaction(async (tx): Promise<EraseResult> => {
     if (sweepLock) {
       const { rows: [lock] } = await tx.query<{ locked: boolean }>("SELECT pg_try_advisory_xact_lock(hashtext('talkbyte.account.sweep'), 1) AS locked");
@@ -216,7 +221,7 @@ export function eraseDueAccount(db: Database, account: string, sweepLock = false
     // 2. Taxa: uma exclusão por conta de cada vez. 3. A conta, relida sob trava.
     await tx.query(lockSecurity, [account]);
     const { rows: [current] } = await tx.query<{ due: boolean }>(`
-      SELECT deletion_due_at <= clock_timestamp() AS due FROM account WHERE id = $1 AND removed_at IS NULL FOR UPDATE`, [account]);
+      SELECT (deletion_due_at <= clock_timestamp() OR $2::boolean) AS due FROM account WHERE id = $1 AND removed_at IS NULL FOR UPDATE`, [account, force]);
     if (!current?.due) return { ok: false, reason: 'skip' };
     const blocked = async (kind: 'workspace' | 'community', name: string): Promise<EraseResult> => {
       await tx.query(`UPDATE account SET deletion_block_kind = $2, deletion_block_name = $3,
@@ -229,14 +234,14 @@ export function eraseDueAccount(db: Database, account: string, sweepLock = false
     const { rows: [shared] } = await tx.query<{ name: string }>(`
       SELECT w.name FROM workspace w WHERE w.owner_id = $1
         AND EXISTS (SELECT 1 FROM membership m WHERE m.workspace_id = w.id AND m.account_id <> $1) ORDER BY w.name LIMIT 1`, [account]);
-    if (shared) return await blocked('workspace', shared.name);
+    if (shared && !force) return await blocked('workspace', shared.name);
     await tx.query('SELECT id FROM community WHERE owner_id = $1 ORDER BY id FOR UPDATE', [account]).catch(accessLockError);
     const { rows: [busy] } = await tx.query<{ name: string }>(`
       SELECT c.name FROM community c WHERE c.owner_id = $1 AND (
         EXISTS (SELECT 1 FROM community_member m WHERE m.community_id = c.id AND m.account_id <> $1 AND m.state IN ('active','pending'))
         OR EXISTS (SELECT 1 FROM community_message x WHERE x.community_id = c.id AND x.author_id <> $1))
       ORDER BY c.name LIMIT 1`, [account]);
-    if (busy) return await blocked('community', busy.name);
+    if (busy && !force) return await blocked('community', busy.name);
     const { rows: joined } = await tx.query<{ access_version: string }>(
       'SELECT access_version FROM community_member WHERE account_id = $1 ORDER BY community_id FOR UPDATE', [account]).catch(accessLockError);
     await tx.query('SELECT workspace_id FROM membership WHERE account_id = $1 ORDER BY workspace_id FOR UPDATE', [account]).catch(accessLockError);
@@ -276,7 +281,7 @@ export function eraseDueAccount(db: Database, account: string, sweepLock = false
       'DELETE FROM account_recovery_code WHERE account_id = $1', 'DELETE FROM account_code_miss WHERE account_id = $1',
       'DELETE FROM account_trusted_device WHERE account_id = $1', 'DELETE FROM account_login_challenge WHERE account_id = $1',
       'DELETE FROM feed_entry WHERE account_id = $1', 'DELETE FROM feed_import WHERE account_id = $1',
-      'DELETE FROM feed_source WHERE account_id = $1'
+      'DELETE FROM feed_source WHERE account_id = $1', 'DELETE FROM data_block WHERE account_id = $1'
     ]) await tx.query(sql, [account]);
     // Publicações e comentários: o texto some, a estrutura da discussão fica (mesma forma da remoção por moderação).
     await tx.query(`UPDATE post SET body = NULL, code = NULL, code_language = NULL, removed_at = clock_timestamp()
@@ -292,7 +297,7 @@ export function eraseDueAccount(db: Database, account: string, sweepLock = false
     const unusable = `${randomBytes(16).toString('hex')}:${randomBytes(64).toString('hex')}`;
     await tx.query(`UPDATE account SET email = 'removida-' || gen_random_uuid() || '@talkbyte.invalid', name = $2, password = $3,
       username = 'removida-' || substr(replace(gen_random_uuid()::text, '-', ''), 1, 12), public_code = talkbyte_public_code(),
-      discoverable = false, removed_at = clock_timestamp(), preferred_workspace = NULL, theme = 'classic', home_page = 'workspace',
+      discoverable = false, processing_blocked_at = NULL, removed_at = clock_timestamp(), preferred_workspace = NULL, theme = 'classic', home_page = 'workspace',
       deletion_requested_at = NULL, deletion_due_at = NULL, deletion_retry_at = NULL, deletion_block_kind = NULL, deletion_block_name = NULL WHERE id = $1`,
     [account, removedName, unusable]);
     return { ok: true };

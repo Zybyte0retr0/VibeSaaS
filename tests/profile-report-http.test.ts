@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { test } from 'node:test';
 import { openDatabase } from '../apps/web/src/database.ts';
 import { createTalkByteServer } from '../apps/web/src/server.ts';
+import { enableFactor } from './lifecycle-seed.ts';
 
 // Contas sintéticas. Denúncia de perfil pelas rotas HTTP e fila de moderação.
 test('Aviso e recurso de perfil: página da pessoa, origem, escape e decisão da moderação', { timeout: 60000 }, async () => {
@@ -28,6 +29,7 @@ test('Aviso e recurso de perfil: página da pessoa, origem, escape e decisão da
   try {
     const mod = await register('Moda');
     process.env.TALKBYTE_FEED_MODERATORS = mod.id;
+    await enableFactor(db, mod.id);
     const alvo = await register('Alvo');
     const ana = await register('Ana');
     await post('/posts/profile', new URLSearchParams([['headline', 'Titulo'], ['bio', '<i>bio ruim</i>'], ['language', 'go']]), alvo.cookie);
@@ -102,6 +104,7 @@ test('Denúncia de perfil: origem, escape, fila só da moderação e decisão', 
   try {
     const mod = await register('Moda');
     process.env.TALKBYTE_FEED_MODERATORS = mod.id;
+    await enableFactor(db, mod.id);
     const alvo = await register('Alvo');
     const ana = await register('Ana');
     await post('/posts/profile', new URLSearchParams([['headline', 'Titulo'], ['bio', '<script>alert(1)</script> bio'], ['language', 'go']]), alvo.cookie);

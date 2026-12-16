@@ -12,6 +12,7 @@ import { openPostgres } from '../apps/web/src/postgres.ts';
 import { addComment, createPost, decideReport as decidePostReport, PostError, reportPost, setFollow, setLike, setSave } from '../apps/web/src/posts.ts';
 import { addVersion, createSkill, decideSkillReport, reportSkill, SkillError } from '../apps/web/src/skills.ts';
 import { sendChannelReply } from '../apps/web/src/threads.ts';
+import { enableFactor } from './lifecycle-seed.ts';
 
 // Etapa 12: toda escrita que depende de associação, papel, sessão ou suspensão corre em paralelo com a revogação correspondente,
 // no pool de PRODUÇÃO (openPostgres), em PostgreSQL descartável. Opt-in e com banco novo criado e apagado pelo teste:
@@ -76,6 +77,7 @@ async function seed() {
     "INSERT INTO community_message (community_id, room_id, author_id, body) VALUES ($1, $2, $3, 'fixture') RETURNING id::text", [community.id, room.id, accounts.target]);
   const { rows: [post] } = await db.query<{ id: string }>("INSERT INTO post (author_id, topic, body) VALUES ($1, 'ia', 'texto do alvo') RETURNING id::text", [accounts.target]);
   process.env.TALKBYTE_FEED_MODERATORS = accounts.mod;
+  await enableFactor(db, accounts.mod);
   process.env.TALKBYTE_FEED_POSTS_PER_HOUR = '200';
   process.env.TALKBYTE_FEED_COMMENTS_PER_HOUR = '1000';
   process.env.TALKBYTE_SKILLS_PER_HOUR = '200';

@@ -4,6 +4,7 @@ import type { Database, Queryable } from './database.ts';
 import { countLinks } from './communities.ts';
 import { normalizeUsername } from './identity.ts';
 import { postLanguages, postTopics } from './post-migration.ts';
+import { requireActiveFactor } from './privileged.ts';
 
 // Feed próprio. Separado do leitor RSS (feed.ts, tabelas feed_*) e das comunidades: nenhuma consulta daqui
 // lê essas tabelas. Só account_block (1016) é reaproveitada para esconder pessoas bloqueadas.
@@ -92,11 +93,14 @@ async function notSuspended(tx: Queryable, account: string) {
   const { rows: [row] } = await tx.query<{ until: Date }>(
     'SELECT until FROM account_feed_suspension WHERE account_id=$1 AND until > clock_timestamp() FOR SHARE', [account]).catch(accessLockError);
   if (row) throw new PostError(403, `Sua conta está suspensa do Feed até ${row.until.toISOString()}.`);
+  // Bloqueio de dados (art. 18, IV): enquanto durar, nada novo é publicado no Feed. A leitura da própria conta continua.
+  const { rows: [blocked] } = await tx.query('SELECT 1 FROM account WHERE id=$1 AND processing_blocked_at IS NOT NULL', [account]);
+  if (blocked) throw new PostError(403, 'O tratamento dos seus dados está bloqueado a pedido (art. 18, IV da LGPD). Novas publicações ficam suspensas até a liberação.');
 }
 
 // $1 é sempre quem lê. Removidos, suspensos (para os outros) e bloqueados por quem lê nunca aparecem.
 export const visiblePost = `p.removed_at IS NULL
-  AND (p.author_id=$1 OR NOT EXISTS (SELECT 1 FROM account_feed_suspension s WHERE s.account_id=p.author_id AND s.until > clock_timestamp()))
+  AND (p.author_id=$1 OR NOT EXISTS (SELECT 1 FROM account_feed_suspension s WHERE s.account_id=p.author_id AND s.until > clock_timestamp()) AND NOT EXISTS (SELECT 1 FROM account bl WHERE bl.id=p.author_id AND bl.processing_blocked_at IS NOT NULL))
   AND NOT EXISTS (SELECT 1 FROM account_block b WHERE b.blocker_id=$1 AND b.blocked_id=p.author_id)`;
 
 export async function createPost(db: Database, account: string, token: string, input: PostInput) {
@@ -168,7 +172,7 @@ export async function listPosts(db: Queryable, viewer: string, tab: Tab, topic =
   const page = tab === 'seguindo'
     ? 'SELECT p.* FROM (SELECT f.followed_id FROM account_follow f WHERE f.follower_id=$1' +
       ' AND NOT EXISTS (SELECT 1 FROM account_block b WHERE b.blocker_id=$1 AND b.blocked_id=f.followed_id)' +
-      ' AND (f.followed_id=$1 OR NOT EXISTS (SELECT 1 FROM account_feed_suspension s WHERE s.account_id=f.followed_id AND s.until > clock_timestamp()))) fw' +
+      ' AND (f.followed_id=$1 OR NOT EXISTS (SELECT 1 FROM account_feed_suspension s WHERE s.account_id=f.followed_id AND s.until > clock_timestamp()) AND NOT EXISTS (SELECT 1 FROM account bl WHERE bl.id=f.followed_id AND bl.processing_blocked_at IS NOT NULL))) fw' +
       ' CROSS JOIN LATERAL (SELECT p.* FROM post p WHERE p.author_id=fw.followed_id AND p.removed_at IS NULL' +
       (paging ? ' AND ' + paging : '') + ' ' + order + ') p ' + order
     : 'SELECT p.* FROM ' + from + ' WHERE ' + where.join(' AND ') + ' ' + order;
@@ -193,7 +197,7 @@ export async function getPost(db: Queryable, viewer: string, id: string) {
     FROM post_comment c JOIN account a ON a.id=c.author_id
     WHERE c.post_id=$2::bigint
       AND (c.removed_at IS NULL OR EXISTS (SELECT 1 FROM post_comment r WHERE r.parent_id=c.id AND r.removed_at IS NULL))
-      AND (c.author_id=$1 OR NOT EXISTS (SELECT 1 FROM account_feed_suspension s WHERE s.account_id=c.author_id AND s.until > clock_timestamp()))
+      AND (c.author_id=$1 OR NOT EXISTS (SELECT 1 FROM account_feed_suspension s WHERE s.account_id=c.author_id AND s.until > clock_timestamp()) AND NOT EXISTS (SELECT 1 FROM account bl WHERE bl.id=c.author_id AND bl.processing_blocked_at IS NOT NULL))
       AND NOT EXISTS (SELECT 1 FROM account_block b WHERE b.blocker_id=$1 AND b.blocked_id=c.author_id)
     ORDER BY c.created_at, c.id LIMIT 300`, [viewer, id]);
   return { post, comments };
@@ -280,6 +284,7 @@ export async function removePost(db: Database, actor: string, token: string, pos
       'SELECT author_id FROM post WHERE id=$1::bigint AND removed_at IS NULL FOR UPDATE', [post]).catch(accessLockError);
     if (!row) throw unavailable();
     if (row.author_id !== actor && !isModerator(actor)) throw unavailable();
+    if (row.author_id !== actor) await requireActiveFactor(tx, actor, 'moderator');
     await tx.query(takeDown, [post, actor]);
     await tx.query(`UPDATE post_report SET state='actioned', decision='remove', decided_at=clock_timestamp(), handled_by=$2
       WHERE post_id=$1::bigint AND state='open'`, [post, actor]);
@@ -295,6 +300,7 @@ export async function removeComment(db: Database, actor: string, token: string, 
     const { rows: [row] } = await tx.query<{ author_id: string; post_id: string }>(
       'SELECT author_id, post_id::text FROM post_comment WHERE id=$1::bigint AND removed_at IS NULL FOR UPDATE', [comment]).catch(accessLockError);
     if (!row || (row.author_id !== actor && !isModerator(actor))) throw new PostError(404, 'Comentário indisponível.');
+    if (row.author_id !== actor) await requireActiveFactor(tx, actor, 'moderator');
     await tx.query('UPDATE post_comment SET body=NULL, removed_at=clock_timestamp(), removed_by=$2 WHERE id=$1::bigint', [comment, actor]);
     await audit(tx, actor, row.author_id, row.post_id, row.author_id === actor ? 'remove-comment-own' : 'remove-comment');
     return row.post_id;
@@ -320,6 +326,7 @@ export async function reportPost(db: Database, reporter: string, token: string, 
 // A fila nunca inclui quem denunciou, nem casos contra o próprio moderador.
 export async function moderationQueue(db: Queryable, viewer: string) {
   if (!isModerator(viewer)) return;
+  await requireActiveFactor(db, viewer, 'moderator');
   const { rows: reports } = await db.query<{ id: string; post_id: string; reason: keyof typeof reportReasons; target: string; target_id: string; excerpt: string | null; created_at: Date }>(`
     SELECT r.id, r.post_id::text, r.reason, a.name AS target, r.target_id, left(p.body, 280) AS excerpt, r.created_at
     FROM post_report r JOIN account a ON a.id=r.target_id JOIN post p ON p.id=r.post_id
@@ -332,6 +339,7 @@ export async function moderationQueue(db: Queryable, viewer: string) {
 
 export async function decideReport(db: Database, actor: string, token: string, report: string, decision: string, hours: number) {
   if (!isModerator(actor)) throw new PostError(403, 'Apenas a moderação decide denúncias.');
+  await requireActiveFactor(db, actor, 'moderator');
   if (!(reportDecisions as readonly string[]).includes(decision) || !idPattern.test(report) ||
       (decision === 'suspend' && !(Number.isInteger(hours) && hours >= 1 && hours <= 8760))) {
     throw new PostError(400, 'Decisão inválida.');
@@ -386,7 +394,7 @@ export async function setFollow(db: Database, account: string, token: string, ta
       const username = normalizeUsername(who.replace(/^@/, ''));
       if (!code && !username) throw new PostError(400, 'Informe um nome de usuário ou um código de 11 caracteres.');
       const { rows: [found] } = await tx.query<{ id: string }>(
-        'SELECT id FROM account WHERE discoverable AND (public_code=$1 OR username=$2) ORDER BY (public_code=$1) DESC LIMIT 1',
+        'SELECT id FROM account WHERE discoverable AND processing_blocked_at IS NULL AND (public_code=$1 OR username=$2) ORDER BY (public_code=$1) DESC LIMIT 1',
         [code ?? '', username ?? '']);
       if (!found) throw new PostError(404, 'Pessoa não encontrada.');
       id = found.id;
@@ -426,7 +434,7 @@ export async function trendingPosts(db: Queryable, viewer: string, since: Date, 
       (SELECT count(*)::int FROM post_like l WHERE l.post_id=p.id AND l.created_at > $2 AND l.account_id <> $1) AS likes,
       (SELECT count(*)::int FROM post_comment c WHERE c.post_id=p.id AND c.removed_at IS NULL AND c.created_at > $2 AND c.author_id <> $1
         AND NOT EXISTS (SELECT 1 FROM account_block b WHERE b.blocker_id=$1 AND b.blocked_id=c.author_id)
-        AND NOT EXISTS (SELECT 1 FROM account_feed_suspension s WHERE s.account_id=c.author_id AND s.until > clock_timestamp())) AS comments
+        AND NOT EXISTS (SELECT 1 FROM account_feed_suspension s WHERE s.account_id=c.author_id AND s.until > clock_timestamp()) AND NOT EXISTS (SELECT 1 FROM account bl WHERE bl.id=c.author_id AND bl.processing_blocked_at IS NOT NULL)) AS comments
     ) hot
     WHERE ${visiblePost} AND (p.created_at > $2 OR hot.likes > 0 OR hot.comments > 0)
     ORDER BY hot.likes + hot.comments DESC, p.created_at DESC, p.id DESC LIMIT $3`, [viewer, since, limit]);

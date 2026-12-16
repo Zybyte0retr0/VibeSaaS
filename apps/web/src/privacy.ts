@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { hashToken } from './auth.ts';
 import { denyConflict, lockSession } from './access-lock.ts';
 import type { Database, Queryable } from './database.ts';
+import { requireActiveFactor } from './privileged.ts';
 
 // Central de privacidade (LGPD). Preferências com histórico imutável, sessões identificáveis, solicitações do titular (art. 18)
 // e documentos legais versionados. Ordem de travas: sessão -> taxa (advisory, por conta) -> associação -> conta/solicitação.
@@ -116,12 +117,12 @@ export function revokeSession(db: Database, account: string, token: string, publ
 // ---- Meus dados ------------------------------------------------------------------------------------------------------------
 
 export type Overview = {
-  account: { email: string; name: string; username: string; public_code: string; discoverable: boolean; registered_at: Date | null };
+  account: { email: string; name: string; username: string; public_code: string; discoverable: boolean; registered_at: Date | null; blocked_at: Date | null };
   counts: { label: string; value: number }[];
 };
 export async function overview(db: Queryable, account: string): Promise<Overview | undefined> {
   const { rows: [me] } = await db.query<Overview['account']>(
-    'SELECT email, name, username, public_code, discoverable, registered_at FROM account WHERE id = $1 AND removed_at IS NULL', [account]);
+    'SELECT email, name, username, public_code, discoverable, registered_at, processing_blocked_at AS blocked_at FROM account WHERE id = $1 AND removed_at IS NULL', [account]);
   if (!me) return undefined;
   const { rows: [n] } = await db.query<Record<string, number>>(`SELECT
     (SELECT count(*)::int FROM message WHERE author_id = $1 AND deleted_at IS NULL) AS channel,
@@ -184,7 +185,7 @@ function newProtocol() {
 const hashCode = (code: string) => createHash('sha256').update(code).digest('hex');
 
 async function addEvent(tx: Queryable, request: string, actor: string | null, role: 'holder' | 'public' | 'officer' | 'controller' | 'system',
-  action: 'opened' | 'status' | 'assigned' | 'answered' | 'escalated' | 'withdrawn', status?: RequestStatus) {
+  action: 'opened' | 'status' | 'assigned' | 'answered' | 'escalated' | 'withdrawn' | 'blocked' | 'released', status?: RequestStatus) {
   await tx.query('INSERT INTO privacy_request_event (request_id, actor_id, actor_role, action, status) VALUES ($1,$2,$3,$4,$5)',
     [request, actor, role, action, status ?? null]);
 }
@@ -290,14 +291,15 @@ export const attentionOf = (view: Pick<RequestView, 'due' | 'closed'>, now = Dat
   view.closed ? 'done' : view.due.getTime() < now ? 'overdue' : view.due.getTime() - now <= 3 * 86_400_000 ? 'soon' : 'ok';
 export const daysLeft = (due: Date, now = Date.now()) => Math.ceil((due.getTime() - now) / 86_400_000);
 
-export type QueueRow = RequestView & { channel: 'account' | 'public'; requester: string | null; username: string | null; assigned: string | null; contact: string | null };
-const queueColumns = `${viewColumns}, r.channel, a.name AS requester, a.username, r.contact,
+export type QueueRow = RequestView & { channel: 'account' | 'public'; requester: string | null; username: string | null; assigned: string | null; contact: string | null; blocked: Date | null };
+const queueColumns = `${viewColumns}, r.channel, a.name AS requester, a.username, r.contact, a.processing_blocked_at AS blocked,
   (SELECT s.name FROM account s WHERE s.id = r.assigned_to) AS assigned`;
 
 function needOfficer(actor: string) { if (!isOfficer(actor)) throw new PrivacyError(404, 'Página indisponível.'); }
 
 export async function queue(db: Queryable, actor: string, filter: 'open' | 'all' = 'open') {
   needOfficer(actor);
+  await requireActiveFactor(db, actor, 'officer');
   const { rows } = await db.query<QueueRow>(`SELECT ${queueColumns} FROM privacy_request r LEFT JOIN account a ON a.id = r.account_id
     WHERE ($1 = 'all' OR r.closed_at IS NULL) ORDER BY (r.closed_at IS NOT NULL), r.due_at LIMIT 200`, [filter]);
   const now = Date.now();
@@ -313,6 +315,7 @@ export async function officerCounts(db: Queryable, actor: string) {
 }
 export async function queueItem(db: Queryable, actor: string, protocol: string) {
   needOfficer(actor);
+  await requireActiveFactor(db, actor, 'officer');
   const { rows: [row] } = await db.query<QueueRow>(`SELECT ${queueColumns} FROM privacy_request r LEFT JOIN account a ON a.id = r.account_id WHERE r.protocol = $1`, [protocol]);
   if (!row) return undefined;
   const { rows: events } = await db.query<EventView>(eventSql, [row.id]);
@@ -326,7 +329,10 @@ async function handlerFor(tx: Queryable, actor: string, protocol: string): Promi
     SELECT r.id::text, r.status, r.channel, r.scope, (SELECT w.owner_id::text FROM workspace w WHERE w.id = r.workspace_id) AS owner
     FROM privacy_request r WHERE r.protocol = $1 FOR UPDATE`, [protocol]);
   if (!row) return undefined;
-  if (isOfficer(actor)) return { id: row.id, handler: { account: actor, role: 'officer' }, status: row.status, channel: row.channel };
+  if (isOfficer(actor)) {
+    await requireActiveFactor(tx, actor, 'officer');
+    return { id: row.id, handler: { account: actor, role: 'officer' }, status: row.status, channel: row.channel };
+  }
   if (row.scope === 'workspace' && row.owner === actor) return { id: row.id, handler: { account: actor, role: 'controller' }, status: row.status, channel: row.channel };
   return undefined;
 }
@@ -377,6 +383,46 @@ export async function workspaceItem(db: Queryable, owner: string, protocol: stri
   if (!row) return undefined;
   const { rows: events } = await db.query<EventView>(eventSql, [row.id]);
   return { request: { ...row, contact: null }, events };
+}
+
+// ---- Bloqueio de dados (art. 18, IV) ----------------------------------------------------------------------------------------
+// Estado reversível aplicado por responsável de privacidade a partir de uma solicitação de conta (eliminação, oposição ou revogação).
+// Suspende o tratamento NÃO essencial sem apagar nada: a conta some da busca de perfis e do perfil público de dev, o Feed deixa de mostrar
+// seus posts e comentários a outras pessoas e novas publicações ficam suspensas. Login, mensagens privadas, workspaces e a exportação
+// continuam (são essenciais ao serviço e ao próprio direito). Ordem de travas: sessão -> suspensão do Feed (a mesma de quem escreve)
+// -> solicitação -> conta. Exige 2FA ativa do responsável e deixa trilha (privacy_request_event e data_block) sem conteúdo.
+const blockKinds = new Set<RequestKind>(['elimination', 'objection', 'consent_revocation']);
+export type BlockResult = 'blocked' | 'released' | 'unchanged';
+
+export function setProcessingBlock(db: Database, actor: string, token: string, protocol: string, on: boolean): Promise<BlockResult> {
+  return db.transaction(async (tx): Promise<BlockResult> => {
+    if (!await lockSession(tx, actor, hashToken(token))) throw new PrivacyError(403, 'Sessão inválida.');
+    needOfficer(actor);
+    await requireActiveFactor(tx, actor, 'officer');
+    const { rows: [peek] } = await tx.query<{ account_id: string | null }>('SELECT account_id::text FROM privacy_request WHERE protocol = $1', [protocol]);
+    if (!peek?.account_id) throw new PrivacyError(404, 'Solicitação indisponível.');
+    await tx.query("SELECT pg_advisory_xact_lock(hashtext('talkbyte.post.suspension'), hashtext($1))", [peek.account_id]);
+    const { rows: [request] } = await tx.query<{ id: string; kind: RequestKind; closed: boolean; account_id: string | null; channel: string }>(
+      'SELECT id::text, kind, closed_at IS NOT NULL AS closed, account_id::text, channel FROM privacy_request WHERE protocol = $1 FOR UPDATE', [protocol]);
+    if (!request || request.account_id !== peek.account_id || request.channel !== 'account') throw new PrivacyError(404, 'Solicitação indisponível.');
+    const { rows: [target] } = await tx.query<{ blocked: boolean }>(
+      'SELECT processing_blocked_at IS NOT NULL AS blocked FROM account WHERE id = $1 AND removed_at IS NULL FOR UPDATE', [request.account_id]);
+    if (!target) throw new PrivacyError(404, 'Solicitação indisponível.');
+    if (on) {
+      if (!blockKinds.has(request.kind)) throw new PrivacyError(400, 'O bloqueio parte de pedido de eliminação, oposição ou revogação de consentimento.');
+      if (request.closed) throw new PrivacyError(409, 'A solicitação já foi encerrada. Bloqueie antes de responder.');
+      if (target.blocked) return 'unchanged';
+      await tx.query('INSERT INTO data_block (account_id, request_id, blocked_by) VALUES ($1,$2,$3)', [request.account_id, request.id, actor]);
+      await tx.query('UPDATE account SET processing_blocked_at = clock_timestamp() WHERE id = $1', [request.account_id]);
+      await addEvent(tx, request.id, actor, 'officer', 'blocked');
+      return 'blocked';
+    }
+    if (!target.blocked) return 'unchanged';
+    await tx.query('UPDATE data_block SET released_at = clock_timestamp(), released_by = $2 WHERE account_id = $1 AND released_at IS NULL', [request.account_id, actor]);
+    await tx.query('UPDATE account SET processing_blocked_at = NULL WHERE id = $1', [request.account_id]);
+    await addEvent(tx, request.id, actor, 'officer', 'released');
+    return 'released';
+  }).catch(denyConflict('denied' as const)).then(result => { if (result === 'denied') throw new PrivacyError(403, 'Sessão inválida.'); return result; });
 }
 
 // ---- Documentos legais ------------------------------------------------------------------------------------------------------

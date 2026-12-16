@@ -85,8 +85,8 @@ export async function findProfile(db: Database, query: string, byCode: boolean) 
     : normalizeUsername(query);
   if (!value) return;
   const { rows } = await db.query<Pick<Profile, 'username' | 'name' | 'public_code'>>(byCode
-    ? 'SELECT username,name,public_code FROM account WHERE discoverable AND public_code=$1'
-    : 'SELECT username,name,public_code FROM account WHERE discoverable AND username=$1',
+    ? 'SELECT username,name,public_code FROM account WHERE discoverable AND processing_blocked_at IS NULL AND public_code=$1'
+    : 'SELECT username,name,public_code FROM account WHERE discoverable AND processing_blocked_at IS NULL AND username=$1',
   [value]);
   // Legacy nicknames can contain a contact address. Never publish them via search.
   return rows[0] && validNickname(rows[0].name) ? rows[0] : undefined;
