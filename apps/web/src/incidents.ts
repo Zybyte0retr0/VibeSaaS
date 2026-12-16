@@ -228,7 +228,11 @@ export function decideNotice(db: Database, actor: string, token: string, code: s
     if (row.risk_relevant === null) throw new PrivacyError(409, 'Avalie o risco antes de decidir sobre a comunicação.');
     if (row[`${notice}_communicated_at`]) throw new PrivacyError(409, 'A comunicação já foi realizada; a decisão não muda.');
     const reason = decision === 'dont_notify' ? clean(input.reason, 10, 1500, 'Justificativa') : clean(input.reason, 10, 1500, 'Justificativa', true);
-    await tx.query(`UPDATE incident SET ${notice}_decision = $2, ${notice}_reason = $3, ${notice}_decided_at = clock_timestamp() WHERE id = $1`, [row.id, decision, reason]);
+    await tx.query(`UPDATE incident SET
+      anpd_decision = CASE WHEN $4 = 'anpd' THEN $2 ELSE anpd_decision END, anpd_reason = CASE WHEN $4 = 'anpd' THEN $3 ELSE anpd_reason END,
+      anpd_decided_at = CASE WHEN $4 = 'anpd' THEN clock_timestamp() ELSE anpd_decided_at END,
+      holders_decision = CASE WHEN $4 = 'holders' THEN $2 ELSE holders_decision END, holders_reason = CASE WHEN $4 = 'holders' THEN $3 ELSE holders_reason END,
+      holders_decided_at = CASE WHEN $4 = 'holders' THEN clock_timestamp() ELSE holders_decided_at END WHERE id = $1`, [row.id, decision, reason, notice]);
     await addEvent(tx, row.id, actor, 'decision', `${notice === 'anpd' ? 'ANPD' : 'titulares'}: ${decision === 'notify' ? 'comunicar' : 'não comunicar'}`, reason);
   });
 }
@@ -239,7 +243,10 @@ export function markCommunicated(db: Database, actor: string, token: string, cod
     if (row[`${notice}_decision`] !== 'notify') throw new PrivacyError(409, 'Registre antes a decisão de comunicar.');
     if (row[`${notice}_communicated_at`]) throw new PrivacyError(409, 'A comunicação já foi registrada.');
     const reference = clean(input.reference, 1, 80, 'Referência do envio', true);
-    await tx.query(`UPDATE incident SET ${notice}_communicated_at = clock_timestamp(), ${notice}_reference = $2 WHERE id = $1`, [row.id, reference]);
+    await tx.query(`UPDATE incident SET
+      anpd_communicated_at = CASE WHEN $3 = 'anpd' THEN clock_timestamp() ELSE anpd_communicated_at END, anpd_reference = CASE WHEN $3 = 'anpd' THEN $2 ELSE anpd_reference END,
+      holders_communicated_at = CASE WHEN $3 = 'holders' THEN clock_timestamp() ELSE holders_communicated_at END, holders_reference = CASE WHEN $3 = 'holders' THEN $2 ELSE holders_reference END
+      WHERE id = $1`, [row.id, reference, notice]);
     await addEvent(tx, row.id, actor, 'communicated', notice === 'anpd' ? 'ANPD' : 'titulares', reference);
   });
 }
