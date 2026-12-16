@@ -117,6 +117,10 @@ const sections: Section[] = [
   { name: 'trusted_devices', start: nil, sql: `
     SELECT id::text AS k, id, label, created_at, last_used_at, expires_at FROM account_trusted_device
     WHERE account_id = $1 AND id > $2::uuid ORDER BY id LIMIT ${pageSize}` },
+  // Passkeys: só metadados (rótulo, datas, se sincroniza). Nunca o identificador da credencial nem a chave pública.
+  { name: 'passkeys', start: nil, sql: `
+    SELECT id::text AS k, id, label, created_at, last_used_at, backed_up FROM account_passkey
+    WHERE account_id = $1 AND id > $2::uuid ORDER BY id LIMIT ${pageSize}` },
   { name: 'feed_sources', start: nil, sql: `
     SELECT id::text AS k, id, name, category FROM feed_source WHERE account_id = $1 AND id > $2::uuid ORDER BY id LIMIT ${pageSize}` },
   { name: 'feed_favorites', start: '', sql: `
@@ -280,6 +284,7 @@ export function eraseDueAccount(db: Database, account: string, sweepLock = false
       'DELETE FROM mention WHERE account_id = $1', 'DELETE FROM account_totp WHERE account_id = $1',
       'DELETE FROM account_recovery_code WHERE account_id = $1', 'DELETE FROM account_code_miss WHERE account_id = $1',
       'DELETE FROM account_trusted_device WHERE account_id = $1', 'DELETE FROM account_login_challenge WHERE account_id = $1',
+      'DELETE FROM account_passkey WHERE account_id = $1', 'DELETE FROM account_passkey_challenge WHERE account_id = $1',
       'DELETE FROM feed_entry WHERE account_id = $1', 'DELETE FROM feed_import WHERE account_id = $1',
       'DELETE FROM feed_source WHERE account_id = $1', 'DELETE FROM data_block WHERE account_id = $1'
     ]) await tx.query(sql, [account]);

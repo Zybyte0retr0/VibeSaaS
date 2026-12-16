@@ -51,6 +51,9 @@ function jobs(config: RetentionConfig): Job[] {
     { name: 'login_challenge', lock: 10, params: [config.loginChallengeHours], sql: `DELETE FROM account_login_challenge WHERE token_hash IN (
       SELECT token_hash FROM account_login_challenge WHERE expires_at < clock_timestamp() - make_interval(hours => $1::int)
       ORDER BY expires_at${limit} FOR UPDATE SKIP LOCKED)` },
+    { name: 'passkey_challenge', lock: 23, params: [config.loginChallengeHours], sql: `DELETE FROM account_passkey_challenge WHERE token_hash IN (
+      SELECT token_hash FROM account_passkey_challenge WHERE expires_at < clock_timestamp() - make_interval(hours => $1::int)
+      ORDER BY expires_at${limit} FOR UPDATE SKIP LOCKED)` },
     { name: 'trusted_device', lock: 11, params: [config.trustedDeviceGraceDays], sql: `DELETE FROM account_trusted_device WHERE id IN (
       SELECT id FROM account_trusted_device WHERE expires_at < clock_timestamp() - make_interval(days => $1::int)
       ORDER BY expires_at${limit} FOR UPDATE SKIP LOCKED)` },

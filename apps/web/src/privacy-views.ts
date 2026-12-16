@@ -58,7 +58,7 @@ export function privacyCenterPage(data: Center) {
     ${data.officer ? `<section class="privacy-zone" aria-labelledby="officer-title"><h2 id="officer-title">Fila de solicitações LGPD</h2>
       <p>${data.officer.open} aberta(s), <strong${data.officer.overdue > 0 ? ' class="late"' : ''}>${data.officer.overdue} vencida(s)</strong>, ${data.officer.soon} vencendo em até 3 dias. <a href="/settings/privacy/queue">Abrir a fila</a></p>
       ${data.incidents ? `<p>Incidentes: ${data.incidents.open} aberto(s), <strong${data.incidents.overdue > 0 ? ' class="late"' : ''}>${data.incidents.overdue} comunicação(ões) vencida(s)</strong>, ${data.incidents.soon} vencendo em até 1 dia. <a href="/settings/privacy/incidents">Registro de incidentes</a></p>` : ''}
-      <p><a href="/settings/privacy/audit">Trilha de auditoria</a></p></section>` : ''}
+      <p><a href="/settings/privacy/audit">Trilha de auditoria</a> · <a href="/settings/privacy/audit/verify">Integridade da trilha</a> · <a href="/settings/privacy/emergency">Revogação emergencial</a></p></section>` : ''}
     <nav class="privacy-index" aria-label="Seções da central"><ul>
       <li><a href="#data">Meus dados</a></li><li><a href="#preferences">Preferências</a></li><li><a href="#history">Histórico</a></li>
       <li><a href="#sessions">Sessões</a></li><li><a href="#requests">Solicitações</a></li><li><a href="#documents">Documentos</a></li><li><a href="#more">Exportar e excluir</a></li></ul></nav>

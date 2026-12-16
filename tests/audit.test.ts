@@ -133,7 +133,7 @@ test('a tabela de auditoria não comporta texto livre e é imutável', async () 
   const { db, close } = await setup();
   try {
     const { rows: columns } = await db.query<{ column_name: string; data_type: string }>("SELECT column_name, data_type FROM information_schema.columns WHERE table_name = 'audit_event' ORDER BY ordinal_position");
-    assert.deepEqual(columns.map(column => column.column_name), ['id', 'at', 'correlation_id', 'actor_id', 'action', 'target_kind', 'target_ref', 'result', 'ip_prefix', 'workspace_id']);
+    assert.deepEqual(columns.map(column => column.column_name), ['id', 'at', 'correlation_id', 'actor_id', 'action', 'target_kind', 'target_ref', 'result', 'ip_prefix', 'workspace_id', 'chain_seq', 'prev_hash', 'row_hash']);
     // Nenhuma coluna de texto livre: as únicas de texto têm formato fechado (CHECK) e workspace_id é uuid (migração 1043).
     assert.equal(columns.find(column => column.column_name === 'workspace_id')?.data_type, 'uuid');
     await assert.rejects(db.query("INSERT INTO audit_event (action, result) VALUES ('texto livre com espaços', 'ok')"));

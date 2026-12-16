@@ -5,6 +5,13 @@ import { SecretKeyError, SecretUnavailable } from './secret-box.ts';
 import { challengeCookieName, challengeLive, challengeMaxAge, completeChallenge, listTrustedDevices, loginCookie, readCookie, removeTrustedDevices, startChallenge, trustedCookieName, trustedMaxAge, twoFactorActive, useTrustedDevice } from './login.ts';
 import { changePassword, checkPassword, confirmTwoFactor, disableTwoFactor, maxPasswordLength, minPasswordLength, isRecoveryShape, requireFactor, startTwoFactor, twoFactorState } from './two-factor.ts';
 import { lockSession } from './access-lock.ts';
+import {
+  completeWithPasskey, listPasskeys, loginOptions, loginWithPasskey, passkeySupport, pendingHasPasskey, registerPasskey, registrationOptions,
+  removePasskey, secondOptions, type AssertionPayload
+} from './passkeys.ts';
+import { verifyForOfficer } from './audit-chain.ts';
+import { emergencyRevoke, expectedPhrase } from './emergency.ts';
+import { emergencyPage, verifyPage } from './emergency-views.ts';
 import { startRetention } from './retention.ts';
 import { minAge, needsAgeDeclaration, recordAgeDeclaration } from './age.ts';
 import { recordAudit, runWithRequest, type AuditEntry, queryTrail } from './audit.ts';
@@ -83,7 +90,7 @@ import { ResourceLimit } from './limits.ts';
 import { acceptInvite, changeMember, createInvite, listCollaboration, maxGuestDays, revokeAccess, setGuestExpiry } from "./collaboration.ts";
 import { ExportDenied, getPolicy, panelCounts, panelReport, setPolicy, workspaceExportChunks, workspaceTrail } from './workspace-policy.ts';
 import { twoFactorBlockedPage, workspacePrivacyPage, type Flash } from './workspace-policy-views.ts';
-import { agentPage, agePage, accessPage, authPage, loginCodePage, devicesPage, feedPage, remotePage, workspacePage, type Channel, type Message } from './views.ts';
+import { agentPage, agePage, accessPage, authPage as authPageBase, loginCodePage as loginCodePageBase, devicesPage, feedPage, remotePage, workspacePage, type Channel, type Message } from './views.ts';
 
 const publicDirectory = new URL(
   import.meta.url.endsWith('.ts') ? '../public/' : '../../../../apps/web/public/',
@@ -107,7 +114,8 @@ const assets = new Map([
   ['/limits.js', ['limits.js', 'text/javascript']],
   ['/agent.js', ['agent.js', 'text/javascript']],
   ['/remote.js', ['remote.js', 'text/javascript']],
-  ['/community.js', ['community.js', 'text/javascript']]
+  ['/community.js', ['community.js', 'text/javascript']],
+  ['/passkey.js', ['passkey.js', 'text/javascript']]
 ]);
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -164,6 +172,20 @@ async function strictForm(req: IncomingMessage, limit: number) {
     }
   } catch { throw new HttpError(400, 'O texto precisa ser UTF-8 válido.'); }
   return fields;
+}
+
+function jsonReply(res: ServerResponse, status: number, body: unknown) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' }).end(JSON.stringify(body));
+}
+
+// Corpo das rotas de passkey: formulário com UM campo, "payload", que carrega um objeto JSON de strings (campos base64url do WebAuthn).
+async function passkeyPayload(req: IncomingMessage): Promise<Record<string, unknown>> {
+  const fields = await form(req, 65_536);
+  try {
+    const data: unknown = JSON.parse(fields.get('payload') ?? '');
+    if (data && typeof data === 'object' && !Array.isArray(data)) return data as Record<string, unknown>;
+  } catch { /* cai no erro abaixo */ }
+  throw new HttpError(400, 'Dados da passkey inválidos.');
 }
 
 function isUniqueViolation(error: unknown) {
@@ -223,6 +245,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
   const publicPrivacyLimit = new Limiter(5, 3_600_000);
   // Busca de mensagens: 30 por minuto por conta (processo único, como os demais limites em memória).
   const searchLimit = new Limiter(30, 60_000);
+  // Verificação da cadeia da trilha: relê a tabela inteira, então 4 por minuto por responsável.
+  const verifyLimit = new Limiter(4, 60_000);
   const dummyPassword = hashPassword('dummy-password-for-timing');
   // Cada requisição ganha um id de correlação (também no cabeçalho X-Request-Id) e o contexto que a trilha de auditoria usa.
   const handle = (req: IncomingMessage, res: ServerResponse) => {
@@ -243,6 +267,11 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       const path = url.pathname;
       const method = req.method;
       const secure = origin.startsWith('https://');
+      // Passkeys: o rpId é o nome do host da origem; o app desktop (127.0.0.1) e endereços IP ficam sem a opção (passkeys.ts).
+      const passkey = passkeySupport(origin, Boolean(desktopKey));
+      const authPage = (mode: 'login' | 'register', error = '') => authPageBase(mode, error, { available: passkey.available, reason: passkey.available ? undefined : passkey.reason });
+      const loginCodePage = (recovery: boolean, error = '', offerPasskey = false) => loginCodePageBase(recovery, error,
+        offerPasskey ? { available: passkey.available, reason: passkey.available ? undefined : passkey.reason } : undefined);
       // Só com origem pública https: em http o cabeçalho seria ignorado e, em loopback, indevido.
       if (secure) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
       const bridgeApi = [
@@ -437,6 +466,33 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         }
         throw new HttpError(404, 'Página não encontrada.');
       }
+      // Passkeys no login (sem sessão): opções e verificação em JSON. Taxa por IP como as demais rotas de login.
+      if (method === 'POST' && (path === '/login/passkey/options' || path === '/login/passkey/verify' || path === '/login/code/passkey/options' || path === '/login/code/passkey/verify')) {
+        if (viewer) return jsonReply(res, 409, { error: 'Você já está com a sessão aberta.' });
+        if (!passkey.available) return jsonReply(res, 400, { error: passkey.reason });
+        limitAuth(clientIp(req));
+        const second = path.startsWith('/login/code/');
+        const pending = second ? readCookie(req.headers.cookie, challengeCookieName(secure)) : undefined;
+        if (second && (!pending || !await challengeLive(db, pending))) return jsonReply(res, 401, { error: 'O login expirou. Entre de novo com e-mail e senha.' });
+        if (path === '/login/passkey/options' || path === '/login/code/passkey/options') {
+          const options = second ? await secondOptions(db, pending as string, passkey) : await loginOptions(db, passkey);
+          return options ? jsonReply(res, 200, options) : jsonReply(res, 404, { error: 'Esta conta não tem passkeys.' });
+        }
+        const payload = await passkeyPayload(req) as AssertionPayload;
+        const result = second ? await completeWithPasskey(db, pending as string, payload, passkey) : await loginWithPasskey(db, payload, passkey);
+        if (!result.ok) {
+          await log({ action: result.reason === 'clone' ? 'passkey.clone_suspected' : 'passkey.login_failure', actor: result.account, targetKind: result.account ? 'account' : undefined,
+            targetRef: result.account, result: 'denied' });
+          if (second && (result.reason === 'locked' || result.reason === 'expired')) res.setHeader('Set-Cookie', loginCookie(challengeCookieName(secure), '', 0, secure));
+          const error = result.reason === 'clone' ? 'Esta passkey foi recusada por segurança (o contador de assinaturas voltou). Entre com a senha e remova-a em Configurações.'
+            : result.reason === 'locked' ? 'Muitas tentativas. Entre de novo com e-mail e senha.'
+              : result.reason === 'expired' ? 'O login expirou. Entre de novo com e-mail e senha.' : 'Passkey não reconhecida ou recusada.';
+          return jsonReply(res, 401, { error });
+        }
+        res.setHeader('Set-Cookie', second ? [sessionCookie(result.session, 86_400, secure), loginCookie(challengeCookieName(secure), '', 0, secure)] : sessionCookie(result.session, 86_400, secure));
+        await log({ action: 'passkey.login', actor: result.account, targetKind: 'passkey', targetRef: result.passkey });
+        return jsonReply(res, 200, { ok: true, redirect: await needsAgeDeclaration(db, result.account) ? '/age' : '/' });
+      }
       if (path === '/login' || path === '/register') {
         const mode = path === '/login' ? 'login' : 'register';
         if (viewer) return redirect(res, '/');
@@ -513,23 +569,24 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           if (method === 'GET') return redirect(res, '/login');
           return html(authPage('login', 'O login expirou. Entre de novo com e-mail e senha.'), 401);
         }
-        if (method === 'GET') return html(loginCodePage(url.searchParams.get('recovery') === '1'));
+        const offer = await pendingHasPasskey(db, pending);
+        if (method === 'GET') return html(loginCodePage(url.searchParams.get('recovery') === '1', '', offer));
         if (method === 'POST') {
           limitAuth(clientIp(req));
           const fields = await form(req);
           const recovery = fields.get('mode') === 'recovery';
           const code = (fields.get('code') ?? '').trim();
           const shaped = recovery ? isRecoveryShape(code) : /^\d{6}$/.test(code.replace(/\s/g, ''));
-          if (!shaped) return html(loginCodePage(recovery, recovery ? 'Digite os 10 caracteres do código de recuperação.' : 'Digite os 6 dígitos do aplicativo.'), 400);
+          if (!shaped) return html(loginCodePage(recovery, recovery ? 'Digite os 10 caracteres do código de recuperação.' : 'Digite os 6 dígitos do aplicativo.', offer), 400);
           const { rows: [challenged] } = await db.query<{ account_id: string }>('SELECT account_id::text FROM account_login_challenge WHERE token_hash = $1', [hashToken(pending)]);
           const result = await completeChallenge(db, pending, code, fields.get('remember') === '1', req.headers['user-agent']);
           if (!result.ok) {
             if (result.reason !== 'expired') await log({ action: result.reason === 'limited' ? 'login.code_limited' : 'login.code_failure', actor: challenged?.account_id,
               targetKind: 'account', targetRef: challenged?.account_id, result: 'denied' });
             if (result.reason === 'bad') {
-              return html(loginCodePage(recovery, `Código inválido ou já usado. Restam ${result.left} tentativa${result.left === 1 ? '' : 's'}.`), 401);
+              return html(loginCodePage(recovery, `Código inválido ou já usado. Restam ${result.left} tentativa${result.left === 1 ? '' : 's'}.`, offer), 401);
             }
-            if (result.reason === 'limited') return html(loginCodePage(recovery, 'Muitas tentativas de código erradas. Aguarde 15 minutos.'), 429);
+            if (result.reason === 'limited') return html(loginCodePage(recovery, 'Muitas tentativas de código erradas. Aguarde 15 minutos.', offer), 429);
             res.setHeader('Set-Cookie', clearChallenge);
             return html(authPage('login', result.reason === 'locked'
               ? 'Muitos códigos errados. Entre de novo com e-mail e senha.' : 'O login expirou. Entre de novo com e-mail e senha.'), 401);
@@ -589,13 +646,14 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         const view = {
           username: prefs?.username ?? '', twoFactor: await twoFactorState(db, viewer!.id), otherSessions: others?.n ?? 0,
           trusted: await listTrustedDevices(db, viewer!.id, readCookie(req.headers.cookie, trustedCookieName(viewer!.id, secure))),
+          passkeys: await listPasskeys(db, viewer!.id), passkeyUi: { available: passkey.available, reason: passkey.available ? undefined : passkey.reason },
           deletion: prefs?.due && prefs.requested ? { requested: prefs.requested, due: prefs.due,
             blockKind: prefs.kind ?? undefined, blockName: prefs.blocked ?? undefined } : undefined
         };
-        const flash = extra.flash ?? {};
+        const flash = extra.flash ?? (url.searchParams.get('passkey') === 'added' ? { notice: 'Passkey criada. Na próxima vez você pode entrar sem senha.' } : {});
         return html(settingsPage(viewer!.theme, url.searchParams.get('saved') === viewer!.theme, logo,
           { home: prefs?.home_page ?? 'workspace', homeSaved: url.searchParams.has('home'), presenceHidden: prefs?.presence_hidden ?? false, presenceSaved: url.searchParams.has('presence'), exportError: extra.exportError, exportCode: view.twoFactor.status === 'on',
-            security: securitySection(view, flash), danger: dangerSection(view, flash) }), status);
+            security: securitySection(view, flash), passkeyScript: passkey.available, danger: dangerSection(view, flash) }), status);
       }
       // Reautenticação por senha, com limite de 5 erros em 15 min por conta guardado no banco (vale entre processos).
       async function confirmPassword(password: string) {
@@ -668,6 +726,51 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         }
         await log({ action: 'twofactor.disable', actor: viewer.id, targetKind: 'account', targetRef: viewer.id });
         return await renderSettings({ flash: { notice: 'Verificação em duas etapas desativada.' } });
+      }
+      // Passkeys (Configurações, Segurança). Criar e remover reconfirmam a senha digitada agora e, com 2FA ativa, um código.
+      if (method === 'POST' && path === '/settings/passkeys/options') {
+        if (!passkey.available) return jsonReply(res, 400, { error: passkey.reason });
+        const fields = await form(req);
+        const password = fields.get('password') ?? '';
+        let sure = false;
+        try { sure = Boolean(password) && password.length <= 128 && await confirmPassword(password); } catch (error) {
+          if (error instanceof HttpError && error.status === 429) return jsonReply(res, 429, { error: error.message });
+          throw error;
+        }
+        if (!sure) return jsonReply(res, 403, { error: 'Senha incorreta.' });
+        const factor = await requireFactor(db, viewer.id, token, fields.get('code') ?? '');
+        if (factor === 'session') return jsonReply(res, 403, { error: 'Sessão inválida.' });
+        if (factor !== 'ok') return jsonReply(res, factor === 'limited' ? 429 : 403, { error: codeMessage(factor === 'limited' ? 'limited' : 'code') });
+        const { rows: [me] } = await db.query<{ username: string }>('SELECT username FROM account WHERE id=$1', [viewer.id]);
+        const options = await registrationOptions(db, viewer.id, token, passkey, { username: me?.username ?? '', name: viewer.name });
+        if ('error' in options) return jsonReply(res, options.error === 'limit' ? 409 : 403, { error: options.error === 'limit' ? 'Limite de passkeys atingido.' : 'Sessão inválida.' });
+        return jsonReply(res, 200, options);
+      }
+      if (method === 'POST' && path === '/settings/passkeys/register') {
+        if (!passkey.available) return jsonReply(res, 400, { error: passkey.reason });
+        const payload = await passkeyPayload(req);
+        const result = await registerPasskey(db, viewer.id, token, { clientDataJSON: payload.clientDataJSON, attestationObject: payload.attestationObject, label: payload.label }, passkey, req.headers['user-agent']);
+        if (!result.ok) {
+          await log({ action: 'passkey.register', actor: viewer.id, targetKind: 'account', targetRef: viewer.id, result: 'failed' });
+          const messages = { session: 'Sessão inválida.', challenge: 'O desafio venceu ou já foi usado. Tente de novo.', invalid: `A passkey não passou na verificação${result.detail ? ` (${result.detail})` : ''}.`,
+            duplicate: 'Esta passkey já está cadastrada.', limit: 'Limite de passkeys atingido.' };
+          return jsonReply(res, result.reason === 'session' ? 403 : result.reason === 'duplicate' || result.reason === 'limit' ? 409 : 400, { error: messages[result.reason] });
+        }
+        await log({ action: 'passkey.register', actor: viewer.id, targetKind: 'passkey', targetRef: result.id });
+        return jsonReply(res, 200, { ok: true });
+      }
+      if (method === 'POST' && path === '/settings/passkeys/remove') {
+        const fields = await form(req);
+        const id = fields.get('id') ?? '';
+        if (!uuid.test(id)) throw new HttpError(400, 'Passkey inválida.');
+        if (!await secure2fa('passkey', fields)) return;
+        const factor = await requireFactor(db, viewer.id, token, fields.get('code') ?? '');
+        if (factor === 'session') throw new HttpError(403, 'Sessão inválida.');
+        if (factor !== 'ok') return await renderSettings({ flash: { error: { area: 'passkey', message: codeMessage(factor === 'limited' ? 'limited' : 'code') } } }, factor === 'limited' ? 429 : 403);
+        const result = await removePasskey(db, viewer.id, token, id);
+        if (!result.ok) throw new HttpError(403, 'Sessão inválida.');
+        if (result.removed) await log({ action: 'passkey.remove', actor: viewer.id, targetKind: 'passkey', targetRef: id });
+        return await renderSettings({ flash: { notice: result.removed ? 'Passkey removida. O aparelho dela não consegue mais entrar na sua conta.' : 'Essa passkey já tinha sido removida.' } });
       }
       if (method === 'POST' && (path === '/settings/trusted/remove' || path === '/settings/trusted/remove-all')) {
         const id = path === '/settings/trusted/remove-all' ? 'all' : (await form(req)).get('id') ?? '';
@@ -831,6 +934,45 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             return html(auditPage(trail, filter));
           } catch (error) {
             if (error instanceof PrivacyError && error.status === 400) return html(auditPage({ rows: [] }, filter, error.message), 400);
+            return asPrivacy(error);
+          }
+        }
+        // Integridade da trilha (encadeamento por hash) e revogação emergencial (LGPD, seções 12 e 13): só responsável com 2FA ativa.
+        if (path === '/settings/privacy/audit/verify' || path === '/settings/privacy/emergency') {
+          const emergency = path === '/settings/privacy/emergency';
+          if (!isOfficer(viewer.id)) throw new HttpError(404, 'Página indisponível.');
+          if (method === 'GET') {
+            if (!await hasActiveFactor(db, viewer.id)) throw new FactorRequired('officer');
+            return html(emergency ? emergencyPage() : verifyPage(undefined));
+          }
+          if (method !== 'POST') throw new HttpError(405, 'Método não permitido.');
+          if (!emergency) {
+            if (!verifyLimit.take(viewer.id)) throw new HttpError(429, 'Aguarde um minuto para verificar de novo.', 60);
+            try {
+              const report = await verifyForOfficer(db, viewer.id);
+              await log({ action: 'audit.verify', actor: viewer.id, result: report.ok ? 'ok' : 'failed' });
+              return html(verifyPage(report));
+            } catch (error) { return asPrivacy(error); }
+          }
+          const fields = await form(req);
+          const target = (fields.get('account') ?? '').trim().toLowerCase();
+          const input = { account: target, passkeys: fields.has('passkeys'), incident: fields.get('incident') ?? '', phrase: fields.get('phrase') ?? '' };
+          const refuse = async (message: string, status: number) => {
+            await log({ action: 'emergency.revoke_failure', actor: viewer.id, targetKind: target ? 'account' : 'platform', targetRef: /^[0-9a-f-]{36}$/.test(target) ? target : undefined, result: 'denied' });
+            return html(emergencyPage({ error: message }, { account: target }), status);
+          };
+          // A frase vem antes da senha e do código: um erro de digitação não gasta o código da 2FA.
+          if (input.phrase.trim() !== expectedPhrase(target || undefined)) return await refuse(`Digite a frase de confirmação exatamente: ${expectedPhrase(target || undefined)}`, 400);
+          const password = fields.get('password') ?? '';
+          if (!password || password.length > 128 || !await confirmPassword(password)) return await refuse('Senha incorreta.', 403);
+          const factor = await requireFactor(db, viewer.id, token, fields.get('code') ?? '');
+          if (factor === 'session') throw new HttpError(403, 'Sessão inválida.');
+          if (factor !== 'ok') return await refuse(codeMessage(factor === 'limited' ? 'limited' : 'code'), factor === 'limited' ? 429 : 403);
+          try {
+            const done = await emergencyRevoke(db, viewer.id, token, input);
+            return html(emergencyPage({ done, scope: target ? 'uma conta' : 'todas as contas', incident: input.incident.trim().toUpperCase() || undefined }));
+          } catch (error) {
+            if (error instanceof PrivacyError && error.status !== 403 && error.status !== 404 || (error instanceof PrivacyError && error.status === 404 && target)) return await refuse(error.message, error.status);
             return asPrivacy(error);
           }
         }

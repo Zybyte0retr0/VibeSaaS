@@ -46,7 +46,7 @@ const pub = (path: string, covers: string[] = [path]): Entry => get(path, covers
 
 const assetPaths = ['/style.css', '/manifest.webmanifest', '/system-theme.js', '/appearance.js', '/settings-device.js', '/pwa-client.js',
   '/pwa-offline.js', '/pwa/offline.html', '/pwa/offline.css', '/pwa/icon-180.png', '/pwa/icon-192.png', '/pwa/icon-512.png', '/panels.js',
-  '/live.js', '/limits.js', '/agent.js', '/remote.js', '/community.js'];
+  '/live.js', '/limits.js', '/agent.js', '/remote.js', '/community.js', '/passkey.js'];
 const bridgePaths = ['/api/bridge/v1/pair', '/api/bridge/v1/heartbeat', '/api/bridge/v1/requests/next', '/api/bridge/v1/requests/decide',
   '/api/bridge/v1/sessions/next', '/api/bridge/v1/sessions/transition', '/api/bridge/v1/agent/limit', '/api/bridge/v1/agent/next',
   '/api/bridge/v1/agent/state', '/api/bridge/v1/agent/event', '/api/bridge/v1/agent/grant', '/api/bridge/v1/agent/dispatch'];
@@ -100,6 +100,16 @@ export const ROUTES: Entry[] = [
   post('/settings/deletion/request', ['/settings/deletion/request'], { body: () => ({ password: 'senha-errada-123', username: 'nao-confere' }) }),
   post('/settings/deletion/cancel', ['/settings/deletion/cancel'], { body: () => ({ password: 'senha-errada-123' }) }),
   post('/settings/password', ['/settings/password'], { body: () => ({ current: 'senha-errada-123', password: 'x', confirm: 'x' }) }),
+  // Passkeys: com a origem 127.0.0.1 da matriz o WebAuthn fica indisponível (rpId não pode ser IP), então as rotas respondem 400 e nunca 5xx.
+  ...['/login/passkey/options', '/login/passkey/verify', '/login/code/passkey/options', '/login/code/passkey/verify']
+    .map(path => ({ ...post(path, [path]), cls: 'public' as const, anon: 400 })),
+  post('/settings/passkeys/options', ['/settings/passkeys/options'], { body: () => ({ password: 'senha-errada-123' }) }),
+  post('/settings/passkeys/register', ['/settings/passkeys/register'], { body: () => ({ payload: '{}' }) }),
+  post('/settings/passkeys/remove', ['/settings/passkeys/remove'], { body: f => ({ id: f.fake, password: 'senha-errada-123' }) }),
+  get('/settings/privacy/audit/verify', ['/settings/privacy/audit/verify']),
+  post('/settings/privacy/audit/verify', [], { alsoGet: true }),
+  get('/settings/privacy/emergency', ['/settings/privacy/emergency']),
+  post('/settings/privacy/emergency', [], { alsoGet: true, body: () => ({ phrase: 'REVOGAR TODAS', password: 'senha-errada-123', code: '000000' }) }),
   post('/settings/2fa/start', ['/settings/2fa/start'], { body: () => ({ password: 'senha-errada-123' }) }),
   post('/settings/2fa/confirm', ['/settings/2fa/confirm'], { body: () => ({ code: '000000' }) }),
   post('/settings/2fa/disable', ['/settings/2fa/disable'], { body: () => ({ password: 'senha-errada-123' }) }),
