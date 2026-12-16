@@ -126,12 +126,14 @@ export function workspacePrivacyPage(view: PanelView) {
   </main>`);
 }
 
-export function twoFactorBlockedPage(access: Pick<Access, 'workspace_name'>) {
+export function twoFactorBlockedPage(access: Pick<Access, 'workspace_name' | 'workspace_id'>, revision: string) {
   return page('Verificação em duas etapas obrigatória', `<main id="main-content" class="access-panel settings" tabindex="-1">
     <header>${brand}<nav aria-label="Navegação"><a href="/workspaces">Workspaces</a> <a href="/settings">Configurações</a></nav></header>
     <h1>Verificação em duas etapas obrigatória</h1>
     <p role="alert" class="error">O workspace <strong>${esc(access.workspace_name)}</strong> exige a verificação em duas etapas, e a sua conta ainda não a ativou. Enquanto isso você não lê nem envia mensagens aqui.</p>
     <p>Ative em <a href="/settings#security">Configurações, Segurança</a>. Assim que a confirmação terminar, volte a este workspace: o acesso é liberado na hora, sem novo convite. Se preferir, troque de workspace ou saia deste.</p>
     <p><a href="/workspaces">Escolher outro workspace</a></p>
+    <form action="/workspaces/leave?workspace=${access.workspace_id}&amp;v=${revision}" method="post" data-confirm="Sair deste workspace? Você precisará de outro convite para voltar.">
+      <button class="secondary">Sair deste workspace</button></form>
   </main>`);
 }

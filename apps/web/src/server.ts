@@ -1452,7 +1452,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       const accessLocation = `/access?workspace=${workspaceId}`;
       const accountId = viewer.id;
       // Política do workspace: 2FA obrigatória. Quem ainda não ativou vê só o aviso (e pode sair do workspace); o dono nunca é bloqueado.
-      if (access.blocked && !(method === 'POST' && path === '/workspaces/leave')) return html(twoFactorBlockedPage(access), 403);
+      if (access.blocked && !(method === 'POST' && path === '/workspaces/leave')) return html(twoFactorBlockedPage(access, revision), 403);
       if (method === 'GET' && (path === '/events' || path.endsWith('/events'))) {
         const conversation = url.searchParams.get('conversation') ?? '';
         if (path === '/direct/events' && !uuid.test(conversation)) throw new HttpError(404, 'Conversa indisponível.');
