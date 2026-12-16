@@ -12,7 +12,7 @@ import { cleanupSessions, underPressure } from './session-cleanup.ts';
 
 export type RetentionConfig = {
   loginChallengeHours: number; trustedDeviceGraceDays: number; codeMissDays: number; trackingCodeDays: number;
-  requestTextDays: number; auditDays: number; feedImportDays: number; feedEntryDays: number; runLogDays: number; intervalMinutes: number;
+  requestTextDays: number; auditDays: number; auditTrailDays: number; feedImportDays: number; feedEntryDays: number; runLogDays: number; intervalMinutes: number;
 };
 
 // Valor ausente ou inválido volta ao padrão. 0 = desligado (onde permitido). Abaixo do piso vira o piso (nunca apaga mais cedo que o seguro).
@@ -33,6 +33,7 @@ export function retentionConfig(env: NodeJS.ProcessEnv = process.env): Retention
     trackingCodeDays: amount(env, 'TALKBYTE_RETENTION_TRACKING_CODE_DAYS', 90, 30),
     requestTextDays: amount(env, 'TALKBYTE_RETENTION_REQUEST_TEXT_DAYS', 0, 365),
     auditDays: amount(env, 'TALKBYTE_RETENTION_AUDIT_DAYS', 0, 180),
+    auditTrailDays: amount(env, 'TALKBYTE_RETENTION_AUDIT_TRAIL_DAYS', 0, 180),
     feedImportDays: amount(env, 'TALKBYTE_RETENTION_FEED_IMPORT_DAYS', 180, 30),
     feedEntryDays: amount(env, 'TALKBYTE_RETENTION_FEED_ENTRY_DAYS', 0, 90),
     runLogDays: amount(env, 'TALKBYTE_RETENTION_RUN_LOG_DAYS', 400, 90, false),
@@ -73,12 +74,18 @@ function jobs(config: RetentionConfig): Job[] {
     { name: 'feed_entry', lock: 18, params: [config.feedEntryDays], sql: `DELETE FROM feed_entry e USING (
       SELECT account_id, url FROM feed_entry WHERE NOT favorite AND imported_at < clock_timestamp() - make_interval(days => $1::int)
       ORDER BY imported_at${limit} FOR UPDATE SKIP LOCKED) old WHERE e.account_id = old.account_id AND e.url = old.url` },
+    // Trilha unificada de auditoria (audit_event, migração 1042). Desligada por padrão (prazo PENDENTE_DE_VALIDACAO). O gatilho só aceita o
+    // DELETE com talkbyte.audit_retention = on, definido aqui, dentro desta instrução. Incidentes (incident, incident_event) NUNCA entram em
+    // tarefa de retenção: guarda mínima de 5 anos e o banco recusa qualquer DELETE.
+    { name: 'audit_trail', lock: 20, params: [config.auditTrailDays], sql: `WITH gate AS (SELECT set_config('talkbyte.audit_retention', 'on', true) AS flag)
+      DELETE FROM audit_event WHERE id IN (SELECT id FROM audit_event, gate WHERE gate.flag = 'on'
+        AND at < clock_timestamp() - make_interval(days => $1::int) ORDER BY at${limit} FOR UPDATE OF audit_event SKIP LOCKED)` },
     { name: 'run_log', lock: 19, params: [config.runLogDays], sql: `DELETE FROM retention_run WHERE id IN (
       SELECT id FROM retention_run WHERE at < clock_timestamp() - make_interval(days => $1::int) ORDER BY at${limit} FOR UPDATE SKIP LOCKED)` }
   ];
   const off: Record<string, number> = {
     tracking_code: config.trackingCodeDays, request_text: config.requestTextDays, post_action_audit: config.auditDays,
-    community_action_audit: config.auditDays, feed_entry: config.feedEntryDays, feed_import_log: config.feedImportDays
+    community_action_audit: config.auditDays, audit_trail: config.auditTrailDays, feed_entry: config.feedEntryDays, feed_import_log: config.feedImportDays
   };
   return list.filter(job => off[job.name] !== 0);
 }

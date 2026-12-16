@@ -899,6 +899,7 @@ aside footer > a:first-child .name { display: block; white-space: nowrap; overfl
 .privacy .wrap { white-space: pre-wrap; overflow-wrap: break-word; }
 .privacy-index ul { display: flex; flex-wrap: wrap; gap: var(--space-3); padding: 0; list-style: none; }
 .privacy-table { width: 100%; border-collapse: collapse; margin-block: var(--space-3); }
+.table-scroll { overflow-x: auto; max-width: 100%; }
 .privacy-table caption { text-align: start; color: var(--muted); padding-block-end: var(--space-1); }
 .privacy-table th, .privacy-table td { text-align: start; padding: var(--space-2); border-bottom: 1px solid var(--border); vertical-align: top; overflow-wrap: break-word; word-break: normal; }
 .privacy-table .nw, .privacy .nw, .privacy code { white-space: nowrap; }

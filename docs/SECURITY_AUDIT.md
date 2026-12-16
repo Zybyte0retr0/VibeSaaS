@@ -245,6 +245,23 @@ Limitação: sem exclusão de publicações do Feed não há teto de linhas em `
 ## Central de privacidade · `claude/lgpd-fase1` (migração 1039)
 
 Rotas novas: `GET /privacidade`, `POST /privacidade/solicitar` (público, 5 por hora por IP, 200 por dia no total, código de acompanhamento só em hash), `GET /privacidade/acompanhar` (limitado por IP), `GET /privacidade/documentos/:id` (só versões aprovadas) e `/settings/privacy*` (sessão; fila só para `TALKBYTE_PRIVACY_OFFICERS` ou dono do workspace do pedido; os demais recebem 404). Testes negativos: outra conta não vê pedidos, preferências, sessões nem aceites alheios (`tests/privacy.test.ts`, matriz de rotas). A trilha `privacy_request_event` não guarda texto. Limitação: limites de taxa em memória (processo único).
+## LGPD fase 3 · `claude/lgpd-fase3` (migrações 1041 e 1042)
+
+Rotas novas, todas na classe de sessão e na matriz de rotas: `GET /settings/privacy/audit` e `/settings/privacy/incidents[/INC-.../{classify,impact,risk,containment,decide,communicated,note,close,export}]` (responsável com 2FA; demais 404). Revisão:
+
+| Risco | Controle | Teste |
+| --- | --- | --- |
+| Registro de incidente lido ou alterado por quem não deve | `TALKBYTE_PRIVACY_OFFICERS` + 2FA confirmada, checados no servidor em cada operação, dentro da transação (sessão, depois linha do incidente); 404 para os demais, 403 com a página de ativação para responsável sem 2FA | `tests/incidents.test.ts` (acesso), matriz de rotas |
+| Dados pessoais dentro do registro | Só categorias e contagens; o servidor recusa e-mail, CPF e telefone no texto; a exportação não os contém | `tests/incidents.test.ts` (simulação) |
+| Apagar ou reescrever a história do incidente | Gatilhos recusam UPDATE e DELETE na linha do tempo e DELETE do incidente; incidente encerrado e prazos são imutáveis; a retenção não tem tarefa para essas tabelas | `tests/incidents.test.ts` (banco, guarda de 5 anos) |
+| Prazo perdido sem ninguém ver | Prazo de referência fixado na abertura, alerta na central e na lista; decisão só muda antes da comunicação | simulação |
+| Conteúdo sensível na trilha | A tabela não tem texto livre; ações são um conjunto fechado e o alvo é tipo mais identificador (regex nas restrições); a view não projeta `detail` | `tests/audit.test.ts` (varredura por senha, mensagem, prompt-like, e-mail, cookie, hash e IP completo) |
+| IP identificável | Só prefixo (IPv4 /24, IPv6 /48) do endereço já resolvido por `clientAddress`; cabeçalho `X-Forwarded-For` só vale com proxy confiável | `tests/audit.test.ts` |
+| Adulteração ou apagamento da trilha | Gatilho recusa UPDATE e DELETE; a única exceção é o job de retenção, desligado por padrão e com piso de 180 dias | `tests/audit.test.ts` (retenção) |
+| Leitura administrativa de conversas | Não existe rota nem função; módulos de operação não referenciam tabelas de conversa; responsável com 2FA que não é membro recebe negativa em todas as rotas de conversa | `tests/no-admin-conversation-access.test.ts` |
+
+Aceito e documentado: o registro da auditoria é feito pela rota depois do resultado e falha em silêncio para o usuário (a operação não cai por causa do log), então uma falha de banco no meio pode deixar um evento sem registro; a trilha não tem encadeamento criptográfico, portanto não protege contra quem administra o banco; eventos de convites, papéis e criação de canais ainda não entram na trilha unificada; acesso direto ao banco pela infraestrutura é um controle operacional fora do produto (PENDENTE_DE_VALIDACAO com o dono); feriados não entram na contagem de dias úteis.
+
 ## LGPD fase 2 · `claude/lgpd-fase2` (migração 1040)
 
 Rotas novas: `POST /settings/privacy/queue/:protocolo/block` e `/release` (responsável com 2FA; demais 404). Revisão:

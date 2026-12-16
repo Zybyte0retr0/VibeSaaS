@@ -4,7 +4,7 @@
 | --- | --- | --- |
 | Nome, e-mail e hash de senha | Cadastro e autenticação, fornecidos pelo titular | Vida da conta. Exclusão pelo próprio titular em Configurações, com carência de 7 dias (cancelável com a senha); depois disso a conta é anonimizada |
 | Cookie de sessão e hash | Autenticação no navegador e revogação | Validade de 24 horas. Limpeza de registros vencidos pendente |
-| IP em memória | Limitação de tentativas no servidor | Janela de um minuto. Entradas são limpas por novas tentativas ou reinício |
+| IP em memória e prefixo na trilha | Limitação de tentativas no servidor (memória); trilha de auditoria guarda só o prefixo (IPv4 /24, IPv6 /48) | Memória: janela de um minuto. Prefixo: ver retenção da trilha abaixo |
 | Papel, membro e referência ao criador | Administração de acesso ao workspace | Vínculo até revogação. Metadados de convites permanecem para consulta |
 | Conteúdo, autor e horários de mensagens | Comunicação, fornecidos por membros | Persistência local. Política de retenção e exclusão pendente |
 | Identificador, nome e último contato do dispositivo | Identidade e disponibilidade, fornecidos pelo Bridge | Revogação bloqueia o token. Limpeza de histórico pendente |
@@ -26,7 +26,16 @@ Um agendador só (`apps/web/src/retention.ts`) roda a cada `TALKBYTE_RETENTION_I
 | `TALKBYTE_RETENTION_FEED_IMPORT_DAYS` | 180 | 30 | log de importações do Feed pessoal (só contagens) | ligada; 0 desliga |
 | `TALKBYTE_RETENTION_REQUEST_TEXT_DAYS` | 0 (desligada) | 365 | texto, contato e resposta de solicitações do titular encerradas | PENDENTE_DE_VALIDACAO (jurídico) |
 | `TALKBYTE_RETENTION_AUDIT_DAYS` | 0 (desligada) | 180 | auditoria de moderação do Feed e de comunidades | PENDENTE_DE_VALIDACAO (Marco Civil e jurídico) |
+| `TALKBYTE_RETENTION_AUDIT_TRAIL_DAYS` | 0 (desligada) | 180 | trilha de auditoria operacional (`audit_event`) | PENDENTE_DE_VALIDACAO (jurídico) |
 | `TALKBYTE_RETENTION_FEED_ENTRY_DAYS` | 0 (desligada) | 90 | itens importados não favoritos do Feed pessoal | decisão de produto |
 | `TALKBYTE_RETENTION_RUN_LOG_DAYS` | 400 | 90 | o próprio histórico de execuções | ligada |
 
 O TalkByte não guarda registros de acesso a aplicação nem conteúdo de conversas por obrigação legal; qualquer prazo do Marco Civil, fiscal ou de incidentes (mínimo de 5 anos) fica PENDENTE_DE_VALIDACAO e, por isso, as tarefas que poderiam tocar nesses registros nascem desligadas. Mensagens e posts apagados pelo titular ou na exclusão da conta entram no registro de exclusões (`deletion_ledger`, só tipo e identificador) para não voltarem numa restauração; o registro não tem prazo de expiração, porque expirá-lo reabriria a janela de ressurgimento enquanto existir backup antigo.
+
+## Incidentes, trilha de auditoria e conversas (fase 3, migrações 1041 e 1042)
+
+**Incidentes.** O registro de incidentes (`/settings/privacy/incidents`, só responsáveis com 2FA) guarda categorias de dados e quantidades de titulares, nunca as pessoas nem conteúdo. A linha do tempo é imutável e nenhum incidente se apaga: o mínimo de 5 anos de guarda (PENDENTE_DE_VALIDACAO) vale acima de qualquer variável `TALKBYTE_RETENTION_*`, e a retenção não tem tarefa para essas tabelas. Prazo de referência de comunicação: 3 dias úteis da ciência, em `TALKBYTE_INCIDENT_NOTICE_BUSINESS_DAYS` (1 a 30; PENDENTE_DE_VALIDACAO, sem feriados). Plano e modelos: `compliance/security/`.
+
+**Trilha de auditoria.** `audit_event` registra ator (id da conta), ação, tipo e identificador do alvo, resultado, hora, id de correlação da requisição e prefixo do IP (IPv4 /24, IPv6 /48, após `TALKBYTE_TRUSTED_PROXIES`). Não registra senhas, tokens, e-mails, mensagens, prompts nem arquivos; a tabela não tem campo de texto livre. A tela `/settings/privacy/audit` (responsáveis com 2FA) filtra por ação, conta, resultado, datas e correlação, com paginação por cursor, e a própria consulta fica registrada. Retenção opcional pela variável acima (padrão desligada, piso de 180 dias).
+
+**Leitura de conversas pela CEZBYTE.** Não existe tela, rota nem função para a equipe da CEZBYTE ler mensagens de canais, mensagens diretas ou salas de comunidade de que não participa (provado em `tests/no-admin-conversation-access.test.ts`). Se um dia houver acesso excepcional, ele exigirá justificativa, autorização e trilha, e a central de privacidade será atualizada antes. O acesso direto ao banco de dados pela infraestrutura é um controle operacional fora do produto (PENDENTE_DE_VALIDACAO com o dono).

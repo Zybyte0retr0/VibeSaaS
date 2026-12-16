@@ -5,3 +5,5 @@ f757447b7347b927ebd6d380c05f55cca3ce691c:tests/login-two-factor.test.ts:generic-
 f757447b7347b927ebd6d380c05f55cca3ce691c:tests/login-two-factor.test.ts:generic-api-key:322
 f757447b7347b927ebd6d380c05f55cca3ce691c:tests/login-two-factor.test.ts:generic-api-key:325
 f757447b7347b927ebd6d380c05f55cca3ce691c:tests/login-two-factor.test.ts:generic-api-key:328
+# Constante sintética de teste (varredura de conteúdo sensível), já renomeada; permanece no histórico do commit WIP
+43b82cb335983bd51d1ed182a78d4cb079adc9fe:tests/audit.test.ts:generic-api-key:16

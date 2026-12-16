@@ -81,6 +81,15 @@ export const ROUTES: Entry[] = [
   { ...get('', ['re:/^\\/settings\\/privacy\\/requests\\/(LGPD-[0-9]{4}-[A-Z0-9]{8})(\\/withdraw)?$/'], { cross: true }), path: () => '/settings/privacy/requests/LGPD-2026-AAAAAAAA' },
   { ...post('', [], { cross: true }), path: () => '/settings/privacy/requests/LGPD-2026-AAAAAAAA/withdraw' },
   get('/settings/privacy/queue', ['/settings/privacy/queue']),
+  // Trilha de auditoria e incidentes (LGPD fase 3): só responsáveis com 2FA; qualquer outra conta recebe 404 sem conteúdo
+  get('/settings/privacy/audit', ['/settings/privacy/audit']),
+  get('/settings/privacy/incidents', ['re:/^\\/settings\\/privacy\\/incidents(?:\\/(INC-[0-9]{4}-[A-Z0-9]{8})(?:\\/(classify|impact|risk|containment|decide|communicated|note|close|export))?)?$/']),
+  post('/settings/privacy/incidents', [], { body: () => ({ title: 'Teste', summary: 'Resumo de teste longo.', category: 'other', severity: 'low' }), alsoGet: true }),
+  { ...get('', [], { cross: true }), path: () => '/settings/privacy/incidents/INC-2026-AAAAAAAA' },
+  ...(['classify', 'impact', 'risk', 'containment', 'decide', 'communicated', 'note', 'close', 'export'] as const).map(verb => ({
+    ...post('', [], { cross: true, body: () => ({ severity: 'low', category: 'other', notice: 'anpd', decision: 'notify', note: 'Anotação de teste.', lessons: 'Lições de teste longas.' }) }),
+    path: () => `/settings/privacy/incidents/INC-2026-AAAAAAAA/${verb}`
+  })),
   { ...get('', ['re:/^\\/settings\\/privacy\\/queue\\/(LGPD-[0-9]{4}-[A-Z0-9]{8})(?:\\/(decide|escalate|block|release))?$/'], { cross: true }), path: () => '/settings/privacy/queue/LGPD-2026-AAAAAAAA' },
   { ...post('', [], { cross: true, body: () => ({ decision: 'answered', response: 'Resposta de teste longa.' }) }), path: () => '/settings/privacy/queue/LGPD-2026-AAAAAAAA/decide' },
   { ...post('', [], { cross: true }), path: () => '/settings/privacy/queue/LGPD-2026-AAAAAAAA/escalate' },

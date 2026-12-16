@@ -112,3 +112,17 @@ test('referência desconhecida no registro é aplicada sem erro e marcada', asyn
     assert.equal((await db.query('SELECT 1 FROM deletion_ledger WHERE applied_at IS NULL')).rows.length, 0);
   } finally { await db.close(); }
 });
+
+// Regressão (fase 3): `SELECT id::text ... ORDER BY id` ordenava pelo TEXTO (a coluna de saída tem o mesmo nome), então o registro com mais de
+// 9 linhas saía fora de ordem e o "último id" do arquivo ficava errado. Com mais de um lote isso também pularia linhas.
+test('registro de exclusões: exportação e reaplicação percorrem os ids em ordem numérica', async () => {
+  const db = await openDatabase();
+  try {
+    await db.query(`INSERT INTO deletion_ledger (kind, ref, applied_at) SELECT 'post', n::text, NULL FROM generate_series(1, 25) n`);
+    const { text, last } = await exportLedger(db);
+    assert.equal(last, 25, 'o último id é o maior');
+    assert.deepEqual(text.trim().split('\n').map(line => JSON.parse(line).ref), Array.from({ length: 25 }, (_, index) => String(index + 1)));
+    const result = await reapplyDeletions(db, { all: true });
+    assert.equal(result.checked, 25);
+  } finally { await db.close(); }
+});
