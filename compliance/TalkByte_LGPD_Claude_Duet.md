@@ -119,7 +119,7 @@ Criar ou evoluir `Configurações > Privacidade e segurança`, respeitando o des
 - [ ] Proteção do conteúdo em notificações, previews, busca, índices, caches e logs.
 - [x] Restringir acesso administrativo às conversas; acesso excepcional justificado, autorizado e auditado. — Evidência: tests/no-admin-conversation-access.test.ts; aviso na central de privacidade (apps/web/src/privacy-views.ts); PR da fase 3 (claude/lgpd-fase3)
 - [ ] Proibir leitura indiscriminada de mensagens pela CEZBYTE.
-- [ ] Avaliar criptografia ponta a ponta para modalidades compatíveis; documentar impactos em busca, moderação, recuperação e integrações de SI. Não afirmar E2EE se o servidor ou fornecedor puder ler o conteúdo.
+- [x] Avaliar criptografia ponta a ponta para modalidades compatíveis; documentar impactos em busca, moderação, recuperação e integrações de SI. Não afirmar E2EE se o servidor ou fornecedor puder ler o conteúdo. — Evidência: compliance/security/E2EE_ESTUDO.md (estudo de impacto em busca, moderação, recuperação, integrações e controlador empresarial; recomenda só DMs opcionais); nenhum texto afirma E2EE. Falta: decisão do dono, protocolo e revisão criptográfica externa, texto jurídico.
 - [ ] Informar claramente os limites de privacidade em ambientes empresariais e quais acessos administradores podem exercer.
 - [ ] Validar permissões também em WebSocket/SSE, notificações, reconexões e sincronização offline.
 - [ ] Analisar links externos, mídia e feeds, incluindo RSS e integrações sociais quando existentes, para evitar rastreamento e vazamento indevido.
@@ -191,7 +191,7 @@ Cada finalidade deve ter base legal adequada, avaliada separadamente. Consentime
 - [ ] Não exigir consentimento para tratamentos cuja base seja outra; informar a finalidade e a base correta. — PENDENTE_DE_VALIDACAO: bases por finalidade dependem do jurídico Falta: jurídico
 - [ ] Desativar cookies e rastreadores não essenciais dependentes de consentimento até escolha válida; tornar recusa tão acessível quanto aceitação.
 - [ ] Documentar avaliação de legítimo interesse (LIA) quando utilizada, incluindo necessidade, equilíbrio e salvaguardas. — PENDENTE_DE_VALIDACAO: LIA não elaborada Falta: jurídico
-- [ ] Coletar somente o necessário; evitar CPF, biometria, localização, contatos e outros dados sem necessidade demonstrada.
+- [ ] Coletar somente o necessário; evitar CPF, biometria, localização, contatos e outros dados sem necessidade demonstrada. — Evidência parcial: coleta de e-mail, apelido, usuário e conteúdo; a idade é só declaração, sem data de nascimento (age.ts); sem CPF, biometria nem localização.
 - [x] Desativar telemetria opcional por padrão quando apropriado; impedir captura de conteúdo, senhas ou arquivos em analytics e relatórios de erro. — Evidência: sem SDK de telemetria (docs/PRIVACY.md, package.json: pglite, pg, saxes)
 
 ## 9. Painel de privacidade empresarial — P1
@@ -203,11 +203,11 @@ Criar ou evoluir `Enterprise Privacy Center` sem duplicar painéis existentes.
 - [ ] Políticas de retenção, com limites legais e contratuais.
 - [ ] Permissões de agentes de SI e fornecedores permitidos.
 - [ ] Acessos remotos, revogação e políticas por dispositivo.
-- [ ] Gestão de integrações externas e convidados.
-- [ ] Relatórios de privacidade, segurança e solicitações LGPD.
-- [ ] Visibilidade e tratamento de incidentes.
+- [ ] Gestão de integrações externas e convidados. — Evidência parcial: convidados com validade e ajuste pelo dono ou administrador (guest-expiry.ts, POST /access/guest-expiry, tests/fase5.test.ts). Falta: gestão de integrações externas (não há integrações de terceiros no produto).
+- [x] Relatórios de privacidade, segurança e solicitações LGPD. — Evidência: panelReport (workspace-policy.ts), seção "Relatório do painel" e GET /workspace-privacy/report em JSON; contagens de papéis, 2FA, convites, pedidos LGPD por situação, incidentes e avisos, sem dados pessoais (tests/fase5.test.ts).
+- [x] Visibilidade e tratamento de incidentes. — Evidência: incidents.ts com escopo de workspace, /workspace-privacy/incidents*, avisos da CEZBYTE com ciência (incident-notices.ts), isolamento entre workspaces e plataforma (tests/incident-scope.test.ts).
 - [x] Exigir MFA conforme política de segurança. — Evidência: workspace_policy.require_two_factor, auth.ts (blocked), tests/workspace-policy.test.ts, PR da fase 4
-- [ ] Revogar acesso de ex-funcionários e convidados expirados.
+- [x] Revogar acesso de ex-funcionários e convidados expirados. — Evidência: remoção manual invalida o acesso (tests/workspace.test.ts) e convidados vencem sozinhos: membership.expires_at, guest-expiry.ts no agendador de retenção, evento member.expire na trilha (tests/fase5.test.ts). Atraso de até o intervalo do agendador.
 - [x] Exportação autorizada de dados da organização, sem acesso a outras organizações ou dados privados não autorizados. — Evidência: workspaceExportChunks, tests/workspace-policy.test.ts, PR da fase 4
 - [ ] Identificação de responsáveis e canais de privacidade.
 - [x] Controle explícito sobre poderes administrativos; não conceder acesso irrestrito às mensagens privadas por padrão. — Evidência: powersSection, compliance/legal/WORKSPACE_ADMIN_POLICY.md (PENDENTE_DE_VALIDACAO jurídica), tests/workspace-policy.test.ts, PR da fase 4
@@ -232,7 +232,7 @@ Os períodos técnicos sugeridos não são prazos universais da LGPD. Não trans
 - [ ] Inventário de retenção com base, finalidade, início, expiração, responsável e exceções.
 - [x] Jobs de expiração e purga idempotentes, monitorados e auditáveis. — Evidência: apps/web/src/retention.ts (agendador único, trava consultiva, contagens em retention_run); tests/retention.test.ts, tests/lifecycle-postgres.test.ts; PR claude/lgpd-fase2
 - [ ] Exclusão em banco, objetos, caches, índices, filas, embeddings e réplicas pertinentes.
-- [ ] Fluxo de exclusão em fornecedores e backups, com regras de isolamento e expiração.
+- [ ] Fluxo de exclusão em fornecedores e backups, com regras de isolamento e expiração. — Evidência parcial: scripts/prune-backups.mjs e apps/web/src/backup-prune.ts (simulação por padrão, preserva os mais recentes, recusa pasta com o registro de exclusões; tests/backup-prune.test.ts) e procedimento em docs/PRIVACY.md. PENDENTE_DE_VALIDACAO: prazo de guarda dos backups, cópias externas e exclusão em fornecedores. Falta: dono e jurídico.
 - [x] Prevenir reintrodução de dados excluídos em restaurações. — Evidência: apps/web/src/lifecycle.ts, scripts/reapply-deletions.mjs, migração 1040; tests/lifecycle-postgres.test.ts; PR claude/lgpd-fase2
 - [ ] Tratar obrigações de guarda e exercício regular de direitos, com bloqueio de uso incompatível; justificar exceções.
 - [ ] Testar falha parcial, repetição de jobs, restauração e corrida entre exclusão e sincronização.
@@ -277,8 +277,8 @@ Os períodos técnicos sugeridos não são prazos universais da LGPD. Não trans
 - [ ] Revogação emergencial de credenciais, dispositivos e integrações.
 - [ ] Identificação dos dados e titulares afetados; avaliação documentada de risco ou dano relevante.
 - [ ] Preservação segura e proporcional de evidências e cronologia.
-- [ ] Comunicação tempestiva a clientes controladores; operador informa controlador sem demora injustificada.
-- [ ] Comunicação à ANPD e aos titulares pelo controlador nas hipóteses exigidas, com informações regulamentares.
+- [ ] Comunicação tempestiva a clientes controladores; operador informa controlador sem demora injustificada. — Evidência parcial: o dono do workspace recebe aviso no painel e na central com mensagem da CEZBYTE e prazo de ciência de referência registrado; a ciência fica registrada (incident-notices.ts, migração 1044; tests/incident-scope.test.ts). PENDENTE_DE_VALIDACAO: prazo contratual e canal real de aviso (o sistema não envia e-mail). Falta: DPA e contatos da CEZBYTE.
+- [ ] Comunicação à ANPD e aos titulares pelo controlador nas hipóteses exigidas, com informações regulamentares. — Evidência parcial: o controlador (dono do workspace) tem registro próprio com decisão de comunicar ou não, justificativa, prazo de referência e exportação (incidents.ts com escopo; tests/incident-scope.test.ts). PENDENTE_DE_VALIDACAO: conteúdo regulamentar e prazo. O envio à ANPD e aos titulares é manual.
 - [ ] Modelos de comunicado, registro de decisões, relatório de investigação e ações corretivas.
 - [x] Manter registro de incidentes de segurança com dados pessoais, inclusive não comunicados, por pelo menos cinco anos, ressalvadas obrigações adicionais. — Evidência: migração 1041 (apps/web/src/incident-migration.ts), tests/incidents.test.ts ('guarda de 5 anos' e 'simulação'); PR da fase 3 (claude/lgpd-fase3); prazo e obrigações adicionais PENDENTE_DE_VALIDACAO
 - [x] Simular incidentes com dados fictícios e testar o playbook. — Evidência: tests/incidents.test.ts ('simulação'), compliance/security/INCIDENT_RESPONSE.md; PR da fase 3 (claude/lgpd-fase3)
@@ -310,7 +310,7 @@ Servidores estrangeiros não são proibidos por si só. A adequação depende do
 - [ ] Política de divulgação responsável e canal de reporte de vulnerabilidades.
 - [ ] Definir responsabilidades entre engenharia, administração, suporte, fornecedores e responsável de privacidade.
 - [ ] Avaliar enquadramento de pequeno porte e limites das flexibilizações; não presumir dispensa automática de encarregado nem de segurança. — PENDENTE_DE_VALIDACAO: enquadramento depende dos dados da CEZBYTE Falta: jurídico
-- [ ] Avaliar dados de crianças/adolescentes, melhor interesse, regras do art. 14 da LGPD e aplicabilidade do ECA Digital. Se houver restrição etária, definir e testar medidas proporcionais; não presumir que uma declaração de idade resolve todos os riscos.
+- [ ] Avaliar dados de crianças/adolescentes, melhor interesse, regras do art. 14 da LGPD e aplicabilidade do ECA Digital. Se houver restrição etária, definir e testar medidas proporcionais; não presumir que uma declaração de idade resolve todos os riscos. — Evidência parcial: cadastro exige declaração de idade mínima (TALKBYTE_MIN_AGE, padrão 18), sem data de nascimento, registrada em consent_record; contas antigas declaram no próximo login sem bloqueio (age.ts, migração 1046; tests/fase5.test.ts). PENDENTE_DE_VALIDACAO: valor da idade mínima, art. 14 e ECA Digital, conta de menor já existente, verificação proporcional. Falta: dono e jurídico.
 - [ ] Revisão jurídica das políticas, bases legais, contratos, transferências e requisitos aplicáveis antes do lançamento. — PENDENTE_DE_VALIDACAO: sem revisão jurídica registrada Falta: jurídico
 
 ## 16. Padrões técnicos e certificações futuras — P2
@@ -408,7 +408,7 @@ Estados permitidos: `IMPLEMENTADO_E_VERIFICADO`, `PARCIAL`, `AUSENTE`, `NÃO_APL
 - [ ] Nenhum segredo ou dado pessoal indevido em logs, repositório ou artefatos testados.
 - [ ] Permissões de SI e Remote Control validadas no servidor, com testes negativos e falhas seguras.
 - [ ] Consentimentos, quando utilizados, revogáveis e rastreáveis, sem opções manipulativas.
-- [ ] Retenção e backups testados e documentados, inclusive restauração após exclusão.
+- [x] Retenção e backups testados e documentados, inclusive restauração após exclusão. — Evidência: retenção (retention.ts, tests/retention.test.ts, tests/workspace-policy-postgres.test.ts), expurgo de backups (tests/backup-prune.test.ts, scripts/prune-backups.mjs) e restauração após exclusão com pg_dump e pg_restore reais (tests/lifecycle-postgres.test.ts, tests/postgres-restore-drill.test.ts), documentados em docs/PRIVACY.md e docs/POSTGRES_COMPATIBILITY.md. Rotina real de backup e prazo definitivo seguem PENDENTE_DE_VALIDACAO.
 - [x] Testes existentes sem regressões introduzidas; falhas preexistentes registradas separadamente. — Evidência: ver resultados da suíte no PR; nenhuma falha nova
 - [ ] Políticas coerentes com comportamento real, sem promessas não implementadas.
 - [ ] Incidentes, fornecedores, transferências, papéis e bases legais avaliados e registrados.

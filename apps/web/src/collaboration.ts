@@ -61,8 +61,8 @@ export function createInvite(db: Database, workspace: string, actor: string, tok
       throw new ResourceLimit(`Limite de ${maxActiveInvites} convites ativos neste workspace. Revogue algum antes de criar outro.`);
     }
     const code = randomBytes(32).toString('base64url');
-    await tx.query('INSERT INTO invitation(workspace_id,creator_id,role,token_hash,guest_days) VALUES ($1,$2,$3,$4,$5)',
-      [workspace, actor, role, hashToken(code), guestDays]);
+    await tx.query('INSERT INTO invitation(workspace_id,creator_id,role,token_hash,guest_days) VALUES ($1,$2,$3,$4,NULLIF($5::int,0))',
+      [workspace, actor, role, hashToken(code), guestDays ?? 0]);
     return code;
   }, workspace);
 }
@@ -81,9 +81,9 @@ export function acceptInvite(db: Database, account: string, token: string, code:
     if (!invite || !manages(issuer, invite.role)) return;
     const result = await tx.query(`
       INSERT INTO membership (workspace_id, account_id, role, expires_at)
-      SELECT id,$2,$3,CASE WHEN $3='guest' AND $4::int IS NOT NULL THEN clock_timestamp()+make_interval(days=>$4::int) END
+      SELECT id,$2,$3,CASE WHEN $3='guest' AND $4::int > 0 THEN clock_timestamp()+make_interval(days=>$4::int) END
         FROM workspace WHERE id=$1 AND owner_id<>$2 ON CONFLICT DO NOTHING
-    `, [source.workspace_id, account, invite.role, invite.guest_days]);
+    `, [source.workspace_id, account, invite.role, invite.guest_days ?? 0]);
     if (!result.affectedRows) return;
     const used = await tx.query(`UPDATE invitation SET used_at=clock_timestamp()
       WHERE id=$1 AND expires_at>clock_timestamp()`, [invite.id]);
