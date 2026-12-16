@@ -158,7 +158,7 @@ export function openIncident(db: Database, actor: string, token: string, input: 
       const { rows: [row] } = await tx.query<{ id: string }>(`INSERT INTO incident (code, title, summary, category, severity, detected_at, occurred_at, opened_by, anpd_due_at, holders_due_at)
         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9) ON CONFLICT (code) DO NOTHING RETURNING id::text`, [code, title, summary, category, severity, detected, occurred, actor, due]);
       if (!row) continue;
-      await addEvent(tx, row.id, actor, 'opened', `${category}/${severity}`, `Ciência em ${detected.toISOString()}. Prazo de referência para comunicações: ${due.toISOString()}.`);
+      await addEvent(tx, row.id, actor, 'opened', `${category}/${severity}`, `Prazos de referência para as comunicações: ${noticeBusinessDays(env)} dias úteis a partir da ciência (PENDENTE_DE_VALIDACAO).`);
       return code;
     }
     throw new PrivacyError(503, 'Não foi possível gerar o código agora. Tente de novo.');
@@ -208,7 +208,7 @@ export function assessRisk(db: Database, actor: string, token: string, code: str
     await tx.query(`UPDATE incident SET crit_sensitive = $2, crit_vulnerable = $3, crit_financial = $4, crit_authentication = $5, crit_confidentiality = $6,
       crit_large_scale = $7, risk_relevant = $8, risk_assessed_at = clock_timestamp(), risk_assessed_by = $9 WHERE id = $1`,
     [row.id, ...(Object.keys(riskCriteria) as Criterion[]).map(key => chosen.has(key)), relevant, actor]);
-    await addEvent(tx, row.id, actor, 'risk', relevant ? 'risco relevante' : 'risco não relevante', `Critérios: ${[...chosen].join(', ') || 'nenhum'}. ${notes}`);
+    await addEvent(tx, row.id, actor, 'risk', relevant ? 'risco relevante' : 'risco não relevante', `Critérios: ${[...chosen].map(key => riskCriteria[key]).join('; ') || 'nenhum'}. ${notes}`);
   });
 }
 

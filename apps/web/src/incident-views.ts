@@ -27,7 +27,7 @@ export function incidentListPage(rows: IncidentRow[], all: boolean, error = '') 
   return page('Incidentes', `<main id="main-content" class="access-panel settings privacy" tabindex="-1">
     <header>${brand}${nav}</header>
     <h1>Registro de incidentes</h1>
-    <p>Incidentes de segurança que possam envolver dados pessoais. O registro guarda categorias de dados e quantidades, <strong>nunca nomes, e-mails ou conteúdo de conversas</strong>. A linha do tempo não se altera e o registro é guardado por no mínimo 5 anos (${pending} pelo jurídico).</p>
+    <p>Incidentes de segurança que possam envolver dados pessoais. O registro guarda categorias de dados e quantidades, <strong>nunca nomes, <span class="nw">e-mails</span> ou conteúdo de conversas</strong>. A linha do tempo não se altera e o registro é guardado por no mínimo 5 anos (${pending} pelo jurídico).</p>
     ${error ? `<p role="alert" class="error">${esc(error)}</p>` : ''}
     <section class="privacy-zone" aria-labelledby="open-title"><h2 id="open-title">Abrir incidente</h2>
       <form method="post" action="/settings/privacy/incidents">
@@ -35,7 +35,7 @@ export function incidentListPage(rows: IncidentRow[], all: boolean, error = '') 
         <label>Resumo do que se sabe, sem dados pessoais (10 a 2000 caracteres)<textarea name="summary" rows="4" required minlength="10" maxlength="2000"></textarea></label>
         <label>Tipo<select name="category" required>${options(incidentCategories, categoryLabels)}</select></label>
         <label>Gravidade inicial<select name="severity" required>${options(incidentSeverities, severityLabels, 'medium')}</select></label>
-        <label>Quando a equipe tomou ciência (AAAA-MM-DD HH:MM, horário de Brasília; em branco = agora)<input name="detected" maxlength="16" autocomplete="off" placeholder="2026-12-16 09:30"></label>
+        <label>Quando a equipe tomou ciência (AAAA‑MM‑DD HH:MM, horário de Brasília; em branco = agora)<input name="detected" maxlength="16" autocomplete="off" placeholder="2026-12-16 09:30"></label>
         <label>Quando ocorreu, se souber (mesmo formato)<input name="occurred" maxlength="16" autocomplete="off"></label>
         <p class="hint">Os prazos de comunicação (referência de ${noticeBusinessDays()} dias úteis a partir da ciência, ${pending}) são calculados na abertura e não mudam depois.</p>
         <button>Abrir incidente</button>
@@ -51,7 +51,7 @@ export function incidentListPage(rows: IncidentRow[], all: boolean, error = '') 
   }).join('') || '<tr><td colspan="5">Nenhum incidente registrado.</td></tr>'}</tbody></table></section></main>`);
 }
 
-const timeline = (events: IncidentEvent[]) => `<ol class="timeline">${events.map(event => `<li>${time(event.at)}: <strong>${esc(eventLabels[event.action] ?? event.action)}</strong>${event.value ? ` (${esc(event.value)})` : ''}${event.detail ? `<br><span class="wrap">${esc(event.detail)}</span>` : ''}</li>`).join('')}</ol>`;
+const timeline = (events: IncidentEvent[]) => `<ol class="timeline">${events.map(event => `<li><div>${time(event.at)}: <strong>${esc(eventLabels[event.action] ?? event.action)}</strong>${event.value ? ` (${esc(event.value)})` : ''}${event.detail ? `<br><span class="wrap">${esc(event.detail)}</span>` : ''}</div></li>`).join('')}</ol>`;
 
 function noticeSection(row: IncidentRow, which: Notice, open: boolean) {
   const action = `/settings/privacy/incidents/${esc(row.code)}`;
@@ -61,7 +61,7 @@ function noticeSection(row: IncidentRow, which: Notice, open: boolean) {
   const done = row[`${which}_communicated_at`];
   return `<section class="privacy-zone" aria-labelledby="notice-${which}"><h3 id="notice-${which}">Comunicação: ${esc(noticeName(which))}</h3>
     <p>${attentionText(state, row[`${which}_due_at`], row, which)}</p>${decided}
-    ${done ? `<p>Comunicado em ${time(done)}${row[`${which}_reference`] ? ` (referência: ${esc(row[`${which}_reference`] as string)})` : ''}.</p>` : ''}
+    ${done ? `<p>Comunicado em ${time(done)}${row[`${which}_reference`] ? ` (referência: <code>${esc(row[`${which}_reference`] as string)}</code>)` : ''}.</p>` : ''}
     ${open && !done ? `<form method="post" action="${action}/decide"><input type="hidden" name="notice" value="${which}">
       <label>Decisão<select name="decision" required><option value="notify"${decision === 'notify' ? ' selected' : ''}>Comunicar</option><option value="dont_notify"${decision === 'dont_notify' ? ' selected' : ''}>Não comunicar (exige justificativa)</option></select></label>
       <label>Justificativa (10 a 1500 caracteres; obrigatória para não comunicar)<textarea name="reason" rows="3" maxlength="1500"></textarea></label>

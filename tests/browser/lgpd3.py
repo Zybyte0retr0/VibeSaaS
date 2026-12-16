@@ -68,7 +68,7 @@ def shot(page, name):
 def checks(page):
     broken = page.evaluate(BROKEN)
     assert not broken, f"palavra quebrada no meio em {page.url}: {broken}"
-    assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth"), f"rolagem horizontal em {page.url}"
+    assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth"), f"rolagem horizontal em {page.url} a {page.viewport_size['width']} px (conteúdo {page.evaluate('document.documentElement.scrollWidth')})"
 
 
 def act(page, origin, route):
@@ -118,7 +118,7 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT, s
         ana.get_by_label("Resumo do que se sabe, sem dados pessoais (10 a 2000 caracteres)").fill("Exercício de simulação: arquivo de apoio acessível por engano por algumas horas.")
         ana.get_by_label("Gravidade inicial").select_option("high")
         detected = (datetime.now(timezone.utc) - timedelta(days=10, hours=3)).strftime("%Y-%m-%d %H:%M")
-        ana.get_by_label("Quando a equipe tomou ciência (AAAA-MM-DD HH:MM, horário de Brasília; em branco = agora)").fill(detected)
+        ana.get_by_label("Quando a equipe tomou ciência (AAAA‑MM‑DD HH:MM, horário de Brasília; em branco = agora)").fill(detected)
         act(ana, origin, "/settings/privacy/incidents")
         expect(ana.get_by_role("heading", name="Incidente")).to_be_visible()
         expect(ana.get_by_text("VENCIDO (decisão pendente)").first).to_be_visible()
@@ -134,7 +134,7 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT, s
         ana.get_by_label("Dados de autenticação em sistemas").check()
         ana.get_by_label("Fundamentação (10 a 1500 caracteres, sem dados pessoais)").fill("Dados de contato expostos; possível phishing.")
         act(ana, origin, f"/settings/privacy/incidents/{code}/risk")
-        ana.get_by_label("Situação", exact=True).select_option("contained")
+        ana.locator('form[action$="/containment"] select').select_option("contained")
         ana.get_by_label("O que foi feito (10 a 1500 caracteres)").fill("Arquivo removido e links revogados.")
         act(ana, origin, f"/settings/privacy/incidents/{code}/containment")
         # ANPD: comunicar. Titulares: não comunicar, com justificativa.

@@ -3,7 +3,7 @@ import { isIP } from 'node:net';
 import { auditActions } from './audit-migration.ts';
 import type { Queryable } from './database.ts';
 import { requireActiveFactor } from './privileged.ts';
-import { isId, isOfficer, PrivacyError } from './privacy.ts';
+import { isOfficer, PrivacyError } from './privacy.ts';
 
 // Trilha de auditoria operacional (LGPD, seção 12). Registra ator, ação, alvo, resultado, hora, id de correlação da requisição e o IP
 // já truncado. NUNCA recebe conteúdo: a tabela não tem coluna de texto, as ações são um conjunto fechado e o alvo é só tipo + identificador.
@@ -49,6 +49,7 @@ export type TrailRow = { source: string; source_id: string; at: Date; key: strin
   target_kind: string | null; target_ref: string | null; result: AuditResult; ip_prefix: string | null };
 export type TrailFilter = { action?: string; actor?: string; result?: string; from?: string; to?: string; correlation?: string; cursor?: string };
 
+const idStart = /^[0-9a-fA-F-]{8,36}$/;
 const dayPattern = /^\d{4}-\d{2}-\d{2}$/;
 const keyPattern = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
 const sources = new Set(['audit_event', 'privacy_request_event', 'community_action', 'post_action', 'incident_event', 'deletion_ledger']);
@@ -72,8 +73,9 @@ export async function queryTrail(db: Queryable, actor: string, filter: TrailFilt
     if (!/^[a-z_]{2,30}(?:[.][a-z_]{2,30})?$/.test(filter.action)) throw new PrivacyError(400, 'Ação inválida.');
     add(filter.action.includes('.') ? 'action = ?::text' : "split_part(action, '.', 1) = ?::text", filter.action);
   }
-  if (filter.actor) { if (!isId(filter.actor)) throw new PrivacyError(400, 'Identificador de conta inválido.'); add('actor_id = ?::uuid', filter.actor); }
-  if (filter.correlation) { if (!isId(filter.correlation)) throw new PrivacyError(400, 'Identificador de correlação inválido.'); add('correlation_id = ?::uuid', filter.correlation); }
+  // Conta e correlação aceitam o id inteiro ou o começo dele (8 a 36 caracteres hexadecimais): a tela mostra só os 8 primeiros.
+  if (filter.actor) { if (!idStart.test(filter.actor)) throw new PrivacyError(400, 'Identificador de conta inválido.'); add("actor_id::text LIKE ?::text || '%'", filter.actor.toLowerCase()); }
+  if (filter.correlation) { if (!idStart.test(filter.correlation)) throw new PrivacyError(400, 'Identificador de correlação inválido.'); add("correlation_id::text LIKE ?::text || '%'", filter.correlation.toLowerCase()); }
   if (filter.result) { if (!['ok', 'denied', 'failed'].includes(filter.result)) throw new PrivacyError(400, 'Resultado inválido.'); add('result = ?::text', filter.result); }
   if (filter.from) { if (!dayPattern.test(filter.from)) throw new PrivacyError(400, 'Data inicial inválida.'); add("at >= ?::date::timestamp AT TIME ZONE 'UTC'", filter.from); }
   if (filter.to) { if (!dayPattern.test(filter.to)) throw new PrivacyError(400, 'Data final inválida.'); add("at < (?::date + 1)::timestamp AT TIME ZONE 'UTC'", filter.to); }

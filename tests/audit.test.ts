@@ -187,6 +187,8 @@ test('tela da trilha: só responsável com 2FA; filtros, cursor estável e visua
     // Filtros.
     const failures = await queryTrail(db, dan.id, { action: 'login.failure', actor: ana.id });
     assert.ok(failures.rows.length >= 40 && failures.rows.every(row => row.action === 'login.failure' && row.actor_id === ana.id));
+    const byPrefix = await queryTrail(db, dan.id, { actor: ana.id.slice(0, 8) });
+    assert.ok(byPrefix.rows.length >= 40 && byPrefix.rows.every(row => row.actor_id === ana.id), 'a tela mostra 8 caracteres e o filtro aceita o começo do id');
     assert.ok((await queryTrail(db, dan.id, { action: 'login' })).rows.every(row => row.action.startsWith('login.')));
     assert.ok((await queryTrail(db, dan.id, { result: 'denied' })).rows.every(row => row.result === 'denied'));
     const today = new Date().toISOString().slice(0, 10);
@@ -195,7 +197,7 @@ test('tela da trilha: só responsável com 2FA; filtros, cursor estável e visua
     assert.deepEqual([...sources], ['post_action']);
     assert.ok((await queryTrail(db, dan.id, { action: 'privacy.opened' })).rows.length === 1, 'solicitação LGPD unificada');
     // Entradas inválidas viram 400 com a tela, nunca erro 500.
-    for (const query of ['action=DROP%20TABLE', 'actor=x', 'from=ontem', 'result=quase', 'correlation=1', 'cursor=bogus', 'from=2026-02-31']) {
+    for (const query of ['action=DROP%20TABLE', 'actor=x', 'actor=abc%25def_', 'correlation=12345', 'from=ontem', 'result=quase', 'correlation=1', 'cursor=bogus', 'from=2026-02-31']) {
       assert.equal((await get('/settings/privacy/audit?' + query, dan.cookie)).status, 400, query);
     }
     assert.throws(() => decodeCursor('ZZ'), /Cursor inválido/);

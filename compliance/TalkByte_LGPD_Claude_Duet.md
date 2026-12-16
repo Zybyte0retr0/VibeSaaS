@@ -117,7 +117,7 @@ Criar ou evoluir `Configurações > Privacidade e segurança`, respeitando o des
 - [ ] Controle de anexos, downloads e links temporários para arquivos privados.
 - [ ] Exclusão e retenção de mensagens conforme finalidade, regras da organização e direitos aplicáveis.
 - [ ] Proteção do conteúdo em notificações, previews, busca, índices, caches e logs.
-- [ ] Restringir acesso administrativo às conversas; acesso excepcional justificado, autorizado e auditado.
+- [x] Restringir acesso administrativo às conversas; acesso excepcional justificado, autorizado e auditado. — Evidência: tests/no-admin-conversation-access.test.ts; aviso na central de privacidade (apps/web/src/privacy-views.ts); PR da fase 3 (claude/lgpd-fase3)
 - [ ] Proibir leitura indiscriminada de mensagens pela CEZBYTE.
 - [ ] Avaliar criptografia ponta a ponta para modalidades compatíveis; documentar impactos em busca, moderação, recuperação e integrações de SI. Não afirmar E2EE se o servidor ou fornecedor puder ler o conteúdo.
 - [ ] Informar claramente os limites de privacidade em ambientes empresariais e quais acessos administradores podem exercer.
@@ -280,8 +280,8 @@ Os períodos técnicos sugeridos não são prazos universais da LGPD. Não trans
 - [ ] Comunicação tempestiva a clientes controladores; operador informa controlador sem demora injustificada.
 - [ ] Comunicação à ANPD e aos titulares pelo controlador nas hipóteses exigidas, com informações regulamentares.
 - [ ] Modelos de comunicado, registro de decisões, relatório de investigação e ações corretivas.
-- [ ] Manter registro de incidentes de segurança com dados pessoais, inclusive não comunicados, por pelo menos cinco anos, ressalvadas obrigações adicionais.
-- [ ] Simular incidentes com dados fictícios e testar o playbook.
+- [x] Manter registro de incidentes de segurança com dados pessoais, inclusive não comunicados, por pelo menos cinco anos, ressalvadas obrigações adicionais. — Evidência: migração 1041 (apps/web/src/incident-migration.ts), tests/incidents.test.ts ('guarda de 5 anos' e 'simulação'); PR da fase 3 (claude/lgpd-fase3); prazo e obrigações adicionais PENDENTE_DE_VALIDACAO
+- [x] Simular incidentes com dados fictícios e testar o playbook. — Evidência: tests/incidents.test.ts ('simulação'), compliance/security/INCIDENT_RESPONSE.md; PR da fase 3 (claude/lgpd-fase3)
 
 A Resolução CD/ANPD nº 15/2024 estabelece, como regra geral, prazo de três dias úteis para comunicação de incidente que possa gerar risco ou dano relevante, contado conforme a regulamentação. Verificar legislação específica e eventual prazo diferenciado de pequeno porte efetivamente aplicável. Não aguardar confirmação de todos os detalhes para iniciar a avaliação. Comunicações reais devem ser conduzidas pelos responsáveis autorizados.
 
