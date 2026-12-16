@@ -43,7 +43,7 @@ export async function exportLedger(db: Database): Promise<{ text: string; last: 
   const lines: string[] = [];
   for (;;) {
     const { rows } = await db.query<{ id: string; kind: LedgerKind; ref: string }>(
-      'SELECT id::text, kind, ref FROM deletion_ledger WHERE id > $1::bigint ORDER BY id LIMIT 5000', [cursor]);
+      'SELECT id::text, kind, ref FROM deletion_ledger WHERE id > $1::bigint ORDER BY deletion_ledger.id LIMIT 5000', [cursor]);
     for (const row of rows) lines.push(JSON.stringify({ v: 1, kind: row.kind, ref: row.ref }));
     if (rows.length < 5000) { if (rows.length) last = Number(rows[rows.length - 1].id); break; }
     cursor = rows[rows.length - 1].id;
@@ -89,7 +89,7 @@ export async function reapplyDeletions(db: Database, options: { all?: boolean } 
   let cursor = '0';
   for (;;) {
     const { rows } = await db.query<{ id: string; kind: LedgerKind; ref: string }>(
-      'SELECT id::text, kind, ref FROM deletion_ledger WHERE id > $1::bigint AND ($2::boolean OR applied_at IS NULL) ORDER BY id LIMIT $3::int',
+      'SELECT id::text, kind, ref FROM deletion_ledger WHERE id > $1::bigint AND ($2::boolean OR applied_at IS NULL) ORDER BY deletion_ledger.id LIMIT $3::int',
       [cursor, Boolean(options.all), batchSize]);
     if (!rows.length) break;
     cursor = rows[rows.length - 1].id;

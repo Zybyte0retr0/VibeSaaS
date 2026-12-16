@@ -54,7 +54,7 @@ test('ipPrefix: IPv4 /24, IPv6 /48 e nada para endereço inválido', () => {
 });
 
 test('login, falhas, senha, exportação e exclusão geram eventos com ator, correlação e IP truncado, sem conteúdo', { timeout: 60000 }, async () => {
-  const { db, post, get, register, trail, close } = await setup();
+  const { db, post, register, trail, close } = await setup();
   try {
     const ana = await register('Ana');
     // Falhas: senha errada de conta existente e e-mail desconhecido (o e-mail nunca é gravado).

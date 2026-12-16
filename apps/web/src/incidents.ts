@@ -281,7 +281,7 @@ export async function getIncident(db: Queryable, actor: string, code: string) {
   if (!codePattern.test(code)) return undefined;
   const { rows: [row] } = await db.query<IncidentRow>(`SELECT ${columns} FROM incident WHERE code = $1`, [code]);
   if (!row) return undefined;
-  const { rows: events } = await db.query<IncidentEvent>('SELECT id::text, actor_id::text, action, value, detail, at FROM incident_event WHERE incident_id = $1 ORDER BY id', [row.id]);
+  const { rows: events } = await db.query<IncidentEvent>('SELECT e.id::text, e.actor_id::text, e.action, e.value, e.detail, e.at FROM incident_event e WHERE e.incident_id = $1 ORDER BY e.id', [row.id]);
   return { incident: row, events };
 }
 // Painel da central de privacidade: contagens simples para o responsável (sem exigir a 2FA para mostrar o número).
@@ -301,7 +301,7 @@ export function exportIncident(db: Database, actor: string, token: string, code:
     const { rows: [row] } = await tx.query<IncidentRow>(`SELECT ${columns} FROM incident WHERE code = $1 FOR UPDATE`, [code]);
     if (!row) return undefined;
     await addEvent(tx, row.id, actor, 'exported');
-    const { rows: events } = await tx.query<IncidentEvent>('SELECT id::text, actor_id::text, action, value, detail, at FROM incident_event WHERE incident_id = $1 ORDER BY id', [row.id]);
+    const { rows: events } = await tx.query<IncidentEvent>('SELECT e.id::text, e.actor_id::text, e.action, e.value, e.detail, e.at FROM incident_event e WHERE e.incident_id = $1 ORDER BY e.id', [row.id]);
     const iso = (date: Date | null) => date ? date.toISOString() : null;
     return {
       schema: exportSchema, exported_at: new Date().toISOString(),
