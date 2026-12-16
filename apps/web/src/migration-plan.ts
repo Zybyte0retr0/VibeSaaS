@@ -32,6 +32,9 @@ import { ageDeclarationMigration } from './age-migration.ts';
 import { passkeyMigration } from './passkey-migration.ts';
 import { auditChainMigration } from './audit-chain-migration.ts';
 import { emergencyMigration } from './emergency-migration.ts';
+import { sessionRotationMigration } from './session-rotation-migration.ts';
+import { securityAlertMigration } from './security-alert-migration.ts';
+import { stepupMigration } from './stepup-migration.ts';
 
 // Keep the same migration order in PGlite and the PostgreSQL schema check.
 // Installed versions are a set: v70-core can already have 1005 without 1003/1004.
@@ -91,7 +94,10 @@ export const orderedMigrations = [
   ageDeclarationMigration,
   passkeyMigration,
   auditChainMigration,
-  emergencyMigration
+  emergencyMigration,
+  sessionRotationMigration,
+  securityAlertMigration,
+  stepupMigration
 ];
 if (new Set(orderedMigrations.map(item => item.version)).size !== orderedMigrations.length) {
   throw new Error('Identificadores de migração duplicados.');

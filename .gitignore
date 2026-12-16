@@ -25,3 +25,6 @@ secret.txt
 .desktop-cache/
 bundle/
 packages/
+
+__pycache__/
+*.pyc

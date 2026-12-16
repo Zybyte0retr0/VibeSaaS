@@ -5,6 +5,7 @@ import { trustedDays, type TrustedDevice } from './login.ts';
 import { qrSvg } from './qr.ts';
 import type { Passkey } from './passkeys.ts';
 import { maxPasskeys } from './passkeys.ts';
+import { alertTitles, type AlertKind } from './security-alerts.ts';
 
 // HTML da seção Segurança, da zona de perigo e dos avisos globais da conta. Todo texto dinâmico passa por escape.
 const entities: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -25,6 +26,12 @@ export type SecurityFlash = {
   error?: { area: 'start' | 'confirm' | 'disable' | 'sessions' | 'request' | 'cancel' | 'password' | 'passkey'; message: string };
 };
 
+// Passkey no lugar do código (stepup, migração 1052): só aparece com passkey cadastrada e disponível. O botão é ligado por public/passkey.js.
+export const stepUpControl = (purpose: 'export' | 'deletion' | 'password', view: Pick<SecurityView, 'passkeys' | 'passkeyUi'>) =>
+  view.passkeyUi?.available && view.passkeys?.length
+    ? `<button type="button" class="secondary" data-passkey="stepup" data-purpose="${purpose}" hidden>Usar passkey em vez do código</button>
+        <p role="status" data-passkey-status></p>` : '';
+
 const err = (flash: SecurityFlash, area: NonNullable<SecurityFlash['error']>['area']) =>
   flash.error?.area === area ? `<p id="${area}-error" class="error" role="alert">${esc(flash.error.message)}</p>` : '';
 const describe = (flash: SecurityFlash, area: NonNullable<SecurityFlash['error']>['area']) =>
@@ -34,6 +41,15 @@ const describe = (flash: SecurityFlash, area: NonNullable<SecurityFlash['error']
 export function accountBanners(notice: AccountNotice | undefined) {
   if (!notice) return '';
   let out = '';
+  if (notice.alerts) {
+    const { total, items } = notice.alerts;
+    out += `<div class="account-banner account-banner-danger" role="region" aria-label="Alertas de segurança da conta">
+      <p><strong>${total === 1 ? '1 alerta de segurança não visto' : `${total} alertas de segurança não vistos`}.</strong> ${items.map(item => `${esc(alertTitles[item.kind as AlertKind] ?? 'Alerta de segurança')} (${time(item.at)})${item.detail ? `: ${esc(item.detail)}` : ''}`).join('; ')}${total > items.length ? '; e outros' : ''}.
+        <a href="/settings/alerts">Ver e responder</a></p>
+      <form method="post" action="/settings/alerts/seen"><input type="hidden" name="id" value="all"><button class="secondary">Marcar como visto</button></form>
+      <form method="post" action="/settings/alerts/not-me"><input type="hidden" name="id" value="all"><button class="secondary">Não fui eu</button></form>
+    </div>`;
+  }
   if (notice.deletionDue) {
     out += `<div class="account-banner account-banner-danger" role="region" aria-label="Exclusão de conta agendada">
       <p><strong>Exclusão agendada para ${time(notice.deletionDue)}.</strong> <a href="/settings#cancel-deletion">Cancelar</a>${notice.blockKind
@@ -147,7 +163,8 @@ export function securitySection(view: SecurityView, flash: SecurityFlash = {}) {
         <label>Senha atual<input type="password" name="current" autocomplete="current-password" required maxlength="128"${describe(flash, 'password')}></label>
         <label>Nova senha (12 a 128 caracteres)<input type="password" name="password" autocomplete="new-password" required minlength="12" maxlength="128"></label>
         <label>Confirmar a nova senha<input type="password" name="confirm" autocomplete="new-password" required minlength="12" maxlength="128"></label>
-        ${twoFactor.status === 'on' && !twoFactor.recent ? '<label>Código do aplicativo ou de recuperação<input name="code" autocomplete="one-time-code" required maxlength="16" spellcheck="false"></label>' : ''}
+        ${twoFactor.status === 'on' && !twoFactor.recent ? `<label>Código do aplicativo ou de recuperação<input name="code" autocomplete="one-time-code" required maxlength="16" spellcheck="false"></label>
+        ${stepUpControl('password', view)}` : ''}
         <button>Trocar senha</button>${err(flash, 'password')}
       </form>
       <h3>Sessões</h3>
@@ -179,7 +196,8 @@ export function dangerSection(view: SecurityView, flash: SecurityFlash = {}) {
       <form method="post" action="/settings/deletion/request">
         <label><span>Digite seu nome de usuário (<code>${esc(view.username)}</code>)</span><input name="username" autocomplete="off" autocapitalize="none" spellcheck="false" required maxlength="40"${describe(flash, 'request')}></label>
         <label>Senha atual (digitada agora)<input type="password" name="password" autocomplete="current-password" required maxlength="128"></label>
-        ${on ? '<label>Código do aplicativo ou de recuperação<input name="code" autocomplete="one-time-code" required maxlength="16" spellcheck="false"></label>' : ''}
+        ${on ? `<label>Código do aplicativo ou de recuperação<input name="code" autocomplete="one-time-code" required maxlength="16" spellcheck="false"></label>
+        ${stepUpControl('deletion', view)}` : ''}
         <button>Agendar a exclusão da minha conta</button>${err(flash, 'request')}
       </form>
     </section>`;

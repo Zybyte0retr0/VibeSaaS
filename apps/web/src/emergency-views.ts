@@ -1,22 +1,24 @@
 import { dateText } from './account-views.ts';
-import { breakLabels, type ChainReport } from './audit-chain.ts';
+import { breakLabels, headStateLabels, type ChainReport, type HeadCheck } from './audit-chain.ts';
 import { expectedPhrase, type EmergencyCounts } from './emergency.ts';
 import { brand, escapeHtml as esc, page } from './views.ts';
 
 // Telas do responsável de privacidade: verificação da cadeia da trilha e revogação emergencial. Só texto escapado; nada de conteúdo de conversa.
 const nav = '<nav aria-label="Navegação"><a href="/settings/privacy">Central de privacidade</a></nav>';
 
-export function verifyPage(report: ChainReport | undefined, error = '') {
+export function verifyPage(report: ChainReport | undefined, error = '', head?: HeadCheck) {
   return page('Integridade da trilha', `<main id="main-content" class="access-panel settings privacy" tabindex="-1">
     <header>${brand}${nav}</header>
     <h1>Integridade da trilha de auditoria</h1>
-    <p>Cada evento novo guarda o hash do anterior e o próprio hash. A verificação recalcula a cadeia inteira e aponta o <strong>primeiro elo quebrado</strong>. Ela não prova sozinha que o final não foi cortado nem que o banco não foi refeito por inteiro: guarde o hash da ponta fora do banco e compare depois.</p>
+    <p>Cada evento novo guarda o hash do anterior e o próprio hash. A verificação recalcula a cadeia inteira e aponta o <strong>primeiro elo quebrado</strong>. Ela não prova sozinha que o final não foi cortado nem que o banco não foi refeito por inteiro: com TALKBYTE_AUDIT_HEAD_FILE o agendador guarda o hash da ponta num arquivo fora do banco e esta tela o compara.</p>
     ${error ? `<p role="alert" class="error">${esc(error)}</p>` : ''}
     ${report ? (report.ok
     ? `<div role="status" class="notice"><p><strong>Cadeia íntegra.</strong> ${report.checked} eventos verificados${report.before ? `; ${report.before} eventos anteriores ao encadeamento não têm hash e não são verificáveis` : ''}.</p>
       ${report.head ? `<p>Hash da ponta (sequência ${report.last}): <code class="wrap-code">${esc(report.head)}</code></p>` : '<p>Ainda não há eventos encadeados.</p>'}</div>`
     : `<div role="alert" class="error"><p><strong>Cadeia quebrada.</strong> Primeiro elo com problema: ${report.broken.seq === null ? 'evento' : `sequência ${report.broken.seq}, evento`} ${esc(report.broken.id)}: ${esc(breakLabels[report.broken.reason])}.</p>
       <p>Eventos anteriores a ele que estão íntegros: ${report.checked}. Trate como incidente: abra um registro em <a href="/settings/privacy/incidents">Incidentes</a> e preserve o banco.</p></div>`) : ''}
+    ${head ? `<h2>Cópia externa do hash da ponta</h2>
+    <p role="${head.state === 'cut' || head.state === 'altered' ? 'alert' : 'status'}" class="${head.state === 'cut' || head.state === 'altered' || head.state === 'unreadable' ? 'error' : 'notice'}">${esc(headStateLabels[head.state])}${head.state !== 'off' && head.state !== 'unreadable' ? ` Linhas no arquivo: ${head.lines}${head.fileSeq !== null ? `; última sequência copiada: ${head.fileSeq}` : ''}${head.dbSeq !== null ? `; ponta no banco: ${head.dbSeq}` : ''}.` : ''}</p>` : ''}
     <form method="post" action="/settings/privacy/audit/verify"><button>Verificar a cadeia agora</button></form>
     <p><a href="/settings/privacy/audit">Voltar à trilha</a></p></main>`);
 }
@@ -32,7 +34,7 @@ export function emergencyPage(state: { error?: string; done?: EmergencyCounts; s
     <section class="danger-zone" aria-labelledby="revoke-title"><h2 id="revoke-title">Executar a revogação</h2>
     <form method="post" action="/settings/privacy/emergency">
       <fieldset><legend>Alcance</legend>
-        <label>Id da conta (inteiro; deixe em branco para TODAS as contas)<input name="account" maxlength="36" autocomplete="off" spellcheck="false" value="${esc(form.account ?? '')}" placeholder="00000000-0000-0000-0000-000000000000"></label>
+        <label>Id da conta (completo; deixe em branco para TODAS as contas)<input name="account" maxlength="36" autocomplete="off" spellcheck="false" value="${esc(form.account ?? '')}" placeholder="00000000-0000-0000-0000-000000000000"></label>
         <label class="discovery"><input type="checkbox" name="passkeys" value="1"> Remover também as passkeys (só vale para uma conta)</label>
         <label>Código do incidente em aberto (opcional)<input name="incident" maxlength="17" autocomplete="off" spellcheck="false" placeholder="INC-2026-ABCD1234"></label>
       </fieldset>

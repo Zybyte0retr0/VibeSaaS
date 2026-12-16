@@ -98,7 +98,7 @@ export async function touchSession(db: Queryable, tokenHash: string, label: stri
 export type SessionRow = { id: string; created: Date | null; seen: Date | null; label: string | null; current: boolean };
 export async function listSessions(db: Queryable, account: string, token: string) {
   const { rows } = await db.query<SessionRow>(`SELECT public_id::text AS id, created_at AS created, last_seen_at AS seen, device_label AS label,
-    token_hash = $2 AS current FROM session WHERE account_id = $1 AND expires_at > clock_timestamp()
+    token_hash = $2 AS current FROM session WHERE account_id = $1 AND expires_at > clock_timestamp() AND rotated_to IS NULL
     ORDER BY (token_hash = $2) DESC, COALESCE(last_seen_at, created_at) DESC NULLS LAST LIMIT 50`, [account, hashToken(token)]);
   return rows;
 }
@@ -108,9 +108,12 @@ export function revokeSession(db: Database, account: string, token: string, publ
   if (!isId(publicId)) return Promise.resolve(false);
   return db.transaction(async tx => {
     if (!await lockSession(tx, account, hashToken(token))) return false;
-    const { rows } = await tx.query(`DELETE FROM session WHERE account_id = $1 AND public_id = $2 AND token_hash <> $3
+    // Encerra a família inteira da sessão escolhida (o token atual e o antigo, se ainda estiver na janela de tolerância da rotação).
+    const { rows } = await tx.query(`DELETE FROM session WHERE account_id = $1 AND token_hash <> $3
+      AND family = (SELECT family FROM session WHERE account_id = $1 AND public_id = $2 AND rotated_to IS NULL)
+      AND family <> (SELECT family FROM session WHERE account_id = $1 AND token_hash = $3)
       RETURNING pg_notify('talkbyte_access', scope_version::text)`, [account, publicId, hashToken(token)]);
-    return rows.length === 1;
+    return rows.length >= 1;
   }).catch(denyConflict(false));
 }
 

@@ -5,6 +5,7 @@ import type { Database } from './database.ts';
 // ao mesmo tempo (nem em processos diferentes), SKIP LOCKED para não esperar linha de ninguém, e nenhuma trava longa.
 // Sessão válida nunca entra: o filtro é expires_at < agora - retenção. Quem usa a sessão já a trata como inexistente
 // depois de expires_at (toda consulta confere expires_at > now()), então as conexões ao vivo se fecham pela revalidação.
+// Linhas trocadas pela rotação (rotated_to preenchido) ficam 2 dias a mais: são a marca que detecta a reutilização do token antigo.
 export const sessionRetentionSeconds = 3600;
 export const sessionCleanupBatch = 500;
 export const sessionCleanupInterval = 10 * 60_000;
@@ -30,6 +31,7 @@ export async function cleanupSessions(
         DELETE FROM session WHERE token_hash IN (
           SELECT token_hash FROM session
           WHERE expires_at < clock_timestamp() - make_interval(secs => $1::int)
+            AND (rotated_to IS NULL OR rotated_at < clock_timestamp() - interval '2 days')
           ORDER BY expires_at LIMIT $2::int FOR UPDATE SKIP LOCKED
         )`, [retentionSeconds, batch]);
       return result.affectedRows ?? 0;

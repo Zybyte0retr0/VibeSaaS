@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { hashToken } from './auth.ts';
 import { accessLockError, denyConflict, lockSession } from './access-lock.ts';
-import { boxOf, checkFactor } from './two-factor.ts';
+import { boxOf, checkFactorOrStepUp } from './two-factor.ts';
 import type { Database, Queryable } from './database.ts';
 import { invalidate } from './workspace-events.ts';
 import { normalizeUsername } from './identity.ts';
@@ -54,7 +54,10 @@ const sections: Section[] = [
     WHERE w.owner_id = $1 AND d.id > $2::uuid ORDER BY d.id LIMIT ${pageSize}` },
   { name: 'sessions', start: '', sql: `
     SELECT token_hash AS k, expires_at, created_at, last_seen_at, device_label FROM session
-    WHERE account_id = $1 AND token_hash COLLATE "C" > $2::text ORDER BY token_hash COLLATE "C" LIMIT ${pageSize}` },
+    WHERE account_id = $1 AND rotated_to IS NULL AND token_hash COLLATE "C" > $2::text ORDER BY token_hash COLLATE "C" LIMIT ${pageSize}` },
+  { name: 'security_alerts', start: '0', sql: `
+    SELECT id::text AS k, kind, detail, created_at, seen_at, seen_how FROM security_alert
+    WHERE account_id = $1 AND id > $2::bigint ORDER BY id LIMIT ${pageSize}` },
   { name: 'consent_history', start: '0', sql: `
     SELECT id::text AS k, purpose, version, granted, source, recorded_at FROM consent_record
     WHERE account_id = $1 AND id > $2::bigint ORDER BY id LIMIT ${pageSize}` },
@@ -182,7 +185,7 @@ export function requestDeletion(db: Database, account: string, token: string, us
     if (!typed || typed !== current.username) return { ok: false, reason: 'username' };
     if (current.due) return { ok: true, due: current.due };
     // Com 2FA ativa, o código (TOTP ou de recuperação) é obrigatório; sem 2FA o pedido segue (a tela recomenda ativá-la).
-    const factor = await checkFactor(box, tx, account, code, 'enabled', nowMs);
+    const factor = await checkFactorOrStepUp(box, tx, account, hashToken(token), code, 'deletion', nowMs);
     if (factor === 'bad') return { ok: false, reason: 'code' };
     if (factor === 'limited') return { ok: false, reason: 'limited' };
     const { rows: [row] } = await tx.query<{ due: Date }>(`UPDATE account SET deletion_requested_at = clock_timestamp(),
@@ -285,6 +288,7 @@ export function eraseDueAccount(db: Database, account: string, sweepLock = false
       'DELETE FROM account_recovery_code WHERE account_id = $1', 'DELETE FROM account_code_miss WHERE account_id = $1',
       'DELETE FROM account_trusted_device WHERE account_id = $1', 'DELETE FROM account_login_challenge WHERE account_id = $1',
       'DELETE FROM account_passkey WHERE account_id = $1', 'DELETE FROM account_passkey_challenge WHERE account_id = $1',
+      'DELETE FROM security_alert WHERE account_id = $1', 'DELETE FROM account_seen_device WHERE account_id = $1', 'DELETE FROM account_stepup_grant WHERE account_id = $1',
       'DELETE FROM feed_entry WHERE account_id = $1', 'DELETE FROM feed_import WHERE account_id = $1',
       'DELETE FROM feed_source WHERE account_id = $1', 'DELETE FROM data_block WHERE account_id = $1'
     ]) await tx.query(sql, [account]);
