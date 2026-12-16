@@ -36,7 +36,10 @@ export async function createSession(db: Queryable, accountId: string) {
 export const roles = ['administrator', 'member', 'guest'] as const;
 export type InviteRole = typeof roles[number];
 export type Role = 'owner' | InviteRole;
-export type Access = { workspace_id: string; workspace_name: string; role: Role; access_version: string };
+// blocked: a política do workspace exige 2FA e esta conta (que não é a dona) ainda não a ativou. retention: apagamento automático de mensagens
+// escolhido pelo dono (days) e a data em que passa a valer (from); aparece como aviso a todos os membros. Só entram quando existem.
+export type Access = { workspace_id: string; workspace_name: string; role: Role; access_version: string;
+  blocked?: 'two_factor'; retention?: { days: number; from: Date } };
 // Avisos que aparecem em todas as páginas de todas as sessões da conta (exclusão agendada, 2FA recém-ativada).
 export type AccountNotice = {
   deletionDue?: Date; blockKind?: 'workspace' | 'community'; blockName?: string; twoFactorSince?: Date;
@@ -57,22 +60,29 @@ export function permits(role: Role, action: 'read' | 'write' | 'channels' | 'mem
 export async function getViewer(db: Database, token: string): Promise<Viewer | undefined> {
   if (!token) return undefined;
   const { rows } = await db.query<{ id: string; name: string; active_workspace: string | null; scope_version: string; theme: Theme;
-    deletion_due_at: Date | null; deletion_block_kind: 'workspace' | 'community' | null; deletion_block_name: string | null; totp_since: Date | null } & Access>(`
+    deletion_due_at: Date | null; deletion_block_kind: 'workspace' | 'community' | null; deletion_block_name: string | null; totp_since: Date | null;
+    policy_two_factor: boolean | null; has_totp: boolean; retention_days: number | null; retention_from: Date | null } & Access>(`
     SELECT account.id, account.name, account.theme, account.deletion_due_at, account.deletion_block_kind, account.deletion_block_name,
       (SELECT t.enabled_at FROM account_totp t WHERE t.account_id = account.id AND t.enabled_at > now() - interval '7 days') AS totp_since,
+      EXISTS (SELECT 1 FROM account_totp t WHERE t.account_id = account.id AND t.enabled_at IS NOT NULL) AS has_totp,
+      policy.require_two_factor AS policy_two_factor, policy.message_retention_days AS retention_days, policy.retention_effective_at AS retention_from,
       workspace.id AS workspace_id,
       workspace.name AS workspace_name, access.role, access.access_version, session.active_workspace, session.scope_version
     FROM session
     JOIN account ON account.id = session.account_id
     JOIN workspace_access access ON access.account_id = account.id
     JOIN workspace ON workspace.id = access.workspace_id
+    LEFT JOIN workspace_policy policy ON policy.workspace_id = workspace.id
     WHERE session.token_hash = $1 AND session.expires_at > now()
     ORDER BY (access.role = 'owner') DESC, workspace.name, workspace.id
   `, [hashToken(token)]);
   const first = rows[0];
   if (!first) return;
-  const access = rows.map(({ workspace_id, workspace_name, role, access_version }) =>
-    ({ workspace_id, workspace_name, role, access_version }));
+  const access = rows.map(({ workspace_id, workspace_name, role, access_version, policy_two_factor, has_totp, retention_days, retention_from }): Access => ({
+    workspace_id, workspace_name, role, access_version,
+    ...(policy_two_factor && role !== 'owner' && !has_totp ? { blocked: 'two_factor' as const } : {}),
+    ...(retention_days !== null && retention_from ? { retention: { days: retention_days, from: retention_from } } : {})
+  }));
   const active = first.active_workspace === null ? access[0] : access.find(item => item.workspace_id === first.active_workspace);
   const notice: AccountNotice = {};
   if (first.deletion_due_at) {

@@ -118,6 +118,12 @@ export const ROUTES: Entry[] = [
   post('/access/invites', ['/access/invites'], { need: 'members', workspace: true, body: () => ({ role: 'guest' }) }),
   post('/access/revoke-invite', ['/access/revoke-invite'], { need: 'members', workspace: true, cross: true, body: f => ({ id: f.invite }) }),
   post('/access/revoke-member', ['/access/revoke-member'], { need: 'members', workspace: true, cross: true, body: f => ({ id: f.bId }) }),
+  // Painel do controlador do workspace (LGPD fase 4): só o dono (manage); administrador, membro e convidado recebem 404
+  get('/workspace-privacy', ['/workspace-privacy', '^/workspace-privacy/'], { need: 'manage', workspace: true }),
+  { ...post('', ['re:/^\\/workspace-privacy\\/(retention|two-factor|export)$/']), path: () => '/workspace-privacy/retention', need: 'manage', workspace: true,
+    body: () => ({ password: 'senha-errada-123', days: '90' }) },
+  { ...post('', []), path: () => '/workspace-privacy/two-factor', need: 'manage', workspace: true, body: () => ({ password: 'senha-errada-123', mode: 'on' }) },
+  { ...post('', []), path: () => '/workspace-privacy/export', need: 'manage', workspace: true, body: () => ({ password: 'senha-errada-123' }) },
   // Canais, threads, DM
   { ...get('/', []), path: f => `/?channel=${f.channel}`, cross: true, workspace: true },
   post('/channels', ['/channels'], { need: 'channels', workspace: true, body: () => ({ name: 'novo' }) }),
@@ -248,7 +254,7 @@ test('todo literal de rota do server.ts está classificado na matriz (e a matriz
   const gone = [...declared].filter(token => !scanned.has(token) && !token.startsWith('^'));
   assert.deepEqual(gone, [], 'Matriz cita rota que não existe mais no server.ts');
   const prefixes = [...scanned].filter(token => token.startsWith('^')).map(token => token.slice(1)).sort();
-  assert.deepEqual(prefixes, ['/access/', '/agent/', '/communities/', '/devices/', '/direct/', '/feed/', '/posts/', '/privacidade/', '/remote/', '/settings/privacy/', '/skills/', '/threads/'],
+  assert.deepEqual(prefixes, ['/access/', '/agent/', '/communities/', '/devices/', '/direct/', '/feed/', '/posts/', '/privacidade/', '/remote/', '/settings/privacy/', '/skills/', '/threads/', '/workspace-privacy/'],
     'Prefixo novo no server.ts: classifique o bloco');
   for (const token of [...declared].filter(token => token.startsWith('^'))) assert.ok(scanned.has(token), token);
 });

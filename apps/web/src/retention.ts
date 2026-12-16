@@ -80,6 +80,21 @@ function jobs(config: RetentionConfig): Job[] {
     { name: 'audit_trail', lock: 20, params: [config.auditTrailDays], sql: `WITH gate AS (SELECT set_config('talkbyte.audit_retention', 'on', true) AS flag)
       DELETE FROM audit_event WHERE id IN (SELECT id FROM audit_event, gate WHERE gate.flag = 'on'
         AND at < clock_timestamp() - make_interval(days => $1::int) ORDER BY at${limit} FOR UPDATE OF audit_event SKIP LOCKED)` },
+    // Retenção de mensagens por workspace (migração 1043): só onde o dono escolheu um prazo E ele já passou da data de vigência (aviso aos membros
+    // antes). Canais e respostas de thread; mensagens diretas ficam de fora. O texto vira o marcador de 1 caractere e o gatilho grava o registro de
+    // exclusões (deletion_ledger), do mesmo jeito que o autor apagando a própria mensagem. $1 é só um valor fixo para o executor.
+    { name: 'workspace_message_retention', lock: 21, params: [1], sql: `WITH old AS (
+        SELECT m.id FROM workspace_policy p JOIN channel c ON c.workspace_id = p.workspace_id JOIN message m ON m.channel_id = c.id
+        WHERE p.message_retention_days IS NOT NULL AND p.retention_effective_at <= clock_timestamp() AND m.deleted_at IS NULL AND $1::int > 0
+          AND m.created_at < clock_timestamp() - make_interval(days => p.message_retention_days)
+        ORDER BY m.id${limit} FOR UPDATE OF m SKIP LOCKED),
+      mentions AS (DELETE FROM mention WHERE message_id IN (SELECT id FROM old))
+      UPDATE message SET body = '.', deleted_at = clock_timestamp(), changed_at = clock_timestamp() WHERE id IN (SELECT id FROM old)` },
+    { name: 'workspace_reply_retention', lock: 22, params: [1], sql: `UPDATE channel_reply SET body = '.', deleted_at = clock_timestamp(), changed_at = clock_timestamp() WHERE id IN (
+      SELECT r.id FROM workspace_policy p JOIN channel c ON c.workspace_id = p.workspace_id JOIN message m ON m.channel_id = c.id JOIN channel_reply r ON r.parent_id = m.id
+      WHERE p.message_retention_days IS NOT NULL AND p.retention_effective_at <= clock_timestamp() AND r.deleted_at IS NULL AND $1::int > 0
+        AND r.created_at < clock_timestamp() - make_interval(days => p.message_retention_days)
+      ORDER BY r.id${limit} FOR UPDATE OF r SKIP LOCKED)` },
     { name: 'run_log', lock: 19, params: [config.runLogDays], sql: `DELETE FROM retention_run WHERE id IN (
       SELECT id FROM retention_run WHERE at < clock_timestamp() - make_interval(days => $1::int) ORDER BY at${limit} FOR UPDATE SKIP LOCKED)` }
   ];

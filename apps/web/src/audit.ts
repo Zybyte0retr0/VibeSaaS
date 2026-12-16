@@ -12,7 +12,8 @@ import { isOfficer, PrivacyError } from './privacy.ts';
 
 export type AuditAction = typeof auditActions[number];
 export type AuditResult = 'ok' | 'denied' | 'failed';
-export type AuditEntry = { action: AuditAction; actor?: string | null; targetKind?: string; targetRef?: string | number; result?: AuditResult };
+export type AuditEntry = { action: AuditAction; actor?: string | null; targetKind?: string; targetRef?: string | number; result?: AuditResult;
+  workspace?: string };
 
 type Context = { id: string; ip: string | null };
 const context = new AsyncLocalStorage<Context>();
@@ -36,9 +37,9 @@ export function ipPrefix(address: string): string | null {
 export async function recordAudit(db: Queryable, entry: AuditEntry) {
   const store = context.getStore();
   try {
-    await db.query(`INSERT INTO audit_event (correlation_id, actor_id, action, target_kind, target_ref, result, ip_prefix) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+    await db.query(`INSERT INTO audit_event (correlation_id, actor_id, action, target_kind, target_ref, result, ip_prefix, workspace_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
       [store?.id ?? null, entry.actor ?? null, entry.action, entry.targetKind ?? null, entry.targetRef === undefined ? null : String(entry.targetRef),
-        entry.result ?? 'ok', store?.ip ?? null]);
+        entry.result ?? 'ok', store?.ip ?? null, entry.workspace ?? null]);
   } catch { console.error('Falha ao registrar evento de auditoria.'); }
 }
 

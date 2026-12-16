@@ -180,6 +180,7 @@ export function workspaceTools(access: Access) {
         ${permits(access.role, 'manage') ? `<a href="/devices?workspace=${access.workspace_id}">${icon('devices')}Dispositivos</a>
         <a href="/remote?workspace=${access.workspace_id}">${icon('remote')}Remote Control</a>` : ''}
         ${permits(access.role, 'members') ? `<a href="/access?workspace=${access.workspace_id}">${icon('shield')}Gerenciar acesso</a>` : ''}
+        ${permits(access.role, 'manage') ? `<a href="/workspace-privacy?workspace=${access.workspace_id}">${icon('shield')}Privacidade do workspace</a>` : ''}
       </nav>
       <details class="invite"><summary>${icon('invite')}Aceitar convite</summary>
         <form method="post" action="/invites/accept">
@@ -226,6 +227,14 @@ function channelGroups(channels: Channel[], active: Channel, channelQuery: strin
   ).join('');
 }
 
+// Aviso permanente (retenção definida pelo dono) para todos os membros, no topo do canal. Texto fixo; só números e datas variam.
+export function retentionBanner(access: Pick<Access, 'retention'>) {
+  const retention = access.retention;
+  if (!retention) return '';
+  const future = retention.from.getTime() > Date.now();
+  return `<p class="retention-notice" role="note"><strong>Retenção de mensagens:</strong> este workspace apaga mensagens de canais e respostas de threads com mais de ${retention.days} dias, ${future ? 'a partir de' : 'desde'} <time datetime="${retention.from.toISOString()}">${escapeHtml(dateFormatter.format(retention.from))}</time>, por decisão do dono. O que for apagado não volta; copie antes o que precisar guardar. Mensagens diretas não são afetadas. <a href="/settings/privacy#powers">Poderes e limites</a></p>`;
+}
+
 export function workspacePage(viewer: Viewer, access: Access, channels: Channel[], active: Channel, messages: Message[], error = '', scope = '') {
   const actionQuery = `?workspace=${access.workspace_id}&amp;v=${scope}`;
   const channelQuery = `&amp;workspace=${access.workspace_id}`;
@@ -262,6 +271,7 @@ export function workspacePage(viewer: Viewer, access: Access, channels: Channel[
     <main id="main-content" tabindex="-1" class="conversation">
       <header>${menu}<h1><span>#</span> ${escapeHtml(active.name)}</h1>${topNav(access)}</header>
       ${error ? `<p class="error" role="alert">${escapeHtml(error)}</p>` : ''}
+      ${retentionBanner(access)}
       <div class="live-status" role="status"></div>
       <div class="presence-line" data-presence hidden><span class="presence-online"></span><span class="presence-typing" role="status" aria-live="polite"></span></div>
       <section tabindex="0" class="history" aria-label="Últimas mensagens" aria-live="polite"
@@ -420,6 +430,7 @@ export function workspacesPage(viewer: Viewer) {
       </li>`;
     }).join('')}</ul>
     ${active && permits(active.role, 'members') ? `<a href="/access?workspace=${active.workspace_id}">Gerenciar acesso</a>` : ''}
+    ${active && permits(active.role, 'manage') ? `<a href="/workspace-privacy?workspace=${active.workspace_id}">Privacidade do workspace</a>` : ''}
     ${active && active.role !== 'owner' ? `<form action="/workspaces/leave?workspace=${active.workspace_id}&amp;v=${hashToken(viewer.scope + ':' + active.access_version)}"
       method="post" data-confirm="Sair deste workspace? Você precisará de outro convite para voltar.">
       <button class="secondary">Sair deste workspace</button></form>` : ''}

@@ -1,5 +1,6 @@
 import { dateText } from './account-views.ts';
 import { brand, escapeHtml as esc, page } from './views.ts';
+import { powersSection } from './workspace-policy-views.ts';
 import {
   attentionOf, consentPurposes, daysLeft, legalKinds, requestDays, requestKinds, requestStatuses,
   type ConsentRow, type EventView, type LegalRow, type Overview, type Preference, type QueueRow, type RequestView, type SessionRow
@@ -73,7 +74,7 @@ export function privacyCenterPage(data: Center) {
         <button>Salvar correção</button>
       </form>
       <p>O perfil de dev (apresentação, biografia, linguagens) se corrige em <a href="/posts/profile">Perfil de dev</a>. Para corrigir o e-mail ou outro dado, abra uma solicitação de correção abaixo.</p>
-      <p><strong>Contas de empresa:</strong> mensagens e arquivos de um workspace corporativo são tratados por instrução da organização, que é a controladora desses dados. Para esses dados, abra a solicitação indicando o workspace: ela fica registrada e é encaminhada ao dono do workspace.</p>
+      <p><strong>Contas de empresa:</strong> mensagens e arquivos de um workspace corporativo são tratados por instrução da organização, que é a controladora desses dados. Para esses dados, abra a solicitação indicando o workspace: ela fica registrada e é encaminhada ao dono do workspace. Veja o que o dono e os administradores podem e não podem em <a href="#powers">Poderes do administrador e limites de privacidade</a>.</p>
       <p><strong>Leitura de conversas pela CEZBYTE:</strong> não existe no TalkByte tela, rota nem função para a equipe da CEZBYTE ler mensagens de canais, mensagens diretas ou salas de comunidade de que não participa. Conversas só aparecem a quem é participante ou membro autorizado, pelo papel que tem no workspace. Se um dia houver acesso excepcional, ele exigirá justificativa e deixará trilha, e este aviso será atualizado antes.</p>
       <p><strong>Agentes de SI:</strong> o texto de prompts e respostas é volátil e não é guardado pelo TalkByte. Conectar um agente não libera conversas, projetos nem arquivos para ele; o que cada dispositivo pode fazer é aprovado por você no Bridge.</p>
     </section>
@@ -123,6 +124,8 @@ export function privacyCenterPage(data: Center) {
         <tbody>${data.ownerRequests.map(row => `<tr><th scope="row" class="nw"><a href="/settings/privacy/queue/${esc(row.protocol)}">${esc(row.protocol)}</a></th><td>${esc(row.workspace ?? '')}</td><td>${esc(requestKinds[row.kind])}</td><td class="nw">${esc(statusLabel(row.status))}</td><td class="nw">${deadline(row)}</td></tr>`).join('')}</tbody></table>` : ''}
       <p>Sem conta ou sem acesso? Use o <a href="/privacidade">canal público de privacidade</a>.</p>
     </section>
+
+    ${powersSection()}
 
     <section class="privacy-zone" id="documents" aria-labelledby="doc-title">${legalSection(data.legal, true, 'h2', 'doc-title')}</section>
 

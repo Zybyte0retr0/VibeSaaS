@@ -48,7 +48,7 @@ import {
   listMine, listSessions, officerCounts, openPublicRequest, openRequest, overview as privacyOverview, preferences as privacyPreferences, queue as privacyQueue,
   queueItem, revokeSession, setPreference, setProcessingBlock, touchSession, trackPublic, withdrawRequest, workspaceItem, workspaceRequests
 } from './privacy.ts';
-import { FactorRequired } from './privileged.ts';
+import { FactorRequired, hasActiveFactor } from './privileged.ts';
 import { factorRequiredPage, legalDocumentPage, privacyCenterPage, publicPrivacyPage, queueItemPage, queuePage, requestPage, trackPage } from './privacy-views.ts';
 import { loadDashboard, touchVisit } from './dashboard.ts';
 import { dashboardPage } from './dashboard-views.ts';
@@ -78,6 +78,8 @@ import { applySecurityHeaders, sessionCookieName } from './security-headers.ts';
 import { sendStatic } from './static-files.ts';
 import { ResourceLimit } from './limits.ts';
 import { acceptInvite, changeMember, createInvite, listCollaboration, revokeAccess } from "./collaboration.ts";
+import { ExportDenied, getPolicy, panelCounts, setPolicy, workspaceExportChunks, workspaceTrail } from './workspace-policy.ts';
+import { twoFactorBlockedPage, workspacePrivacyPage, type Flash } from './workspace-policy-views.ts';
 import { agentPage, accessPage, authPage, loginCodePage, devicesPage, feedPage, remotePage, workspacePage, type Channel, type Message } from './views.ts';
 
 const publicDirectory = new URL(
@@ -214,6 +216,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
   }
 
   const exportLimit = new Limiter(3, 3_600_000);
+  const workspaceExportLimit = new Limiter(3, 3_600_000);
   const publicPrivacyLimit = new Limiter(5, 3_600_000);
   // Busca de mensagens: 30 por minuto por conta (processo único, como os demais limites em memória).
   const searchLimit = new Limiter(30, 60_000);
@@ -897,14 +900,16 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       if (path === '/dashboard' || path === '/dashboard/read') {
         if (method === 'POST' && path === '/dashboard/read') {
           const active = viewer.active;
-          if (!active || !await markAllRead(db, active.workspace_id, viewer.id, token)) throw new HttpError(403, 'Sessão inválida.');
+          if (!active || active.blocked || !await markAllRead(db, active.workspace_id, viewer.id, token)) throw new HttpError(403, 'Sessão inválida.');
           return redirect(res, '/dashboard?read=1');
         }
         if (method === 'GET' && path === '/dashboard') {
           const since = await touchVisit(db, viewer.id, token);
           if (!since) throw new HttpError(403, 'Sessão inválida.');
-          const data = await loadDashboard(db, viewer.id, viewer.active?.workspace_id, since);
-          return html(dashboardPage(viewer, viewer.active, data, '', false,
+          // Workspace que exige 2FA e a conta ainda não tem: o painel não mostra canais, conversas nem menções dele.
+          const shown = viewer.active?.blocked ? undefined : viewer.active;
+          const data = await loadDashboard(db, viewer.id, shown?.workspace_id, since);
+          return html(dashboardPage(viewer, shown, data, viewer.active?.blocked ? 'Este workspace exige verificação em duas etapas. Ative em Configurações, Segurança.' : '', false,
             url.searchParams.has('read') ? 'Tudo marcado como lido.' : ''));
         }
         throw new HttpError(405, 'Método não permitido.');
@@ -1408,6 +1413,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         const code = ((await form(req)).get('code') ?? '').trim();
         const workspace = /^[\w-]{43}$/.test(code) && await acceptInvite(db, viewer.id, token, code);
         if (!workspace) throw new HttpError(404, 'Convite indisponível.');
+        await log({ action: 'invite.accept', actor: viewer.id, targetKind: 'workspace', targetRef: workspace, workspace });
         return redirect(res, `/?workspace=${workspace}`);
       }
 
@@ -1445,6 +1451,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       const workspaceQuery = selectedWorkspace ? `&workspace=${workspaceId}` : '';
       const accessLocation = `/access?workspace=${workspaceId}`;
       const accountId = viewer.id;
+      // Política do workspace: 2FA obrigatória. Quem ainda não ativou vê só o aviso (e pode sair do workspace); o dono nunca é bloqueado.
+      if (access.blocked && !(method === 'POST' && path === '/workspaces/leave')) return html(twoFactorBlockedPage(access), 403);
       if (method === 'GET' && (path === '/events' || path.endsWith('/events'))) {
         const conversation = url.searchParams.get('conversation') ?? '';
         if (path === '/direct/events' && !uuid.test(conversation)) throw new HttpError(404, 'Conversa indisponível.');
@@ -1456,6 +1464,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         if (!await changeMember(db, workspaceId, accountId, token, accountId, 'leave')) {
           throw new HttpError(403, 'Não foi possível sair.');
         }
+        await log({ action: 'member.leave', actor: accountId, targetKind: 'account', targetRef: accountId, workspace: workspaceId });
         return redirect(res, '/');
       }
 
@@ -1589,7 +1598,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           const code = await newPairing(db, workspaceId, accountId);
           if (code === 'limit') throw new HttpError(429, 'Muitos códigos de pareamento em aberto. Aguarde o vencimento.');
           if (!code) throw new HttpError(404, 'Workspace indisponível.');
-          await log({ action: 'device.pair', actor: accountId, targetKind: 'workspace', targetRef: workspaceId });
+          await log({ action: 'device.pair', actor: accountId, targetKind: 'workspace', targetRef: workspaceId, workspace: workspaceId });
           return await renderDevices(code);
         }
         if (method === 'POST' && (path === '/devices/status' || path === '/devices/cancel-request')) {
@@ -1605,7 +1614,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           if (!revokedJobs) {
             throw new HttpError(404, 'Dispositivo indisponível.');
           }
-          await log({ action: 'device.revoke', actor: accountId, targetKind: 'device', targetRef: id });
+          await log({ action: 'device.revoke', actor: accountId, targetKind: 'device', targetRef: id, workspace: workspaceId });
           notices.forget(id);
           agents.forgetDevice(id, revokedJobs);
           return redirect(res, `/devices?workspace=${workspaceId}`);
@@ -1618,9 +1627,11 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           const fields = await form(req);
           const id = fields.get('id') ?? '';
           const role = fields.get('role') as InviteRole;
-          if (!roles.includes(role) || !uuid.test(id) || !await changeMember(db, workspaceId, accountId, token, id, role)) {
-            throw new HttpError(404, 'Alteração indisponível.');
+          const changed = roles.includes(role) && uuid.test(id) && await changeMember(db, workspaceId, accountId, token, id, role);
+          if (roles.includes(role) && uuid.test(id)) {
+            await log({ action: `member.role_${role}`, actor: accountId, targetKind: 'account', targetRef: id, workspace: workspaceId, result: changed ? 'ok' : 'denied' });
           }
+          if (!changed) throw new HttpError(404, 'Alteração indisponível.');
           return redirect(res, accessLocation);
         }
         if (method === 'GET' && path === '/access') {
@@ -1630,6 +1641,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           const role = (await form(req)).get('role') as InviteRole;
           if (!roles.includes(role)) throw new HttpError(400, 'Papel inválido.');
           const code = await createInvite(db, workspaceId, accountId, token, role);
+          await log({ action: 'invite.create', actor: accountId, targetKind: 'workspace', targetRef: workspaceId, workspace: workspaceId, result: code ? 'ok' : 'denied' });
           if (!code) throw new HttpError(404, 'Workspace indisponível.');
           return html(accessPage(access, revision, await listCollaboration(db, workspaceId, accountId), code), 201);
         }
@@ -1637,11 +1649,84 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           const id = (await form(req)).get('id') ?? '';
           if (!uuid.test(id)) throw new HttpError(404, 'Recurso indisponível.');
           const target = path === '/access/revoke-invite' ? 'invite' : 'member';
-          if (!await revokeAccess(db, workspaceId, accountId, token, target, id)) {
-            throw new HttpError(404, 'Recurso indisponível.');
-          }
+          const revoked = await revokeAccess(db, workspaceId, accountId, token, target, id);
+          await log({ action: target === 'invite' ? 'invite.revoke' : 'member.remove', actor: accountId, targetKind: target === 'invite' ? 'invite' : 'account', targetRef: id,
+            workspace: workspaceId, result: revoked ? 'ok' : 'denied' });
+          if (!revoked) throw new HttpError(404, 'Recurso indisponível.');
           return redirect(res, accessLocation);
         }
+      }
+
+      // Painel do controlador (LGPD, seção 9): só o dono do workspace (permissão "manage"); administradores, membros e convidados recebem 404.
+      // Decisões e a exportação pedem senha (e o código da 2FA quando ativa) e travam a sessão; o dono é conferido de novo no SQL.
+      if (path === '/workspace-privacy' || path.startsWith('/workspace-privacy/')) {
+        if (!permits(access.role, 'manage')) throw new HttpError(404, 'Página indisponível.');
+        const panelLocation = (area: string) => `/workspace-privacy?workspace=${workspaceId}&v=${revision}&ok=${area}#${area}`;
+        const renderPanel = async (flash?: Flash, status = 200) => {
+          const cursor = (url.searchParams.get('cursor') ?? '').slice(0, 200) || undefined;
+          const trail = await workspaceTrail(db, accountId, workspaceId, cursor).catch(error => {
+            if (error instanceof PrivacyError) throw new HttpError(error.status, error.message);
+            throw error;
+          });
+          const [policy, counts, requests, ownerHasTwoFactor] = await Promise.all([getPolicy(db, workspaceId), panelCounts(db, workspaceId),
+            workspaceRequests(db, accountId, workspaceId), hasActiveFactor(db, accountId)]);
+          if (method === 'GET' && !cursor) await log({ action: 'workspace.trail_view', actor: accountId, targetKind: 'workspace', targetRef: workspaceId, workspace: workspaceId });
+          return html(workspacePrivacyPage({ access, revision, policy, counts, requests, trail, ownerHasTwoFactor, flash }), status);
+        };
+        if (method === 'GET' && path === '/workspace-privacy') {
+          const ok = url.searchParams.get('ok');
+          const notices: Record<string, string> = { retention: 'Retenção salva. Os membros já veem o aviso.', twofactor: 'Política de verificação em duas etapas salva.' };
+          return await renderPanel(ok && notices[ok] ? { notice: notices[ok] } : undefined);
+        }
+        const action = method === 'POST' ? path.match(/^\/workspace-privacy\/(retention|two-factor|export)$/)?.[1] : undefined;
+        if (!action) throw new HttpError(method === 'POST' ? 404 : 405, method === 'POST' ? 'Página indisponível.' : 'Método não permitido.');
+        const fields = await form(req);
+        const area: NonNullable<Flash['area']> = action === 'two-factor' ? 'twofactor' : action === 'export' ? 'export' : 'retention';
+        const auditName = action === 'export' ? 'workspace.export_failure' : action === 'retention' ? 'workspace.retention' : 'workspace.twofactor_policy';
+        const target = action === 'export' ? { targetKind: 'workspace', targetRef: workspaceId } : action === 'retention' ? { targetKind: 'retention_days' } : { targetKind: 'twofactor_policy' };
+        const denied = async (flash: Flash, status: number) => {
+          await log({ action: auditName, actor: accountId, ...target, workspace: workspaceId, result: 'denied' });
+          return await renderPanel(flash, status);
+        };
+        const password = fields.get('password') ?? '';
+        if (!password || password.length > maxPasswordLength || !await confirmPassword(password)) return await denied({ area, error: 'Senha incorreta.' }, 403);
+        const factor = await requireFactor(db, accountId, token, fields.get('code') ?? '');
+        if (factor === 'session') throw new HttpError(403, 'Sessão inválida.');
+        if (factor !== 'ok') return await denied({ area, error: codeMessage(factor === 'limited' ? 'limited' : 'code') }, factor === 'limited' ? 429 : 403);
+        if (action === 'export') {
+          if (!workspaceExportLimit.take(accountId)) throw new HttpError(429, 'Limite de 3 exportações por hora. Tente mais tarde.', 3600);
+          const chunks = workspaceExportChunks(db, accountId, workspaceId);
+          const head = await chunks.next().catch(error => { if (error instanceof ExportDenied) throw new HttpError(404, 'Página indisponível.'); throw error; });
+          await log({ action: 'workspace.export', actor: accountId, targetKind: 'workspace', targetRef: workspaceId, workspace: workspaceId });
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': 'attachment; filename="talkbyte-workspace.json"' });
+          try {
+            if (!head.done) res.write(head.value);
+            for await (const chunk of chunks) {
+              if (res.destroyed) return;
+              if (!res.write(chunk)) await Promise.race([once(res, 'drain'), once(res, 'close')]);
+            }
+            res.end();
+          } catch { res.destroy(); }
+          return;
+        }
+        let change: Parameters<typeof setPolicy>[4];
+        if (action === 'retention') {
+          const days = (fields.get('days') ?? '').trim();
+          if (days && !/^\d{1,4}$/.test(days)) return await renderPanel({ area, error: 'Informe o número de dias, de 30 a 3650, ou deixe em branco.' }, 400);
+          change = { retentionDays: days ? Number(days) : null };
+        } else {
+          const mode = fields.get('mode');
+          if (mode !== 'on' && mode !== 'off') throw new HttpError(400, 'Política inválida.');
+          change = { requireTwoFactor: mode === 'on' };
+        }
+        const result = await setPolicy(db, accountId, token, workspaceId, change);
+        if (!result.ok) {
+          if (result.reason === 'invalid') return await renderPanel({ area, error: 'Informe o número de dias, de 30 a 3650, ou deixe em branco.' }, 400);
+          return await denied({ area, error: 'Não foi possível salvar. Entre de novo e tente outra vez.' }, 403);
+        }
+        const kept = 'retentionDays' in change ? (change.retentionDays === null ? 'off' : String(change.retentionDays)) : change.requireTwoFactor ? 'on' : 'off';
+        await log({ action: auditName, actor: accountId, ...target, targetRef: kept, workspace: workspaceId });
+        return redirect(res, panelLocation(area));
       }
 
       const signedInViewer = viewer;
@@ -1811,6 +1896,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         try {
           const channel = await createChannel(db, workspaceId, accountId, token, name);
           if (!channel) throw new HttpError(404, 'Workspace indisponível.');
+          await log({ action: 'channel.create', actor: accountId, targetKind: 'channel', targetRef: channel, workspace: workspaceId });
           return redirect(res, `/?channel=${channel}${workspaceQuery}`);
         } catch (error) {
           if (error instanceof ResourceLimit) return await renderWorkspace(null, error.message, error.status);
