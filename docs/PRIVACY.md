@@ -32,6 +32,26 @@ Um agendador só (`apps/web/src/retention.ts`) roda a cada `TALKBYTE_RETENTION_I
 
 O TalkByte não guarda registros de acesso a aplicação nem conteúdo de conversas por obrigação legal; qualquer prazo do Marco Civil, fiscal ou de incidentes (mínimo de 5 anos) fica PENDENTE_DE_VALIDACAO e, por isso, as tarefas que poderiam tocar nesses registros nascem desligadas. Mensagens e posts apagados pelo titular ou na exclusão da conta entram no registro de exclusões (`deletion_ledger`, só tipo e identificador) para não voltarem numa restauração; o registro não tem prazo de expiração, porque expirá-lo reabriria a janela de ressurgimento enquanto existir backup antigo.
 
+## Fase 5: incidentes do workspace, convidados, idade mínima e backups (migrações 1044 a 1046)
+
+**Incidentes do workspace e aviso ao controlador (modelo B).** No workspace de empresa o dono é o controlador. Em `/workspace-privacy` ele registra e acompanha os incidentes do próprio workspace (mesmos campos e regras da plataforma: categorias e contagens, sem dados pessoais; guarda mínima de 5 anos, PENDENTE_DE_VALIDACAO) e decide o que comunicar à ANPD e aos titulares; a CEZBYTE não lê esse registro. Quando um incidente da plataforma afeta workspaces, os responsáveis de privacidade (2FA ativa) marcam os workspaces e escrevem uma mensagem ao dono; o aviso aparece no painel e na central, e o dono registra a ciência (uma vez). O prazo de ciência é de referência (padrão 2 dias úteis, `TALKBYTE_INCIDENT_ACK_BUSINESS_DAYS`, PENDENTE_DE_VALIDACAO com o contrato). O sistema não envia e-mail: o aviso só existe dentro do TalkByte; o canal real (e-mail, telefone) e o prazo contratual dependem de dados e decisão da CEZBYTE.
+
+**Convidados com validade.** O convite de convidado aceita validade de 1 a 365 dias (contada da aceitação) e dono ou administrador ajusta a validade depois. O agendador de retenção remove o convidado vencido (dado: associação ao workspace; guarda: nenhuma) e registra `member.expire` (conta, workspace e hora, sem nome nem e-mail). Há atraso de até o intervalo do agendador (padrão 10 minutos). Mudar o papel tira a validade.
+
+**Relatório do painel.** Contagens do próprio workspace (papéis, 2FA, convites abertos, pedidos por situação, incidentes, convidados com validade), sem dados pessoais.
+
+**Crianças e adolescentes (art. 14).** O TalkByte não coleta data de nascimento nem documento. O cadastro exige a declaração "Declaro ter pelo menos N anos de idade." (`TALKBYTE_MIN_AGE`, 10 a 21, padrão 18). A declaração fica no histórico imutável de consentimentos (finalidade `age_declaration`, versão `min-N`) e entra na exportação do titular. Contas anteriores veem a pergunta no próximo login e na central; "Agora não" segue sem bloquear. Declarar não verifica idade. PENDENTE_DE_VALIDACAO (jurídico): o valor da idade mínima, a adequação ao art. 14 da LGPD e ao ECA Digital, o tratamento de contas de menores já existentes e a eventual verificação proporcional.
+
+**Backups.** Backup é cópia de dados pessoais e precisa de prazo. `node scripts/prune-backups.mjs --dir CAMINHO_ABSOLUTO --days 35 --keep 3` simula; `--apply` apaga arquivos de backup (nome com o prefixo `talkbyte`, extensões `.dump`, `.sql`, `.sql.gz`, `.tar`, `.tar.gz`, `.tgz`, `.bak`, `.backup`, `.zst`) mais velhos que o prazo, sempre preservando os mais recentes. O prazo definitivo, cópias externas e a imutabilidade delas são PENDENTE_DE_VALIDACAO (dono e jurídico). Os incidentes não entram em expurgo: a guarda de 5 anos vale. Depois de restaurar qualquer backup, reaplique as exclusões: `node scripts/reapply-deletions.mjs --all` (ou abra o servidor com `TALKBYTE_DELETION_LEDGER_FILE` apontando para um arquivo FORA da pasta de backups; o expurgo recusa a pasta que o contenha).
+
+| Dado | Base e prazo | Observação |
+|---|---|---|
+| Incidente do workspace | art. 48, guarda mínima de 5 anos (PENDENTE_DE_VALIDACAO) | sem expurgo automático |
+| Aviso ao dono (`incident_workspace`) | mesma guarda do incidente | só a ciência muda |
+| Associação de convidado vencido | removida no vencimento | trilha `member.expire` |
+| Declaração de idade | comprovação de consentimento (art. 8, §2) | `consent_record`, apagada com a conta |
+| Backups | prazo PENDENTE_DE_VALIDACAO (referência: 35 dias) | `scripts/prune-backups.mjs` |
+
 ## Painel do controlador do workspace (fase 4, migração 1043)
 
 O dono do workspace é o controlador dos dados das conversas; o TalkByte atua como operador. No painel `/workspace-privacy` ele vê os pedidos LGPD do workspace com prazos, escolhe a retenção de mensagens (padrão: manter para sempre; opcional: apagar mensagens de canal e respostas de thread com mais de N dias, de 30 a 3650, com aviso de 7 dias e banner para todos os membros), exige 2FA de membros e administradores (o dono é isento), exporta os dados do workspace (senha e 2FA) e consulta a trilha do workspace (sem conteúdo). Mensagens diretas ficam fora de qualquer política do dono. O quadro de poderes por papel está na central de privacidade e no painel; a minuta jurídica está em `compliance/legal/WORKSPACE_ADMIN_POLICY.md` (PENDENTE_DE_VALIDACAO).

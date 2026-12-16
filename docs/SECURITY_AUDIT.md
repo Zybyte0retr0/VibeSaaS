@@ -245,6 +245,23 @@ Limitação: sem exclusão de publicações do Feed não há teto de linhas em `
 ## Central de privacidade · `claude/lgpd-fase1` (migração 1039)
 
 Rotas novas: `GET /privacidade`, `POST /privacidade/solicitar` (público, 5 por hora por IP, 200 por dia no total, código de acompanhamento só em hash), `GET /privacidade/acompanhar` (limitado por IP), `GET /privacidade/documentos/:id` (só versões aprovadas) e `/settings/privacy*` (sessão; fila só para `TALKBYTE_PRIVACY_OFFICERS` ou dono do workspace do pedido; os demais recebem 404). Testes negativos: outra conta não vê pedidos, preferências, sessões nem aceites alheios (`tests/privacy.test.ts`, matriz de rotas). A trilha `privacy_request_event` não guarda texto. Limitação: limites de taxa em memória (processo único).
+## LGPD fase 5 · `claude/lgpd-fase5` (migrações 1044 a 1046)
+
+Rotas novas (todas na matriz de rotas, classe sessão): `/workspace-privacy/incidents[/INC-.../{classify,impact,risk,containment,decide,communicated,note,close,export}]`, `POST /workspace-privacy/notices/INC-.../ack`, `GET /workspace-privacy/report` (só o dono; demais 404), `POST /access/guest-expiry` (dono ou administrador), `GET/POST /age` (própria conta) e o verbo `workspaces` em `/settings/privacy/incidents/INC-.../`.
+
+| Risco | Controle | Teste |
+| --- | --- | --- |
+| Dono lê ou altera incidente de outro workspace ou da plataforma | Toda consulta filtra `workspace_id IS NOT DISTINCT FROM` o escopo; dono conferido no SQL (`workspace.owner_id`); `workspace_id` imutável por gatilho | `tests/incident-scope.test.ts` (outro dono, administrador, estranho, responsável) |
+| Responsável da plataforma lê incidente do cliente | Lista, detalhe, exportação e trilha da plataforma só trazem `workspace_id IS NULL` | `tests/incident-scope.test.ts` |
+| Aviso chega ao workspace errado ou vaza a linha do tempo interna | `incident_workspace` por `(incidente, workspace)`; a tela do dono projeta só tipo, gravidade, categorias, situação e a mensagem | `tests/incident-scope.test.ts` |
+| Ciência forjada ou repetida | Só o dono do workspace avisado; segunda vez 409; gatilho recusa DELETE e mudança de qualquer outra coluna | `tests/incident-scope.test.ts` (HTTP e banco) |
+| Convidado vencido continua com acesso | Agendador remove a associação, invalida o acesso e grava `member.expire`; só papel convidado | `tests/fase5.test.ts` |
+| Relatório expõe pessoas | Só contagens; dono conferido no SQL; teste varre e-mails, nomes e ids | `tests/fase5.test.ts` |
+| Declaração de idade burlada pelo servidor ou gravada com PII | Checada no servidor no cadastro; sem data de nascimento; registro imutável | `tests/fase5.test.ts` |
+| Expurgo apaga o que não deve | Simulação por padrão; só nomes com prefixo e extensão de backup; não segue links; preserva os mais recentes; recusa raiz do disco e pasta com o registro de exclusões | `tests/backup-prune.test.ts` |
+
+Limitações: o prazo de ciência e a validade do aviso não substituem o contrato com o cliente; o atraso de remoção de convidados é de até o intervalo do agendador; limites de taxa em memória (processo único); a declaração de idade não verifica nada. Nenhuma consulta nova interpola dados (valores e listas vão por parâmetro; nomes de coluna fixos).
+
 ## LGPD fase 4 · `claude/lgpd-fase4` (migração 1043)
 
 - Painel `/workspace-privacy`: só o dono (`permits(role, 'manage')`); administrador, membro, convidado e estranho recebem 404 (matriz de rotas e `tests/workspace-policy.test.ts`). Escritas travam sessão, taxa, workspace `FOR SHARE` e conferem `owner_id` no SQL; decisões e exportação pedem senha e código da 2FA (limite de erros no banco).
