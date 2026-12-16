@@ -35,7 +35,7 @@ const fieldsView = (view: RequestView) => `<dl class="facts">
 export type Center = {
   overview: Overview; preferences: Preference[]; history: ConsentRow[]; sessions: SessionRow[]; requests: RequestView[];
   workspaces: { id: string; name: string }[]; legal: { current: LegalRow[]; history: LegalRow[] }; ownerRequests: QueueRow[];
-  officer?: { overdue: number; soon: number; open: number }; notice?: string; error?: string; opened?: string;
+  officer?: { overdue: number; soon: number; open: number }; incidents?: { open: number; overdue: number; soon: number }; notice?: string; error?: string; opened?: string;
 };
 
 export function privacyCenterPage(data: Center) {
@@ -49,7 +49,9 @@ export function privacyCenterPage(data: Center) {
     ${overview.account.blocked_at ? `<section class="privacy-zone" aria-labelledby="block-notice"><h2 id="block-notice">Tratamento bloqueado a seu pedido</h2>
       <p>Desde ${time(overview.account.blocked_at)} o uso não essencial dos seus dados está suspenso (art. 18, IV da LGPD): seu perfil não aparece na busca, no perfil público nem no Feed, e você não publica. Nada foi apagado. Para liberar, abra uma solicitação.</p></section>` : ''}
     ${data.officer ? `<section class="privacy-zone" aria-labelledby="officer-title"><h2 id="officer-title">Fila de solicitações LGPD</h2>
-      <p>${data.officer.open} aberta(s), <strong${data.officer.overdue > 0 ? ' class="late"' : ''}>${data.officer.overdue} vencida(s)</strong>, ${data.officer.soon} vencendo em até 3 dias. <a href="/settings/privacy/queue">Abrir a fila</a></p></section>` : ''}
+      <p>${data.officer.open} aberta(s), <strong${data.officer.overdue > 0 ? ' class="late"' : ''}>${data.officer.overdue} vencida(s)</strong>, ${data.officer.soon} vencendo em até 3 dias. <a href="/settings/privacy/queue">Abrir a fila</a></p>
+      ${data.incidents ? `<p>Incidentes: ${data.incidents.open} aberto(s), <strong${data.incidents.overdue > 0 ? ' class="late"' : ''}>${data.incidents.overdue} comunicação(ões) vencida(s)</strong>, ${data.incidents.soon} vencendo em até 1 dia. <a href="/settings/privacy/incidents">Registro de incidentes</a></p>` : ''}
+      <p><a href="/settings/privacy/audit">Trilha de auditoria</a></p></section>` : ''}
     <nav class="privacy-index" aria-label="Seções da central"><ul>
       <li><a href="#data">Meus dados</a></li><li><a href="#preferences">Preferências</a></li><li><a href="#history">Histórico</a></li>
       <li><a href="#sessions">Sessões</a></li><li><a href="#requests">Solicitações</a></li><li><a href="#documents">Documentos</a></li><li><a href="#more">Exportar e excluir</a></li></ul></nav>
@@ -72,6 +74,7 @@ export function privacyCenterPage(data: Center) {
       </form>
       <p>O perfil de dev (apresentação, biografia, linguagens) se corrige em <a href="/posts/profile">Perfil de dev</a>. Para corrigir o e-mail ou outro dado, abra uma solicitação de correção abaixo.</p>
       <p><strong>Contas de empresa:</strong> mensagens e arquivos de um workspace corporativo são tratados por instrução da organização, que é a controladora desses dados. Para esses dados, abra a solicitação indicando o workspace: ela fica registrada e é encaminhada ao dono do workspace.</p>
+      <p><strong>Leitura de conversas pela CEZBYTE:</strong> não existe no TalkByte tela, rota nem função para a equipe da CEZBYTE ler mensagens de canais, mensagens diretas ou salas de comunidade de que não participa. Conversas só aparecem a quem é participante ou membro autorizado, pelo papel que tem no workspace. Se um dia houver acesso excepcional, ele exigirá justificativa e deixará trilha, e este aviso será atualizado antes.</p>
       <p><strong>Agentes de SI:</strong> o texto de prompts e respostas é volátil e não é guardado pelo TalkByte. Conectar um agente não libera conversas, projetos nem arquivos para ele; o que cada dispositivo pode fazer é aprovado por você no Bridge.</p>
     </section>
 

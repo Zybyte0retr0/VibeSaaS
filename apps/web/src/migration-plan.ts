@@ -23,6 +23,8 @@ import { messageSearchMigration } from './message-search-migration.ts';
 import { loginMigration } from './login-migration.ts';
 import { privacyMigration } from './privacy-migration.ts';
 import { lifecycleMigration } from './lifecycle-migration.ts';
+import { incidentMigration } from './incident-migration.ts';
+import { auditMigration } from './audit-migration.ts';
 
 // Keep the same migration order in PGlite and the PostgreSQL schema check.
 // Installed versions are a set: v70-core can already have 1005 without 1003/1004.
@@ -73,7 +75,9 @@ export const orderedMigrations = [
   messageSearchMigration,
   loginMigration,
   privacyMigration,
-  lifecycleMigration
+  lifecycleMigration,
+  incidentMigration,
+  auditMigration
 ];
 if (new Set(orderedMigrations.map(item => item.version)).size !== orderedMigrations.length) {
   throw new Error('Identificadores de migração duplicados.');
