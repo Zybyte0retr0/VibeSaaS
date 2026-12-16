@@ -21,7 +21,7 @@ test('Aviso e recurso de perfil: página da pessoa, origem, escape e decisão da
   });
   const get = (path: string, cookie = '') => fetch(origin + path, { headers: { Cookie: cookie }, redirect: 'manual' });
   async function register(name: string) {
-    const response = await post('/register', { name, email: `${name.toLowerCase()}@example.test`, password: 'test-only-passphrase' });
+    const response = await post('/register', { name, email: `${name.toLowerCase()}@example.test`, age: '1', password: 'test-only-passphrase' });
     const cookie = response.headers.get('set-cookie')!.split(';')[0];
     const { rows: [row] } = await db.query<{ id: string; username: string }>('SELECT id, username FROM account WHERE email=$1', [`${name.toLowerCase()}@example.test`]);
     return { cookie, ...row };
@@ -96,7 +96,7 @@ test('Denúncia de perfil: origem, escape, fila só da moderação e decisão', 
   });
   const get = (path: string, cookie = '') => fetch(origin + path, { headers: { Cookie: cookie }, redirect: 'manual' });
   async function register(name: string) {
-    const response = await post('/register', { name, email: `${name.toLowerCase()}@example.test`, password: 'test-only-passphrase' });
+    const response = await post('/register', { name, email: `${name.toLowerCase()}@example.test`, age: '1', password: 'test-only-passphrase' });
     const cookie = response.headers.get('set-cookie')!.split(';')[0];
     const { rows: [row] } = await db.query<{ id: string; username: string }>('SELECT id, username FROM account WHERE email=$1', [`${name.toLowerCase()}@example.test`]);
     return { cookie, ...row };

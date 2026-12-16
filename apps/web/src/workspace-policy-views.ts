@@ -3,7 +3,10 @@ import type { Access } from './auth.ts';
 import type { QueueRow } from './privacy.ts';
 import { attentionOf, daysLeft, requestKinds, requestStatuses } from './privacy.ts';
 import { brand, escapeHtml as esc, page } from './views.ts';
-import { maxRetentionDays, minRetentionDays, retentionGraceDays, type PanelData, type Policy, type WorkspaceTrailRow } from './workspace-policy.ts';
+import type { WorkspaceNotice } from './incident-notices.ts';
+import { noticeCategoryText } from './incident-notices.ts';
+import { categoryLabels, severityLabels } from './incidents.ts';
+import { maxRetentionDays, minRetentionDays, retentionGraceDays, type PanelData, type PanelReport, type Policy, type WorkspaceTrailRow } from './workspace-policy.ts';
 
 // Telas do painel do controlador do workspace (LGPD, seção 9), do aviso de retenção e do bloqueio por 2FA obrigatória.
 // Todo texto dinâmico passa por escape; sem script nem estilo inline (CSP).
@@ -44,7 +47,7 @@ const actionLabels: Record<string, string> = {
   'member.role_administrator': 'Papel alterado para administrador', 'member.role_member': 'Papel alterado para membro', 'member.role_guest': 'Papel alterado para convidado',
   'member.remove': 'Pessoa removida', 'member.leave': 'Pessoa saiu', 'channel.create': 'Canal criado',
   'workspace.retention': 'Retenção alterada', 'workspace.twofactor_policy': 'Política de 2FA alterada', 'workspace.export': 'Exportação gerada',
-  'workspace.export_failure': 'Exportação negada', 'workspace.trail_view': 'Trilha consultada', 'device.pair': 'Dispositivo pareado', 'device.revoke': 'Dispositivo revogado'
+  'workspace.export_failure': 'Exportação negada', 'member.expire': 'Acesso de convidado encerrado por validade', 'member.guest_expiry': 'Validade de convidado alterada', 'workspace.trail_view': 'Trilha consultada', 'device.pair': 'Dispositivo pareado', 'device.revoke': 'Dispositivo revogado'
 };
 const resultLabels: Record<string, string> = { ok: 'Concluído', denied: 'Negado', failed: 'Falhou' };
 const privacyAction = (action: string) => action.startsWith('privacy.') ? 'Solicitação LGPD: ' + action.slice(8) : undefined;
@@ -52,11 +55,38 @@ const shortId = (id: string) => `<code title="${esc(id)}">${esc(id.slice(0, 8))}
 
 export type Flash = { area?: 'retention' | 'twofactor' | 'export'; notice?: string; error?: string };
 export type PanelView = { access: Access; revision: string; policy: Policy; counts: PanelData; requests: QueueRow[];
-  trail: { rows: WorkspaceTrailRow[]; next?: string }; ownerHasTwoFactor: boolean; flash?: Flash };
+  trail: { rows: WorkspaceTrailRow[]; next?: string }; ownerHasTwoFactor: boolean; flash?: Flash;
+  notices: WorkspaceNotice[]; incidents?: { open: number; overdue: number; soon: number }; report: PanelReport };
 
 const reauth = (area: string) => `<label>Sua senha<input type="password" name="password" required maxlength="128" autocomplete="current-password"></label>
         <label>Código da verificação em duas etapas (se a sua conta usa)<input name="code" inputmode="numeric" maxlength="16" autocomplete="one-time-code" spellcheck="false" aria-describedby="${area}-code-help"></label>
         <small id="${area}-code-help">Sem 2FA ativa na sua conta, deixe o código em branco.</small>`;
+
+const roleNames = { owner: 'Dono', administrator: 'Administradores', member: 'Membros', guest: 'Convidados' } as const;
+function reportTable(report: PanelReport) {
+  const requests = Object.entries(report.requestsByStatus);
+  return `<div class="table-scroll" role="region" aria-label="Relatório do workspace" tabindex="0"><table class="privacy-table"><caption>Contagens atuais</caption>
+    <thead><tr><th scope="col">Indicador</th><th scope="col">Valor</th></tr></thead><tbody>
+    ${(Object.keys(roleNames) as (keyof typeof roleNames)[]).map(role => `<tr><th scope="row">${roleNames[role]}</th><td>${report.roles[role]}</td></tr>`).join('')}
+    <tr><th scope="row">Pessoas com 2FA ativa</th><td>${report.twoFactorActive}</td></tr><tr><th scope="row">Pessoas sem 2FA</th><td>${report.twoFactorInactive}</td></tr>
+    <tr><th scope="row">Convites abertos</th><td>${report.openInvites}</td></tr>
+    <tr><th scope="row">Convidados com validade</th><td>${report.guestsWithExpiry} (${report.guestsExpiringIn7Days} vencem em até 7 dias)</td></tr>
+    <tr><th scope="row">Pedidos LGPD por situação</th><td>${requests.length ? requests.map(([status, total]) => `${esc(requestStatuses[status as keyof typeof requestStatuses] ?? status)}: ${total}`).join('; ') : 'nenhum'}</td></tr>
+    <tr><th scope="row">Incidentes abertos do workspace</th><td>${report.openIncidents}</td></tr><tr><th scope="row">Avisos da CEZBYTE sem ciência</th><td>${report.unacknowledgedNotices}</td></tr></tbody></table></div>`;
+}
+
+function noticesTable(notices: WorkspaceNotice[], query: string) {
+  if (!notices.length) return '<p>Nenhum aviso da CEZBYTE sobre incidentes da plataforma.</p>';
+  // Lista (não tabela): cabe em 390 px sem rolagem lateral e mantém o botão de ciência à vista.
+  return `<h3 id="notices-title">Avisos da CEZBYTE sobre incidentes que afetam este workspace</h3>
+    <ul class="notice-list" aria-labelledby="notices-title">${notices.map(item => `<li>
+      <p><strong class="nw">${esc(item.code)}</strong> · ${item.status === 'closed' ? 'Encerrado' : 'Aberto'} · ${esc(item.title)}</p>
+      <p>${esc(categoryLabels[item.category])}; gravidade ${esc(severityLabels[item.severity].toLowerCase())}; dados: ${esc(noticeCategoryText(item.data_categories))}.</p>
+      <p class="wrap">${esc(item.message)}</p>
+      <p><small>Avisado em ${time(item.flagged_at)}</small></p>
+      ${item.acknowledged_at ? `<p>Ciência registrada em ${time(item.acknowledged_at)}.</p>` : `<p>${item.overdue ? '<strong class="late">Prazo de ciência vencido</strong>' : 'Prazo de ciência de referência'}: ${time(item.ack_due_at)}</p>
+        <form method="post" action="/workspace-privacy/notices/${esc(item.code)}/ack${query}"><button>Registrar ciência</button></form>`}</li>`).join('')}</ul>`;
+}
 
 export function workspacePrivacyPage(view: PanelView) {
   const { access, policy, counts, flash } = view;
@@ -79,7 +109,18 @@ export function workspacePrivacyPage(view: PanelView) {
     ${flash?.notice ? `<p role="status" class="notice">${esc(flash.notice)}</p>` : ''}
     <section class="privacy-zone" id="overview" aria-labelledby="overview-title"><h2 id="overview-title">Visão geral</h2>
       <dl class="facts"><dt>Pessoas</dt><dd>${counts.members}</dd><dt>Canais</dt><dd>${counts.channels}</dd><dt>Mensagens de canal guardadas</dt><dd>${counts.messages}</dd>
-        <dt>Sem 2FA (sem o dono)</dt><dd>${counts.withoutTwoFactor}</dd></dl></section>
+        <dt>Sem 2FA (sem o dono)</dt><dd>${counts.withoutTwoFactor}</dd></dl>
+      <p>Identificador deste workspace (para falar com a CEZBYTE sobre incidentes ou pedidos): <code>${esc(access.workspace_id)}</code></p></section>
+
+    <section class="privacy-zone" id="incidents" aria-labelledby="incidents-title"><h2 id="incidents-title">Incidentes e avisos</h2>
+      <p>Como dono, você é o controlador: registra aqui os incidentes que afetem este workspace e decide o que comunicar à ANPD e aos titulares. Quando a CEZBYTE (operadora) informa que um incidente da plataforma afeta este workspace, o aviso aparece abaixo e você registra a ciência dentro do prazo de referência (PENDENTE_DE_VALIDACAO pelo jurídico).</p>
+      <p><a href="/workspace-privacy/incidents${query}">Registro de incidentes do workspace</a> · ${view.incidents ? `${view.incidents.open} aberto(s)${view.incidents.overdue ? `, <strong class="late">${view.incidents.overdue} prazo(s) vencido(s)</strong>` : ''}` : 'nenhum'}</p>
+      ${noticesTable(view.notices, query)}</section>
+
+    <section class="privacy-zone" id="report" aria-labelledby="report-title"><h2 id="report-title">Relatório do painel</h2>
+      <p>Só contagens deste workspace, sem nomes, e-mails nem conteúdo.</p>
+      ${reportTable(view.report)}
+      <p><a href="/workspace-privacy/report${query}">Baixar o relatório (JSON)</a></p></section>
 
     <section class="privacy-zone" id="requests" aria-labelledby="requests-title"><h2 id="requests-title">Pedidos LGPD do workspace</h2>
       <p>Quando alguém pede acesso, correção ou exclusão de dados tratados aqui, o pedido chega a você. Responda dentro do prazo; abra o protocolo para decidir.</p>${requests}</section>
@@ -126,12 +167,14 @@ export function workspacePrivacyPage(view: PanelView) {
   </main>`);
 }
 
-export function twoFactorBlockedPage(access: Pick<Access, 'workspace_name'>) {
+export function twoFactorBlockedPage(access: Pick<Access, 'workspace_name' | 'workspace_id'>, revision: string) {
   return page('Verificação em duas etapas obrigatória', `<main id="main-content" class="access-panel settings" tabindex="-1">
     <header>${brand}<nav aria-label="Navegação"><a href="/workspaces">Workspaces</a> <a href="/settings">Configurações</a></nav></header>
     <h1>Verificação em duas etapas obrigatória</h1>
     <p role="alert" class="error">O workspace <strong>${esc(access.workspace_name)}</strong> exige a verificação em duas etapas, e a sua conta ainda não a ativou. Enquanto isso você não lê nem envia mensagens aqui.</p>
     <p>Ative em <a href="/settings#security">Configurações, Segurança</a>. Assim que a confirmação terminar, volte a este workspace: o acesso é liberado na hora, sem novo convite. Se preferir, troque de workspace ou saia deste.</p>
     <p><a href="/workspaces">Escolher outro workspace</a></p>
+    <form action="/workspaces/leave?workspace=${access.workspace_id}&amp;v=${revision}" method="post" data-confirm="Sair deste workspace? Você precisará de outro convite para voltar.">
+      <button class="secondary">Sair deste workspace</button></form>
   </main>`);
 }

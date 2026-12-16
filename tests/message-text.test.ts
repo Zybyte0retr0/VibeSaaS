@@ -30,7 +30,7 @@ test('canal, thread, DM e comunidade gravam o texto sem U+202E e controles', { t
   });
   try {
     const signup = async (name: string) => {
-      const response = await request('/register', '', { name, email: `${name}@example.test`, password: 'test-only-passphrase' });
+      const response = await request('/register', '', { name, email: `${name}@example.test`, age: '1', password: 'test-only-passphrase' });
       assert.equal(response.status, 303);
       return response.headers.get('set-cookie')!.split(';')[0];
     };

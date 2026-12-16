@@ -4,14 +4,17 @@ import { accountBanners, dangerSection, dateText, securitySection, type Security
 import { SecretKeyError, SecretUnavailable } from './secret-box.ts';
 import { challengeCookieName, challengeLive, challengeMaxAge, completeChallenge, listTrustedDevices, loginCookie, readCookie, removeTrustedDevices, startChallenge, trustedCookieName, trustedMaxAge, twoFactorActive, useTrustedDevice } from './login.ts';
 import { changePassword, checkPassword, confirmTwoFactor, disableTwoFactor, maxPasswordLength, minPasswordLength, isRecoveryShape, requireFactor, startTwoFactor, twoFactorState } from './two-factor.ts';
+import { lockSession } from './access-lock.ts';
 import { startRetention } from './retention.ts';
+import { minAge, needsAgeDeclaration, recordAgeDeclaration } from './age.ts';
 import { recordAudit, runWithRequest, type AuditEntry, queryTrail } from './audit.ts';
 import { auditPage } from './audit-views.ts';
 import {
   addNote, assessRisk, classifyIncident, closeIncident, decideNotice, exportIncident, getIncident, incidentCounts, listIncidents, markCommunicated,
   openIncident, setContainment, setImpact
 } from './incidents.ts';
-import { incidentListPage, incidentPage } from './incident-views.ts';
+import { incidentListPage, incidentPage, platformScope, type ViewScope } from './incident-views.ts';
+import { acknowledgeNotice, flagWorkspaces, listFlagged, listWorkspaceNotices, noticeSummary } from './incident-notices.ts';
 import { randomUUID } from 'node:crypto';
 import { clientAddress, type TrustedProxies } from './client-ip.ts';
 import { isTheme, saveTheme, themes } from './themes.ts';
@@ -77,10 +80,10 @@ import { canType, canTypeInCommunity, setPresenceHidden } from './presence.ts';
 import { applySecurityHeaders, sessionCookieName } from './security-headers.ts';
 import { sendStatic } from './static-files.ts';
 import { ResourceLimit } from './limits.ts';
-import { acceptInvite, changeMember, createInvite, listCollaboration, revokeAccess } from "./collaboration.ts";
-import { ExportDenied, getPolicy, panelCounts, setPolicy, workspaceExportChunks, workspaceTrail } from './workspace-policy.ts';
+import { acceptInvite, changeMember, createInvite, listCollaboration, maxGuestDays, revokeAccess, setGuestExpiry } from "./collaboration.ts";
+import { ExportDenied, getPolicy, panelCounts, panelReport, setPolicy, workspaceExportChunks, workspaceTrail } from './workspace-policy.ts';
 import { twoFactorBlockedPage, workspacePrivacyPage, type Flash } from './workspace-policy-views.ts';
-import { agentPage, accessPage, authPage, loginCodePage, devicesPage, feedPage, remotePage, workspacePage, type Channel, type Message } from './views.ts';
+import { agentPage, agePage, accessPage, authPage, loginCodePage, devicesPage, feedPage, remotePage, workspacePage, type Channel, type Message } from './views.ts';
 
 const publicDirectory = new URL(
   import.meta.url.endsWith('.ts') ? '../public/' : '../../../../apps/web/public/',
@@ -455,10 +458,12 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             if ((username && !normalizeUsername(username)) || !validNickname(name)) {
               return html(authPage(mode, 'Revise o apelido ou o nome de usuário.'), 400);
             }
+            if (!fields.has('age')) return html(authPage(mode, `Confirme que você tem pelo menos ${minAge()} anos para criar a conta.`), 400);
             const passwordHash = await hashPassword(password);
             try {
               accountId = await db.transaction(async tx => {
                 const id = await insertAccount(tx, email, name, passwordHash, username, fields.has('visible'));
+                await recordAgeDeclaration(tx, id, 'signup');
                 await insertWorkspace(tx, id, `Workspace de ${name}`);
                 return id;
               });
@@ -494,7 +499,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           const newToken = await createSession(db, accountId);
           if (mode === 'login') await log({ action: 'login.success', actor: accountId, targetKind: 'account', targetRef: accountId });
           res.setHeader('Set-Cookie', sessionCookie(newToken, 86_400, secure));
-          return redirect(res, '/');
+          // Conta anterior à regra de idade mínima: pede a declaração no próximo acesso, sem trancar fora ("agora não" segue para o workspace).
+          return redirect(res, mode === 'login' && await needsAgeDeclaration(db, accountId) ? '/age' : '/');
         }
       }
       if (path === '/login/code') {
@@ -533,13 +539,30 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           if (result.trusted) await log({ action: 'trusted_device.add', actor: result.trusted.account, targetKind: 'account', targetRef: result.trusted.account });
           if (result.trusted) cookies.push(loginCookie(trustedCookieName(result.trusted.account, secure), result.trusted.token, trustedMaxAge, secure));
           res.setHeader('Set-Cookie', cookies);
-          return redirect(res, '/');
+          return redirect(res, challenged && await needsAgeDeclaration(db, challenged.account_id) ? '/age' : '/');
         }
         throw new HttpError(405, 'Método não permitido.');
       }
       if (!viewer) {
         if (method === 'GET' && path === '/') return redirect(res, '/login');
         throw new HttpError(401, 'Entre para continuar.');
+      }
+      // Declaração de idade mínima (art. 14): a própria conta, sem workspace. Só registra; nunca bloqueia o uso.
+      if (path === '/age') {
+        if (method === 'GET') return html(agePage(await needsAgeDeclaration(db, viewer.id)));
+        if (method !== 'POST') throw new HttpError(405, 'Método não permitido.');
+        const fields = await form(req);
+        if (!fields.has('age')) return html(agePage(true, `Marque a declaração para registrar, ou escolha "Agora não".`), 400);
+        if (await needsAgeDeclaration(db, viewer.id)) {
+          const recorded = await db.transaction(async tx => {
+            if (!await lockSession(tx, viewer.id, hashToken(token))) return false;
+            await recordAgeDeclaration(tx, viewer.id, 'login');
+            return true;
+          });
+          if (!recorded) throw new HttpError(403, 'Sessão inválida.');
+          await log({ action: 'age.declare', actor: viewer.id, targetKind: 'account', targetRef: viewer.id });
+        }
+        return redirect(res, '/');
       }
       if (method === 'POST' && path === '/logout') {
         await db.query("DELETE FROM session WHERE token_hash = $1 RETURNING pg_notify('talkbyte_access',scope_version::text)", [hashToken(token)]);
@@ -730,10 +753,12 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             privacyOverview(db, mine), privacyPreferences(db, mine), consentHistory(db, mine), listSessions(db, mine, token), listMine(db, mine),
             legalDocuments(db, mine), workspaceRequests(db, mine), officerCounts(db, mine)]);
           const incidents = await incidentCounts(db, mine);
+          const incidentNotices = await noticeSummary(db, mine);
+          const age = { needed: await needsAgeDeclaration(db, mine), minAge: minAge() };
           if (!overview) throw new HttpError(403, 'Sessão inválida.');
           const { rows: workspaces } = await db.query<{ id: string; name: string }>(`SELECT w.id::text AS id, w.name FROM workspace_access a
             JOIN workspace w ON w.id = a.workspace_id WHERE a.account_id = $1 ORDER BY w.name, w.id LIMIT 50`, [mine]);
-          return html(privacyCenterPage({ overview, preferences, history, sessions, requests, workspaces, legal, ownerRequests, officer: counts, incidents, ...extra }), status);
+          return html(privacyCenterPage({ overview, preferences, history, sessions, requests, workspaces, legal, ownerRequests, officer: counts, incidents, incidentNotices, age, ...extra }), status);
         };
         if (method === 'GET' && path === '/settings/privacy') {
           return await center({ opened: /^LGPD-[0-9]{4}-[A-Z0-9]{8}$/.test(url.searchParams.get('opened') ?? '') ? url.searchParams.get('opened') ?? undefined : undefined,
@@ -810,14 +835,14 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           }
         }
         // Registro de incidentes (LGPD, seção 13): só responsável com 2FA ativa; os demais recebem 404.
-        const incidentRoute = path.match(/^\/settings\/privacy\/incidents(?:\/(INC-[0-9]{4}-[A-Z0-9]{8})(?:\/(classify|impact|risk|containment|decide|communicated|note|close|export))?)?$/);
+        const incidentRoute = path.match(/^\/settings\/privacy\/incidents(?:\/(INC-[0-9]{4}-[A-Z0-9]{8})(?:\/(classify|impact|risk|containment|decide|communicated|note|close|export|workspaces))?)?$/);
         if (incidentRoute) {
           const [, code, verb] = incidentRoute;
           const all = url.searchParams.has('all');
           const showIncident = async (error = '', status = 200) => {
             const found = await getIncident(db, viewer.id, code);
             if (!found) throw new HttpError(404, 'Incidente indisponível.');
-            return html(incidentPage(found, error, url.searchParams.has('ok') && !error ? 'Alteração registrada na linha do tempo.' : ''), status);
+            return html(incidentPage(found, error, url.searchParams.has('ok') && !error ? 'Alteração registrada na linha do tempo.' : '', platformScope, await listFlagged(db, code)), status);
           };
           try {
             if (!code) {
@@ -856,6 +881,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             else if (verb === 'decide') await decideNotice(db, viewer.id, token, code, { notice: text('notice'), decision: text('decision'), reason: text('reason') });
             else if (verb === 'communicated') await markCommunicated(db, viewer.id, token, code, { notice: text('notice'), reference: text('reference') });
             else if (verb === 'note') await addNote(db, viewer.id, token, code, { note: text('note') });
+            else if (verb === 'workspaces') await flagWorkspaces(db, viewer.id, token, code, { workspaces: text('workspaces'), message: text('message') });
             else await closeIncident(db, viewer.id, token, code, { lessons: text('lessons') });
             return redirect(res, `/settings/privacy/incidents/${code}?ok=1`);
           } catch (error) {
@@ -1452,7 +1478,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       const accessLocation = `/access?workspace=${workspaceId}`;
       const accountId = viewer.id;
       // Política do workspace: 2FA obrigatória. Quem ainda não ativou vê só o aviso (e pode sair do workspace); o dono nunca é bloqueado.
-      if (access.blocked && !(method === 'POST' && path === '/workspaces/leave')) return html(twoFactorBlockedPage(access), 403);
+      if (access.blocked && !(method === 'POST' && path === '/workspaces/leave')) return html(twoFactorBlockedPage(access, revision), 403);
       if (method === 'GET' && (path === '/events' || path.endsWith('/events'))) {
         const conversation = url.searchParams.get('conversation') ?? '';
         if (path === '/direct/events' && !uuid.test(conversation)) throw new HttpError(404, 'Conversa indisponível.');
@@ -1634,13 +1660,26 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           if (!changed) throw new HttpError(404, 'Alteração indisponível.');
           return redirect(res, accessLocation);
         }
+        if (method === 'POST' && path === '/access/guest-expiry') {
+          const fields = await form(req);
+          const id = fields.get('id') ?? '';
+          const rawDays = (fields.get('days') ?? '').trim();
+          if (!uuid.test(id) || (rawDays && (!/^\d{1,3}$/.test(rawDays) || Number(rawDays) < 1 || Number(rawDays) > maxGuestDays))) throw new HttpError(400, `Informe de 1 a ${maxGuestDays} dias, ou deixe em branco para tirar a validade.`);
+          const changed = await setGuestExpiry(db, workspaceId, accountId, token, id, rawDays ? Number(rawDays) : null);
+          await log({ action: 'member.guest_expiry', actor: accountId, targetKind: 'account', targetRef: id, workspace: workspaceId, result: changed ? 'ok' : 'denied' });
+          if (!changed) throw new HttpError(404, 'Alteração indisponível.');
+          return redirect(res, accessLocation);
+        }
         if (method === 'GET' && path === '/access') {
           return html(accessPage(access, revision, await listCollaboration(db, workspaceId, accountId)));
         }
         if (method === 'POST' && path === '/access/invites') {
-          const role = (await form(req)).get('role') as InviteRole;
+          const fields = await form(req);
+          const role = fields.get('role') as InviteRole;
           if (!roles.includes(role)) throw new HttpError(400, 'Papel inválido.');
-          const code = await createInvite(db, workspaceId, accountId, token, role);
+          const rawDays = (fields.get('days') ?? '').trim();
+          if (rawDays && (role !== 'guest' || !/^\d{1,3}$/.test(rawDays) || Number(rawDays) < 1 || Number(rawDays) > maxGuestDays)) throw new HttpError(400, `A validade vale só para convidados, de 1 a ${maxGuestDays} dias.`);
+          const code = await createInvite(db, workspaceId, accountId, token, role, rawDays ? Number(rawDays) : null);
           await log({ action: 'invite.create', actor: accountId, targetKind: 'workspace', targetRef: workspaceId, workspace: workspaceId, result: code ? 'ok' : 'denied' });
           if (!code) throw new HttpError(404, 'Workspace indisponível.');
           return html(accessPage(access, revision, await listCollaboration(db, workspaceId, accountId), code), 201);
@@ -1670,12 +1709,83 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           });
           const [policy, counts, requests, ownerHasTwoFactor] = await Promise.all([getPolicy(db, workspaceId), panelCounts(db, workspaceId),
             workspaceRequests(db, accountId, workspaceId), hasActiveFactor(db, accountId)]);
+          const [notices, wsIncidents, report] = await Promise.all([listWorkspaceNotices(db, accountId, workspaceId), incidentCounts(db, accountId, { workspace: workspaceId }), panelReport(db, accountId, workspaceId)]);
+          if (!report) throw new HttpError(404, 'Página indisponível.');
           if (method === 'GET' && !cursor) await log({ action: 'workspace.trail_view', actor: accountId, targetKind: 'workspace', targetRef: workspaceId, workspace: workspaceId });
-          return html(workspacePrivacyPage({ access, revision, policy, counts, requests, trail, ownerHasTwoFactor, flash }), status);
+          return html(workspacePrivacyPage({ access, revision, policy, counts, requests, trail, ownerHasTwoFactor, flash, notices, incidents: wsIncidents, report }), status);
         };
+        // Incidentes do próprio workspace e avisos da CEZBYTE (LGPD fase 5, modelo B). Só o dono (permissão "manage"); cada consulta filtra por workspace.
+        const incidentScope = { workspace: workspaceId };
+        const panelQuery = `?workspace=${workspaceId}&v=${revision}`;
+        const viewScope: ViewScope = { base: '/workspace-privacy/incidents', query: `?workspace=${workspaceId}&amp;v=${revision}`, workspaceName: access.workspace_name,
+          listNav: `<nav aria-label="Navegação"><a href="/workspace-privacy${panelQuery.replace('&', '&amp;')}">Privacidade do workspace</a></nav>` };
+        if (path === '/workspace-privacy/report') {
+          if (method !== 'GET') throw new HttpError(405, 'Método não permitido.');
+          const report = await panelReport(db, accountId, workspaceId);
+          if (!report) throw new HttpError(404, 'Página indisponível.');
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': 'attachment; filename="talkbyte-workspace-report.json"' })
+            .end(JSON.stringify({ format: 'talkbyte-workspace-report-1', generated_at: new Date().toISOString(), workspace: workspaceId, counts: report }, null, 2));
+          return;
+        }
+        const ackRoute = path.match(/^\/workspace-privacy\/notices\/(INC-[0-9]{4}-[A-Z0-9]{8})\/ack$/);
+        if (ackRoute) {
+          if (method !== 'POST') throw new HttpError(405, 'Método não permitido.');
+          const result = await acknowledgeNotice(db, accountId, token, workspaceId, ackRoute[1]);
+          if (!result.ok) throw new HttpError(result.reason === 'denied' ? 403 : result.reason === 'already' ? 409 : 404, result.reason === 'already' ? 'A ciência já foi registrada.' : 'Aviso indisponível.');
+          return redirect(res, `/workspace-privacy${panelQuery}&ok=incidents#incidents`);
+        }
+        const wsIncident = path.match(/^\/workspace-privacy\/incidents(?:\/(INC-[0-9]{4}-[A-Z0-9]{8})(?:\/(classify|impact|risk|containment|decide|communicated|note|close|export))?)?$/);
+        if (wsIncident) {
+          const [, code, verb] = wsIncident;
+          const all = url.searchParams.has('all');
+          const asPrivacyError = (error: unknown): never => { if (error instanceof PrivacyError) throw new HttpError(error.status, error.message); throw error; };
+          const showIncident = async (error = '', status = 200) => {
+            const found = await getIncident(db, accountId, code, incidentScope);
+            if (!found) throw new HttpError(404, 'Incidente indisponível.');
+            return html(incidentPage(found, error, url.searchParams.has('ok') && !error ? 'Alteração registrada na linha do tempo.' : '', viewScope), status);
+          };
+          try {
+            if (!code) {
+              if (method === 'GET') return html(incidentListPage(await listIncidents(db, accountId, all ? 'all' : 'open', incidentScope), all, '', viewScope));
+              if (method !== 'POST') throw new HttpError(405, 'Método não permitido.');
+              const fields = await form(req);
+              const created = await openIncident(db, accountId, token, { title: fields.get('title') ?? '', summary: fields.get('summary') ?? '', category: fields.get('category') ?? '',
+                severity: fields.get('severity') ?? '', detected: fields.get('detected') ?? '', occurred: fields.get('occurred') ?? '' }, process.env, incidentScope);
+              return redirect(res, `/workspace-privacy/incidents/${created}${panelQuery}&ok=1`);
+            }
+            if (!verb) {
+              if (method !== 'GET') throw new HttpError(405, 'Método não permitido.');
+              return await showIncident();
+            }
+            if (method !== 'POST') throw new HttpError(405, 'Método não permitido.');
+            const fields = await form(req);
+            if (verb === 'export') {
+              const exported = await exportIncident(db, accountId, token, code, incidentScope);
+              if (!exported) throw new HttpError(404, 'Incidente indisponível.');
+              res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': `attachment; filename="${code}.json"` }).end(JSON.stringify(exported, null, 2));
+              return;
+            }
+            const text = (name: string) => fields.get(name) ?? '';
+            if (verb === 'classify') await classifyIncident(db, accountId, token, code, { severity: text('severity'), category: text('category') }, incidentScope);
+            else if (verb === 'impact') await setImpact(db, accountId, token, code, { categories: fields.getAll('categories'), count: text('count'), basis: text('basis') }, incidentScope);
+            else if (verb === 'risk') await assessRisk(db, accountId, token, code, { criteria: fields.getAll('criteria'), relevant: text('relevant'), notes: text('notes') }, incidentScope);
+            else if (verb === 'containment') await setContainment(db, accountId, token, code, { state: text('state'), note: text('note') }, incidentScope);
+            else if (verb === 'decide') await decideNotice(db, accountId, token, code, { notice: text('notice'), decision: text('decision'), reason: text('reason') }, incidentScope);
+            else if (verb === 'communicated') await markCommunicated(db, accountId, token, code, { notice: text('notice'), reference: text('reference') }, incidentScope);
+            else if (verb === 'note') await addNote(db, accountId, token, code, { note: text('note') }, incidentScope);
+            else await closeIncident(db, accountId, token, code, { lessons: text('lessons') }, incidentScope);
+            return redirect(res, `/workspace-privacy/incidents/${code}${panelQuery}&ok=1`);
+          } catch (error) {
+            if (error instanceof PrivacyError && (error.status === 400 || error.status === 409)) {
+              if (!code) return html(incidentListPage(await listIncidents(db, accountId, 'open', incidentScope), false, error.message, viewScope), error.status);
+              return await showIncident(error.message, error.status);
+            }
+            return asPrivacyError(error);
+          }
+        }
         if (method === 'GET' && path === '/workspace-privacy') {
           const ok = url.searchParams.get('ok');
-          const notices: Record<string, string> = { retention: 'Retenção salva. Os membros já veem o aviso.', twofactor: 'Política de verificação em duas etapas salva.' };
+          const notices: Record<string, string> = { retention: 'Retenção salva. Os membros já veem o aviso.', twofactor: 'Política de verificação em duas etapas salva.', incidents: 'Ciência registrada.' };
           return await renderPanel(ok && notices[ok] ? { notice: notices[ok] } : undefined);
         }
         const action = method === 'POST' ? path.match(/^\/workspace-privacy\/(retention|two-factor|export)$/)?.[1] : undefined;

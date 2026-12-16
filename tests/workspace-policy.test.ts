@@ -29,7 +29,7 @@ async function setup() {
   const get = (path: string, cookie = '') => send('GET', path, {}, cookie);
   async function register(name: string) {
     const email = `${name.toLowerCase()}@example.test`;
-    const response = await post('/register', { name, email, password: passphrase, username: name.toLowerCase() + '-dev', visible: '1' });
+    const response = await post('/register', { name, email, age: '1', password: passphrase, username: name.toLowerCase() + '-dev', visible: '1' });
     const cookie = response.headers.getSetCookie().map(item => item.split(';')[0]).filter(item => !item.endsWith('=')).join('; ');
     const { rows: [row] } = await db.query<{ id: string; ws: string }>('SELECT a.id, w.id AS ws FROM account a JOIN workspace w ON w.owner_id=a.id WHERE a.email=$1', [email]);
     return { cookie, email, ...row };
@@ -173,6 +173,8 @@ test('2FA obrigatória: membros e administradores sem 2FA veem o aviso e não ac
       assert.equal(blocked.status, 403);
       const text = await blocked.text();
       assert.match(text, /Verificação em duas etapas obrigatória/);
+      // O botão de sair existe na própria página (fase 5) e aponta para a rota de saída existente, com confirmação.
+      assert.match(text, new RegExp(`<form action="/workspaces/leave\\?workspace=${ana.ws}&amp;v=[0-9a-f]+" method="post" data-confirm="Sair deste workspace\\?[^"]*">\\s*<button class="secondary">Sair deste workspace</button>`));
       assert.doesNotMatch(text, /composer|history/);
       for (const path of ['/search?q=teste', '/direct', '/access', '/threads', '/events']) assert.equal((await get(`${path}${path.includes('?') ? '&' : '?'}workspace=${ana.ws}`, who.cookie)).status, 403, path);
       assert.equal((await post(`/messages?workspace=${ana.ws}`, { channel: '00000000-0000-4000-8000-000000000000', body: 'oi' }, who.cookie)).status, 403);
@@ -192,7 +194,9 @@ test('2FA obrigatória: membros e administradores sem 2FA veem o aviso e não ac
     assert.equal((await get(`/?workspace=${ana.ws}`, beto.cookie)).status, 403);
     assert.equal((await get(`/?workspace=${ana.ws}`, adm.cookie)).status, 403);
     // Quem está bloqueado pode sair do workspace.
-    const leave = await post(`/workspaces/leave?workspace=${ana.ws}`, {}, adm.cookie);
+    const blockedPage = await (await get(`/?workspace=${ana.ws}`, adm.cookie)).text();
+    const leaveAction = blockedPage.match(/<form action="(\/workspaces\/leave[^"]+)"/)?.[1].replaceAll('&amp;', '&') ?? '';
+    const leave = await post(leaveAction, {}, adm.cookie);
     assert.equal(leave.status, 303);
     assert.equal((await db.query('SELECT 1 FROM membership WHERE workspace_id=$1 AND account_id=$2', [ana.ws, adm.id])).rows.length, 0);
     // Desligar a política devolve o acesso.

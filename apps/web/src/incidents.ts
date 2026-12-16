@@ -1,10 +1,11 @@
 import { randomBytes } from 'node:crypto';
 import { hashToken } from './auth.ts';
-import { denyConflict, lockSession } from './access-lock.ts';
+import { accessLockError, denyConflict, lockSession } from './access-lock.ts';
 import type { Database, Queryable } from './database.ts';
 import {
   incidentCategories, incidentDataCategories, incidentEventActions, incidentSeverities
 } from './incident-migration.ts';
+import { lockRate } from './limits.ts';
 import { requireActiveFactor } from './privileged.ts';
 import { isOfficer, PrivacyError } from './privacy.ts';
 
@@ -79,7 +80,7 @@ export function noticeAttention(row: IncidentRow, which: Notice, now = Date.now(
 
 // Barreira simples contra o hábito de colar dados de titulares no registro: e-mail, CPF e telefone com DDD são recusados.
 const personalPatterns = [/[^\s@]+@[^\s@]+\.[^\s@]+/, /\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b/, /(?:\+?55\s?)?\(?\b\d{2}\)?\s?9?\d{4}-?\d{4}\b/];
-function clean(value: unknown, min: number, max: number, label: string, optional = false) {
+export function clean(value: unknown, min: number, max: number, label: string, optional = false) {
   const text = typeof value === 'string' ? value.replace(/\r\n?/g, '\n').trim() : '';
   if (!text && optional) return null;
   if (text.length < min || text.length > max) throw new PrivacyError(400, `${label}: de ${min} a ${max} caracteres.`);
@@ -101,25 +102,49 @@ export type IncidentRow = {
   risk_relevant: boolean | null; risk_assessed_at: Date | null; containment: Containment;
   anpd_decision: 'notify' | 'dont_notify' | null; anpd_reason: string | null; anpd_decided_at: Date | null; anpd_communicated_at: Date | null; anpd_reference: string | null; anpd_due_at: Date;
   holders_decision: 'notify' | 'dont_notify' | null; holders_reason: string | null; holders_decided_at: Date | null; holders_communicated_at: Date | null; holders_reference: string | null; holders_due_at: Date;
-  lessons: string | null; closed_at: Date | null;
+  lessons: string | null; closed_at: Date | null; workspace_id: string | null;
 };
 export type IncidentEvent = { id: string; actor_id: string; action: typeof incidentEventActions[number]; value: string | null; detail: string | null; at: Date };
 
 const columns = `id::text, code, title, summary, category, severity, status, detected_at, occurred_at, opened_at, data_categories, holders_count, holders_basis,
   crit_sensitive, crit_vulnerable, crit_financial, crit_authentication, crit_confidentiality, crit_large_scale, risk_relevant, risk_assessed_at, containment,
   anpd_decision, anpd_reason, anpd_decided_at, anpd_communicated_at, anpd_reference, anpd_due_at,
-  holders_decision, holders_reason, holders_decided_at, holders_communicated_at, holders_reference, holders_due_at, lessons, closed_at`;
-const codePattern = /^INC-[0-9]{4}-[A-Z0-9]{8}$/;
+  holders_decision, holders_reason, holders_decided_at, holders_communicated_at, holders_reference, holders_due_at, lessons, closed_at, workspace_id::text`;
+// SQL montado só com constantes (sem interpolar valores nem nomes de coluna dentro das consultas).
+const selectIncident = 'SELECT ' + columns + ' FROM incident';
+export const codePattern = /^INC-[0-9]{4}-[A-Z0-9]{8}$/;
 export const isIncidentCode = (value: string) => codePattern.test(value);
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const newCode = () => `INC-${new Date().getUTCFullYear()}-${Array.from(randomBytes(8), byte => alphabet[byte % alphabet.length]).join('')}`;
 
-async function authorize(tx: Queryable, actor: string, token: string) {
-  if (!await lockSession(tx, actor, hashToken(token))) throw new PrivacyError(403, 'Sessão inválida.');
-  if (!isOfficer(actor)) throw new PrivacyError(404, 'Página indisponível.');
-  await requireActiveFactor(tx, actor, 'officer');
+// Escopo do registro. Sem workspace = plataforma (responsáveis de privacidade da CEZBYTE, com 2FA). Com workspace = incidentes do próprio
+// workspace, só para o DONO dele (controlador; modelo B). Cada consulta filtra por workspace_id, então um escopo nunca enxerga o outro.
+export type Scope = { workspace?: string };
+export const maxOpenWorkspaceIncidents = 100;
+export async function authorize(tx: Queryable, actor: string, token: string, scope: Scope = {}) {
+  if (!scope.workspace) {
+    if (!await lockSession(tx, actor, hashToken(token))) throw new PrivacyError(403, 'Sessão inválida.');
+    if (!isOfficer(actor)) throw new PrivacyError(404, 'Página indisponível.');
+    await requireActiveFactor(tx, actor, 'officer');
+    return;
+  }
+  // Sessão -> taxa por workspace -> associação (workspace FOR SHARE, dono conferido no SQL) -> incidente.
+  if (!await lockSession(tx, actor, hashToken(token), scope.workspace)) throw new PrivacyError(403, 'Sessão inválida.');
+  await lockRate(tx, 'incident.workspace', scope.workspace);
+  const { rows } = await tx.query('SELECT 1 FROM workspace WHERE id = $1 AND owner_id = $2 FOR SHARE', [scope.workspace, actor]).catch(accessLockError);
+  if (!rows.length) throw new PrivacyError(404, 'Página indisponível.');
 }
-async function addEvent(tx: Queryable, incident: string, actor: string, action: typeof incidentEventActions[number], value?: string | null, detail?: string | null) {
+// Leitura (sem trava): o mesmo critério de acesso. Plataforma exige responsável com 2FA; workspace exige o dono, conferido no banco.
+async function authorizeRead(db: Queryable, actor: string, scope: Scope) {
+  if (!scope.workspace) {
+    if (!isOfficer(actor)) throw new PrivacyError(404, 'Página indisponível.');
+    await requireActiveFactor(db, actor, 'officer');
+    return;
+  }
+  const { rows } = await db.query('SELECT 1 FROM workspace WHERE id = $1 AND owner_id = $2', [scope.workspace, actor]);
+  if (!rows.length) throw new PrivacyError(404, 'Página indisponível.');
+}
+export async function addEvent(tx: Queryable, incident: string, actor: string, action: typeof incidentEventActions[number], value?: string | null, detail?: string | null) {
   await tx.query('INSERT INTO incident_event (incident_id, actor_id, action, value, detail) VALUES ($1,$2,$3,$4,$5)', [incident, actor, action, value ?? null, detail ?? null]);
 }
 
@@ -142,9 +167,13 @@ function moment(value: unknown, label: string, optional: boolean): Date | null {
 }
 
 export type OpenInput = { title?: string; summary?: string; category?: string; severity?: string; detected?: string; occurred?: string };
-export function openIncident(db: Database, actor: string, token: string, input: OpenInput, env: NodeJS.ProcessEnv = process.env) {
+export function openIncident(db: Database, actor: string, token: string, input: OpenInput, env: NodeJS.ProcessEnv = process.env, scope: Scope = {}) {
   return db.transaction(async tx => {
-    await authorize(tx, actor, token);
+    await authorize(tx, actor, token, scope);
+    if (scope.workspace) {
+      const { rows: [open] } = await tx.query<{ total: number }>("SELECT count(*)::int AS total FROM incident WHERE workspace_id = $1 AND status = 'open'", [scope.workspace]);
+      if (open.total >= maxOpenWorkspaceIncidents) throw new PrivacyError(409, `Limite de ${maxOpenWorkspaceIncidents} incidentes abertos neste workspace. Encerre algum antes de abrir outro.`);
+    }
     const title = clean(input.title, 3, 120, 'Título') as string;
     const summary = clean(input.summary, 10, 2000, 'Resumo') as string;
     const category = oneOf(incidentCategories, input.category, 'Categoria');
@@ -155,8 +184,8 @@ export function openIncident(db: Database, actor: string, token: string, input: 
     const due = addBusinessDays(detected, noticeBusinessDays(env));
     for (let attempt = 0; attempt < 5; attempt++) {
       const code = newCode();
-      const { rows: [row] } = await tx.query<{ id: string }>(`INSERT INTO incident (code, title, summary, category, severity, detected_at, occurred_at, opened_by, anpd_due_at, holders_due_at)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9) ON CONFLICT (code) DO NOTHING RETURNING id::text`, [code, title, summary, category, severity, detected, occurred, actor, due]);
+      const { rows: [row] } = await tx.query<{ id: string }>(`INSERT INTO incident (code, title, summary, category, severity, detected_at, occurred_at, opened_by, anpd_due_at, holders_due_at, workspace_id)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9,$10) ON CONFLICT (code) DO NOTHING RETURNING id::text`, [code, title, summary, category, severity, detected, occurred, actor, due, scope.workspace ?? null]);
       if (!row) continue;
       await addEvent(tx, row.id, actor, 'opened', `${category}/${severity}`, `Prazos de referência para as comunicações: ${noticeBusinessDays(env)} dias úteis a partir da ciência (PENDENTE_DE_VALIDACAO).`);
       return code;
@@ -166,19 +195,19 @@ export function openIncident(db: Database, actor: string, token: string, input: 
 }
 
 // Núcleo comum: autoriza, trava o incidente, recusa o que já foi encerrado e executa a mudança, que deve gravar o evento correspondente.
-async function change(db: Database, actor: string, token: string, code: string, work: (tx: Queryable, row: IncidentRow) => Promise<void>) {
+async function change(db: Database, actor: string, token: string, code: string, scope: Scope, work: (tx: Queryable, row: IncidentRow) => Promise<void>) {
   if (!codePattern.test(code)) throw new PrivacyError(404, 'Incidente indisponível.');
   await db.transaction(async tx => {
-    await authorize(tx, actor, token);
-    const { rows: [row] } = await tx.query<IncidentRow>(`SELECT ${columns} FROM incident WHERE code = $1 FOR UPDATE`, [code]);
+    await authorize(tx, actor, token, scope);
+    const { rows: [row] } = await tx.query<IncidentRow>(selectIncident + ` WHERE code = $1 AND workspace_id IS NOT DISTINCT FROM $2::uuid FOR UPDATE`, [code, scope.workspace ?? null]);
     if (!row) throw new PrivacyError(404, 'Incidente indisponível.');
     if (row.status === 'closed') throw new PrivacyError(409, 'O incidente está encerrado e não aceita mudanças.');
     await work(tx, row);
   }).catch(denyConflict('denied' as const)).then(result => { if (result === 'denied') throw new PrivacyError(403, 'Sessão inválida.'); });
 }
 
-export function classifyIncident(db: Database, actor: string, token: string, code: string, input: { severity?: string; category?: string }) {
-  return change(db, actor, token, code, async (tx, row) => {
+export function classifyIncident(db: Database, actor: string, token: string, code: string, input: { severity?: string; category?: string }, scope: Scope = {}) {
+  return change(db, actor, token, code, scope, async (tx, row) => {
     const severity = oneOf(incidentSeverities, input.severity, 'Gravidade');
     const category = oneOf(incidentCategories, input.category, 'Categoria');
     await tx.query('UPDATE incident SET severity = $2, category = $3 WHERE id = $1', [row.id, severity, category]);
@@ -186,8 +215,8 @@ export function classifyIncident(db: Database, actor: string, token: string, cod
   });
 }
 
-export function setImpact(db: Database, actor: string, token: string, code: string, input: { categories?: string[]; count?: string; basis?: string }) {
-  return change(db, actor, token, code, async (tx, row) => {
+export function setImpact(db: Database, actor: string, token: string, code: string, input: { categories?: string[]; count?: string; basis?: string }, scope: Scope = {}) {
+  return change(db, actor, token, code, scope, async (tx, row) => {
     const categories = [...new Set((input.categories ?? []).map(item => oneOf(incidentDataCategories, item, 'Categoria de dados')))];
     if (!categories.length) throw new PrivacyError(400, 'Indique ao menos uma categoria de dados afetada.');
     const basis = oneOf(['exact', 'estimate', 'unknown'] as const, input.basis || 'unknown', 'Base da contagem');
@@ -200,8 +229,8 @@ export function setImpact(db: Database, actor: string, token: string, code: stri
   });
 }
 
-export function assessRisk(db: Database, actor: string, token: string, code: string, input: { criteria?: string[]; relevant?: string; notes?: string }) {
-  return change(db, actor, token, code, async (tx, row) => {
+export function assessRisk(db: Database, actor: string, token: string, code: string, input: { criteria?: string[]; relevant?: string; notes?: string }, scope: Scope = {}) {
+  return change(db, actor, token, code, scope, async (tx, row) => {
     const chosen = new Set((input.criteria ?? []).map(item => oneOf(Object.keys(riskCriteria) as Criterion[], item, 'Critério')));
     const relevant = oneOf(['yes', 'no'] as const, input.relevant, 'Conclusão do risco') === 'yes';
     const notes = clean(input.notes, 10, 1500, 'Fundamentação do risco') as string;
@@ -212,8 +241,8 @@ export function assessRisk(db: Database, actor: string, token: string, code: str
   });
 }
 
-export function setContainment(db: Database, actor: string, token: string, code: string, input: { state?: string; note?: string }) {
-  return change(db, actor, token, code, async (tx, row) => {
+export function setContainment(db: Database, actor: string, token: string, code: string, input: { state?: string; note?: string }, scope: Scope = {}) {
+  return change(db, actor, token, code, scope, async (tx, row) => {
     const state = oneOf(Object.keys(containmentLabels) as Containment[], input.state, 'Situação da contenção');
     const note = clean(input.note, 10, 1500, 'Descrição da contenção') as string;
     await tx.query('UPDATE incident SET containment = $2 WHERE id = $1', [row.id, state]);
@@ -221,8 +250,8 @@ export function setContainment(db: Database, actor: string, token: string, code:
   });
 }
 
-export function decideNotice(db: Database, actor: string, token: string, code: string, input: { notice?: string; decision?: string; reason?: string }) {
-  return change(db, actor, token, code, async (tx, row) => {
+export function decideNotice(db: Database, actor: string, token: string, code: string, input: { notice?: string; decision?: string; reason?: string }, scope: Scope = {}) {
+  return change(db, actor, token, code, scope, async (tx, row) => {
     const notice = oneOf(['anpd', 'holders'] as const, input.notice, 'Destinatário');
     const decision = oneOf(['notify', 'dont_notify'] as const, input.decision, 'Decisão');
     if (row.risk_relevant === null) throw new PrivacyError(409, 'Avalie o risco antes de decidir sobre a comunicação.');
@@ -237,8 +266,8 @@ export function decideNotice(db: Database, actor: string, token: string, code: s
   });
 }
 
-export function markCommunicated(db: Database, actor: string, token: string, code: string, input: { notice?: string; reference?: string }) {
-  return change(db, actor, token, code, async (tx, row) => {
+export function markCommunicated(db: Database, actor: string, token: string, code: string, input: { notice?: string; reference?: string }, scope: Scope = {}) {
+  return change(db, actor, token, code, scope, async (tx, row) => {
     const notice = oneOf(['anpd', 'holders'] as const, input.notice, 'Destinatário');
     if (row[`${notice}_decision`] !== 'notify') throw new PrivacyError(409, 'Registre antes a decisão de comunicar.');
     if (row[`${notice}_communicated_at`]) throw new PrivacyError(409, 'A comunicação já foi registrada.');
@@ -251,14 +280,14 @@ export function markCommunicated(db: Database, actor: string, token: string, cod
   });
 }
 
-export function addNote(db: Database, actor: string, token: string, code: string, input: { note?: string }) {
-  return change(db, actor, token, code, async (tx, row) => {
+export function addNote(db: Database, actor: string, token: string, code: string, input: { note?: string }, scope: Scope = {}) {
+  return change(db, actor, token, code, scope, async (tx, row) => {
     await addEvent(tx, row.id, actor, 'note', null, clean(input.note, 3, 1500, 'Anotação'));
   });
 }
 
-export function closeIncident(db: Database, actor: string, token: string, code: string, input: { lessons?: string }) {
-  return change(db, actor, token, code, async (tx, row) => {
+export function closeIncident(db: Database, actor: string, token: string, code: string, input: { lessons?: string }, scope: Scope = {}) {
+  return change(db, actor, token, code, scope, async (tx, row) => {
     const lessons = clean(input.lessons, 10, 2000, 'Lições aprendidas') as string;
     const missing: string[] = [];
     if (row.risk_relevant === null) missing.push('avaliação de risco');
@@ -276,43 +305,42 @@ export function closeIncident(db: Database, actor: string, token: string, code: 
 
 // ---- Consulta e exportação -----------------------------------------------------------------------------------------------
 
-export async function listIncidents(db: Queryable, actor: string, filter: 'open' | 'all' = 'open') {
-  if (!isOfficer(actor)) throw new PrivacyError(404, 'Página indisponível.');
-  await requireActiveFactor(db, actor, 'officer');
-  const { rows } = await db.query<IncidentRow>(`SELECT ${columns} FROM incident WHERE ($1 = 'all' OR status = 'open') ORDER BY (status = 'closed'), opened_at DESC LIMIT 200`, [filter]);
+export async function listIncidents(db: Queryable, actor: string, filter: 'open' | 'all' = 'open', scope: Scope = {}) {
+  await authorizeRead(db, actor, scope);
+  const { rows } = await db.query<IncidentRow>(selectIncident + ` WHERE ($1 = 'all' OR status = 'open') AND workspace_id IS NOT DISTINCT FROM $2::uuid
+    ORDER BY (status = 'closed'), opened_at DESC LIMIT 200`, [filter, scope.workspace ?? null]);
   return rows;
 }
-export async function getIncident(db: Queryable, actor: string, code: string) {
-  if (!isOfficer(actor)) throw new PrivacyError(404, 'Página indisponível.');
-  await requireActiveFactor(db, actor, 'officer');
+export async function getIncident(db: Queryable, actor: string, code: string, scope: Scope = {}) {
+  await authorizeRead(db, actor, scope);
   if (!codePattern.test(code)) return undefined;
-  const { rows: [row] } = await db.query<IncidentRow>(`SELECT ${columns} FROM incident WHERE code = $1`, [code]);
+  const { rows: [row] } = await db.query<IncidentRow>(selectIncident + ` WHERE code = $1 AND workspace_id IS NOT DISTINCT FROM $2::uuid`, [code, scope.workspace ?? null]);
   if (!row) return undefined;
   const { rows: events } = await db.query<IncidentEvent>('SELECT e.id::text, e.actor_id::text, e.action, e.value, e.detail, e.at FROM incident_event e WHERE e.incident_id = $1 ORDER BY e.id', [row.id]);
   return { incident: row, events };
 }
 // Painel da central de privacidade: contagens simples para o responsável (sem exigir a 2FA para mostrar o número).
-export async function incidentCounts(db: Queryable, actor: string) {
-  if (!isOfficer(actor)) return undefined;
-  const rows = await db.query<IncidentRow>(`SELECT ${columns} FROM incident WHERE status = 'open' LIMIT 500`).then(result => result.rows);
+export async function incidentCounts(db: Queryable, actor: string, scope: Scope = {}) {
+  if (scope.workspace ? !(await db.query('SELECT 1 FROM workspace WHERE id = $1 AND owner_id = $2', [scope.workspace, actor])).rows.length : !isOfficer(actor)) return undefined;
+  const rows = await db.query<IncidentRow>(selectIncident + ` WHERE status = 'open' AND workspace_id IS NOT DISTINCT FROM $1::uuid LIMIT 500`, [scope.workspace ?? null]).then(result => result.rows);
   const states = rows.flatMap(row => [noticeAttention(row, 'anpd'), noticeAttention(row, 'holders')]);
   return { open: rows.length, overdue: states.filter(item => item === 'overdue').length, soon: states.filter(item => item === 'soon').length };
 }
 
 export const exportSchema = 'talkbyte.incident.v1';
 // Exportação em JSON para envio manual (à ANPD, ao controlador ou ao jurídico). Registra o evento "exported" na linha do tempo.
-export function exportIncident(db: Database, actor: string, token: string, code: string) {
+export function exportIncident(db: Database, actor: string, token: string, code: string, scope: Scope = {}) {
   if (!codePattern.test(code)) return Promise.resolve(undefined);
   return db.transaction(async tx => {
-    await authorize(tx, actor, token);
-    const { rows: [row] } = await tx.query<IncidentRow>(`SELECT ${columns} FROM incident WHERE code = $1 FOR UPDATE`, [code]);
+    await authorize(tx, actor, token, scope);
+    const { rows: [row] } = await tx.query<IncidentRow>(selectIncident + ` WHERE code = $1 AND workspace_id IS NOT DISTINCT FROM $2::uuid FOR UPDATE`, [code, scope.workspace ?? null]);
     if (!row) return undefined;
     await addEvent(tx, row.id, actor, 'exported');
     const { rows: events } = await tx.query<IncidentEvent>('SELECT e.id::text, e.actor_id::text, e.action, e.value, e.detail, e.at FROM incident_event e WHERE e.incident_id = $1 ORDER BY e.id', [row.id]);
     const iso = (date: Date | null) => date ? date.toISOString() : null;
     return {
       schema: exportSchema, exported_at: new Date().toISOString(),
-      notice: 'Registro interno do TalkByte. Não contém dados pessoais de titulares, apenas categorias e contagens. Prazos e critérios são referências PENDENTE_DE_VALIDACAO pelo jurídico.',
+      notice: scope.workspace ? 'Registro do controlador (dono do workspace) no TalkByte. Não contém dados pessoais de titulares, apenas categorias e contagens. Prazos e critérios são referências PENDENTE_DE_VALIDACAO pelo jurídico.' : 'Registro interno do TalkByte. Não contém dados pessoais de titulares, apenas categorias e contagens. Prazos e critérios são referências PENDENTE_DE_VALIDACAO pelo jurídico.',
       incident: {
         code: row.code, title: row.title, summary: row.summary, category: row.category, severity: row.severity, status: row.status,
         detected_at: iso(row.detected_at), occurred_at: iso(row.occurred_at), opened_at: iso(row.opened_at), closed_at: iso(row.closed_at),

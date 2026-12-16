@@ -21,7 +21,7 @@ async function harness() {
     method: 'POST', body: new URLSearchParams(fields), headers: bearer ? { Authorization: 'Bearer ' + bearer } : {}
   });
   const register = async (name: string) => {
-    const response = await post('/register', { name, email: `${name.toLowerCase()}@example.test`, password: 'test-only-passphrase' });
+    const response = await post('/register', { name, email: `${name.toLowerCase()}@example.test`, age: '1', password: 'test-only-passphrase' });
     assert.equal(response.status, 303);
     const cookie = response.headers.get('set-cookie')!.split(';')[0];
     const home = await (await fetch(origin + '/', { headers: { Cookie: cookie }, redirect: 'manual' })).text();

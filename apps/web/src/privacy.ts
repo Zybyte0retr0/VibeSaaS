@@ -30,7 +30,7 @@ export const consentPurposes = {
 } as const;
 export type Purpose = keyof typeof consentPurposes;
 export const isPurpose = (value: unknown): value is Purpose => typeof value === 'string' && Object.hasOwn(consentPurposes, value);
-type Source = 'signup' | 'settings' | 'profile' | 'system';
+type Source = 'signup' | 'settings' | 'profile' | 'system' | 'login';
 
 export async function recordConsent(tx: Queryable, account: string, purpose: Purpose, granted: boolean, source: Source) {
   await tx.query('INSERT INTO consent_record (account_id, purpose, version, granted, source) VALUES ($1,$2,$3,$4,$5)',
@@ -48,7 +48,7 @@ export async function preferences(db: Queryable, account: string): Promise<Prefe
   return (Object.keys(consentPurposes) as Purpose[]).map(purpose => ({ purpose, ...consentPurposes[purpose], granted: state[purpose], since: since.get(purpose) ?? null }));
 }
 
-export type ConsentRow = { id: string; purpose: Purpose; version: string; granted: boolean; source: Source; at: Date };
+export type ConsentRow = { id: string; purpose: Purpose | 'age_declaration'; version: string; granted: boolean; source: Source; at: Date };
 export async function consentHistory(db: Queryable, account: string, limit = 100) {
   const { rows } = await db.query<ConsentRow>(`SELECT id::text, purpose, version, granted, source, recorded_at AS at
     FROM consent_record WHERE account_id = $1 ORDER BY id DESC LIMIT $2`, [account, limit]);

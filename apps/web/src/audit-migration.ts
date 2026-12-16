@@ -13,7 +13,7 @@ export const auditActions = [
   // Painel do controlador e administração do workspace (migração 1043): só quem, o quê e sobre quê; nunca conteúdo nem papel de convite em texto livre.
   'invite.create', 'invite.accept', 'invite.revoke', 'member.role_administrator', 'member.role_member', 'member.role_guest', 'member.remove',
   'member.leave', 'channel.create', 'workspace.retention', 'workspace.twofactor_policy', 'workspace.export', 'workspace.export_failure',
-  'workspace.trail_view'
+  'workspace.trail_view', 'member.expire', 'member.guest_expiry', 'age.declare', 'incident.workspace_ack'
 ] as const;
 
 export const auditMigration = {

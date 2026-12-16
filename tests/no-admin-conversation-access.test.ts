@@ -51,7 +51,7 @@ test('responsável com 2FA que não é membro não alcança conversa alheia por 
     await db.query("UPDATE community SET visibility = 'approval' WHERE id = $1", [seed.community]);
     const { rows: [room] } = await db.query<{ id: string }>('SELECT id FROM community_room WHERE community_id = $1 LIMIT 1', [seed.community]);
     const registered = await fetch(origin + '/register', { method: 'POST', redirect: 'manual', headers: { Origin: origin, 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ name: 'Dan', email: 'dan@example.test', password: 'test-only-passphrase', username: 'dan-dev' }) });
+      body: new URLSearchParams({ name: 'Dan', email: 'dan@example.test', age: '1', password: 'test-only-passphrase', username: 'dan-dev' }) });
     const dan = registered.headers.getSetCookie()[0].split(';')[0];
     const { rows: [account] } = await db.query<{ id: string }>("SELECT id FROM account WHERE email='dan@example.test'");
     process.env.TALKBYTE_PRIVACY_OFFICERS = account.id;

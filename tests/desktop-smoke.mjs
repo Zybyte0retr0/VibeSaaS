@@ -95,7 +95,7 @@ const visit = async (path, heading, pathname = path.split('?')[0]) => {
 };
 const submitForm = (fields, action) => evaluate(`{
   const form = [...document.forms].find(item => item.getAttribute('action') === ${JSON.stringify(action)});
-  for (const [name, value] of Object.entries(${JSON.stringify(fields)})) form.elements.namedItem(name).value = value;
+  for (const [name, value] of Object.entries(${JSON.stringify(fields)})) { const field = form.elements.namedItem(name); if (field.type === 'checkbox') field.checked = true; else field.value = value; }
   form.requestSubmit(); true;
 }`);
 
@@ -111,7 +111,7 @@ try {
   await step('Cadastro', async () => {
     await evaluate(`document.querySelector('a[href="/register"]').click()`);
     await until('formulário de cadastro', () => evaluate('!!document.querySelector("[name=name]")'));
-    await submitForm({ name: 'Fumaça', email, password }, '/register');
+    await submitForm({ name: 'Fumaça', email, password, age: '1' }, '/register');
     await until('workspace após o cadastro', () => evaluate('!!document.querySelector(".composer")'));
   });
   await step('Sair', async () => {

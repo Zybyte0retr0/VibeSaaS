@@ -60,7 +60,7 @@ export const ROUTES: Entry[] = [
   ...assetPaths.map(path => pub(path)),
   { ...post('/login', []), cls: 'public', anon: 400, body: () => ({ email: 'x', password: 'x' }), alsoGet: true },
   { ...post('/login/code', ['/login/code']), cls: 'public', anon: 401, body: () => ({ mode: 'totp', code: '000000' }), alsoGet: true },
-  { ...post('/register', []), cls: 'public', anon: 400, body: () => ({ email: 'x', password: 'x' }), alsoGet: true },
+  { ...post('/register', []), cls: 'public', anon: 400, body: () => ({ email: 'x', age: '1', password: 'x' }), alsoGet: true },
   // Canal público de privacidade (LGPD): sem login, limite de taxa por IP, sem coletar documentos
   pub('/privacidade'),
   { ...post('/privacidade/solicitar', ['/privacidade/solicitar']), cls: 'public', anon: 400, body: () => ({ kind: 'inventado', detail: 'x' }) },
@@ -83,11 +83,11 @@ export const ROUTES: Entry[] = [
   get('/settings/privacy/queue', ['/settings/privacy/queue']),
   // Trilha de auditoria e incidentes (LGPD fase 3): só responsáveis com 2FA; qualquer outra conta recebe 404 sem conteúdo
   get('/settings/privacy/audit', ['/settings/privacy/audit']),
-  get('/settings/privacy/incidents', ['re:/^\\/settings\\/privacy\\/incidents(?:\\/(INC-[0-9]{4}-[A-Z0-9]{8})(?:\\/(classify|impact|risk|containment|decide|communicated|note|close|export))?)?$/']),
+  get('/settings/privacy/incidents', ['re:/^\\/settings\\/privacy\\/incidents(?:\\/(INC-[0-9]{4}-[A-Z0-9]{8})(?:\\/(classify|impact|risk|containment|decide|communicated|note|close|export|workspaces))?)?$/']),
   post('/settings/privacy/incidents', [], { body: () => ({ title: 'Teste', summary: 'Resumo de teste longo.', category: 'other', severity: 'low' }), alsoGet: true }),
   { ...get('', [], { cross: true }), path: () => '/settings/privacy/incidents/INC-2026-AAAAAAAA' },
-  ...(['classify', 'impact', 'risk', 'containment', 'decide', 'communicated', 'note', 'close', 'export'] as const).map(verb => ({
-    ...post('', [], { cross: true, body: () => ({ severity: 'low', category: 'other', notice: 'anpd', decision: 'notify', note: 'Anotação de teste.', lessons: 'Lições de teste longas.' }) }),
+  ...(['classify', 'impact', 'risk', 'containment', 'decide', 'communicated', 'note', 'close', 'export', 'workspaces'] as const).map(verb => ({
+    ...post('', [], { cross: true, body: () => ({ severity: 'low', category: 'other', notice: 'anpd', decision: 'notify', note: 'Anotação de teste.', workspaces: '00000000-0000-4000-8000-000000000000', message: 'Mensagem de teste longa.', lessons: 'Lições de teste longas.' }) }),
     path: () => `/settings/privacy/incidents/INC-2026-AAAAAAAA/${verb}`
   })),
   { ...get('', ['re:/^\\/settings\\/privacy\\/queue\\/(LGPD-[0-9]{4}-[A-Z0-9]{8})(?:\\/(decide|escalate|block|release))?$/'], { cross: true }), path: () => '/settings/privacy/queue/LGPD-2026-AAAAAAAA' },
@@ -124,6 +124,13 @@ export const ROUTES: Entry[] = [
     body: () => ({ password: 'senha-errada-123', days: '90' }) },
   { ...post('', []), path: () => '/workspace-privacy/two-factor', need: 'manage', workspace: true, body: () => ({ password: 'senha-errada-123', mode: 'on' }) },
   { ...post('', []), path: () => '/workspace-privacy/export', need: 'manage', workspace: true, body: () => ({ password: 'senha-errada-123' }) },
+  // Fase 5: incidentes do workspace e avisos ao controlador (só o dono), relatório, validade de convidados e declaração de idade
+  get('/workspace-privacy/report', ['/workspace-privacy/report'], { need: 'manage', workspace: true }),
+  { ...get('', ['re:/^\\/workspace-privacy\\/incidents(?:\\/(INC-[0-9]{4}-[A-Z0-9]{8})(?:\\/(classify|impact|risk|containment|decide|communicated|note|close|export))?)?$/']),
+    path: () => '/workspace-privacy/incidents', need: 'manage', workspace: true },
+  { ...post('', ['re:/^\\/workspace-privacy\\/notices\\/(INC-[0-9]{4}-[A-Z0-9]{8})\\/ack$/']), path: () => '/workspace-privacy/notices/INC-2026-AAAAAAAA/ack', need: 'manage', workspace: true },
+  post('/access/guest-expiry', ['/access/guest-expiry'], { need: 'members', workspace: true, cross: true, body: f => ({ id: f.aId, days: '3' }) }),
+  get('/age', ['/age']), post('/age', [], { body: () => ({}), alsoGet: true }),
   // Canais, threads, DM
   { ...get('/', []), path: f => `/?channel=${f.channel}`, cross: true, workspace: true },
   post('/channels', ['/channels'], { need: 'channels', workspace: true, body: () => ({ name: 'novo' }) }),
@@ -300,7 +307,7 @@ before(async () => {
   origin = base;
   close = async () => { server.close(); server.closeAllConnections(); await db.close(); };
   const register = async (name: string) => {
-    const response = await call('POST', '/register', { body: { name, email: `${name.toLowerCase()}@matrix.test`, password: 'test-only-passphrase' } });
+    const response = await call('POST', '/register', { body: { name, email: `${name.toLowerCase()}@matrix.test`, age: '1', password: 'test-only-passphrase' } });
     assert.equal(response.status, 303);
     const { rows: [row] } = await db.query<{ id: string }>('SELECT id FROM account WHERE email=$1', [`${name.toLowerCase()}@matrix.test`]);
     const cookie = (await fetch(base + '/login', { method: 'POST', redirect: 'manual', headers: { Origin: origin, 'Content-Type': 'application/x-www-form-urlencoded' },

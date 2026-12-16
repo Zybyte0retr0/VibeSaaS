@@ -34,7 +34,7 @@ test('Dev com SI pela tela: entrada, SSE, remoção, bloqueio, expulsão e isola
   });
   const get = (path: string, cookie: string) => fetch(origin + path, { headers: { Cookie: cookie }, redirect: 'manual' });
   async function register(name: string) {
-    const response = await post('/register', { name, email: `${name.toLowerCase()}@example.test`, password: 'test-only-passphrase' });
+    const response = await post('/register', { name, email: `${name.toLowerCase()}@example.test`, age: '1', password: 'test-only-passphrase' });
     assert.equal(response.status, 303);
     return response.headers.get('set-cookie')!.split(';')[0];
   }

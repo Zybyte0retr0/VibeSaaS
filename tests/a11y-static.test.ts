@@ -59,7 +59,7 @@ test('telas autenticadas e públicas: rótulos, alt, h1 único, landmarks, ids e
   try {
     for (const path of ['/login', '/register']) check(path, await (await fetch(origin + path)).text());
     const response = await fetch(origin + '/register', {
-      method: 'POST', redirect: 'manual', body: new URLSearchParams({ name: 'Acesso', email: 'a11y@example.test', password: 'test-only-passphrase' }),
+      method: 'POST', redirect: 'manual', body: new URLSearchParams({ name: 'Acesso', email: 'a11y@example.test', age: '1', password: 'test-only-passphrase' }),
       headers: { Origin: origin, 'Content-Type': 'application/x-www-form-urlencoded' }
     });
     assert.equal(response.status, 303);

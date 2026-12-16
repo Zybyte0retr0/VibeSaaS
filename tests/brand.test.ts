@@ -19,7 +19,7 @@ async function run(brand: URL, check: (get: (path: string, cookie?: string) => P
   try {
     const registered = await fetch(origin + '/register', {
       method: 'POST', redirect: 'manual', headers: { Origin: origin },
-      body: new URLSearchParams({ name: 'Ana', email: 'brand@example.test', password: 'test-only-passphrase' })
+      body: new URLSearchParams({ name: 'Ana', email: 'brand@example.test', age: '1', password: 'test-only-passphrase' })
     });
     const cookie = (registered.headers.getSetCookie()[0] ?? '').split(';')[0];
     await check((path, cookies = '') => fetch(origin + path, { headers: { Cookie: cookies }, redirect: 'manual' }), cookie);

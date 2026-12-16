@@ -34,7 +34,7 @@ async function setup() {
   const get = (path: string, cookie = '') => fetch(origin + path, { headers: { Cookie: cookie }, redirect: 'manual' });
   async function register(name: string) {
     const email = `${name.toLowerCase()}@example.test`;
-    const response = await post('/register', { name, email, password: passphrase, username: name.toLowerCase() + '-dev', visible: '1' });
+    const response = await post('/register', { name, email, age: '1', password: passphrase, username: name.toLowerCase() + '-dev', visible: '1' });
     const cookie = response.headers.get('set-cookie')!.split(';')[0];
     const { rows: [row] } = await db.query<{ id: string; username: string; ws: string; channel: string }>(`
       SELECT a.id, a.username, w.id AS ws, (SELECT id FROM channel WHERE workspace_id=w.id AND name='geral') AS channel
@@ -310,7 +310,7 @@ test('exclusão: confirmação, dono único bloqueado e anonimização coerente 
     assert.doesNotMatch(html, new RegExp(before.username));
 
     // Nome de usuário e e-mail ficam livres na hora (sem quarentena) para um novo cadastro.
-    const again = await post('/register', { name: 'Nova Ana', email: before.email, password: passphrase, username: before.username });
+    const again = await post('/register', { name: 'Nova Ana', email: before.email, age: '1', password: passphrase, username: before.username });
     assert.equal(again.status, 303);
     assert.equal((await db.query('SELECT 1 FROM account WHERE username=$1', [before.username])).rows.length, 1);
     // Nenhum resíduo do nome antigo na linha removida nem nas tabelas de identidade.

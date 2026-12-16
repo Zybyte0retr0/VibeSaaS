@@ -19,7 +19,7 @@ async function harness() {
   });
   const get = (path: string, cookie = '', stream = false) => fetch(origin + path, { headers: { Cookie: cookie }, redirect: 'manual', signal: stream ? abort.signal : undefined });
   async function register(name: string) {
-    const response = await post('/register', { name, email: `${name.toLowerCase()}@example.test`, password: 'test-only-passphrase' });
+    const response = await post('/register', { name, email: `${name.toLowerCase()}@example.test`, age: '1', password: 'test-only-passphrase' });
     const cookie = response.headers.get('set-cookie')!.split(';')[0];
     const { rows: [row] } = await db.query<{ id: string }>('SELECT id FROM account WHERE email=$1', [`${name.toLowerCase()}@example.test`]);
     return { cookie, id: row.id };

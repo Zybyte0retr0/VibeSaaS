@@ -8,10 +8,12 @@ import { lockRate, maxActiveInvites, ResourceLimit } from './limits.ts';
 export type Invite = {
   id: string;
   role: InviteRole;
+  guest_days: number | null;
   expires_at: Date;
   state: 'active' | 'expired' | 'revoked' | 'used';
 };
-export type Member = { id: string; name: string; username: string; role: InviteRole };
+export type Member = { id: string; name: string; username: string; role: InviteRole; expires_at: Date | null };
+export const maxGuestDays = 365;
 
 class ExpiredAccess extends Error {}
 
@@ -47,7 +49,8 @@ function manages(actor: Role | undefined, role: InviteRole) {
   return roles.includes(role) && (actor === 'owner' || (actor === 'administrator' && role !== 'administrator'));
 }
 
-export function createInvite(db: Database, workspace: string, actor: string, token: string, role: InviteRole) {
+export function createInvite(db: Database, workspace: string, actor: string, token: string, role: InviteRole, guestDays: number | null = null) {
+  if (guestDays !== null && (role !== 'guest' || !Number.isInteger(guestDays) || guestDays < 1 || guestDays > maxGuestDays)) return Promise.resolve(undefined);
   return sessionWrite(db, actor, token, async tx => {
     // Sessão → taxa (advisory por workspace) → associação: dois convites paralelos não passam juntos do teto.
     await lockRate(tx, 'invite.create', workspace);
@@ -58,8 +61,8 @@ export function createInvite(db: Database, workspace: string, actor: string, tok
       throw new ResourceLimit(`Limite de ${maxActiveInvites} convites ativos neste workspace. Revogue algum antes de criar outro.`);
     }
     const code = randomBytes(32).toString('base64url');
-    await tx.query('INSERT INTO invitation(workspace_id,creator_id,role,token_hash) VALUES ($1,$2,$3,$4)',
-      [workspace, actor, role, hashToken(code)]);
+    await tx.query('INSERT INTO invitation(workspace_id,creator_id,role,token_hash,guest_days) VALUES ($1,$2,$3,$4,NULLIF($5::int,0))',
+      [workspace, actor, role, hashToken(code), guestDays ?? 0]);
     return code;
   }, workspace);
 }
@@ -71,15 +74,16 @@ export function acceptInvite(db: Database, account: string, token: string, code:
       'SELECT creator_id,workspace_id FROM invitation WHERE token_hash=$1', [hashToken(code)]);
     if (!source?.creator_id || source.creator_id === account) return;
     const issuer = await authority(tx, source.workspace_id, source.creator_id);
-    const { rows: [invite] } = await tx.query<{ id: string; role: InviteRole }>(`
-      SELECT id,role FROM invitation WHERE token_hash=$1 AND creator_id=$2 AND workspace_id=$3
+    const { rows: [invite] } = await tx.query<{ id: string; role: InviteRole; guest_days: number | null }>(`
+      SELECT id,role,guest_days FROM invitation WHERE token_hash=$1 AND creator_id=$2 AND workspace_id=$3
         AND revoked_at IS NULL AND used_at IS NULL AND expires_at>clock_timestamp() FOR UPDATE
     `, [hashToken(code), source.creator_id, source.workspace_id]).catch(accessLockError);
     if (!invite || !manages(issuer, invite.role)) return;
     const result = await tx.query(`
-      INSERT INTO membership (workspace_id, account_id, role)
-      SELECT id,$2,$3 FROM workspace WHERE id=$1 AND owner_id<>$2 ON CONFLICT DO NOTHING
-    `, [source.workspace_id, account, invite.role]);
+      INSERT INTO membership (workspace_id, account_id, role, expires_at)
+      SELECT id,$2,$3,CASE WHEN $3='guest' AND $4::int > 0 THEN clock_timestamp()+make_interval(days=>$4::int) END
+        FROM workspace WHERE id=$1 AND owner_id<>$2 ON CONFLICT DO NOTHING
+    `, [source.workspace_id, account, invite.role, invite.guest_days ?? 0]);
     if (!result.affectedRows) return;
     const used = await tx.query(`UPDATE invitation SET used_at=clock_timestamp()
       WHERE id=$1 AND expires_at>clock_timestamp()`, [invite.id]);
@@ -105,12 +109,28 @@ export function changeMember(db: Database, workspace: string, actor: string, tok
       await tx.query('DELETE FROM membership WHERE workspace_id=$1 AND account_id=$2', [workspace, id]);
     } else {
       if (!manages(manager, action)) return false;
-      await tx.query('UPDATE membership SET role=$3 WHERE workspace_id=$1 AND account_id=$2', [workspace,id,action]);
+      await tx.query('UPDATE membership SET role=$3,expires_at=NULL WHERE workspace_id=$1 AND account_id=$2', [workspace,id,action]);
     }
     if (member.role === 'administrator') {
       await tx.query(`UPDATE invitation SET revoked_at=clock_timestamp() WHERE workspace_id=$1
         AND creator_id=$2 AND used_at IS NULL AND revoked_at IS NULL`, [workspace,id]);
     }
+    await invalidate(tx, member.access_version);
+    return true;
+  }, workspace);
+}
+
+// Define ou tira a validade de um convidado (dono e administrador; nunca de outros papéis). days = null remove o prazo.
+export function setGuestExpiry(db: Database, workspace: string, actor: string, token: string, id: string, days: number | null) {
+  if (days !== null && (!Number.isInteger(days) || days < 1 || days > maxGuestDays)) return Promise.resolve(false);
+  return sessionWrite(db, actor, token, async tx => {
+    const manager = await authority(tx, workspace, actor);
+    if (manager !== 'owner' && manager !== 'administrator') return false;
+    const { rows: [member] } = await tx.query<{ access_version: string }>(`SELECT access_version FROM membership
+      WHERE workspace_id=$1 AND account_id=$2 AND role='guest' FOR UPDATE`, [workspace, id]).catch(accessLockError);
+    if (!member) return false;
+    await tx.query(`UPDATE membership SET expires_at=CASE WHEN $3::int IS NULL THEN NULL ELSE clock_timestamp()+make_interval(days=>$3::int) END
+      WHERE workspace_id=$1 AND account_id=$2`, [workspace, id, days]);
     await invalidate(tx, member.access_version);
     return true;
   }, workspace);
@@ -132,7 +152,7 @@ export function revokeAccess(db: Database, workspace: string, actor: string, tok
 
 export async function listCollaboration(db: Database, workspace: string, actor: string) {
   const { rows: invites } = await db.query<Invite>(`
-    SELECT invitation.id, role, expires_at,
+    SELECT invitation.id, role, guest_days, expires_at,
       CASE WHEN revoked_at IS NOT NULL THEN 'revoked'
            WHEN used_at IS NOT NULL THEN 'used'
            WHEN expires_at <= now() THEN 'expired'
@@ -143,7 +163,7 @@ export async function listCollaboration(db: Database, workspace: string, actor: 
     ORDER BY created_at DESC
   `, [workspace, actor]);
   const { rows: members } = await db.query<Member>(`
-    SELECT account.id, account.name, account.username, membership.role FROM membership
+    SELECT account.id, account.name, account.username, membership.role, membership.expires_at FROM membership
     JOIN account ON account.id = membership.account_id
     JOIN workspace ON workspace.id = membership.workspace_id
     WHERE workspace.id = $1 AND (owner_id=$2 OR (membership.role<>'administrator' AND EXISTS

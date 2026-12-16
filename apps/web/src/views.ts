@@ -1,3 +1,4 @@
+import { ageStatement, minAge } from './age.ts';
 import { themes, type Theme } from './themes.ts';
 import { authorGroup, pageSince } from './live.ts';
 import type { FeedFilter, listFeed } from './feed.ts';
@@ -67,6 +68,21 @@ function identityFields(me?: Profile) {
   </div>`;
 }
 
+export function agePage(needed: boolean, error = '') {
+  const age = minAge();
+  return page('Idade mínima', `<main id="main-content" tabindex="-1" class="access-panel settings">
+    <header>${brand}<nav aria-label="Navegação"><a href="/">Continuar sem declarar</a></nav></header>
+    <h1>Idade mínima para usar o TalkByte</h1>
+    ${error ? `<p class="error" role="alert">${escapeHtml(error)}</p>` : ''}
+    ${needed ? `<p>O TalkByte é para pessoas com pelo menos ${age} anos. Não pedimos data de nascimento nem documento: só esta declaração, que fica registrada na sua central de privacidade (art. 14 da LGPD). Se você tem menos de ${age} anos, não use o serviço e peça a exclusão da conta em <a href="/settings/privacy">Privacidade e segurança</a>.</p>
+    <form method="post" action="/age">
+      <label class="discovery"><input type="checkbox" name="age" required> ${escapeHtml(ageStatement(age))}</label>
+      <button>Registrar declaração</button>
+    </form>
+    <p><a href="/">Agora não</a></p>` : `<p>Sua declaração de idade mínima já está registrada. Você pode consultá-la no histórico da <a href="/settings/privacy#history">central de privacidade</a>.</p><p><a href="/">Voltar</a></p>`}
+  </main>`);
+}
+
 export function authPage(mode: 'login' | 'register', error = '') {
   const register = mode === 'register';
   const title = register ? 'Crie seu workspace' : 'Entre no seu workspace';
@@ -81,6 +97,7 @@ export function authPage(mode: 'login' | 'register', error = '') {
         <h2>${title}</h2>
         ${error ? `<p class="error" role="alert">${escapeHtml(error)}</p>` : ''}
         ${register ? identityFields() : ''}
+        ${register ? `<label class="discovery"><input type="checkbox" name="age" required> ${escapeHtml(ageStatement())}</label>\n        <small>Só uma declaração: não pedimos data de nascimento nem documento.</small>` : ''}
         <label>E-mail<input name="email" type="email" autocomplete="email" required maxlength="254"></label>
         <label>Senha<input name="password" type="password" autocomplete="${register ? 'new-password' : 'current-password'}" required ${register ? 'minlength="12"' : ''} maxlength="128"></label>
         ${register ? '<small>Use pelo menos 12 caracteres.</small>' : ''}
@@ -457,12 +474,13 @@ export function accessPage(access: Access, revision: string, data: { invites: In
       <label>Papel<select name="role">
         ${choices()}
       </select></label>
+      <label>Validade do convidado em dias (opcional, de 1 a 365; só vale para o papel Convidado)<input name="days" type="number" min="1" max="365" inputmode="numeric" autocomplete="off"></label>
       <button>Criar convite</button>
     </form>
     ${code ? `<p>Compartilhe este código de uso único. Ele expira em 24 horas.</p>
       <label>Código do convite<input name="invite-code" readonly value="${code}"></label>` : ''}
     <h2>Convites</h2>
-    <ul>${data.invites.map(invite => `<li>${roleLabels[invite.role]} · ${stateLabels[invite.state]} · ${dateFormatter.format(invite.expires_at)}
+    <ul>${data.invites.map(invite => `<li>${roleLabels[invite.role]}${invite.guest_days ? ` (validade de ${invite.guest_days} dias)` : ''} · ${stateLabels[invite.state]} · ${dateFormatter.format(invite.expires_at)}
       ${invite.state === 'active' ? revoke('invite', invite.id, action) : ''}</li>`).join('')}</ul>
     <h2>Membros</h2>
     <ul>${data.members.map(member => `<li><div><strong>${escapeHtml(member.name)}</strong> · @${escapeHtml(member.username)} · ${roleLabels[member.role]}</div>
@@ -471,6 +489,12 @@ export function accessPage(access: Access, revision: string, data: { invites: In
         <label>Novo papel<select name="role">${choices(member.role)}</select></label>
         <button>Alterar papel</button>
       </form>
+      ${member.role === 'guest' ? `<p>${member.expires_at ? `Acesso até ${dateFormatter.format(member.expires_at)}` : 'Convidado sem validade'}</p>
+      <form action="/access/guest-expiry${action}" method="post" data-confirm="Alterar a validade deste convidado?">
+        <input type="hidden" name="id" value="${member.id}">
+        <label>Validade a partir de agora, em dias (em branco: sem validade)<input name="days" type="number" min="1" max="365" inputmode="numeric" autocomplete="off"></label>
+        <button>Salvar validade</button>
+      </form>` : ''}
       ${revoke('member', member.id, action)}</li>`).join('')}</ul>
   </main>`);
 }

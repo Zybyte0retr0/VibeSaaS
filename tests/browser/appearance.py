@@ -17,6 +17,7 @@ def register(browser, origin, email, viewport=None, **options):
     page.get_by_label("Nome de exibição").fill("Sol")
     page.get_by_label("E-mail").fill(email)
     page.get_by_label("Senha").fill("synthetic-appearance")
+    page.locator('input[name="age"]').check()
     submit(page, "Criar workspace", "/register", origin)
     return page
 
