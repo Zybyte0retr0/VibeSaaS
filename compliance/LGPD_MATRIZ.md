@@ -1,6 +1,6 @@
 # Matriz de rastreabilidade LGPD · TalkByte
 
-Gerada em 15/12/2026 a partir de `compliance/TalkByte_LGPD_Claude_Duet.md` (202 itens, ids LGPD-001 a LGPD-202 na ordem do documento). Branch `claude/lgpd-fase1`. Atualizada na fase 3 (`claude/lgpd-fase3`, migrações 1041 e 1042): incidentes, trilha de auditoria e prova de que não há leitura administrativa de conversas; mudaram LGPD-075, 169 e 170 para IMPLEMENTADO, 158, 161 a 168, 125, 131 e 200 para PARCIAL e as evidências de 068, 076, 078, 136, 156, 157, 160, 163, 194. Atualizada na fase 2 (`claude/lgpd-fase2`, migração 1040): ciclo de vida dos dados, bloqueio de dados e 2FA para acessos privilegiados; mudaram LGPD-038, 046, 067, 138 e 141 para IMPLEMENTADO e as evidências de 137, 142 e 143.
+Gerada em 15/12/2026 a partir de `compliance/TalkByte_LGPD_Claude_Duet.md` (202 itens, ids LGPD-001 a LGPD-202 na ordem do documento). Branch `claude/lgpd-fase1`. Atualizada na fase 4 (`claude/lgpd-fase4`, migração 1043): painel do controlador do workspace; mudaram LGPD-125, 132, 134 e 136 para IMPLEMENTADO, 126 para PARCIAL, 076 e 078 para PENDENTE_DE_VALIDACAO (texto pronto, falta o jurídico) e as evidências de 130 e 131. Atualizada na fase 3 (`claude/lgpd-fase3`, migrações 1041 e 1042): incidentes, trilha de auditoria e prova de que não há leitura administrativa de conversas; mudaram LGPD-075, 169 e 170 para IMPLEMENTADO, 158, 161 a 168, 125, 131 e 200 para PARCIAL e as evidências de 068, 076, 078, 136, 156, 157, 160, 163, 194. Atualizada na fase 2 (`claude/lgpd-fase2`, migração 1040): ciclo de vida dos dados, bloqueio de dados e 2FA para acessos privilegiados; mudaram LGPD-038, 046, 067, 138 e 141 para IMPLEMENTADO e as evidências de 137, 142 e 143.
 
 Não é parecer jurídico nem certificação. Classes: LEGAL_APLICÁVEL, LEGAL_CONDICIONAL, RECOMENDAÇÃO_TÉCNICA, EVOLUÇÃO. Status: IMPLEMENTADO (verificado por leitura de código e teste), PARCIAL, AUSENTE, NÃO_APLICÁVEL (com justificativa), NÃO_VERIFICÁVEL (depende de infraestrutura ou GitHub fora do repositório), PENDENTE_DE_VALIDACAO (depende do dono ou do jurídico). Não há percentual de conformidade.
 
@@ -8,12 +8,12 @@ Não é parecer jurídico nem certificação. Classes: LEGAL_APLICÁVEL, LEGAL_C
 
 | Status | Itens |
 |---|---|
-| IMPLEMENTADO | 57 |
-| PARCIAL | 97 |
-| AUSENTE | 14 |
+| IMPLEMENTADO | 61 |
+| PARCIAL | 94 |
+| AUSENTE | 11 |
 | NÃO_APLICÁVEL | 10 |
 | NÃO_VERIFICÁVEL | 5 |
-| PENDENTE_DE_VALIDACAO | 19 |
+| PENDENTE_DE_VALIDACAO | 21 |
 | **Total** | **202** |
 
 ## Contagem por seção
@@ -25,11 +25,11 @@ Não é parecer jurídico nem certificação. Classes: LEGAL_APLICÁVEL, LEGAL_C
 | 2 Central de privacidade | 11 | 5 | 0 | 0 | 0 | 1 | 17 |
 | 3 Contas | 4 | 5 | 2 | 0 | 0 | 0 | 11 |
 | 4 Banco | 5 | 5 | 1 | 0 | 2 | 0 | 13 |
-| 5 Mensagens | 3 | 6 | 1 | 1 | 0 | 0 | 11 |
+| 5 Mensagens | 3 | 4 | 1 | 1 | 0 | 2 | 11 |
 | 6 Remote Control | 7 | 7 | 0 | 3 | 0 | 0 | 17 |
 | 7 SI | 2 | 8 | 2 | 3 | 0 | 1 | 16 |
 | 8 Bases legais | 2 | 4 | 0 | 1 | 0 | 3 | 10 |
-| 9 Painel empresarial | 0 | 10 | 3 | 0 | 0 | 0 | 13 |
+| 9 Painel empresarial | 4 | 9 | 0 | 0 | 0 | 0 | 13 |
 | 10 Retenção | 2 | 4 | 1 | 0 | 0 | 0 | 7 |
 | 11 Infra | 4 | 7 | 0 | 0 | 1 | 0 | 12 |
 | 12 Logs | 1 | 4 | 0 | 0 | 0 | 0 | 5 |
@@ -119,9 +119,9 @@ Itens marcados `[x]` no documento de referência: 57.
 | LGPD-073 | 5 Mensagens | P0 | Exclusão e retenção de mensagens conforme finalidade, regras da organização e direitos apl… | LEGAL_APLICÁVEL: art. 15, 16 e 18 | PARCIAL | editar e apagar a própria mensagem (message-edit.ts, PR #102); mensagem apagada sai do índice e dos resultados da busca (tests/message-search.test.ts); anonimização na exclusão; sem política de retenção por organização | retenção configurável (seção 9) |
 | LGPD-074 | 5 Mensagens | P0 | Proteção do conteúdo em notificações, previews, busca, índices, caches e logs. | RECOMENDAÇÃO_TÉCNICA: art. 6, III e 46 | PARCIAL | busca de mensagens (message-search.ts, migração 1037, PR #105): só workspaces e participantes do usuário, convidado não busca conversa direta, apagadas e editadas fora do índice e dos resultados, 30 buscas por minuto (tests/message-search.test.ts); logs sem conteúdo (server.ts); notificação do navegador só com aviso genérico; previews, caches e logs de infraestrutura não auditados | auditar previews e caches do PWA e logs da hospedagem |
 | LGPD-075 | 5 Mensagens | P0 | Restringir acesso administrativo às conversas; acesso excepcional justificado, autorizado … | RECOMENDAÇÃO_TÉCNICA: art. 6, III e 46 | IMPLEMENTADO | não existe rota, tela nem função de leitura administrativa de conversas: tests/no-admin-conversation-access.test.ts (nome das rotas, módulos de operação sem tabelas de conversa, responsável com 2FA fora do workspace recebe negativa em todas as rotas de conversa) e aviso na central de privacidade (privacy-views.ts); como não há acesso excepcional, não há o que justificar. Acesso direto ao banco pela infraestrutura é controle operacional fora do produto (PENDENTE_DE_VALIDACAO com o dono) | se um acesso excepcional for criado: justificativa, autorização, trilha e atualização do aviso antes |
-| LGPD-076 | 5 Mensagens | P0 | Proibir leitura indiscriminada de mensagens pela CEZBYTE. | RECOMENDAÇÃO_TÉCNICA: art. 6, III | PARCIAL | nenhuma ferramenta de leitura geral no código (tests/no-admin-conversation-access.test.ts); aviso na central; falta política escrita | política (jurídico) |
+| LGPD-076 | 5 Mensagens | P0 | Proibir leitura indiscriminada de mensagens pela CEZBYTE. | RECOMENDAÇÃO_TÉCNICA: art. 6, III | PENDENTE_DE_VALIDACAO | política escrita em `powersSection` (central de privacidade e painel), conferida por tests/workspace-policy.test.ts (dono e administrador não leem DMs nem apagam mensagem alheia; administrador não promove administrador); minuta compliance/legal/WORKSPACE_ADMIN_POLICY.md; tests/no-admin-conversation-access.test.ts; sem ferramenta de leitura geral | jurídico valida o texto e o papel de operadora da CEZBYTE |
 | LGPD-077 | 5 Mensagens | P0 | Avaliar criptografia ponta a ponta para modalidades compatíveis; documentar impactos em bu… | EVOLUÇÃO: melhoria; não afirmar E2EE | AUSENTE | sem E2EE; docs não afirmam E2EE | estudo de impacto |
-| LGPD-078 | 5 Mensagens | P0 | Informar claramente os limites de privacidade em ambientes empresariais e quais acessos ad… | LEGAL_APLICÁVEL: art. 9 e 6, VI | PARCIAL | aviso na central sobre workspace corporativo e sobre a leitura de conversas pela CEZBYTE; falta política com os poderes do administrador | política (jurídico) |
+| LGPD-078 | 5 Mensagens | P0 | Informar claramente os limites de privacidade em ambientes empresariais e quais acessos ad… | LEGAL_APLICÁVEL: art. 9 e 6, VI | PENDENTE_DE_VALIDACAO | política escrita em `powersSection` (central de privacidade e painel), conferida por tests/workspace-policy.test.ts (dono e administrador não leem DMs nem apagam mensagem alheia; administrador não promove administrador); minuta compliance/legal/WORKSPACE_ADMIN_POLICY.md; tests/no-admin-conversation-access.test.ts; aviso de retenção para todos os membros (views.ts retentionBanner) | jurídico valida o texto e o aviso de entrada no workspace |
 | LGPD-079 | 5 Mensagens | P0 | Validar permissões também em WebSocket/SSE, notificações, reconexões e sincronização offli… | RECOMENDAÇÃO_TÉCNICA: art. 46 | PARCIAL | SSE revalida acesso (tests/live-hub.test.ts); modo offline do PWA não auditado | auditar cache do PWA |
 | LGPD-080 | 5 Mensagens | P0 | Analisar links externos, mídia e feeds, incluindo RSS e integrações sociais quando existen… | RECOMENDAÇÃO_TÉCNICA: art. 46 | PARCIAL | RSS/Atom por importação manual, busca externa desativada (CLAUDE.md); não verificada a política de links | revisão de rel e referrer |
 | LGPD-081 | 6 Remote Control | P0 | Autorização explícita, informada e vinculada à sessão ou política de acesso definida legit… | RECOMENDAÇÃO_TÉCNICA: art. 46 | IMPLEMENTADO | aprovação local explícita e concessão de uso único (docs/REMOTE_PROTOCOL.md; tests/workspace.test.ts) | manter |
@@ -168,18 +168,18 @@ Itens marcados `[x]` no documento de referência: 57.
 | LGPD-122 | 8 Bases legais | P0 | Coletar somente o necessário; evitar CPF, biometria, localização, contatos e outros dados … | LEGAL_APLICÁVEL: art. 6, III | PARCIAL | coleta: e-mail, apelido, usuário e conteúdo; sem CPF, biometria nem localização (migrações) | revisar a cada campo novo |
 | LGPD-123 | 8 Bases legais | P0 | Desativar telemetria opcional por padrão quando apropriado; impedir captura de conteúdo, s… | RECOMENDAÇÃO_TÉCNICA: art. 6, III | IMPLEMENTADO | sem SDK de telemetria (docs/PRIVACY.md, package.json: pglite, pg, saxes) | manter |
 | LGPD-124 | 9 Painel empresarial | P1 | Gestão de usuários, funções e permissões. | RECOMENDAÇÃO_TÉCNICA: art. 46 | PARCIAL | /access: papéis e convites (views.ts accessPage) | painel empresarial |
-| LGPD-125 | 9 Painel empresarial | P1 | Logs de auditoria com acesso controlado. | RECOMENDAÇÃO_TÉCNICA: art. 37 | PARCIAL | trilha de auditoria para responsáveis de privacidade com 2FA (audit.ts, /settings/privacy/audit, tests/audit.test.ts); falta visão por workspace para o dono | visão por workspace na fase empresarial |
-| LGPD-126 | 9 Painel empresarial | P1 | Políticas de retenção, com limites legais e contratuais. | LEGAL_CONDICIONAL: art. 15 e 16 como operador | AUSENTE | sem retenção por organização | fase empresarial |
+| LGPD-125 | 9 Painel empresarial | P1 | Logs de auditoria com acesso controlado. | RECOMENDAÇÃO_TÉCNICA: art. 37 | IMPLEMENTADO | trilha por workspace só para o dono (audit_event.workspace_id, workspaceTrail, /workspace-privacy; tests/workspace-policy.test.ts isola workspaces); trilha global só para responsáveis com 2FA (tests/audit.test.ts) | manter |
+| LGPD-126 | 9 Painel empresarial | P1 | Políticas de retenção, com limites legais e contratuais. | LEGAL_CONDICIONAL: art. 15 e 16 como operador | PARCIAL | retenção opcional de mensagens por workspace de 30 a 3650 dias, aviso de 7 dias e registro no deletion_ledger (retention.ts; tests/workspace-policy.test.ts, tests/workspace-policy-postgres.test.ts); sem validação dos limites legais e contratuais; DMs fora | jurídico valida limites mínimos e máximos; retenção de DMs e anexos |
 | LGPD-127 | 9 Painel empresarial | P1 | Permissões de agentes de SI e fornecedores permitidos. | RECOMENDAÇÃO_TÉCNICA: art. 6, III | PARCIAL | dispositivos por workspace | fase empresarial |
 | LGPD-128 | 9 Painel empresarial | P1 | Acessos remotos, revogação e políticas por dispositivo. | RECOMENDAÇÃO_TÉCNICA: art. 46 | PARCIAL | /devices e /remote revogam | política por dispositivo |
 | LGPD-129 | 9 Painel empresarial | P1 | Gestão de integrações externas e convidados. | RECOMENDAÇÃO_TÉCNICA: art. 46 | PARCIAL | convites e convidados com papel guest | gestão centralizada |
-| LGPD-130 | 9 Painel empresarial | P1 | Relatórios de privacidade, segurança e solicitações LGPD. | LEGAL_CONDICIONAL: art. 37 | PARCIAL | dono do workspace vê solicitações LGPD do workspace (privacy.ts workspaceRequests); sem relatório | relatórios |
-| LGPD-131 | 9 Painel empresarial | P1 | Visibilidade e tratamento de incidentes. | RECOMENDAÇÃO_TÉCNICA: art. 48 | PARCIAL | registro de incidentes para responsáveis com alerta de prazo na central (incidents.ts, tests/incidents.test.ts); falta visibilidade ao dono do workspace cliente | aviso ao controlador cliente (modelo B) e visão empresarial |
-| LGPD-132 | 9 Painel empresarial | P1 | Exigir MFA conforme política de segurança. | RECOMENDAÇÃO_TÉCNICA: art. 46 | AUSENTE | 2FA opcional por conta, sem política de organização | política por workspace |
+| LGPD-130 | 9 Painel empresarial | P1 | Relatórios de privacidade, segurança e solicitações LGPD. | LEGAL_CONDICIONAL: art. 37 | PARCIAL | painel do dono reúne os pedidos LGPD do workspace com prazos (workspaceRequests por workspace; tests/workspace-policy.test.ts); sem relatório periódico | relatórios |
+| LGPD-131 | 9 Painel empresarial | P1 | Visibilidade e tratamento de incidentes. | RECOMENDAÇÃO_TÉCNICA: art. 48 | PARCIAL | registro de incidentes para responsáveis com alerta de prazo (incidents.ts); eventos do workspace na trilha do dono; falta visibilidade de incidentes ao dono do workspace cliente | aviso ao controlador cliente (modelo B) na fase 5 |
+| LGPD-132 | 9 Painel empresarial | P1 | Exigir MFA conforme política de segurança. | RECOMENDAÇÃO_TÉCNICA: art. 46 | IMPLEMENTADO | 2FA obrigatória por workspace para membros e administradores, dono isento (auth.ts blocked, server.ts gate, setPolicy renova access_version; tests/workspace-policy.test.ts) | manter |
 | LGPD-133 | 9 Painel empresarial | P1 | Revogar acesso de ex-funcionários e convidados expirados. | RECOMENDAÇÃO_TÉCNICA: art. 46 | PARCIAL | remover membro invalida acesso (tests/workspace.test.ts); convites vencem | varredura de convidados expirados |
-| LGPD-134 | 9 Painel empresarial | P1 | Exportação autorizada de dados da organização, sem acesso a outras organizações ou dados p… | LEGAL_CONDICIONAL: portabilidade da organização | AUSENTE | exportação é só da conta | fase empresarial |
+| LGPD-134 | 9 Painel empresarial | P1 | Exportação autorizada de dados da organização, sem acesso a outras organizações ou dados p… | LEGAL_CONDICIONAL: portabilidade da organização | IMPLEMENTADO | exportação em fluxo do workspace só para o dono com senha e 2FA, sem DMs, e-mails nem outros workspaces, limite de 3 por hora (workspaceExportChunks; tests/workspace-policy.test.ts) | manter |
 | LGPD-135 | 9 Painel empresarial | P1 | Identificação de responsáveis e canais de privacidade. | LEGAL_APLICÁVEL: art. 41 | PARCIAL | TALKBYTE_PRIVACY_OFFICERS (ids); contato real pendente | contato oficial (dono) |
-| LGPD-136 | 9 Painel empresarial | P1 | Controle explícito sobre poderes administrativos; não conceder acesso irrestrito às mensag… | RECOMENDAÇÃO_TÉCNICA: art. 6, III | PARCIAL | não há poder administrativo sobre mensagens privadas no código (direct_access) e nenhuma rota de leitura administrativa (tests/no-admin-conversation-access.test.ts) | política escrita |
+| LGPD-136 | 9 Painel empresarial | P1 | Controle explícito sobre poderes administrativos; não conceder acesso irrestrito às mensag… | RECOMENDAÇÃO_TÉCNICA: art. 6, III | IMPLEMENTADO | painel e central trazem o quadro de poderes por papel; poderes do dono e do administrador separados no backend (permits, workspace-policy.ts confere owner_id no SQL); nenhum poder sobre DMs (tests/workspace-policy.test.ts, tests/no-admin-conversation-access.test.ts) | manter; revisão jurídica da minuta (LGPD-076) |
 | LGPD-137 | 10 Retenção | P0 | Inventário de retenção com base, finalidade, início, expiração, responsável e exceções. | LEGAL_APLICÁVEL: art. 15 e 16 | PARCIAL | tabela em docs/PRIVACY.md (inclui as variáveis de retenção e seus padrões) e DATA_INVENTORY.md; prazos legais sem validação | jurídico valida prazos (PENDENTE_DE_VALIDACAO) |
 | LGPD-138 | 10 Retenção | P0 | Jobs de expiração e purga idempotentes, monitorados e auditáveis. | RECOMENDAÇÃO_TÉCNICA: art. 16 | IMPLEMENTADO | agendador único com trava consultiva por tarefa, lotes curtos e SKIP LOCKED (retention.ts): sessões, exclusões de conta vencidas, desafios de login, dispositivos lembrados, erros de código, códigos de acompanhamento, texto de solicitações, auditoria, importações do Feed; contagens em retention_run; tests/retention.test.ts e tests/lifecycle-postgres.test.ts (trava e concorrência) | jurídico confirma prazos das tarefas desligadas por padrão |
 | LGPD-139 | 10 Retenção | P0 | Exclusão em banco, objetos, caches, índices, filas, embeddings e réplicas pertinentes. | LEGAL_APLICÁVEL: art. 18, VI | PARCIAL | banco coberto em account-data.ts; sem cache, fila nem embeddings no produto | revalidar |
@@ -249,6 +249,7 @@ Itens marcados `[x]` no documento de referência: 57.
 
 ## Pendências que dependem do dono ou do jurídico
 
+- LGPD-076 e LGPD-078: validar o texto de poderes do administrador (compliance/legal/WORKSPACE_ADMIN_POLICY.md). (jurídico)
 - LGPD-021: Contrato ou aditivo de tratamento de dados (DPA) para clientes empresariais, conforme o papel das partes. (jurídico e comercial)
 - LGPD-023: Identificação de controlador, operadores e suboperadores por operação; a CEZBYTE pode ter papéis distintos em … (jurídico)
 - LGPD-025: Avaliar obrigação de indicar encarregado e divulgar seus contatos conforme as regras vigentes; documentar even… (dono e jurídico)

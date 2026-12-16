@@ -1,5 +1,14 @@
 # Alterações
 
+## Ainda sem versão · LGPD fase 4: painel do controlador do workspace (16/12/2026, migração 1043)
+
+- **O que muda para quem usa**: o dono de cada workspace ganha "Privacidade do workspace" (`/workspace-privacy`, em Mais ferramentas e em Workspaces): pedidos LGPD do workspace com prazos, retenção opcional de mensagens, 2FA obrigatória para membros, exportação dos dados do workspace e trilha do workspace. Todos os membros veem um aviso quando há retenção definida. Quem não tem 2FA num workspace que a exige vê uma página de aviso e só volta depois de ativar. O quadro "Poderes do administrador e limites de privacidade" aparece no painel e na central de privacidade. Nada muda para quem não usa essas opções.
+- **Painel (`workspace-policy.ts`, `workspace-policy-views.ts`, migração 1043)**: só o dono (permissão `manage`; administradores recebem 404). Decisões e exportação pedem senha e, com 2FA ativa, o código; travam sessão, taxa por workspace e workspace (`FOR SHARE`) e conferem o dono no SQL. Tabela `workspace_policy` (retenção de 30 a 3650 dias; apertar a regra só vale 7 dias depois do aviso; 2FA obrigatória). A 2FA obrigatória renova o `access_version` de quem ainda não tem 2FA (conexões abertas caem) e o dono é sempre isento.
+- **Retenção (`retention.ts`)**: tarefas `workspace_message_retention` e `workspace_reply_retention` apagam o texto de mensagens de canal e respostas de thread vencidas (marcador de 1 caractere, menções removidas); o gatilho da 1040 grava o `deletion_ledger`. Mensagens diretas e workspaces sem política nunca são tocados.
+- **Exportação**: JSON em fluxo (canais, mensagens e respostas existentes, pessoas com apelido, usuário e papel); sem DMs, e-mails, sessões, dispositivos, convites, pedidos de titulares nem outros workspaces; 3 por hora.
+- **Trilha**: `audit_event.workspace_id` e a view `audit_trail` com a coluna; novos eventos `invite.create/accept/revoke`, `member.role_*`, `member.remove/leave`, `channel.create`, `workspace.retention/twofactor_policy/export/export_failure/trail_view` (e `device.pair/revoke` agora ligados ao workspace), sem conteúdo. Não existe renomear canal no código; quando existir, deve entrar aqui.
+- **Testes**: `tests/workspace-policy.test.ts` (7), `tests/workspace-policy-postgres.test.ts`, matriz de rotas (+4), roteiro Chromium `tests/browser/lgpd4.py`.
+
 ## Ainda sem versão · LGPD fase 3: incidentes e trilha de auditoria (16/12/2026, migrações 1041 e 1042)
 
 - **O que muda para quem usa**: nada some nem muda de lugar. Responsáveis de privacidade (com 2FA) ganham `/settings/privacy/incidents` (registro de incidentes) e `/settings/privacy/audit` (trilha de auditoria), ligados na central de privacidade, que também mostra alerta de prazo vencido. Todas as pessoas passam a ver, em Meus dados, o aviso de que a CEZBYTE não lê conversas e de que não há tela, rota nem função para isso.

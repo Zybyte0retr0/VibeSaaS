@@ -199,18 +199,18 @@ Cada finalidade deve ter base legal adequada, avaliada separadamente. Consentime
 Criar ou evoluir `Enterprise Privacy Center` sem duplicar painéis existentes.
 
 - [ ] Gestão de usuários, funções e permissões.
-- [ ] Logs de auditoria com acesso controlado.
+- [x] Logs de auditoria com acesso controlado. — Evidência: apps/web/src/workspace-policy.ts (workspaceTrail), /workspace-privacy, tests/workspace-policy.test.ts, PR da fase 4
 - [ ] Políticas de retenção, com limites legais e contratuais.
 - [ ] Permissões de agentes de SI e fornecedores permitidos.
 - [ ] Acessos remotos, revogação e políticas por dispositivo.
 - [ ] Gestão de integrações externas e convidados.
 - [ ] Relatórios de privacidade, segurança e solicitações LGPD.
 - [ ] Visibilidade e tratamento de incidentes.
-- [ ] Exigir MFA conforme política de segurança.
+- [x] Exigir MFA conforme política de segurança. — Evidência: workspace_policy.require_two_factor, auth.ts (blocked), tests/workspace-policy.test.ts, PR da fase 4
 - [ ] Revogar acesso de ex-funcionários e convidados expirados.
-- [ ] Exportação autorizada de dados da organização, sem acesso a outras organizações ou dados privados não autorizados.
+- [x] Exportação autorizada de dados da organização, sem acesso a outras organizações ou dados privados não autorizados. — Evidência: workspaceExportChunks, tests/workspace-policy.test.ts, PR da fase 4
 - [ ] Identificação de responsáveis e canais de privacidade.
-- [ ] Controle explícito sobre poderes administrativos; não conceder acesso irrestrito às mensagens privadas por padrão.
+- [x] Controle explícito sobre poderes administrativos; não conceder acesso irrestrito às mensagens privadas por padrão. — Evidência: powersSection, compliance/legal/WORKSPACE_ADMIN_POLICY.md (PENDENTE_DE_VALIDACAO jurídica), tests/workspace-policy.test.ts, PR da fase 4
 
 ## 10. Retenção, exclusão e ciclo de vida dos dados — P0
 

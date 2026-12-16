@@ -32,6 +32,15 @@ Um agendador só (`apps/web/src/retention.ts`) roda a cada `TALKBYTE_RETENTION_I
 
 O TalkByte não guarda registros de acesso a aplicação nem conteúdo de conversas por obrigação legal; qualquer prazo do Marco Civil, fiscal ou de incidentes (mínimo de 5 anos) fica PENDENTE_DE_VALIDACAO e, por isso, as tarefas que poderiam tocar nesses registros nascem desligadas. Mensagens e posts apagados pelo titular ou na exclusão da conta entram no registro de exclusões (`deletion_ledger`, só tipo e identificador) para não voltarem numa restauração; o registro não tem prazo de expiração, porque expirá-lo reabriria a janela de ressurgimento enquanto existir backup antigo.
 
+## Painel do controlador do workspace (fase 4, migração 1043)
+
+O dono do workspace é o controlador dos dados das conversas; o TalkByte atua como operador. No painel `/workspace-privacy` ele vê os pedidos LGPD do workspace com prazos, escolhe a retenção de mensagens (padrão: manter para sempre; opcional: apagar mensagens de canal e respostas de thread com mais de N dias, de 30 a 3650, com aviso de 7 dias e banner para todos os membros), exige 2FA de membros e administradores (o dono é isento), exporta os dados do workspace (senha e 2FA) e consulta a trilha do workspace (sem conteúdo). Mensagens diretas ficam fora de qualquer política do dono. O quadro de poderes por papel está na central de privacidade e no painel; a minuta jurídica está em `compliance/legal/WORKSPACE_ADMIN_POLICY.md` (PENDENTE_DE_VALIDACAO).
+
+| Dado | Base e prazo | Observação |
+|---|---|---|
+| Mensagens de canal e threads | instrução da organização controladora; padrão sem prazo | `message_retention_days` por workspace; exclusão registrada no `deletion_ledger` |
+| Trilha do workspace | segurança e prestação de contas (art. 37 e 46) | `audit_event.workspace_id`; prazo geral PENDENTE_DE_VALIDACAO |
+
 ## Incidentes, trilha de auditoria e conversas (fase 3, migrações 1041 e 1042)
 
 **Incidentes.** O registro de incidentes (`/settings/privacy/incidents`, só responsáveis com 2FA) guarda categorias de dados e quantidades de titulares, nunca as pessoas nem conteúdo. A linha do tempo é imutável e nenhum incidente se apaga: o mínimo de 5 anos de guarda (PENDENTE_DE_VALIDACAO) vale acima de qualquer variável `TALKBYTE_RETENTION_*`, e a retenção não tem tarefa para essas tabelas. Prazo de referência de comunicação: 3 dias úteis da ciência, em `TALKBYTE_INCIDENT_NOTICE_BUSINESS_DAYS` (1 a 30; PENDENTE_DE_VALIDACAO, sem feriados). Plano e modelos: `compliance/security/`.
