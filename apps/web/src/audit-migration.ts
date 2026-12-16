@@ -15,7 +15,9 @@ export const auditActions = [
   'member.leave', 'channel.create', 'workspace.retention', 'workspace.twofactor_policy', 'workspace.export', 'workspace.export_failure',
   'workspace.trail_view', 'member.expire', 'member.guest_expiry', 'age.declare', 'incident.workspace_ack',
   // Passkeys, verificação da cadeia da trilha e revogação emergencial (migrações 1047 a 1049).
-  'passkey.register', 'passkey.remove', 'passkey.login', 'passkey.login_failure', 'passkey.clone_suspected', 'audit.verify', 'emergency.revoke', 'emergency.revoke_failure'
+  'passkey.register', 'passkey.remove', 'passkey.login', 'passkey.login_failure', 'passkey.clone_suspected', 'audit.verify', 'emergency.revoke', 'emergency.revoke_failure',
+  // Rotação do token, alertas da conta e passkey nas ações sensíveis (fase 7; sem migração própria: a coluna action só confere o formato).
+  'session.reuse_detected', 'alert.seen', 'alert.not_me', 'stepup.passkey', 'stepup.passkey_failure'
 ] as const;
 
 export const auditMigration = {

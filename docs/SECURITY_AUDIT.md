@@ -245,6 +245,22 @@ Limitação: sem exclusão de publicações do Feed não há teto de linhas em `
 ## Central de privacidade · `claude/lgpd-fase1` (migração 1039)
 
 Rotas novas: `GET /privacidade`, `POST /privacidade/solicitar` (público, 5 por hora por IP, 200 por dia no total, código de acompanhamento só em hash), `GET /privacidade/acompanhar` (limitado por IP), `GET /privacidade/documentos/:id` (só versões aprovadas) e `/settings/privacy*` (sessão; fila só para `TALKBYTE_PRIVACY_OFFICERS` ou dono do workspace do pedido; os demais recebem 404). Testes negativos: outra conta não vê pedidos, preferências, sessões nem aceites alheios (`tests/privacy.test.ts`, matriz de rotas). A trilha `privacy_request_event` não guarda texto. Limitação: limites de taxa em memória (processo único).
+## LGPD fase 7 · `claude/lgpd-fase7` (migrações 1050 a 1052)
+
+Rotas novas (matriz de rotas): sessão `POST /settings/stepup/{options,verify}` (JSON, 20 por minuto por conta), `GET /settings/alerts`, `POST /settings/alerts/{seen,not-me}`. Nenhuma rota pública nova.
+
+| Risco | Controle | Teste |
+| --- | --- | --- |
+| Cookie de sessão roubado e usado depois | Token trocado a cada 6 h e após senha ou 2FA; o antigo vale 30 s; reutilização depois da janela, com a família viva, encerra a família, grava `session.reuse_detected` e alerta a conta | `tests/fase7.test.ts` |
+| Corrida entre rotações, troca de senha, sair e encerrar sessão | A rotação trava só a linha da sessão (`FOR UPDATE`, sem esperar outra trava); a reutilização toma a trava consultiva da família e depois as linhas em ordem de `token_hash`; quem perde a corrida não rotaciona; a troca de senha e a revogação apagam todas as linhas da conta | `tests/fase7.test.ts` (12 requisições simultâneas, 3 rotações diretas, rotação contra troca de senha) |
+| Alerta falso de reutilização depois do fim natural da sessão | Só alerta se a família ainda tem sessão viva | `tests/fase7.test.ts` |
+| Prazo da sessão ampliado pela rotação | O sucessor herda `expires_at` | `tests/fase7.test.ts` |
+| Alerta lido ou marcado por outra conta | Toda consulta filtra pela conta da sessão, com a sessão travada antes; id inválido é ignorado | `tests/fase7.test.ts` |
+| Dado novo desnecessário nos alertas | Só tipo, hora e, no novo acesso, rótulo resumido e prefixo de rede; impressão digital em SHA-256; retenção pelo agendador | `tests/fase7.test.ts`, `tests/retention.test.ts` |
+| Passkey de step-up reutilizada, de outra conta, sem UV, de outra finalidade ou de outra sessão | Desafio de uso único e de 5 minutos ligado à conta e à família da sessão; a concessão é consumida na transação da ação, depois de travar a sessão | `tests/fase7.test.ts` |
+| Final da trilha cortado ou banco refeito | `TALKBYTE_AUDIT_HEAD_FILE` conferido linha a linha; cortado, alterado e ilegível não sobrescrevem o arquivo; guarde-o fora do alcance do banco | `tests/fase7.test.ts` |
+| Rastreador ou cookie opcional entrando sem consentimento | Inventário único de cookies; teste varre respostas (http e https) e estáticos atrás de host externo, `document.cookie` e rastreadores conhecidos | `tests/cookies.test.ts` |
+
 ## LGPD fase 6 · `claude/lgpd-fase6` (migrações 1047 a 1049)
 
 Rotas novas (matriz de rotas): públicas `POST /login/passkey/{options,verify}` e `POST /login/code/passkey/{options,verify}` (esta exige o cookie de login pendente; taxa por IP como o login), `GET /passkey.js`; sessão `POST /settings/passkeys/{options,register,remove}`, `GET|POST /settings/privacy/audit/verify` e `GET|POST /settings/privacy/emergency` (responsável com 2FA; os demais recebem 404, sem 2FA 403).

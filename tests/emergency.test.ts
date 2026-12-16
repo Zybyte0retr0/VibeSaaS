@@ -112,6 +112,11 @@ test('uma conta: encerra sessões, apaga lembrados e logins pendentes, revoga o 
     assert.equal(await count('SELECT 1 FROM account_passkey WHERE account_id = $1', [ana.id]), 1, 'passkeys ficam sem a opção');
     assert.equal(await heartbeat(db, deviceToken), false, 'credencial do Bridge revogada');
     assert.equal(await count('SELECT 1 FROM device_pairing WHERE workspace_id = $1', [ana.ws]), 0);
+    // Alerta persistente só para a conta atingida; quem entra de novo vê o aviso (LGPD seção 3, fase 7).
+    assert.equal(await count("SELECT 1 FROM security_alert WHERE account_id = $1 AND kind = 'emergency_revoke' AND seen_at IS NULL", [ana.id]), 1);
+    assert.equal(await count("SELECT 1 FROM security_alert WHERE kind = 'emergency_revoke' AND account_id <> $1", [ana.id]), 0, 'outras contas não recebem o alerta de uma conta');
+    const reentered = jar(await send("POST", "/login", { email: "ana@example.test", password: passphrase }));
+    assert.match(await (await send("GET", "/settings", {}, reentered)).text(), /revogação emergencial encerrou todas as sessões/);
     // O que é do Beto e do responsável não mudou.
     assert.equal((await send('GET', '/settings', {}, beto.cookie)).status, 200);
     assert.equal((await send('GET', '/settings', {}, dan.cookie)).status, 200, 'a sessão do responsável é mantida');

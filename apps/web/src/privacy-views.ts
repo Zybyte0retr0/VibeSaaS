@@ -1,3 +1,4 @@
+import { browserStorage, cookieInventory } from './cookies.ts';
 import { dateText } from './account-views.ts';
 import type { NoticeSummary } from './incident-notices.ts';
 import { brand, escapeHtml as esc, page } from './views.ts';
@@ -61,7 +62,7 @@ export function privacyCenterPage(data: Center) {
       <p><a href="/settings/privacy/audit">Trilha de auditoria</a> · <a href="/settings/privacy/audit/verify">Integridade da trilha</a> · <a href="/settings/privacy/emergency">Revogação emergencial</a></p></section>` : ''}
     <nav class="privacy-index" aria-label="Seções da central"><ul>
       <li><a href="#data">Meus dados</a></li><li><a href="#preferences">Preferências</a></li><li><a href="#history">Histórico</a></li>
-      <li><a href="#sessions">Sessões</a></li><li><a href="#requests">Solicitações</a></li><li><a href="#documents">Documentos</a></li><li><a href="#more">Exportar e excluir</a></li></ul></nav>
+      <li><a href="#sessions">Sessões</a></li><li><a href="#cookies">Cookies</a></li><li><a href="#requests">Solicitações</a></li><li><a href="#documents">Documentos</a></li><li><a href="#more">Exportar e excluir</a></li></ul></nav>
 
     <section class="privacy-zone" id="data" aria-labelledby="data-title">
       <h2 id="data-title">Meus dados</h2>
@@ -109,6 +110,18 @@ export function privacyCenterPage(data: Center) {
           <td>${row.current ? '<span>Use Sair para encerrar</span>' : `<form method="post" action="/settings/privacy/sessions/revoke"><input type="hidden" name="id" value="${esc(row.id)}"><button class="secondary">Encerrar</button></form>`}</td></tr>`).join('')}</tbody></table>
       <form method="post" action="/settings/sessions/revoke-others"><button class="secondary"${data.sessions.length < 2 ? ' disabled' : ''}>Sair de todas as outras sessões</button></form>
       <p class="hint">Guardamos só navegador e sistema (resumo), nunca o texto completo do aparelho. O endereço de rede não é mostrado aqui.</p>
+      <p><a href="/settings/alerts">Alertas de segurança</a>: avisos de acesso de aparelho novo e de alterações críticas na conta (senha, verificação em duas etapas, passkeys, exportação, exclusão).</p>
+    </section>
+
+    <section class="privacy-zone" id="cookies" aria-labelledby="cookies-title">
+      <h2 id="cookies-title">Cookies e rastreadores</h2>
+      <p>O TalkByte usa <strong>apenas cookies estritamente necessários</strong>, todos de primeira parte e HttpOnly. Não há cookie de estatística, publicidade ou rastreamento, nem script, pixel ou fonte de terceiros nas páginas. Por isso <strong>não existe banner de consentimento</strong>: o consentimento é exigido só para cookies opcionais, e não há nenhum. Se um dia houver, ele só será definido depois da sua escolha aqui.</p>
+      <table class="privacy-table"><caption>Cookies que o TalkByte define</caption><thead><tr><th scope="col">Cookie</th><th scope="col">Finalidade</th><th scope="col">Duração</th><th scope="col">Quando</th></tr></thead>
+        <tbody>${cookieInventory.map(item => `<tr><th scope="row"><code>${esc(item.name)}</code></th><td>${esc(item.purpose)}</td><td>${esc(item.duration)}</td><td>${esc(item.when)} (${esc(item.flags)})</td></tr>`).join('')}</tbody></table>
+      <p>Em https, os nomes ganham o prefixo <code>__Host-</code>, que obriga Secure e impede que outro subdomínio os defina.</p>
+      <h3>Armazenamento do navegador (não é cookie)</h3>
+      <table class="privacy-table"><caption>O que fica só neste navegador</caption><thead><tr><th scope="col">Onde</th><th scope="col">Finalidade</th><th scope="col">Duração</th></tr></thead>
+        <tbody>${browserStorage.map(item => `<tr><th scope="row">${esc(item.name)}</th><td>${esc(item.purpose)}</td><td>${esc(item.duration)}</td></tr>`).join('')}</tbody></table>
     </section>
 
     <section class="privacy-zone" id="requests" aria-labelledby="req-title">

@@ -256,12 +256,19 @@ select { font: inherit; background: var(--panel); color: var(--text); border: 1p
   left: .75rem;
   z-index: 1;
   padding: var(--space-3) var(--space-4);
-  transform: translateY(calc(-100% - 1rem));
   border-radius: var(--radius);
   background: var(--accent);
   color: var(--on-accent);
 }
-.skip-link:focus { transform: none; }
+/* Sem foco o link some por recorte (não por deslocamento): capturas de página inteira e zoom não o expõem no meio da tela. */
+.skip-link:not(:focus) {
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
 .network-status { margin: 0; }
 .network-status:not(:empty) {
   padding: .5rem clamp(1rem, 4vw, 3rem);
@@ -930,3 +937,14 @@ aside footer > a:first-child .name { display: block; white-space: nowrap; overfl
 [data-passkey-status]:empty { display: none; }
 [data-passkey-status].error { color: var(--red); }
 .privacy code.wrap-code, .privacy code:has(wbr) { white-space: normal; overflow-wrap: anywhere; }
+
+/* Alertas de segurança da conta (faixa no topo e página /settings/alerts) */
+.account-banner form { display: inline-block; margin: var(--space-2) var(--space-2) 0 0; }
+.account-banner button { margin: 0; }
+.alert-list { list-style: none; padding: 0; display: grid; gap: var(--space-3); }
+.alert-list .alert-item { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
+.alert-item p { margin: 0; flex: 1 1 18rem; overflow-wrap: break-word; }
+.alert-item form { margin: 0; }
+.alert-unseen { border-color: var(--danger); box-shadow: inset 4px 0 0 var(--danger); }
+.alert-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+.alert-actions form { margin: 0; }

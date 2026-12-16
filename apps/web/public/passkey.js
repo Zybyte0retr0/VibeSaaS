@@ -1,5 +1,6 @@
-// Passkeys (WebAuthn) no navegador, JavaScript nativo e sem inline (CSP). Três usos, escolhidos por data-passkey:
-//   "login": entrar sem senha; "second": segundo passo do login (depois da senha); "register": criar uma passkey em Configurações.
+// Passkeys (WebAuthn) no navegador, JavaScript nativo e sem inline (CSP). Quatro usos, escolhidos por data-passkey:
+//   "login": entrar sem senha; "second": segundo passo do login (depois da senha); "register": criar uma passkey em Configurações;
+//   "stepup": passkey no lugar do código do aplicativo ao exportar os dados, agendar a exclusão ou trocar a senha (Configurações).
 // O servidor guarda o desafio (uso único, 5 minutos) e confere tudo; aqui só se traduz entre base64url e ArrayBuffer.
 (() => {
   const toBuffer = text => {
@@ -64,19 +65,42 @@
     window.location.assign('/settings?passkey=added#passkeys');
   }
 
+  async function stepup(form, box, button) {
+    const code = form.querySelector('[name="code"]');
+    const wasRequired = code ? code.required : false;
+    if (code) code.required = false;
+    const ready = form.reportValidity();
+    if (code) code.required = wasRequired;
+    if (!ready) return;
+    const asked = await post('/settings/stepup/options', {});
+    if (!asked.ok) return say(box, asked.data.error || 'Não foi possível iniciar.', true);
+    const o = asked.data;
+    const credential = await navigator.credentials.get({ publicKey: { challenge: toBuffer(o.challenge), rpId: o.rpId, timeout: o.timeout,
+      userVerification: o.userVerification, allowCredentials: allow(o.allowCredentials) } });
+    const r = asset(credential);
+    const payload = { id: credential.id, clientDataJSON: toText(r.clientDataJSON), authenticatorData: toText(r.authenticatorData), signature: toText(r.signature),
+      userHandle: r.userHandle ? toText(r.userHandle) : '', purpose: button.dataset.purpose };
+    const done = await post('/settings/stepup/verify', { payload: JSON.stringify(payload) });
+    if (!done.ok) return say(box, done.data.error || 'A passkey não foi aceita.', true);
+    // A concessão fica no servidor (5 minutos, uma vez); o formulário segue com o campo do código vazio.
+    if (code) { code.value = ''; code.required = false; }
+    say(box, 'Passkey aceita. Enviando...');
+    form.requestSubmit();
+  }
+
   for (const button of document.querySelectorAll('[data-passkey]')) {
     const kind = button.dataset.passkey;
     const form = button.closest('form');
-    const box = kind === 'register' ? form : button.closest('[data-passkey-box]');
+    const box = kind === 'register' || kind === 'stepup' ? form : button.closest('[data-passkey-box]');
     if (!box) continue;
-    if (!supported) { say(box, 'Este navegador não oferece passkeys. Use a senha' + (kind === 'register' ? ' e crie a passkey em outro navegador.' : '.')); continue; }
+    if (!supported) { say(box, 'Este navegador não oferece passkeys. Use a senha' + (kind === 'register' ? ' e crie a passkey em outro navegador.' : kind === 'stepup' ? ' e o código do aplicativo.' : '.')); continue; }
     button.hidden = false;
     const run = async () => {
       if (kind === 'register' && !form.reportValidity()) return;
       button.disabled = true;
       say(box, 'Aguardando o aparelho (PIN, biometria ou chave de segurança)...');
       try {
-        if (kind === 'register') await register(form, box); else await login(kind, box);
+        if (kind === 'register') await register(form, box); else if (kind === 'stepup') await stepup(form, box, button); else await login(kind, box);
       } catch (error) {
         say(box, messages[error && error.name] || 'Não foi possível concluir a passkey.', true);
       } finally { button.disabled = false; }

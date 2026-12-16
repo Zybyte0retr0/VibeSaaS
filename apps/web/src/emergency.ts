@@ -28,10 +28,13 @@ export async function revokeEverything(tx: Queryable, scope: { account?: string;
   const account = scope.account ?? null;
   if (account) await tx.query("SELECT pg_advisory_xact_lock(hashtext('talkbyte.account.trusted'), hashtext($1))", [account]);
   const sessions = await tx.query(`DELETE FROM session WHERE ($1::uuid IS NULL OR account_id = $1::uuid) AND ($2::text IS NULL OR token_hash <> $2::text)
-    RETURNING pg_notify('talkbyte_access', scope_version::text)`, [account, scope.keep ?? null]).catch(accessLockError);
+    RETURNING pg_notify('talkbyte_access', scope_version::text), (rotated_to IS NULL) AS live`, [account, scope.keep ?? null]).catch(accessLockError);
   const trusted = await tx.query('DELETE FROM account_trusted_device WHERE ($1::uuid IS NULL OR account_id = $1::uuid) RETURNING id', [account]);
   const challenges = await tx.query('DELETE FROM account_login_challenge WHERE ($1::uuid IS NULL OR account_id = $1::uuid) RETURNING token_hash', [account]);
-  await tx.query("DELETE FROM account_passkey_challenge WHERE purpose IN ('login','second') OR ($1::uuid IS NOT NULL AND account_id = $1::uuid)", [account]);
+  await tx.query('DELETE FROM account_stepup_grant WHERE ($1::uuid IS NULL OR account_id = $1::uuid)', [account]);
+  // Alerta persistente (LGPD seção 3): quem tinha sessão aberta vê, no próximo acesso, que houve uma revogação emergencial.
+  await tx.query("INSERT INTO security_alert (account_id, kind) SELECT id, 'emergency_revoke' FROM account WHERE removed_at IS NULL AND ($1::uuid IS NULL OR id = $1::uuid)", [account]);
+  await tx.query("DELETE FROM account_passkey_challenge WHERE purpose IN ('login','second','stepup') OR ($1::uuid IS NOT NULL AND account_id = $1::uuid)", [account]);
   const devices = await tx.query<{ id: string }>(`UPDATE device SET revoked_at = clock_timestamp() FROM workspace
     WHERE device.workspace_id = workspace.id AND device.revoked_at IS NULL AND ($1::uuid IS NULL OR workspace.owner_id = $1::uuid) RETURNING device.id::text AS id`, [account]);
   if (devices.rows.length) {
@@ -45,7 +48,7 @@ export async function revokeEverything(tx: Queryable, scope: { account?: string;
   let passkeys = 0;
   if (scope.passkeys && account) passkeys = (await tx.query('DELETE FROM account_passkey WHERE account_id = $1::uuid RETURNING id', [account])).rows.length;
   const count = (result: { rows: unknown[]; affectedRows?: number }) => result.affectedRows ?? result.rows.length;
-  return { sessions: count(sessions), trusted: count(trusted), challenges: count(challenges), devices: devices.rows.length, pairings: count(pairings), passkeys };
+  return { sessions: (sessions.rows as { live?: boolean }[]).filter(row => row.live !== false).length, trusted: count(trusted), challenges: count(challenges), devices: devices.rows.length, pairings: count(pairings), passkeys };
 }
 
 export const summary = (counts: EmergencyCounts) =>

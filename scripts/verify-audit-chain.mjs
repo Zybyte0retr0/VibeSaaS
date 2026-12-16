@@ -2,11 +2,12 @@
 // Uso: node scripts/verify-audit-chain.mjs [--head HASH]
 //   Banco: TALKBYTE_DATA (PGlite) ou TALKBYTE_PG_SOCKET + PGDATABASE + PGUSER (PostgreSQL), como o servidor. Pare o servidor antes (PGlite).
 //   --head compara o hash da ponta com uma cópia guardada fora do banco (detecta corte do final e recomposição completa).
+//   Com TALKBYTE_AUDIT_HEAD_FILE (arquivo mantido pelo agendador do servidor) também confere o arquivo inteiro contra o banco.
 //   Saída 0 = íntegra; 1 = quebrada ou ponta diferente; 2 = uso incorreto.
 import { mkdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { openDatabase } from '../apps/web/src/database.ts';
-import { breakLabels, verifyChain } from '../apps/web/src/audit-chain.ts';
+import { breakLabels, checkHeadFile, headStateLabels, verifyChain } from '../apps/web/src/audit-chain.ts';
 
 const args = process.argv.slice(2);
 const at = args.indexOf('--head');
@@ -26,6 +27,9 @@ try {
   } else {
     console.log(`Cadeia íntegra: ${report.checked} eventos verificados; ${report.before} anteriores ao encadeamento (sem hash).`);
     console.log(`Hash da ponta (sequência ${report.last ?? '-'}): ${report.head ?? '-'}`);
+    const copy = await checkHeadFile(db, process.env.TALKBYTE_AUDIT_HEAD_FILE);
+    if (copy.state !== 'off') console.log(headStateLabels[copy.state]);
+    if (copy.state === 'cut' || copy.state === 'altered' || copy.state === 'unreadable') code = 1;
     if (expected !== undefined && expected !== report.head) { console.error('A ponta NÃO confere com o hash informado: eventos podem ter sido cortados ou a cadeia refeita.'); code = 1; }
   }
 } catch (error) {

@@ -1,15 +1,20 @@
 import { cleanMessage } from './message-text.ts';
 import { cancelDeletion, exportChunks, Limiter, requestDeletion } from './account-data.ts';
-import { accountBanners, dangerSection, dateText, securitySection, type SecurityFlash } from './account-views.ts';
+import { accountBanners, dangerSection, dateText, securitySection, stepUpControl, type SecurityFlash } from './account-views.ts';
 import { SecretKeyError, SecretUnavailable } from './secret-box.ts';
 import { challengeCookieName, challengeLive, challengeMaxAge, completeChallenge, listTrustedDevices, loginCookie, readCookie, removeTrustedDevices, startChallenge, trustedCookieName, trustedMaxAge, twoFactorActive, useTrustedDevice } from './login.ts';
 import { changePassword, checkPassword, confirmTwoFactor, disableTwoFactor, maxPasswordLength, minPasswordLength, isRecoveryShape, requireFactor, startTwoFactor, twoFactorState } from './two-factor.ts';
 import { lockSession } from './access-lock.ts';
 import {
   completeWithPasskey, listPasskeys, loginOptions, loginWithPasskey, passkeySupport, pendingHasPasskey, registerPasskey, registrationOptions,
-  removePasskey, secondOptions, type AssertionPayload
+  removePasskey, secondOptions, stepUpOptions, stepUpVerify, type AssertionPayload
 } from './passkeys.ts';
-import { verifyForOfficer } from './audit-chain.ts';
+import { checkHeadFile, verifyForOfficer } from './audit-chain.ts';
+import { ipPrefix } from './audit.ts';
+import { graceSeconds, handleReuse, rotateSession } from './session-rotation.ts';
+import { listAlerts, markSeen, noteLogin, notMe, tryAlert, type AlertKind } from './security-alerts.ts';
+import { securityAlertsPage } from './security-alert-views.ts';
+import { isStepUpPurpose } from './stepup.ts';
 import { emergencyRevoke, expectedPhrase } from './emergency.ts';
 import { emergencyPage, verifyPage } from './emergency-views.ts';
 import { startRetention } from './retention.ts';
@@ -77,7 +82,7 @@ import { directPeerRemoved, listDirect, readDirect, sendDirect, startDirect, str
 import { directPage, threadPage } from './views.ts';
 import { readChannelThread, sendChannelReply, streamChannelThread } from './threads.ts';
 import { createChannel, sendChannelMessage } from './messages.ts';
-import { createSession, getViewer, hashPassword, hashToken, verifyPassword, permits, roles, type InviteRole } from './auth.ts';
+import { createSession, getViewer, hashPassword, hashToken, rotateSeconds, verifyPassword, permits, roles, type InviteRole } from './auth.ts';
 import type { Database } from './database.ts';
 import { AgentSessions, renewMs, streamAgentSession, validLocalModel } from './agent-sessions.ts';
 import { getBridgeIdentity, heartbeat, listDevices, newPairing, pairDevice, revokeDevice } from './bridge.ts';
@@ -241,6 +246,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
   }
 
   const exportLimit = new Limiter(3, 3_600_000);
+  const stepUpLimit = new Limiter(20, 60_000);
   const workspaceExportLimit = new Limiter(3, 3_600_000);
   const publicPrivacyLimit = new Limiter(5, 3_600_000);
   // Busca de mensagens: 30 por minuto por conta (processo único, como os demais limites em memória).
@@ -428,8 +434,28 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       }
 
       // Em https só vale o cookie __Host-: um tb_session sem prefixo (injetado por subdomínio) é ignorado.
-      const token = req.headers.cookie?.match(secure ? hostCookie : plainCookie)?.[1] ?? '';
-      const viewer = await getViewer(db, token);
+      let token = req.headers.cookie?.match(secure ? hostCookie : plainCookie)?.[1] ?? '';
+      const viewer = await getViewer(db, token, rotateSeconds());
+      // Rotação do token (session-rotation.ts): em GET, quando o token passou da idade, troca por um novo e manda o cookie. O antigo vale só pela
+      // janela de tolerância; reaparecer depois dela, com a família ainda viva, encerra a família (reutilização) e o cookie é limpo.
+      if (viewer?.rotateDue && (method === 'GET' || method === 'HEAD')) {
+        const next = await rotateSession(db, viewer.id, token, { rotateAfter: rotateSeconds(), grace: graceSeconds() }).catch(() => undefined);
+        if (next) { token = next; res.setHeader('Set-Cookie', sessionCookie(next, 86_400, secure)); }
+      } else if (!viewer && token) {
+        const reused = await handleReuse(db, token).catch(() => undefined);
+        if (reused) res.setHeader('Set-Cookie', sessionCookie('', 0, secure));
+      }
+      // Depois de ação sensível (senha, 2FA) o token também é trocado, na mesma resposta, sem esperar a idade.
+      const rotateNow = async () => {
+        if (!viewer) return;
+        const next = await rotateSession(db, viewer.id, token, { force: true, grace: graceSeconds() }).catch(() => undefined);
+        if (next) { token = next; res.setHeader('Set-Cookie', sessionCookie(next, 86_400, secure)); }
+      };
+      // Alertas de segurança da conta (security-alerts.ts): falham em silêncio, como a trilha.
+      const alertTo = (account: string, kind: AlertKind, detail: string | null = null) => tryAlert(db, account, kind, detail);
+      const noteDevice = async (account: string) => {
+        try { await noteLogin(db, account, deviceLabel(req.headers['user-agent']), ipPrefix(clientIp(req))); } catch { console.error('Falha ao registrar o aparelho do login.'); }
+      };
       if (viewer) await touchSession(db, hashToken(token), deviceLabel(req.headers['user-agent']));
       const html = (render: ReturnType<typeof authPage>, status = 200) => {
         let content = render(viewer?.theme ?? 'classic');
@@ -491,6 +517,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         }
         res.setHeader('Set-Cookie', second ? [sessionCookie(result.session, 86_400, secure), loginCookie(challengeCookieName(secure), '', 0, secure)] : sessionCookie(result.session, 86_400, secure));
         await log({ action: 'passkey.login', actor: result.account, targetKind: 'passkey', targetRef: result.passkey });
+        await noteDevice(result.account);
         return jsonReply(res, 200, { ok: true, redirect: await needsAgeDeclaration(db, result.account) ? '/age' : '/' });
       }
       if (path === '/login' || path === '/register') {
@@ -554,6 +581,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           }
           const newToken = await createSession(db, accountId);
           if (mode === 'login') await log({ action: 'login.success', actor: accountId, targetKind: 'account', targetRef: accountId });
+          await noteDevice(accountId);
           res.setHeader('Set-Cookie', sessionCookie(newToken, 86_400, secure));
           // Conta anterior à regra de idade mínima: pede a declaração no próximo acesso, sem trancar fora ("agora não" segue para o workspace).
           return redirect(res, mode === 'login' && await needsAgeDeclaration(db, accountId) ? '/age' : '/');
@@ -593,6 +621,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           }
           const cookies = [sessionCookie(result.session, 86_400, secure), clearChallenge];
           await log({ action: 'login.success', actor: challenged?.account_id, targetKind: 'account', targetRef: challenged?.account_id });
+          if (challenged) await noteDevice(challenged.account_id);
           if (result.trusted) await log({ action: 'trusted_device.add', actor: result.trusted.account, targetKind: 'account', targetRef: result.trusted.account });
           if (result.trusted) cookies.push(loginCookie(trustedCookieName(result.trusted.account, secure), result.trusted.token, trustedMaxAge, secure));
           res.setHeader('Set-Cookie', cookies);
@@ -622,7 +651,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         return redirect(res, '/');
       }
       if (method === 'POST' && path === '/logout') {
-        await db.query("DELETE FROM session WHERE token_hash = $1 RETURNING pg_notify('talkbyte_access',scope_version::text)", [hashToken(token)]);
+        // Sair encerra a família inteira do token (o atual e o antigo que ainda esteja na janela de tolerância da rotação).
+        await db.query("DELETE FROM session WHERE family = (SELECT family FROM session WHERE token_hash = $1) RETURNING pg_notify('talkbyte_access',scope_version::text)", [hashToken(token)]);
         res.setHeader('Set-Cookie', sessionCookie('', 0, secure));
         return redirect(res, '/login');
       }
@@ -642,7 +672,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           SELECT home_page, presence_hidden, username, deletion_requested_at AS requested, deletion_due_at AS due,
             deletion_block_kind AS kind, deletion_block_name AS blocked FROM account WHERE id=$1`, [viewer!.id]);
         const { rows: [others] } = await db.query<{ n: number }>(
-          'SELECT count(*)::int AS n FROM session WHERE account_id=$1 AND token_hash<>$2 AND expires_at>now()', [viewer!.id, hashToken(token)]);
+          'SELECT count(*)::int AS n FROM session WHERE account_id=$1 AND token_hash<>$2 AND expires_at>now() AND rotated_to IS NULL', [viewer!.id, hashToken(token)]);
         const view = {
           username: prefs?.username ?? '', twoFactor: await twoFactorState(db, viewer!.id), otherSessions: others?.n ?? 0,
           trusted: await listTrustedDevices(db, viewer!.id, readCookie(req.headers.cookie, trustedCookieName(viewer!.id, secure))),
@@ -652,7 +682,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         };
         const flash = extra.flash ?? (url.searchParams.get('passkey') === 'added' ? { notice: 'Passkey criada. Na próxima vez você pode entrar sem senha.' } : {});
         return html(settingsPage(viewer!.theme, url.searchParams.get('saved') === viewer!.theme, logo,
-          { home: prefs?.home_page ?? 'workspace', homeSaved: url.searchParams.has('home'), presenceHidden: prefs?.presence_hidden ?? false, presenceSaved: url.searchParams.has('presence'), exportError: extra.exportError, exportCode: view.twoFactor.status === 'on',
+          { home: prefs?.home_page ?? 'workspace', homeSaved: url.searchParams.has('home'), presenceHidden: prefs?.presence_hidden ?? false, presenceSaved: url.searchParams.has('presence'), exportError: extra.exportError, exportCode: view.twoFactor.status === 'on', exportStepUp: stepUpControl('export', view),
             security: securitySection(view, flash), passkeyScript: passkey.available, danger: dangerSection(view, flash) }), status);
       }
       // Reautenticação por senha, com limite de 5 erros em 15 min por conta guardado no banco (vale entre processos).
@@ -663,6 +693,40 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       }
       const codeMessage = (reason: 'code' | 'limited' | 'none') => reason === 'limited'
         ? 'Muitas tentativas de código erradas. Aguarde 15 minutos.' : reason === 'none' ? 'Verificação em duas etapas indisponível. Comece de novo.' : 'Código inválido ou já usado.';
+      // Passkey no lugar do código nas ações sensíveis (exportar, excluir, trocar a senha): opções e verificação em JSON. A concessão vale 5 minutos,
+      // uma vez, para esta sessão e esta finalidade; a senha continua sendo pedida no envio do formulário.
+      if (method === 'POST' && (path === '/settings/stepup/options' || path === '/settings/stepup/verify')) {
+        if (!passkey.available) return jsonReply(res, 400, { error: passkey.reason });
+        if (!stepUpLimit.take(viewer.id)) return jsonReply(res, 429, { error: 'Muitas tentativas. Aguarde um minuto.' });
+        if (path === '/settings/stepup/options') {
+          const options = await stepUpOptions(db, viewer.id, token, passkey);
+          return options ? jsonReply(res, 200, options) : jsonReply(res, 404, { error: 'Esta conta não tem passkeys.' });
+        }
+        const payload = await passkeyPayload(req);
+        const purpose = typeof payload.purpose === 'string' ? payload.purpose : '';
+        if (!isStepUpPurpose(purpose)) return jsonReply(res, 400, { error: 'Finalidade inválida.' });
+        const result = await stepUpVerify(db, viewer.id, token, purpose, payload as AssertionPayload, passkey);
+        await log({ action: result.ok ? 'stepup.passkey' : 'stepup.passkey_failure', actor: viewer.id, targetKind: 'account', targetRef: viewer.id, result: result.ok ? 'ok' : 'denied' });
+        if (!result.ok) return jsonReply(res, result.reason === 'session' ? 403 : 401, { error: result.reason === 'clone' ? 'Esta passkey foi recusada por segurança.' : 'Passkey não reconhecida ou recusada. Tente de novo.' });
+        return jsonReply(res, 200, { ok: true });
+      }
+      // Alertas de segurança da conta (security-alerts.ts).
+      if (path === '/settings/alerts' && method === 'GET') {
+        return html(securityAlertsPage(await listAlerts(db, viewer.id), url.searchParams.get('notme') === '1' ? 'not_me' : url.searchParams.has('seen') ? 'seen' : undefined, Number(url.searchParams.get('ended') ?? 0) || 0));
+      }
+      if (method === 'POST' && (path === '/settings/alerts/seen' || path === '/settings/alerts/not-me')) {
+        const which = ((await form(req)).get('id') ?? 'all').trim();
+        if (path === '/settings/alerts/seen') {
+          const done = await markSeen(db, viewer.id, token, which);
+          if (done === undefined) throw new HttpError(403, 'Sessão inválida.');
+          await log({ action: 'alert.seen', actor: viewer.id, targetKind: 'account', targetRef: viewer.id });
+          return redirect(res, '/settings/alerts?seen=1');
+        }
+        const done = await notMe(db, viewer.id, token, which);
+        if (!done) throw new HttpError(403, 'Sessão inválida.');
+        await log({ action: 'alert.not_me', actor: viewer.id, targetKind: 'account', targetRef: viewer.id });
+        return redirect(res, `/settings/alerts?notme=1&ended=${done.revoked}`);
+      }
       if (method === 'POST' && path === '/settings/export') {
         const fields = await form(req);
         const password = fields.get('password') ?? '';
@@ -671,12 +735,13 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           return await renderSettings({ exportError: 'Senha incorreta.' }, 403);
         }
         // Com 2FA ativa, a exportação (dados pessoais) também exige o código.
-        const factor = await requireFactor(db, viewer.id, token, fields.get('code') ?? '');
+        const factor = await requireFactor(db, viewer.id, token, fields.get('code') ?? '', Date.now(), 'export');
         if (factor === 'session') throw new HttpError(403, 'Sessão inválida.');
         if (factor !== 'ok') await log({ action: 'data.export_failure', actor: viewer.id, targetKind: 'account', targetRef: viewer.id, result: 'denied' });
         if (factor !== 'ok') return await renderSettings({ exportError: codeMessage(factor === 'limited' ? 'limited' : 'code') }, factor === 'limited' ? 429 : 403);
         if (!exportLimit.take(viewer.id)) throw new HttpError(429, 'Limite de 3 exportações por hora. Tente mais tarde.', 3600);
         await log({ action: 'data.export', actor: viewer.id, targetKind: 'account', targetRef: viewer.id });
+        await alertTo(viewer.id, 'data_export');
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8',
           'Content-Disposition': 'attachment; filename="talkbyte-meus-dados.json"' });
         try {
@@ -714,6 +779,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           return await renderSettings({ flash: { error: { area: 'confirm', message: codeMessage(result.reason) } } }, result.reason === 'limited' ? 429 : 400);
         }
         await log({ action: 'twofactor.enable', actor: viewer.id, targetKind: 'account', targetRef: viewer.id });
+        await alertTo(viewer.id, 'twofactor_enable');
+        await rotateNow();
         return await renderSettings({ flash: { codes: result.codes } });
       }
       if (method === 'POST' && path === '/settings/2fa/disable') {
@@ -725,6 +792,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           return await renderSettings({ flash: { error: { area: 'disable', message: codeMessage(result.reason) } } }, result.reason === 'limited' ? 429 : 400);
         }
         await log({ action: 'twofactor.disable', actor: viewer.id, targetKind: 'account', targetRef: viewer.id });
+        await alertTo(viewer.id, 'twofactor_disable');
+        await rotateNow();
         return await renderSettings({ flash: { notice: 'Verificação em duas etapas desativada.' } });
       }
       // Passkeys (Configurações, Segurança). Criar e remover reconfirmam a senha digitada agora e, com 2FA ativa, um código.
@@ -757,6 +826,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           return jsonReply(res, result.reason === 'session' ? 403 : result.reason === 'duplicate' || result.reason === 'limit' ? 409 : 400, { error: messages[result.reason] });
         }
         await log({ action: 'passkey.register', actor: viewer.id, targetKind: 'passkey', targetRef: result.id });
+        await alertTo(viewer.id, 'passkey_add');
         return jsonReply(res, 200, { ok: true });
       }
       if (method === 'POST' && path === '/settings/passkeys/remove') {
@@ -769,7 +839,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         if (factor !== 'ok') return await renderSettings({ flash: { error: { area: 'passkey', message: codeMessage(factor === 'limited' ? 'limited' : 'code') } } }, factor === 'limited' ? 429 : 403);
         const result = await removePasskey(db, viewer.id, token, id);
         if (!result.ok) throw new HttpError(403, 'Sessão inválida.');
-        if (result.removed) await log({ action: 'passkey.remove', actor: viewer.id, targetKind: 'passkey', targetRef: id });
+        if (result.removed) { await log({ action: 'passkey.remove', actor: viewer.id, targetKind: 'passkey', targetRef: id }); await alertTo(viewer.id, 'passkey_remove'); }
         return await renderSettings({ flash: { notice: result.removed ? 'Passkey removida. O aparelho dela não consegue mais entrar na sua conta.' : 'Essa passkey já tinha sido removida.' } });
       }
       if (method === 'POST' && (path === '/settings/trusted/remove' || path === '/settings/trusted/remove-all')) {
@@ -807,6 +877,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           return await fail(codeMessage(result.reason), result.reason === 'limited' ? 429 : 403);
         }
         await log({ action: 'password.change', actor: viewer.id, targetKind: 'account', targetRef: viewer.id });
+        await alertTo(viewer.id, 'password_change');
+        await rotateNow();
         const sessions = result.revoked === 0 ? 'Nenhuma outra sessão estava aberta.' : result.revoked === 1 ? '1 outra sessão foi encerrada.' : `${result.revoked} outras sessões foram encerradas.`;
         const due = result.deletionDue ? ` Atenção: a exclusão da conta continua agendada para ${dateText(result.deletionDue)}. Ela só é cancelada se você cancelar.` : '';
         return await renderSettings({ flash: { notice: `Senha alterada. ${sessions}${due}` } });
@@ -823,6 +895,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           return await renderSettings({ flash: { error: { area: 'request', message } } }, result.reason === 'username' ? 400 : result.reason === 'limited' ? 429 : 403);
         }
         await log({ action: 'account.deletion_request', actor: viewer.id, targetKind: 'account', targetRef: viewer.id });
+        await alertTo(viewer.id, 'deletion_request');
         return redirect(res, '/settings#delete');
       }
       if (method === 'POST' && path === '/settings/deletion/cancel') {
@@ -951,7 +1024,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             try {
               const report = await verifyForOfficer(db, viewer.id);
               await log({ action: 'audit.verify', actor: viewer.id, result: report.ok ? 'ok' : 'failed' });
-              return html(verifyPage(report));
+              const head = await checkHeadFile(db, process.env.TALKBYTE_AUDIT_HEAD_FILE).catch(() => ({ state: 'unreadable' as const, lines: 0, fileSeq: null, dbSeq: null }));
+              return html(verifyPage(report, '', head));
             } catch (error) { return asPrivacy(error); }
           }
           const fields = await form(req);

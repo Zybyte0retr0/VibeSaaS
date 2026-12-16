@@ -4,6 +4,7 @@ import { accessLockError, denyConflict, lockSession } from './access-lock.ts';
 import { createSession, hashToken } from './auth.ts';
 import type { Database, Queryable } from './database.ts';
 import { challengeAttempts, deviceLabel } from './login.ts';
+import { stepUpMinutes, type StepUpPurpose } from './stepup.ts';
 import { counterRegressed, fromB64u, toB64u, verifyAssertion, verifyRegistration, WebAuthnError, algorithms, type StoredKey } from './webauthn.ts';
 
 // Passkeys (WebAuthn) como alternativa à senha + 2FA e como segundo passo do login. Ver webauthn.ts (formato) e docs/PRIVACY.md.
@@ -36,7 +37,7 @@ export const userHandle = (account: string) => createHash('sha256').update(`talk
 const lockAccount = (tx: Queryable, account: string) => tx.query("SELECT pg_advisory_xact_lock(hashtext('talkbyte.account.passkey'), hashtext($1))", [account]);
 
 // ---- Desafios ------------------------------------------------------------------------------------------------------------
-type Purpose = 'register' | 'login' | 'second';
+type Purpose = 'register' | 'login' | 'second' | 'stepup';
 
 async function issue(tx: Queryable, purpose: Purpose, account: string | null, session: string | null) {
   const challenge = randomBytes(32).toString('base64url');
@@ -180,7 +181,7 @@ export type LoginResult =
 type Row = { id: string; account_id: string; public_key: string; alg: number; sign_count: string };
 const keyOf = (row: Row): StoredKey => ({ alg: row.alg as StoredKey['alg'], spki: fromB64u(row.public_key, 2048) });
 
-async function verifyFor(db: Queryable, payload: AssertionPayload, purpose: 'login' | 'second', support: Extract<Support, { available: true }>, only?: string) {
+async function verifyFor(db: Queryable, payload: AssertionPayload, purpose: 'login' | 'second' | 'stepup', support: Extract<Support, { available: true }>, only?: string) {
   const challenge = challengeOf(payload.clientDataJSON);
   const used = await consume(db, challenge, purpose);
   if (!used) return { ok: false as const, reason: 'challenge' as const };
@@ -252,4 +253,44 @@ export async function pendingHasPasskey(db: Queryable, pendingToken: string) {
   const { rows } = await db.query(`SELECT 1 FROM account_login_challenge c JOIN account_passkey p ON p.account_id = c.account_id
     WHERE c.token_hash = $1 AND c.expires_at > clock_timestamp() LIMIT 1`, [hashToken(pendingToken)]);
   return rows.length === 1;
+}
+
+// ---- Passkey como alternativa ao código nas ações sensíveis ----------------------------------------------------------------
+// Conta com passkey pode, em vez do código do aplicativo, provar a posse dela (com verificação do usuário) logo antes de exportar os dados,
+// agendar a exclusão ou trocar a senha. A senha continua sendo pedida. O desafio de finalidade 'stepup' é de uso único, ligado à conta e à
+// sessão; o resultado é uma concessão de 5 minutos e uso único para a mesma família de sessão e a mesma finalidade (consumeStepUp).
+
+export function stepUpOptions(db: Database, account: string, token: string, support: Extract<Support, { available: true }>): Promise<LoginOptions | undefined> {
+  return db.transaction(async tx => {
+    if (!await lockSession(tx, account, hashToken(token))) return undefined;
+    await lockAccount(tx, account);
+    const { rows: keys } = await tx.query<{ credential_id: string }>('SELECT credential_id FROM account_passkey WHERE account_id = $1 ORDER BY created_at, id', [account]);
+    if (!keys.length) return undefined;
+    await tx.query("DELETE FROM account_passkey_challenge WHERE account_id = $1 AND purpose = 'stepup'", [account]);
+    return { challenge: await issue(tx, 'stepup', account, hashToken(token)), rpId: support.rpId, timeout: 120_000, userVerification: 'required' as const,
+      allowCredentials: keys.map(item => ({ type: 'public-key' as const, id: item.credential_id })) };
+  }).catch(denyConflict<LoginOptions | undefined>(undefined));
+}
+
+export type StepUpResult = { ok: true; passkey: string } | { ok: false; reason: 'session' | 'challenge' | 'unknown' | 'invalid' | 'clone' };
+
+export async function stepUpVerify(db: Database, account: string, token: string, purpose: StepUpPurpose, payload: AssertionPayload,
+  support: Extract<Support, { available: true }>): Promise<StepUpResult> {
+  const hash = hashToken(token);
+  const checked = await verifyFor(db, payload, 'stepup', support, account);
+  if (!checked.ok) return { ok: false, reason: checked.reason };
+  // O desafio nasceu na sessão do mesmo navegador: mesma família (a rotação do token no meio do caminho não invalida).
+  const { rows: [same] } = await db.query(`SELECT 1 FROM session a JOIN session b ON b.family = a.family WHERE a.token_hash = $1 AND b.token_hash = $2`, [hash, checked.pending ?? '']);
+  if (!same && checked.pending !== hash) return { ok: false, reason: 'challenge' };
+  return db.transaction(async (tx): Promise<StepUpResult> => {
+    if (!await lockSession(tx, account, hash)) return { ok: false, reason: 'session' };
+    await lockAccount(tx, account);
+    if (checked.row.account_id !== account) return { ok: false, reason: 'unknown' };
+    if (!await advance(tx, checked.row, checked.signCount)) return { ok: false, reason: 'clone' };
+    await tx.query(`INSERT INTO account_stepup_grant (account_id, family, purpose, expires_at)
+      SELECT $1, family, $3, clock_timestamp() + make_interval(mins => $4::int) FROM session WHERE token_hash = $2
+      ON CONFLICT (family, purpose) DO UPDATE SET expires_at = EXCLUDED.expires_at, account_id = EXCLUDED.account_id`, [account, hash, purpose, stepUpMinutes]);
+    await tx.query('DELETE FROM account_stepup_grant WHERE expires_at < clock_timestamp() - interval \'1 day\' AND account_id = $1', [account]);
+    return { ok: true, passkey: checked.row.id };
+  }).catch(denyConflict<StepUpResult>({ ok: false, reason: 'session' }));
 }

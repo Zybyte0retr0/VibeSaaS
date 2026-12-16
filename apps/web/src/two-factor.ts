@@ -4,6 +4,7 @@ import { hashPassword, hashToken, verifyPassword } from './auth.ts';
 import type { Database, Queryable } from './database.ts';
 import { SecretKeyError, type SecretBox } from './secret-box.ts';
 import { totpContext } from './secrets-migration.ts';
+import { consumeStepUp, type StepUpPurpose } from './stepup.ts';
 
 // Verificação em duas etapas (TOTP, RFC 6238: HMAC-SHA-1, 6 dígitos, passo de 30 s, janela de ±1 passo) e códigos de recuperação.
 // Protege o LOGIN (login.ts: desafio pendente depois da senha) e AÇÕES SENSÍVEIS (exclusão da conta, exportação, troca de senha,
@@ -237,12 +238,18 @@ export function checkPassword(db: Database, account: string, password: string): 
   });
 }
 
-// Segundo fator exigido por ações que entregam dados pessoais (exportação). Sem 2FA ativa, passa.
-export function requireFactor(db: Database, account: string, token: string, code: string, nowMs = Date.now()): Promise<'ok' | 'bad' | 'limited' | 'session'> {
+/** Segundo fator de uma ação sensível: o código digitado OU, com o campo vazio, a concessão de passkey da mesma sessão e finalidade (uso único). */
+export async function checkFactorOrStepUp(box: SecretBox, tx: Queryable, account: string, sessionHash: string, code: string, purpose: StepUpPurpose | undefined, nowMs = Date.now()): Promise<Factor> {
+  if (purpose && code.trim() === '' && await consumeStepUp(tx, account, sessionHash, purpose)) return 'ok';
+  return checkFactor(box, tx, account, code, 'enabled', nowMs);
+}
+
+// Segundo fator exigido por ações que entregam dados pessoais (exportação). Sem 2FA ativa, passa. Com `purpose`, a passkey vale no lugar do código.
+export function requireFactor(db: Database, account: string, token: string, code: string, nowMs = Date.now(), purpose?: StepUpPurpose): Promise<'ok' | 'bad' | 'limited' | 'session'> {
   const box = boxOf(db);
   return db.transaction(async tx => {
     if (!await lockSession(tx, account, hashToken(token))) return 'session' as const;
-    const factor = await checkFactor(box, tx, account, code, 'enabled', nowMs);
+    const factor = await checkFactorOrStepUp(box, tx, account, hashToken(token), code, purpose, nowMs);
     return factor === 'off' ? 'ok' as const : factor;
   }).catch(denyConflict('session' as const));
 }
@@ -263,7 +270,7 @@ export function changePassword(db: Database, account: string, token: string, new
     const { rows: [fa] } = await tx.query<{ needed: boolean }>(`SELECT (enabled_at IS NOT NULL AND
       enabled_at <= clock_timestamp() - make_interval(days => $2::int)) AS needed FROM account_totp WHERE account_id = $1`, [account, graceDays]);
     if (fa?.needed) {
-      const factor = await checkFactor(box, tx, account, code, 'enabled', nowMs);
+      const factor = await checkFactorOrStepUp(box, tx, account, own, code, 'password', nowMs);
       if (factor === 'bad' || factor === 'limited') return { ok: false, reason: factor === 'bad' ? 'code' : 'limited' };
     }
     const { rows: [row] } = await tx.query<{ due: Date | null }>(

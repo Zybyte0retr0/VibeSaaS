@@ -1,4 +1,5 @@
 import type { Database } from './database.ts';
+import { syncHeadFile } from './audit-chain.ts';
 import { sweepDeletions } from './deletion-sweep.ts';
 import { expireGuests } from './guest-expiry.ts';
 import { syncLedgerFile } from './lifecycle.ts';
@@ -14,6 +15,7 @@ import { cleanupSessions, underPressure } from './session-cleanup.ts';
 export type RetentionConfig = {
   loginChallengeHours: number; trustedDeviceGraceDays: number; codeMissDays: number; trackingCodeDays: number;
   requestTextDays: number; auditDays: number; auditTrailDays: number; feedImportDays: number; feedEntryDays: number; runLogDays: number; intervalMinutes: number;
+  securityAlertDays: number; seenDeviceDays: number;
 };
 
 // Valor ausente ou inválido volta ao padrão. 0 = desligado (onde permitido). Abaixo do piso vira o piso (nunca apaga mais cedo que o seguro).
@@ -38,7 +40,9 @@ export function retentionConfig(env: NodeJS.ProcessEnv = process.env): Retention
     feedImportDays: amount(env, 'TALKBYTE_RETENTION_FEED_IMPORT_DAYS', 180, 30),
     feedEntryDays: amount(env, 'TALKBYTE_RETENTION_FEED_ENTRY_DAYS', 0, 90),
     runLogDays: amount(env, 'TALKBYTE_RETENTION_RUN_LOG_DAYS', 400, 90, false),
-    intervalMinutes: amount(env, 'TALKBYTE_RETENTION_INTERVAL_MINUTES', 10, 1, false)
+    intervalMinutes: amount(env, 'TALKBYTE_RETENTION_INTERVAL_MINUTES', 10, 1, false),
+    securityAlertDays: amount(env, 'TALKBYTE_RETENTION_SECURITY_ALERT_DAYS', 90, 30, false),
+    seenDeviceDays: amount(env, 'TALKBYTE_RETENTION_SEEN_DEVICE_DAYS', 180, 30, false)
   };
 }
 
@@ -99,6 +103,16 @@ function jobs(config: RetentionConfig): Job[] {
       WHERE p.message_retention_days IS NOT NULL AND p.retention_effective_at <= clock_timestamp() AND r.deleted_at IS NULL AND $1::int > 0
         AND r.created_at < clock_timestamp() - make_interval(days => p.message_retention_days)
       ORDER BY r.id${limit} FOR UPDATE OF r SKIP LOCKED)` },
+    // Alertas de segurança da conta (migração 1051): vistos ou não, somem depois do prazo. Aparelhos conhecidos (só a impressão digital) sem uso
+    // por 180 dias voltam a ser "novos". Concessões de passkey (migração 1052) vencidas há mais de um dia.
+    { name: 'security_alert', lock: 24, params: [config.securityAlertDays], sql: `DELETE FROM security_alert WHERE id IN (
+      SELECT id FROM security_alert WHERE created_at < clock_timestamp() - make_interval(days => $1::int) ORDER BY id${limit} FOR UPDATE SKIP LOCKED)` },
+    { name: 'seen_device', lock: 25, params: [config.seenDeviceDays], sql: `DELETE FROM account_seen_device WHERE (account_id, fingerprint) IN (
+      SELECT account_id, fingerprint FROM account_seen_device WHERE last_seen_at < clock_timestamp() - make_interval(days => $1::int)
+      ORDER BY last_seen_at${limit} FOR UPDATE SKIP LOCKED)` },
+    { name: 'stepup_grant', lock: 26, params: [1], sql: `DELETE FROM account_stepup_grant WHERE (family, purpose) IN (
+      SELECT family, purpose FROM account_stepup_grant WHERE expires_at < clock_timestamp() - make_interval(days => $1::int)
+      ORDER BY expires_at${limit} FOR UPDATE SKIP LOCKED)` },
     { name: 'run_log', lock: 19, params: [config.runLogDays], sql: `DELETE FROM retention_run WHERE id IN (
       SELECT id FROM retention_run WHERE at < clock_timestamp() - make_interval(days => $1::int) ORDER BY at${limit} FOR UPDATE SKIP LOCKED)` }
   ];
@@ -164,6 +178,12 @@ export function startRetention(db: Database, env: NodeJS.ProcessEnv = process.en
       if (file) {
         const { rows: [mark] } = await db.query<{ last: string | null }>('SELECT max(id)::text AS last FROM deletion_ledger');
         if ((mark?.last ?? '') !== exported) { await syncLedgerFile(db, file); exported = mark?.last ?? ''; }
+      }
+      const head = env.TALKBYTE_AUDIT_HEAD_FILE;
+      if (head) {
+        // Cópia externa do hash da ponta da trilha (audit-chain.ts). Divergência vai ao log do servidor (sem dados) e a tela de verificação mostra o estado.
+        const checked = await syncHeadFile(db, head).catch(() => ({ state: 'unreadable' as const }));
+        if (checked.state === 'cut' || checked.state === 'altered' || checked.state === 'unreadable') console.error('Cópia externa da trilha de auditoria divergente ou ilegível.');
       }
     } catch { console.error('Falha ao executar a retenção de dados.'); }
     finally { running = false; }

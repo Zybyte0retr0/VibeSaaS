@@ -769,7 +769,7 @@ const homeChoices: [string, string, string][] = [
   ['dashboard', 'Dashboard', 'Resumo de mensagens, menções, comunidades e Feed.']
 ];
 
-export function settingsPage(selected: Theme, saved: boolean, logo = false, options: { home?: string; homeSaved?: boolean; presenceHidden?: boolean; presenceSaved?: boolean; github?: boolean; exportError?: string; exportCode?: boolean; security?: string; danger?: string; passkeyScript?: boolean } = {}) {
+export function settingsPage(selected: Theme, saved: boolean, logo = false, options: { home?: string; homeSaved?: boolean; presenceHidden?: boolean; presenceSaved?: boolean; github?: boolean; exportError?: string; exportCode?: boolean; exportStepUp?: string; security?: string; danger?: string; passkeyScript?: boolean } = {}) {
   return page('Configurações', `<main id="main-content" class="access-panel settings" tabindex="-1">
     <header>${brand}<nav aria-label="Navegação"><a href="/">Voltar ao workspace</a></nav></header>
     <h1>Configurações</h1>
@@ -827,7 +827,8 @@ export function settingsPage(selected: Theme, saved: boolean, logo = false, opti
       <p>Baixe um arquivo JSON com o que é da sua conta: perfil, mensagens que você escreveu, publicações, comentários, seguidores, preferências, dispositivos e datas das sessões. Não inclui senhas, tokens nem dados de outras pessoas, só o nome público de quem aparece nas suas conversas. Até 3 downloads por hora.</p>
       <form method="post" action="/settings/export">
         <label>Senha atual<input type="password" name="password" autocomplete="current-password" required maxlength="128"${options.exportError ? ' aria-describedby="export-error"' : ''}></label>
-        ${options.exportCode ? '<label>Código do aplicativo ou de recuperação<input name="code" autocomplete="one-time-code" required maxlength="16" spellcheck="false"></label>' : ''}
+        ${options.exportCode ? `<label>Código do aplicativo ou de recuperação<input name="code" autocomplete="one-time-code" required maxlength="16" spellcheck="false"></label>
+        ${options.exportStepUp ?? ''}` : ''}
         <button>Baixar meus dados</button>
         ${options.exportError ? `<p id="export-error" class="error" role="alert">${escapeHtml(options.exportError)}</p>` : ''}
       </form>
