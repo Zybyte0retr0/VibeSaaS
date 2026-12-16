@@ -21,7 +21,7 @@ let code = 0;
 try {
   const report = await verifyChain(db);
   if (!report.ok) {
-    console.error(`CADEIA QUEBRADA: ${report.broken.seq === null ? 'evento' : `sequência ${report.broken.seq}, evento`} ${report.broken.id}: ${breakLabels[report.broken.reason]}. ${report.checked} eventos anteriores estão íntegros.`);
+    console.error(`CADEIA QUEBRADA: ${report.broken.seq === null ? 'evento' : `sequência ${report.broken.seq}, evento`} ${report.broken.id}: ${breakLabels[report.broken.reason]}. Eventos anteriores íntegros: ${report.checked}.`);
     code = 1;
   } else {
     console.log(`Cadeia íntegra: ${report.checked} eventos verificados; ${report.before} anteriores ao encadeamento (sem hash).`);

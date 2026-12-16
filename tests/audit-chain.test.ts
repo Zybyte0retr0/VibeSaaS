@@ -154,7 +154,7 @@ test('rota: só responsável com 2FA; mostra a ponta, aponta a quebra, registra 
     assert.match(page, /Verificar a cadeia agora/);
     const ok = await (await send('POST', '/settings/privacy/audit/verify', {}, dan.cookie)).text();
     assert.match(ok, /Cadeia íntegra/);
-    assert.match(ok, /Hash da ponta \(sequência \d+\): <code>[0-9a-f]{64}<\/code>/);
+    assert.match(ok, /Hash da ponta \(sequência \d+\): <code class="wrap-code">[0-9a-f]{64}<\/code>/);
     assert.equal((await db.query("SELECT 1 FROM audit_event WHERE action = 'audit.verify' AND result = 'ok' AND actor_id = $1", [dan.id])).rows.length, 1);
     // Adulteração: a tela aponta a sequência e o motivo.
     const { rows: [target] } = await db.query<{ chain_seq: string; id: string }>("SELECT chain_seq::text, id::text FROM audit_event ORDER BY chain_seq LIMIT 1");

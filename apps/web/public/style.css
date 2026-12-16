@@ -929,3 +929,4 @@ aside footer > a:first-child .name { display: block; white-space: nowrap; overfl
 .passkey-box button, form[data-passkey-register] button { justify-self: start; }
 [data-passkey-status]:empty { display: none; }
 [data-passkey-status].error { color: var(--red); }
+.privacy code.wrap-code, .privacy code:has(wbr) { white-space: normal; overflow-wrap: anywhere; }

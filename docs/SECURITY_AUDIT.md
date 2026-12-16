@@ -245,6 +245,26 @@ Limitação: sem exclusão de publicações do Feed não há teto de linhas em `
 ## Central de privacidade · `claude/lgpd-fase1` (migração 1039)
 
 Rotas novas: `GET /privacidade`, `POST /privacidade/solicitar` (público, 5 por hora por IP, 200 por dia no total, código de acompanhamento só em hash), `GET /privacidade/acompanhar` (limitado por IP), `GET /privacidade/documentos/:id` (só versões aprovadas) e `/settings/privacy*` (sessão; fila só para `TALKBYTE_PRIVACY_OFFICERS` ou dono do workspace do pedido; os demais recebem 404). Testes negativos: outra conta não vê pedidos, preferências, sessões nem aceites alheios (`tests/privacy.test.ts`, matriz de rotas). A trilha `privacy_request_event` não guarda texto. Limitação: limites de taxa em memória (processo único).
+## LGPD fase 6 · `claude/lgpd-fase6` (migrações 1047 a 1049)
+
+Rotas novas (matriz de rotas): públicas `POST /login/passkey/{options,verify}` e `POST /login/code/passkey/{options,verify}` (esta exige o cookie de login pendente; taxa por IP como o login), `GET /passkey.js`; sessão `POST /settings/passkeys/{options,register,remove}`, `GET|POST /settings/privacy/audit/verify` e `GET|POST /settings/privacy/emergency` (responsável com 2FA; os demais recebem 404, sem 2FA 403).
+
+| Risco | Controle | Teste |
+| --- | --- | --- |
+| Resposta de passkey reutilizada (replay) ou desafio vencido | Desafio de 32 bytes aleatórios, 5 minutos, `DELETE ... RETURNING` antes de verificar (queima mesmo com falha); duas verificações simultâneas, só uma vale | `tests/passkeys.test.ts` |
+| Passkey de outro site, outra origem ou outro rpId | Origem exata no `clientDataJSON`, hash do rpId, `crossOrigin` recusado | `tests/webauthn.test.ts`, `tests/passkeys.test.ts` |
+| Assinatura forjada ou de outra chave | Verificação com `node:crypto` sobre `authenticatorData` e SHA-256 do `clientDataJSON`; ES256 em DER e RS256 de 2048 bits ou mais; vetor fixo da RFC 6979 | `tests/webauthn.test.ts` |
+| Autenticador clonado | Contador precisa subir (0 e 0 aceito); regressão recusa o login e grava `passkey.clone_suspected` | `tests/passkeys.test.ts` |
+| Passkey sem verificação do usuário | Flags UP e UV obrigatórias no registro e em todo login | `tests/webauthn.test.ts` |
+| CBOR malicioso | Subconjunto fechado: sem tags, sem tamanho indefinido, sem ponto flutuante, chave duplicada recusada, profundidade 8, 256 itens | `tests/webauthn.test.ts` |
+| Criar ou remover passkey com sessão roubada | Senha digitada agora (limite de 5 erros) e código da 2FA quando ativa; desafio ligado à sessão e à conta | `tests/passkeys.test.ts` |
+| Segundo passo com passkey de outra conta | Desafio ligado ao login pendente e à conta; 5 erros apagam o login pendente | `tests/passkeys.test.ts` |
+| Trilha adulterada por quem edita o banco | Cadeia de hash: conteúdo, elo, lacuna e linha sem hash são apontados no primeiro elo; limite: quem refaz a cadeia toda ou corta o final só é visto com o hash da ponta guardado fora | `tests/audit-chain.test.ts` |
+| Revogação em massa por quem não deve | Responsável com 2FA, sessão travada, frase, senha e código; tudo ou nada na mesma transação da trilha e do incidente; incidente inexistente ou encerrado desfaz tudo | `tests/emergency.test.ts` |
+| Log de processo com dado de titular | Todo `console.*` com texto fixo (varredura) e falhas forçadas sem e-mail, senha, token nem IP | `tests/log-masking.test.ts` |
+
+Decisões: a passkey com verificação do usuário dispensa o código TOTP no login (é senha mais segundo fator), mas NÃO vale como 2FA de responsável de privacidade ou moderador (`privileged.ts` continua exigindo TOTP, porque o login por senha segue possível sem ele). O WebAuthn fica desativado no app desktop e por IP (rpId não pode ser IP). A origem esperada vem de `TALKBYTE_PUBLIC_ORIGIN` ou, sem ela, do cabeçalho Host: em produção defina a origem pública. Limitações: passkeys não protegem ações sensíveis (exportar, excluir), sem recuperação por e-mail quem perder todos os fatores perde a conta, e a atestação é ignorada de propósito. Nenhuma consulta nova interpola dados.
+
 ## LGPD fase 5 · `claude/lgpd-fase5` (migrações 1044 a 1046)
 
 Rotas novas (todas na matriz de rotas, classe sessão): `/workspace-privacy/incidents[/INC-.../{classify,impact,risk,containment,decide,communicated,note,close,export}]`, `POST /workspace-privacy/notices/INC-.../ack`, `GET /workspace-privacy/report` (só o dono; demais 404), `POST /access/guest-expiry` (dono ou administrador), `GET/POST /age` (própria conta) e o verbo `workspaces` em `/settings/privacy/incidents/INC-.../`.

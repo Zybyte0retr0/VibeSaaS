@@ -32,6 +32,21 @@ Um agendador só (`apps/web/src/retention.ts`) roda a cada `TALKBYTE_RETENTION_I
 
 O TalkByte não guarda registros de acesso a aplicação nem conteúdo de conversas por obrigação legal; qualquer prazo do Marco Civil, fiscal ou de incidentes (mínimo de 5 anos) fica PENDENTE_DE_VALIDACAO e, por isso, as tarefas que poderiam tocar nesses registros nascem desligadas. Mensagens e posts apagados pelo titular ou na exclusão da conta entram no registro de exclusões (`deletion_ledger`, só tipo e identificador) para não voltarem numa restauração; o registro não tem prazo de expiração, porque expirá-lo reabriria a janela de ressurgimento enquanto existir backup antigo.
 
+## Fase 6: passkeys, integridade da trilha e revogação emergencial (migrações 1047 a 1049)
+
+**Passkeys.** Opcionais, em Configurações, Segurança. O servidor guarda só dado público: identificador da credencial, chave pública, contador, rótulo (você escolhe; padrão "Navegador em Sistema"), datas e se a passkey é sincronizada. A chave privada e qualquer dado biométrico ficam no aparelho; o TalkByte nunca os recebe. Finalidade: autenticação (art. 7, V, execução do serviço; PENDENTE_DE_VALIDACAO). Prazo: até você remover ou excluir a conta; o desafio de login dura 5 minutos. A exportação dos dados lista rótulo e datas, sem credencial nem chave. Trocar a senha não apaga passkeys: elas não derivam da senha, e quem só sabe a senha não as possui. No app desktop e em acesso por IP o navegador não oferece WebAuthn (o rpId é o nome do host e não pode ser IP); use `http://localhost:3000` ou o endereço https do servidor.
+
+**Integridade da trilha.** Cada evento novo guarda o hash do anterior e o próprio; a verificação aponta o primeiro elo quebrado. Dados: os mesmos da trilha, mais três colunas de hash.
+
+**Revogação emergencial.** Dado tratado: o próprio ato (quem revogou, alcance, contagens, hora) na trilha e, se informado, na linha do tempo do incidente. Sem dados pessoais da conta afetada além do identificador.
+
+| Dado | Base e prazo | Observação |
+|---|---|---|
+| Passkey (`account_passkey`) | autenticação; até remover ou excluir a conta | sem chave privada nem biometria |
+| Desafio de passkey | 5 minutos, uso único | apagado ao usar e pela retenção (tarefa `passkey_challenge`) |
+| Hash da cadeia (`audit_event`) | integridade da trilha | segue o prazo da trilha; a retenção apaga o começo e o primeiro elo restante vira âncora |
+| Ato de revogação emergencial | art. 37 e 48 | `emergency.revoke` e evento `revocation` do incidente |
+
 ## Fase 5: incidentes do workspace, convidados, idade mínima e backups (migrações 1044 a 1046)
 
 **Incidentes do workspace e aviso ao controlador (modelo B).** No workspace de empresa o dono é o controlador. Em `/workspace-privacy` ele registra e acompanha os incidentes do próprio workspace (mesmos campos e regras da plataforma: categorias e contagens, sem dados pessoais; guarda mínima de 5 anos, PENDENTE_DE_VALIDACAO) e decide o que comunicar à ANPD e aos titulares; a CEZBYTE não lê esse registro. Quando um incidente da plataforma afeta workspaces, os responsáveis de privacidade (2FA ativa) marcam os workspaces e escrevem uma mensagem ao dono; o aviso aparece no painel e na central, e o dono registra a ciência (uma vez). O prazo de ciência é de referência (padrão 2 dias úteis, `TALKBYTE_INCIDENT_ACK_BUSINESS_DAYS`, PENDENTE_DE_VALIDACAO com o contrato). O sistema não envia e-mail: o aviso só existe dentro do TalkByte; o canal real (e-mail, telefone) e o prazo contratual dependem de dados e decisão da CEZBYTE.

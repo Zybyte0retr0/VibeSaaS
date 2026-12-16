@@ -35,7 +35,7 @@ export async function verifyChain(db: Queryable): Promise<ChainReport> {
   for (;;) {
     const { rows } = await db.query<Row>(`SELECT chain_seq::text AS seq, id::text, prev_hash, row_hash,
       talkbyte_audit_digest(prev_hash, chain_seq, id, at, correlation_id, actor_id, action, target_kind, target_ref, result, ip_prefix, workspace_id) AS expected
-      FROM audit_event WHERE chain_seq > $1::bigint ORDER BY chain_seq LIMIT ${pageSize}`, [cursor]);
+      FROM audit_event WHERE chain_seq > $1::bigint ORDER BY chain_seq LIMIT $2::int`, [cursor, pageSize]);
     for (const row of rows) {
       const seq = Number(row.seq);
       if (previous && seq !== Number(previous.seq) + 1) return { ok: false, checked, before, broken: { seq, id: row.id, reason: 'gap' } };

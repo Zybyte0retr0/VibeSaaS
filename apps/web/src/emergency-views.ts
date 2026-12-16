@@ -14,9 +14,9 @@ export function verifyPage(report: ChainReport | undefined, error = '') {
     ${error ? `<p role="alert" class="error">${esc(error)}</p>` : ''}
     ${report ? (report.ok
     ? `<div role="status" class="notice"><p><strong>Cadeia íntegra.</strong> ${report.checked} eventos verificados${report.before ? `; ${report.before} eventos anteriores ao encadeamento não têm hash e não são verificáveis` : ''}.</p>
-      ${report.head ? `<p>Hash da ponta (sequência ${report.last}): <code>${esc(report.head)}</code></p>` : '<p>Ainda não há eventos encadeados.</p>'}</div>`
+      ${report.head ? `<p>Hash da ponta (sequência ${report.last}): <code class="wrap-code">${esc(report.head)}</code></p>` : '<p>Ainda não há eventos encadeados.</p>'}</div>`
     : `<div role="alert" class="error"><p><strong>Cadeia quebrada.</strong> Primeiro elo com problema: ${report.broken.seq === null ? 'evento' : `sequência ${report.broken.seq}, evento`} ${esc(report.broken.id)}: ${esc(breakLabels[report.broken.reason])}.</p>
-      <p>${report.checked} eventos anteriores a ele estão íntegros. Trate como incidente: abra um registro em <a href="/settings/privacy/incidents">Incidentes</a> e preserve o banco.</p></div>`) : ''}
+      <p>Eventos anteriores a ele que estão íntegros: ${report.checked}. Trate como incidente: abra um registro em <a href="/settings/privacy/incidents">Incidentes</a> e preserve o banco.</p></div>`) : ''}
     <form method="post" action="/settings/privacy/audit/verify"><button>Verificar a cadeia agora</button></form>
     <p><a href="/settings/privacy/audit">Voltar à trilha</a></p></main>`);
 }
@@ -29,6 +29,7 @@ export function emergencyPage(state: { error?: string; done?: EmergencyCounts; s
     <p>Use quando uma conta, uma credencial ou a plataforma pode estar comprometida. A ação <strong>encerra todas as sessões</strong>, apaga os dispositivos lembrados e os desafios de login pendentes e <strong>revoga os dispositivos do Bridge</strong>. A sua sessão atual é mantida. Ela <strong>não troca a senha</strong> de ninguém: quem sabe a senha ainda consegue entrar de novo (e o 2FA, quando ativo, continua valendo).</p>
     ${state.error ? `<p role="alert" class="error">${esc(state.error)}</p>` : ''}
     ${state.done ? `<div role="status" class="notice"><p><strong>Revogação concluída</strong> (${esc(state.scope ?? '')}): ${state.done.sessions} sessões encerradas, ${state.done.trusted} dispositivos lembrados apagados, ${state.done.challenges} logins pendentes cancelados, ${state.done.devices} dispositivos do Bridge revogados, ${state.done.pairings} pareamentos em aberto apagados, ${state.done.passkeys} passkeys removidas. O ato ficou na trilha${state.incident ? ` e na linha do tempo do incidente ${esc(state.incident)}` : ''}.</p></div>` : ''}
+    <section class="danger-zone" aria-labelledby="revoke-title"><h2 id="revoke-title">Executar a revogação</h2>
     <form method="post" action="/settings/privacy/emergency">
       <fieldset><legend>Alcance</legend>
         <label>Id da conta (inteiro; deixe em branco para TODAS as contas)<input name="account" maxlength="36" autocomplete="off" spellcheck="false" value="${esc(form.account ?? '')}" placeholder="00000000-0000-0000-0000-000000000000"></label>
@@ -41,9 +42,9 @@ export function emergencyPage(state: { error?: string; done?: EmergencyCounts; s
         <label>Sua senha atual<input type="password" name="password" required maxlength="128" autocomplete="current-password"></label>
         <label>Código da sua verificação em duas etapas<input name="code" required maxlength="16" autocomplete="one-time-code" spellcheck="false"></label>
       </fieldset>
-      <button class="danger">Revogar agora</button>
-    </form>
+      <button>Revogar agora</button>
+    </form></section>
     <h2>Sem acesso ao aplicativo</h2>
-    <p>No servidor, com o aplicativo parado: <code>node scripts/emergency-revoke.mjs --account ID --confirm "REVOGAR 8chars"</code> (ou <code>--all --confirm "REVOGAR TODAS"</code>). Veja <code>compliance/security/INCIDENT_RESPONSE.md</code>.</p>
+    <p>No servidor, com o aplicativo parado, rode <code>node scripts/emergency-revoke.mjs</code> com <code>--account ID</code> ou <code>--all</code>, mais <code>--confirm</code> e a frase de confirmação. O roteiro completo está no arquivo <code>compliance/security/<wbr>INCIDENT_RESPONSE.md</code>.</p>
     <p class="hint">Gerado em ${esc(dateText(new Date()))}.</p></main>`);
 }
