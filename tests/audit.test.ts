@@ -13,7 +13,7 @@ import { enableFactor } from './lifecycle-seed.ts';
 // Trilha de auditoria operacional (LGPD, seção 12; migração 1042). Contas sintéticas, PGlite.
 const passphrase = 'SENHA-SINTETICA-9f3a1c';
 const wrongPassphrase = 'SENHA-ERRADA-ZZ-4417';
-const secretMessage = 'CONTEUDO-SECRETO-MSG-7c1d';
+const secretMessage = 'conteudo sintetico de mensagem 7c1d';
 const stranger = 'titular-secreto@example.test';
 
 async function setup(trusted?: string) {
