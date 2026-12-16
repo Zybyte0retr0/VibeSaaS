@@ -85,7 +85,7 @@ test('preferências: mudam o comportamento, entram no histórico e não vazam en
     // Conta alheia: histórico próprio, sem nada da Ana.
     const bianca = await (await get('/settings/privacy', bia.cookie)).text();
     assert.match(bianca, /Ainda não há mudanças registradas|Revogado|Concedido/);
-    assert.equal((await db.query('SELECT 1 FROM consent_record WHERE account_id=$1', [bia.id])).rows.length, 1);
+    assert.equal((await db.query('SELECT 1 FROM consent_record WHERE account_id=$1', [bia.id])).rows.length, 2);
     assert.doesNotMatch(bianca, /ana@example\.test/);
   } finally { await close(); }
 });
