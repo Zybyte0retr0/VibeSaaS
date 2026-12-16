@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import { parseTrustedProxies } from '../apps/web/src/client-ip.ts';
 import { openDatabase } from '../apps/web/src/database.ts';

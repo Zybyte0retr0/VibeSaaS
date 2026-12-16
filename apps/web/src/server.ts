@@ -471,7 +471,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         if (viewer) return jsonReply(res, 409, { error: 'Você já está com a sessão aberta.' });
         if (!passkey.available) return jsonReply(res, 400, { error: passkey.reason });
         limitAuth(clientIp(req));
-        const second = path.startsWith('/login/code/');
+        const second = path === '/login/code/passkey/options' || path === '/login/code/passkey/verify';
         const pending = second ? readCookie(req.headers.cookie, challengeCookieName(secure)) : undefined;
         if (second && (!pending || !await challengeLive(db, pending))) return jsonReply(res, 401, { error: 'O login expirou. Entre de novo com e-mail e senha.' });
         if (path === '/login/passkey/options' || path === '/login/code/passkey/options') {
