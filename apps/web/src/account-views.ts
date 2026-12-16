@@ -44,7 +44,7 @@ export function accountBanners(notice: AccountNotice | undefined) {
   if (notice.alerts) {
     const { total, items } = notice.alerts;
     out += `<div class="account-banner account-banner-danger" role="region" aria-label="Alertas de segurança da conta">
-      <p><strong>${total === 1 ? '1 alerta de segurança não visto' : `${total} alertas de segurança não vistos`}.</strong> ${items.map(item => `${esc(alertTitles[item.kind as AlertKind] ?? 'Alerta de segurança')} (${time(item.at)})${item.detail ? `: ${esc(item.detail)}` : ''}`).join('; ')}${total > items.length ? '; e outros' : ''}.
+      <p><strong>${total === 1 ? '1 alerta de segurança não visto' : `${total} alertas de segurança não vistos`}.</strong> ${items.map(item => `${esc(alertTitles[item.kind as AlertKind] ?? 'Alerta de segurança')}${item.detail ? `: ${esc(item.detail)}` : ''} (${time(item.at)})`).join('; ')}${total > items.length ? '; e outros' : ''}.
         <a href="/settings/alerts">Ver e responder</a></p>
       <form method="post" action="/settings/alerts/seen"><input type="hidden" name="id" value="all"><button class="secondary">Marcar como visto</button></form>
       <form method="post" action="/settings/alerts/not-me"><input type="hidden" name="id" value="all"><button class="secondary">Não fui eu</button></form>

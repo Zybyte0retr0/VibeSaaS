@@ -32,6 +32,25 @@ Um agendador só (`apps/web/src/retention.ts`) roda a cada `TALKBYTE_RETENTION_I
 
 O TalkByte não guarda registros de acesso a aplicação nem conteúdo de conversas por obrigação legal; qualquer prazo do Marco Civil, fiscal ou de incidentes (mínimo de 5 anos) fica PENDENTE_DE_VALIDACAO e, por isso, as tarefas que poderiam tocar nesses registros nascem desligadas. Mensagens e posts apagados pelo titular ou na exclusão da conta entram no registro de exclusões (`deletion_ledger`, só tipo e identificador) para não voltarem numa restauração; o registro não tem prazo de expiração, porque expirá-lo reabriria a janela de ressurgimento enquanto existir backup antigo.
 
+## Fase 7: rotação do token, alertas de segurança, passkey nas ações sensíveis e cookies (migrações 1050 a 1052)
+
+**Token de sessão.** Trocado a cada 6 horas de uso e depois de trocar a senha ou ligar ou desligar a 2FA, sem ampliar as 24 horas da sessão. O token antigo vale 30 segundos (requisições em voo e conexões ao vivo). Se reaparecer depois disso, o servidor entende que o cookie foi copiado, encerra as sessões daquele navegador, grava `session.reuse_detected` na trilha e avisa a conta. Dado novo: uma família (identificador aleatório), a data de emissão e, nas linhas trocadas, o hash do sucessor e a data, por até 2 dias depois do vencimento.
+
+**Alertas de segurança.** Finalidade: segurança da conta e aviso ao titular (art. 6, VII e art. 46; base PENDENTE_DE_VALIDACAO). Dados: tipo do alerta, hora e, só no aviso de novo acesso, o rótulo resumido do navegador e o prefixo da rede (IPv4 /24 ou IPv6 /48), os mesmos que a lista de sessões e a trilha já usam. Para saber se um aparelho é novo guarda-se apenas um SHA-256 do par rótulo e prefixo (no máximo 50 por conta), sem o rótulo nem o IP. Prazo: alertas por 90 dias e impressões digitais por 180 dias sem uso, apagados pelo agendador; a exclusão da conta apaga tudo e a exportação inclui os alertas. Não há e-mail: o aviso é uma faixa no topo das páginas e a página Configurações, Alertas de segurança.
+
+**Passkey nas ações sensíveis.** Quem tem passkey pode prová-la (com verificação do usuário) no lugar do código do aplicativo ao exportar os dados, agendar a exclusão e trocar a senha. A concessão (conta, sessão, finalidade, validade de 5 minutos) é apagada ao ser usada. A senha continua exigida.
+
+**Cookies.** Apenas os estritamente necessários, todos HttpOnly e de primeira parte: sessão (até 24 horas), login pendente (5 minutos, só com 2FA) e dispositivo lembrado (30 dias, só se marcado). Não há cookie opcional, então não existe banner de consentimento; a central de privacidade lista cada cookie e o armazenamento do navegador (aparência e cache offline). Não há script, pixel nem fonte de terceiros (CSP `default-src 'none'`, testado em `tests/cookies.test.ts`).
+
+**Cópia externa da ponta da trilha.** Defina `TALKBYTE_AUDIT_HEAD_FILE` com um caminho absoluto, de preferência em outro disco ou máquina ou somente leitura para o usuário do banco. O agendador acrescenta uma linha `sequência hash hora` cada vez que a ponta avança e antes de escrever confere todas as linhas contra o banco; a tela `/settings/privacy/audit/verify` e `node scripts/verify-audit-chain.mjs` mostram o estado. Linhas removidas pela retenção da trilha aparecem como "removidas pela retenção", não como adulteração. Se o estado for "final cortado" ou "hash alterado", trate como incidente: o arquivo não é sobrescrito.
+
+| Dado | Base e prazo | Observação |
+|---|---|---|
+| Alerta de segurança (`security_alert`) | segurança da conta; 90 dias | detalhe curto; sem e-mail |
+| Impressão digital de aparelho (`account_seen_device`) | segurança da conta; 180 dias sem uso | só SHA-256 |
+| Concessão de passkey (`account_stepup_grant`) | autenticação; 5 minutos ou até o uso | sem dado da passkey |
+| Cópia externa da ponta da trilha (`TALKBYTE_AUDIT_HEAD_FILE`) | integridade da trilha; até o dono apagar | só sequência, hash e hora |
+
 ## Fase 6: passkeys, integridade da trilha e revogação emergencial (migrações 1047 a 1049)
 
 **Passkeys.** Opcionais, em Configurações, Segurança. O servidor guarda só dado público: identificador da credencial, chave pública, contador, rótulo (você escolhe; padrão "Navegador em Sistema"), datas e se a passkey é sincronizada. A chave privada e qualquer dado biométrico ficam no aparelho; o TalkByte nunca os recebe. Finalidade: autenticação (art. 7, V, execução do serviço; PENDENTE_DE_VALIDACAO). Prazo: até você remover ou excluir a conta; o desafio de login dura 5 minutos. A exportação dos dados lista rótulo e datas, sem credencial nem chave. Trocar a senha não apaga passkeys: elas não derivam da senha, e quem só sabe a senha não as possui. No app desktop e em acesso por IP o navegador não oferece WebAuthn (o rpId é o nome do host e não pode ser IP); use `http://localhost:3000` ou o endereço https do servidor.

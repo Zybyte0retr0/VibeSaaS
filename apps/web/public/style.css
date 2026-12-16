@@ -942,7 +942,7 @@ aside footer > a:first-child .name { display: block; white-space: nowrap; overfl
 .account-banner form { display: inline-block; margin: var(--space-2) var(--space-2) 0 0; }
 .account-banner button { margin: 0; }
 .alert-list { list-style: none; padding: 0; display: grid; gap: var(--space-3); }
-.alert-item { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
+.alert-list .alert-item { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
 .alert-item p { margin: 0; flex: 1 1 18rem; overflow-wrap: break-word; }
 .alert-item form { margin: 0; }
 .alert-unseen { border-color: var(--danger); box-shadow: inset 4px 0 0 var(--danger); }

@@ -88,9 +88,9 @@ Criar ou evoluir `Configurações > Privacidade e segurança`, respeitando o des
 - [ ] Verificação de e-mail e recuperação segura de conta.
 - [ ] Proteção contra força bruta, credential stuffing e enumeração de usuários.
 - [ ] Rate limiting e limitação de tentativas sem facilitar bloqueio abusivo de contas.
-- [ ] Expiração, rotação e revogação de sessões e tokens.
+- [x] Expiração, rotação e revogação de sessões e tokens. — Evidência: apps/web/src/session-rotation.ts (migração 1050): rotação a cada 6 h e após troca de senha ou 2FA, janela de 30 s, detecção de reutilização que encerra a família; sessão de 24 h e limpeza em session-cleanup.ts; tests/fase7.test.ts
 - [ ] Encerramento remoto de sessões e histórico de dispositivos.
-- [ ] Alertas de acessos suspeitos e alterações críticas.
+- [x] Alertas de acessos suspeitos e alterações críticas. — Evidência: apps/web/src/security-alerts.ts e security-alert-views.ts (migração 1051), alertas dentro do app sem e-mail, faixa até marcar como visto e "Não fui eu"; tests/fase7.test.ts e tests/emergency.test.ts
 - [x] Proteção contra roubo e reutilização de tokens; cookies seguros quando aplicável. — Evidência: sessionCookie HttpOnly, SameSite=Lax, __Host- e Secure em https; tests/security-headers.test.ts
 - [x] Reautenticação para ações críticas: exportação, exclusão, alteração de credenciais e acesso remoto privilegiado. — Evidência: senha atual exigida em exportar, excluir, trocar senha, ativar 2FA; código da 2FA quando ativa; tests/account-security.test.ts; trocar senha ou desativar 2FA apaga dispositivos lembrados (tests/login-two-factor.test.ts)
 

@@ -120,7 +120,8 @@ export function privacyCenterPage(data: Center) {
         <tbody>${cookieInventory.map(item => `<tr><th scope="row"><code>${esc(item.name)}</code></th><td>${esc(item.purpose)}</td><td>${esc(item.duration)}</td><td>${esc(item.when)} (${esc(item.flags)})</td></tr>`).join('')}</tbody></table>
       <p>Em https, os nomes ganham o prefixo <code>__Host-</code>, que obriga Secure e impede que outro subdomínio os defina.</p>
       <h3>Armazenamento do navegador (não é cookie)</h3>
-      <ul>${browserStorage.map(item => `<li><strong>${esc(item.name)}</strong>: ${esc(item.purpose)} ${esc(item.duration)}</li>`).join('')}</ul>
+      <table class="privacy-table"><caption>O que fica só neste navegador</caption><thead><tr><th scope="col">Onde</th><th scope="col">Finalidade</th><th scope="col">Duração</th></tr></thead>
+        <tbody>${browserStorage.map(item => `<tr><th scope="row">${esc(item.name)}</th><td>${esc(item.purpose)}</td><td>${esc(item.duration)}</td></tr>`).join('')}</tbody></table>
     </section>
 
     <section class="privacy-zone" id="requests" aria-labelledby="req-title">
