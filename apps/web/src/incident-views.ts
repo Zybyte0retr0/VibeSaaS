@@ -130,7 +130,7 @@ export function incidentPage(view: { incident: IncidentRow; events: IncidentEven
 function flagSection(row: IncidentRow, flagged: FlaggedRow[], open: boolean, scope: ViewScope) {
   const table = flagged.length ? `<div class="table-scroll" role="region" aria-label="Workspaces avisados" tabindex="0"><table class="privacy-table"><caption>Workspaces avisados e ciência dos donos</caption>
       <thead><tr><th scope="col">Workspace</th><th scope="col">Avisado em</th><th scope="col">Prazo de ciência</th><th scope="col">Ciência</th></tr></thead>
-      <tbody>${flagged.map(item => `<tr><th scope="row"><code class="wrap">${esc(item.workspace_id)}</code></th><td class="nw">${time(item.flagged_at)}</td><td class="nw">${time(item.ack_due_at)}</td>
+      <tbody>${flagged.map(item => `<tr><th scope="row"><code>${esc(item.workspace_id)}</code></th><td class="nw">${time(item.flagged_at)}</td><td class="nw">${time(item.ack_due_at)}</td>
         <td class="nw">${item.acknowledged_at ? time(item.acknowledged_at) : item.ack_due_at.getTime() < Date.now() ? '<strong class="late">Sem ciência (prazo vencido)</strong>' : 'Aguardando'}</td></tr>`).join('')}</tbody></table></div>` : '<p>Nenhum workspace avisado.</p>';
   return `<section class="privacy-zone" aria-labelledby="flag-title"><h2 id="flag-title">Workspaces afetados (aviso ao controlador cliente)</h2>
     <p>Nos workspaces de empresa, o dono é o controlador e a CEZBYTE a operadora. Informe os identificadores dos workspaces afetados (cada dono vê o identificador no painel de privacidade do workspace). O dono recebe um aviso com a mensagem abaixo, vê tipo, gravidade e categorias de dados, e registra a ciência dentro do prazo de referência. Ele não vê a linha do tempo interna nem outros workspaces.</p>

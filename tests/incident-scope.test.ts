@@ -162,7 +162,7 @@ test('a CEZBYTE marca workspaces afetados: só os donos desses workspaces veem o
     assert.equal((await post(`/workspace-privacy/notices/${code}/ack${qa}`, {}, ana.cookie)).status, 409);
     const acked = (await db.query<{ workspace_id: string; by: string }>('SELECT workspace_id::text, acknowledged_by::text AS by FROM incident_workspace WHERE acknowledged_at IS NOT NULL')).rows;
     assert.deepEqual(acked, [{ workspace_id: ana.ws, by: ana.id }]);
-    assert.match(await seen(ana), /Registrada em/);
+    assert.match(await seen(ana), /Ciência registrada em/);
     assert.match(await seen(bia), /Registrar ciência/, 'a ciência da Ana não conta para a Bia');
     // O responsável vê quem deu ciência.
     assert.match(await (await get(`/settings/privacy/incidents/${code}`, dan.cookie)).text(), /Sem ciência|Aguardando|<time/);

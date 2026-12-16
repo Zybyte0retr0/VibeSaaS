@@ -77,13 +77,15 @@ function reportTable(report: PanelReport) {
 
 function noticesTable(notices: WorkspaceNotice[], query: string) {
   if (!notices.length) return '<p>Nenhum aviso da CEZBYTE sobre incidentes da plataforma.</p>';
-  return `<div class="table-scroll" role="region" aria-label="Avisos da CEZBYTE" tabindex="0"><table class="privacy-table"><caption>Avisos da CEZBYTE sobre incidentes que afetam este workspace</caption>
-    <thead><tr><th scope="col">Incidente</th><th scope="col">O que se sabe</th><th scope="col">Ciência</th></tr></thead>
-    <tbody>${notices.map(item => `<tr><th scope="row" class="nw">${esc(item.code)}<br><small>${item.status === 'closed' ? 'Encerrado' : 'Aberto'}</small></th>
-      <td><strong>${esc(item.title)}</strong><br>${esc(categoryLabels[item.category])}; gravidade ${esc(severityLabels[item.severity].toLowerCase())}; dados: ${esc(noticeCategoryText(item.data_categories))}.<br>
-        <span class="wrap">${esc(item.message)}</span><br><small>Avisado em ${time(item.flagged_at)}</small></td>
-      <td>${item.acknowledged_at ? `Registrada em ${time(item.acknowledged_at)}` : `${item.overdue ? '<strong class="late">Prazo vencido</strong>' : 'Prazo de referência'}: ${time(item.ack_due_at)}
-        <form method="post" action="/workspace-privacy/notices/${esc(item.code)}/ack${query}"><button>Registrar ciência</button></form>`}</td></tr>`).join('')}</tbody></table></div>`;
+  // Lista (não tabela): cabe em 390 px sem rolagem lateral e mantém o botão de ciência à vista.
+  return `<h3 id="notices-title">Avisos da CEZBYTE sobre incidentes que afetam este workspace</h3>
+    <ul class="notice-list" aria-labelledby="notices-title">${notices.map(item => `<li>
+      <p><strong class="nw">${esc(item.code)}</strong> · ${item.status === 'closed' ? 'Encerrado' : 'Aberto'} · ${esc(item.title)}</p>
+      <p>${esc(categoryLabels[item.category])}; gravidade ${esc(severityLabels[item.severity].toLowerCase())}; dados: ${esc(noticeCategoryText(item.data_categories))}.</p>
+      <p class="wrap">${esc(item.message)}</p>
+      <p><small>Avisado em ${time(item.flagged_at)}</small></p>
+      ${item.acknowledged_at ? `<p>Ciência registrada em ${time(item.acknowledged_at)}.</p>` : `<p>${item.overdue ? '<strong class="late">Prazo de ciência vencido</strong>' : 'Prazo de ciência de referência'}: ${time(item.ack_due_at)}</p>
+        <form method="post" action="/workspace-privacy/notices/${esc(item.code)}/ack${query}"><button>Registrar ciência</button></form>`}</li>`).join('')}</ul>`;
 }
 
 export function workspacePrivacyPage(view: PanelView) {
@@ -108,7 +110,7 @@ export function workspacePrivacyPage(view: PanelView) {
     <section class="privacy-zone" id="overview" aria-labelledby="overview-title"><h2 id="overview-title">Visão geral</h2>
       <dl class="facts"><dt>Pessoas</dt><dd>${counts.members}</dd><dt>Canais</dt><dd>${counts.channels}</dd><dt>Mensagens de canal guardadas</dt><dd>${counts.messages}</dd>
         <dt>Sem 2FA (sem o dono)</dt><dd>${counts.withoutTwoFactor}</dd></dl>
-      <p>Identificador deste workspace (para falar com a CEZBYTE sobre incidentes ou pedidos): <code class="wrap">${esc(access.workspace_id)}</code></p></section>
+      <p>Identificador deste workspace (para falar com a CEZBYTE sobre incidentes ou pedidos): <code>${esc(access.workspace_id)}</code></p></section>
 
     <section class="privacy-zone" id="incidents" aria-labelledby="incidents-title"><h2 id="incidents-title">Incidentes e avisos</h2>
       <p>Como dono, você é o controlador: registra aqui os incidentes que afetem este workspace e decide o que comunicar à ANPD e aos titulares. Quando a CEZBYTE (operadora) informa que um incidente da plataforma afeta este workspace, o aviso aparece abaixo e você registra a ciência dentro do prazo de referência (PENDENTE_DE_VALIDACAO pelo jurídico).</p>
