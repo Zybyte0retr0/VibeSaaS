@@ -372,9 +372,11 @@ export function escalateRequest(db: Database, actor: string, token: string, prot
 }
 
 // Pedidos de dados de um workspace, para o dono (controlador). Mostra o nome público de quem pediu, sem e-mail.
-export async function workspaceRequests(db: Queryable, owner: string) {
+// Com `workspace`, só os pedidos desse workspace (painel do controlador); sem ele, os de todos os workspaces do dono.
+export async function workspaceRequests(db: Queryable, owner: string, workspace: string | null = null) {
   const { rows } = await db.query<QueueRow>(`SELECT ${queueColumns} FROM privacy_request r JOIN workspace w ON w.id = r.workspace_id AND w.owner_id = $1
-    LEFT JOIN account a ON a.id = r.account_id WHERE r.scope = 'workspace' ORDER BY (r.closed_at IS NOT NULL), r.due_at LIMIT 100`, [owner]);
+    LEFT JOIN account a ON a.id = r.account_id WHERE r.scope = 'workspace' AND ($2::uuid IS NULL OR r.workspace_id = $2::uuid)
+    ORDER BY (r.closed_at IS NOT NULL), r.due_at LIMIT 100`, [owner, workspace]);
   return rows.map(row => ({ ...row, contact: null }));
 }
 export async function workspaceItem(db: Queryable, owner: string, protocol: string) {

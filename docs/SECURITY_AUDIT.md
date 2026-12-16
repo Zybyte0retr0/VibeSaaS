@@ -245,6 +245,15 @@ Limitação: sem exclusão de publicações do Feed não há teto de linhas em `
 ## Central de privacidade · `claude/lgpd-fase1` (migração 1039)
 
 Rotas novas: `GET /privacidade`, `POST /privacidade/solicitar` (público, 5 por hora por IP, 200 por dia no total, código de acompanhamento só em hash), `GET /privacidade/acompanhar` (limitado por IP), `GET /privacidade/documentos/:id` (só versões aprovadas) e `/settings/privacy*` (sessão; fila só para `TALKBYTE_PRIVACY_OFFICERS` ou dono do workspace do pedido; os demais recebem 404). Testes negativos: outra conta não vê pedidos, preferências, sessões nem aceites alheios (`tests/privacy.test.ts`, matriz de rotas). A trilha `privacy_request_event` não guarda texto. Limitação: limites de taxa em memória (processo único).
+## LGPD fase 4 · `claude/lgpd-fase4` (migração 1043)
+
+- Painel `/workspace-privacy`: só o dono (`permits(role, 'manage')`); administrador, membro, convidado e estranho recebem 404 (matriz de rotas e `tests/workspace-policy.test.ts`). Escritas travam sessão, taxa, workspace `FOR SHARE` e conferem `owner_id` no SQL; decisões e exportação pedem senha e código da 2FA (limite de erros no banco).
+- 2FA obrigatória: `getViewer` marca o acesso como `blocked`; o gate do servidor devolve 403 antes de qualquer rota do workspace (exceto sair) e o painel inicial não carrega dados do workspace bloqueado. Conexões abertas caem pelo `access_version`. O dono é isento. Risco residual: quem desativa a 2FA mantém conexões já abertas até a revalidação periódica.
+- Retenção: só texto de canal e thread; mensagens diretas fora; aviso de 7 dias; registro no `deletion_ledger`; tarefas idempotentes. Não substitui guarda legal ou contratual (PENDENTE_DE_VALIDACAO).
+- Exportação: consulta própria por workspace, sem DMs e sem dados pessoais além de apelido e usuário.
+- Trilha: sem conteúdo (CHECK de formato fechado); o dono lê sem correlação nem IP.
+- Semgrep 1.188.0 não estava instalado no ambiente desta execução; nenhuma consulta nova interpola dados (limites e cursores vão por parâmetro). O CI roda a regra.
+
 ## LGPD fase 3 · `claude/lgpd-fase3` (migrações 1041 e 1042)
 
 Rotas novas, todas na classe de sessão e na matriz de rotas: `GET /settings/privacy/audit` e `/settings/privacy/incidents[/INC-.../{classify,impact,risk,containment,decide,communicated,note,close,export}]` (responsável com 2FA; demais 404). Revisão:
