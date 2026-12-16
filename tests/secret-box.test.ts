@@ -274,7 +274,7 @@ test('chave ausente com segredos cifrados: app abre degradado, não cria chave, 
     const post = (p: string, fields: Record<string, string>, cookie: string) => fetch(origin + p, { method: 'POST', body: new URLSearchParams(fields), redirect: 'manual',
       headers: { Origin: origin, Cookie: cookie, 'Content-Type': 'application/x-www-form-urlencoded' } });
     const register = async (name: string) => {
-      const response = await post('/register', { name, email: start(name), password: passphrase, username: name.toLowerCase() + '-dev', visible: '1' }, '');
+      const response = await post('/register', { name, email: start(name), age: '1', password: passphrase, username: name.toLowerCase() + '-dev', visible: '1' }, '');
       const cookie = response.headers.get('set-cookie')!.split(';')[0];
       const { rows: [row] } = await db.query<{ id: string; username: string }>('SELECT id, username FROM account WHERE email=$1', [start(name)]);
       return { cookie, token: cookie.split('=')[1], ...row };

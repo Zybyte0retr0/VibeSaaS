@@ -52,7 +52,7 @@ function session(response: Response) {
   return cookie.split(';')[0];
 }
 
-const account = { name: 'Ana', email: 'ana@example.test', password: 'test-only-passphrase' };
+const account = { name: 'Ana', email: 'ana@example.test', age: '1', password: 'test-only-passphrase' };
 
 test('cadastro, canais, mensagens, isolamento, autenticação e revogação', async () => {
   const db = await openDatabase();

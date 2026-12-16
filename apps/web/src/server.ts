@@ -6,7 +6,7 @@ import { challengeCookieName, challengeLive, challengeMaxAge, completeChallenge,
 import { changePassword, checkPassword, confirmTwoFactor, disableTwoFactor, maxPasswordLength, minPasswordLength, isRecoveryShape, requireFactor, startTwoFactor, twoFactorState } from './two-factor.ts';
 import { lockSession } from './access-lock.ts';
 import { startRetention } from './retention.ts';
-import { ageStatement, minAge, needsAgeDeclaration, recordAgeDeclaration } from './age.ts';
+import { minAge, needsAgeDeclaration, recordAgeDeclaration } from './age.ts';
 import { recordAudit, runWithRequest, type AuditEntry, queryTrail } from './audit.ts';
 import { auditPage } from './audit-views.ts';
 import {

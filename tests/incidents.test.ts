@@ -30,7 +30,7 @@ async function setup() {
   const get = (path: string, cookie = '') => send('GET', path, {}, cookie);
   async function register(name: string) {
     const email = `${name.toLowerCase()}@example.test`;
-    const response = await post('/register', { name, email, password: passphrase, username: name.toLowerCase() + '-dev' });
+    const response = await post('/register', { name, email, age: '1', password: passphrase, username: name.toLowerCase() + '-dev' });
     const cookie = response.headers.getSetCookie()[0].split(';')[0];
     const { rows: [row] } = await db.query<{ id: string }>('SELECT id FROM account WHERE email=$1', [email]);
     return { cookie, id: row.id };

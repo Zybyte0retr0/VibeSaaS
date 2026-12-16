@@ -25,7 +25,7 @@ test('desktop com banco novo, acesso privado e reinício', { timeout: 30000 }, a
   assert.equal((await request('/health')).status, 200);
   assert.match(await (await request('/style.css')).text(), /--red: #FF454F;/);
   const signup = async (name: string) => {
-    const credentials = { name, email: name + '@desktop.test', password: 'synthetic-only' };
+    const credentials = { name, email: name + '@desktop.test', age: '1', password: 'synthetic-only' };
     const response = await request('/register', '', credentials);
     assert.equal(response.status, 303);
     return { credentials, cookie: response.headers.get('set-cookie')!.split(';')[0] };

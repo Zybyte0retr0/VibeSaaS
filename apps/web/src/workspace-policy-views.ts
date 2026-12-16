@@ -47,7 +47,7 @@ const actionLabels: Record<string, string> = {
   'member.role_administrator': 'Papel alterado para administrador', 'member.role_member': 'Papel alterado para membro', 'member.role_guest': 'Papel alterado para convidado',
   'member.remove': 'Pessoa removida', 'member.leave': 'Pessoa saiu', 'channel.create': 'Canal criado',
   'workspace.retention': 'Retenção alterada', 'workspace.twofactor_policy': 'Política de 2FA alterada', 'workspace.export': 'Exportação gerada',
-  'workspace.export_failure': 'Exportação negada', 'workspace.trail_view': 'Trilha consultada', 'device.pair': 'Dispositivo pareado', 'device.revoke': 'Dispositivo revogado'
+  'workspace.export_failure': 'Exportação negada', 'member.expire': 'Acesso de convidado encerrado por validade', 'member.guest_expiry': 'Validade de convidado alterada', 'workspace.trail_view': 'Trilha consultada', 'device.pair': 'Dispositivo pareado', 'device.revoke': 'Dispositivo revogado'
 };
 const resultLabels: Record<string, string> = { ok: 'Concluído', denied: 'Negado', failed: 'Falhou' };
 const privacyAction = (action: string) => action.startsWith('privacy.') ? 'Solicitação LGPD: ' + action.slice(8) : undefined;

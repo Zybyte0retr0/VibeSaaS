@@ -80,7 +80,7 @@ function suite(label: string, open: () => Promise<Opened>, skip = false) {
     const get = (path: string, cookie = '') => fetch(origin + path, { headers: { Cookie: cookie }, redirect: 'manual' });
     async function register(name: string, username: string) {
       const email = `${username}@example.test`;
-      const response = await post('/register', { name, username, email, password: 'test-only-passphrase' });
+      const response = await post('/register', { name, username, email, age: '1', password: 'test-only-passphrase' });
       assert.equal(response.status, 303);
       const cookie = response.headers.get('set-cookie')!.split(';')[0];
       const { rows: [row] } = await db.query<{ id: string }>('SELECT id FROM account WHERE email=$1', [email]);
@@ -232,7 +232,7 @@ function suite(label: string, open: () => Promise<Opened>, skip = false) {
     });
     async function register(name: string) {
       const email = `${name.toLowerCase()}@example.test`;
-      const response = await post('/register', { name, email, password: 'test-only-passphrase' });
+      const response = await post('/register', { name, email, age: '1', password: 'test-only-passphrase' });
       const cookie = response.headers.get('set-cookie')!.split(';')[0];
       const { rows: [row] } = await db.query<{ id: string }>('SELECT id FROM account WHERE email=$1', [email]);
       const { rows: [space] } = await db.query<{ id: string }>('SELECT id FROM workspace WHERE owner_id=$1', [row.id]);
@@ -282,7 +282,7 @@ function suite(label: string, open: () => Promise<Opened>, skip = false) {
     const get = (path: string, cookie: string) => fetch(origin + path, { headers: { Cookie: cookie }, redirect: 'manual' });
     async function register(name: string) {
       const email = `${name.toLowerCase()}@example.test`;
-      const response = await post('/register', { name, email, password: 'test-only-passphrase' });
+      const response = await post('/register', { name, email, age: '1', password: 'test-only-passphrase' });
       const cookie = response.headers.get('set-cookie')!.split(';')[0];
       const { rows: [row] } = await db.query<{ id: string }>('SELECT id FROM account WHERE email=$1', [email]);
       await db.query("UPDATE account SET registered_at = now() - interval '3 hours' WHERE id=$1", [row.id]);

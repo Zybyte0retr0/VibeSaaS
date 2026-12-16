@@ -19,7 +19,7 @@ test('navegação compartilhada em Mensagens diretas, thread e comunidade, sem v
   });
   const get = (path: string, cookie: string) => fetch(origin + path, { headers: { Cookie: cookie }, redirect: 'manual' });
   try {
-    const response = await post('/register', { name: 'Ana', email: 'ana@example.test', password: 'test-only-passphrase' });
+    const response = await post('/register', { name: 'Ana', email: 'ana@example.test', age: '1', password: 'test-only-passphrase' });
     const cookie = response.headers.get('set-cookie')!.split(';')[0];
     const { rows: [access] } = await db.query<{ workspace_id: string }>('SELECT id AS workspace_id FROM workspace LIMIT 1');
     const query = `?workspace=${access.workspace_id}`;

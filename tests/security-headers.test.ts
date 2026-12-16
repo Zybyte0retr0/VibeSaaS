@@ -71,7 +71,7 @@ test('estáticos sem cache de dados: HTML e manifesto no-store; arquivos públic
 });
 
 test('cookie de sessão: HttpOnly, SameSite, sem Domain; __Host- e Secure só em https', async t => {
-  const body = () => new URLSearchParams({ name: 'Ana', email: 'ana@example.test', password: 'synthetic-headers-form', username: 'ana-dev' });
+  const body = () => new URLSearchParams({ name: 'Ana', email: 'ana@example.test', age: '1', password: 'synthetic-headers-form', username: 'ana-dev' });
   for (const secure of [false, true]) {
     const { base, origin } = await boot(t, secure ? 'https://talkbyte.example.test' : undefined);
     const response = await fetch(base + '/register', { method: 'POST', redirect: 'manual', body: body(), headers: { Origin: origin } });
@@ -93,7 +93,7 @@ test('cookie de sessão: HttpOnly, SameSite, sem Domain; __Host- e Secure só em
 test('nenhuma página tem script, estilo, handler ou javascript: inline que a CSP bloquearia', async t => {
   const { base, origin } = await boot(t);
   const jar = await fetch(base + '/register', { method: 'POST', redirect: 'manual', headers: { Origin: origin },
-    body: new URLSearchParams({ name: 'Ana', email: 'ana@example.test', password: 'synthetic-headers-form', username: 'ana-dev' }) });
+    body: new URLSearchParams({ name: 'Ana', email: 'ana@example.test', age: '1', password: 'synthetic-headers-form', username: 'ana-dev' }) });
   const cookie = (jar.headers.get('set-cookie') ?? '').split(';')[0];
   const paths = new Set(['/login', '/register', '/']);
   for (const match of serverSource.matchAll(/path === '(\/[\w\-/]*)'/g)) if (!match[1].startsWith('/api/')) paths.add(match[1]);

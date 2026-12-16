@@ -32,7 +32,7 @@ async function setup(publicOrigin?: string) {
   const jar = (response: Response) => cookiesOf(response).map(item => item.split(';')[0]).filter(item => !item.endsWith('=')).join('; ');
   async function register(name: string) {
     const email = `${name.toLowerCase()}@example.test`;
-    const response = await post('/register', { name, email, password: passphrase, username: name.toLowerCase() + '-dev', visible: '1' });
+    const response = await post('/register', { name, email, age: '1', password: passphrase, username: name.toLowerCase() + '-dev', visible: '1' });
     const cookie = jar(response);
     const { rows: [row] } = await db.query<{ id: string }>('SELECT id FROM account WHERE email=$1', [email]);
     return { cookie, email, id: row.id };
@@ -371,7 +371,7 @@ test('em https os cookies ganham __Host-, Secure e SameSite=Strict; sem prefixo 
   const { db, post, fresh, cookiesOf, close } = await setup('https://talkbyte.example');
   try {
     const sent = (path: string, fields: Record<string, string>, cookie = '') => post(path, fields, cookie);
-    const reg = await sent('/register', { name: 'Ana', email: 'ana@example.test', password: passphrase, username: 'ana-dev', visible: '1' });
+    const reg = await sent('/register', { name: 'Ana', email: 'ana@example.test', age: '1', password: passphrase, username: 'ana-dev', visible: '1' });
     assert.match(cookiesOf(reg)[0], /^__Host-tb_session=/);
     const { rows: [account] } = await db.query<{ id: string }>("SELECT id FROM account WHERE email='ana@example.test'");
     const session = cookiesOf(reg)[0].split(';')[0];

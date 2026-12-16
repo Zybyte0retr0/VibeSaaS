@@ -59,7 +59,7 @@ async function setup() {
   const get = (path: string, cookie = '') => fetch(origin + path, { headers: { Cookie: cookie }, redirect: 'manual' });
   async function register(name: string) {
     const email = `${name.toLowerCase()}@example.test`;
-    const response = await post('/register', { name, email, password: passphrase, username: name.toLowerCase() + '-dev', visible: '1' });
+    const response = await post('/register', { name, email, age: '1', password: passphrase, username: name.toLowerCase() + '-dev', visible: '1' });
     const cookie = response.headers.get('set-cookie')!.split(';')[0];
     const { rows: [row] } = await db.query<{ id: string; username: string; ws: string }>(
       'SELECT a.id, a.username, w.id AS ws FROM account a JOIN workspace w ON w.owner_id=a.id WHERE a.email=$1', [email]);
