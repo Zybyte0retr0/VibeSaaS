@@ -67,7 +67,8 @@ export function decodeCursor(value: string | undefined) {
 export async function queryTrail(db: Queryable, actor: string, filter: TrailFilter) {
   if (!isOfficer(actor)) throw new PrivacyError(404, 'Página indisponível.');
   await requireActiveFactor(db, actor, 'officer');
-  const where: string[] = [];
+  // Incidentes do próprio workspace são registro do controlador (o dono): não aparecem na trilha da plataforma.
+  const where: string[] = ["NOT (source = 'incident_event' AND workspace_id IS NOT NULL)"];
   const params: unknown[] = [];
   const add = (sql: string, value: unknown) => { params.push(value); where.push(sql.replace('?', '$' + params.length)); };
   if (filter.action) {

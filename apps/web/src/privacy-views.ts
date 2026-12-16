@@ -1,4 +1,5 @@
 import { dateText } from './account-views.ts';
+import type { NoticeSummary } from './incident-notices.ts';
 import { brand, escapeHtml as esc, page } from './views.ts';
 import { powersSection } from './workspace-policy-views.ts';
 import {
@@ -36,7 +37,7 @@ const fieldsView = (view: RequestView) => `<dl class="facts">
 export type Center = {
   overview: Overview; preferences: Preference[]; history: ConsentRow[]; sessions: SessionRow[]; requests: RequestView[];
   workspaces: { id: string; name: string }[]; legal: { current: LegalRow[]; history: LegalRow[] }; ownerRequests: QueueRow[];
-  officer?: { overdue: number; soon: number; open: number }; incidents?: { open: number; overdue: number; soon: number }; notice?: string; error?: string; opened?: string;
+  officer?: { overdue: number; soon: number; open: number }; incidents?: { open: number; overdue: number; soon: number }; incidentNotices?: NoticeSummary[]; age?: { needed: boolean; minAge: number }; notice?: string; error?: string; opened?: string;
 };
 
 export function privacyCenterPage(data: Center) {
@@ -49,6 +50,11 @@ export function privacyCenterPage(data: Center) {
     ${data.error ? `<p role="alert" class="error">${esc(data.error)}</p>` : ''}
     ${overview.account.blocked_at ? `<section class="privacy-zone" aria-labelledby="block-notice"><h2 id="block-notice">Tratamento bloqueado a seu pedido</h2>
       <p>Desde ${time(overview.account.blocked_at)} o uso não essencial dos seus dados está suspenso (art. 18, IV da LGPD): seu perfil não aparece na busca, no perfil público nem no Feed, e você não publica. Nada foi apagado. Para liberar, abra uma solicitação.</p></section>` : ''}
+    ${data.incidentNotices?.length ? `<section class="privacy-zone" aria-labelledby="notices-title"><h2 id="notices-title">Avisos de incidentes nos seus workspaces</h2>
+      <p>A CEZBYTE informou que incidentes afetam workspaces em que você é o dono (controlador). Abra o painel para ler o aviso e registrar a ciência.</p>
+      <ul>${data.incidentNotices.map(item => `<li><a href="/workspace-privacy?workspace=${esc(item.workspace_id)}#incidents">${esc(item.workspace_name)}</a>: ${item.pending} aviso(s) sem ciência${item.overdue ? `, <strong class="late">${item.overdue} com prazo vencido</strong>` : ''}</li>`).join('')}</ul></section>` : ''}
+    ${data.age?.needed ? `<section class="privacy-zone" aria-labelledby="age-notice"><h2 id="age-notice">Confirmação de idade mínima</h2>
+      <p>O TalkByte é para pessoas com pelo menos ${data.age.minAge} anos. Ainda não há uma declaração sua registrada. <a href="/age">Declarar agora</a> (leva um clique; o uso da conta não é bloqueado).</p></section>` : ''}
     ${data.officer ? `<section class="privacy-zone" aria-labelledby="officer-title"><h2 id="officer-title">Fila de solicitações LGPD</h2>
       <p>${data.officer.open} aberta(s), <strong${data.officer.overdue > 0 ? ' class="late"' : ''}>${data.officer.overdue} vencida(s)</strong>, ${data.officer.soon} vencendo em até 3 dias. <a href="/settings/privacy/queue">Abrir a fila</a></p>
       ${data.incidents ? `<p>Incidentes: ${data.incidents.open} aberto(s), <strong${data.incidents.overdue > 0 ? ' class="late"' : ''}>${data.incidents.overdue} comunicação(ões) vencida(s)</strong>, ${data.incidents.soon} vencendo em até 1 dia. <a href="/settings/privacy/incidents">Registro de incidentes</a></p>` : ''}
@@ -92,7 +98,7 @@ export function privacyCenterPage(data: Center) {
     <section class="privacy-zone" id="history" aria-labelledby="hist-title">
       <h2 id="hist-title">Histórico de preferências</h2>
       ${data.history.length ? `<table class="privacy-table"><caption>Registro imutável, do mais recente ao mais antigo</caption><thead><tr><th scope="col">Quando</th><th scope="col">Preferência (versão)</th><th scope="col">Resultado</th><th scope="col">Origem</th></tr></thead>
-        <tbody>${data.history.map(row => `<tr><td>${time(row.at)}</td><td>${esc(consentPurposes[row.purpose]?.label ?? row.purpose)} (${esc(row.version)})</td><td>${row.granted ? 'Concedido' : 'Revogado'}</td><td>${esc({ signup: 'Cadastro', settings: 'Central de privacidade', profile: 'Perfil', system: 'Sistema' }[row.source])}</td></tr>`).join('')}</tbody></table>`
+        <tbody>${data.history.map(row => `<tr><td>${time(row.at)}</td><td>${esc(row.purpose === 'age_declaration' ? `Declaração de idade mínima (${row.version.replace('min-', '')} anos)` : consentPurposes[row.purpose]?.label ?? row.purpose)} (${esc(row.version)})</td><td>${row.granted ? 'Concedido' : 'Revogado'}</td><td>${esc({ signup: 'Cadastro', settings: 'Central de privacidade', profile: 'Perfil', system: 'Sistema', login: 'Acesso' }[row.source])}</td></tr>`).join('')}</tbody></table>`
     : '<p>Ainda não há mudanças registradas. Contas anteriores a este registro mostram só o estado atual acima.</p>'}
     </section>
 

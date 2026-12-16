@@ -26,6 +26,9 @@ import { lifecycleMigration } from './lifecycle-migration.ts';
 import { incidentMigration } from './incident-migration.ts';
 import { auditMigration } from './audit-migration.ts';
 import { workspacePolicyMigration } from './workspace-policy-migration.ts';
+import { incidentScopeMigration } from './incident-scope-migration.ts';
+import { guestExpiryMigration } from './guest-expiry-migration.ts';
+import { ageDeclarationMigration } from './age-migration.ts';
 
 // Keep the same migration order in PGlite and the PostgreSQL schema check.
 // Installed versions are a set: v70-core can already have 1005 without 1003/1004.
@@ -79,7 +82,10 @@ export const orderedMigrations = [
   lifecycleMigration,
   incidentMigration,
   auditMigration,
-  workspacePolicyMigration
+  workspacePolicyMigration,
+  incidentScopeMigration,
+  guestExpiryMigration,
+  ageDeclarationMigration
 ];
 if (new Set(orderedMigrations.map(item => item.version)).size !== orderedMigrations.length) {
   throw new Error('Identificadores de migração duplicados.');

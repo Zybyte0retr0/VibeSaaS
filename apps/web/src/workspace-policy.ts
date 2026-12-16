@@ -83,6 +83,31 @@ export async function panelCounts(db: Queryable, workspace: string): Promise<Pan
   return row;
 }
 
+// ---- Relatório do painel ---------------------------------------------------------------------------------------------------------
+
+export type PanelReport = {
+  roles: Record<'owner' | 'administrator' | 'member' | 'guest', number>; twoFactorActive: number; twoFactorInactive: number; openInvites: number;
+  guestsWithExpiry: number; guestsExpiringIn7Days: number; requestsByStatus: Record<string, number>; openIncidents: number; unacknowledgedNotices: number;
+};
+// Só contagens do próprio workspace (nunca nomes, e-mails nem conteúdo). O dono é conferido no SQL: quem não é dono recebe undefined.
+export async function panelReport(db: Queryable, owner: string, workspace: string): Promise<PanelReport | undefined> {
+  const { rows: [mine] } = await db.query('SELECT 1 FROM workspace WHERE id = $1 AND owner_id = $2', [workspace, owner]);
+  if (!mine) return undefined;
+  const { rows: roleRows } = await db.query<{ role: string; total: number }>('SELECT role, count(*)::int AS total FROM workspace_access WHERE workspace_id = $1 GROUP BY role', [workspace]);
+  const { rows: [other] } = await db.query<Omit<PanelReport, 'roles' | 'requestsByStatus'>>(`SELECT
+    (SELECT count(*)::int FROM workspace_access a WHERE a.workspace_id = $1 AND EXISTS (SELECT 1 FROM account_totp t WHERE t.account_id = a.account_id AND t.enabled_at IS NOT NULL)) AS "twoFactorActive",
+    (SELECT count(*)::int FROM workspace_access a WHERE a.workspace_id = $1 AND NOT EXISTS (SELECT 1 FROM account_totp t WHERE t.account_id = a.account_id AND t.enabled_at IS NOT NULL)) AS "twoFactorInactive",
+    (SELECT count(*)::int FROM invitation WHERE workspace_id = $1 AND used_at IS NULL AND revoked_at IS NULL AND expires_at > clock_timestamp()) AS "openInvites",
+    (SELECT count(*)::int FROM membership WHERE workspace_id = $1 AND role = 'guest' AND expires_at IS NOT NULL) AS "guestsWithExpiry",
+    (SELECT count(*)::int FROM membership WHERE workspace_id = $1 AND role = 'guest' AND expires_at IS NOT NULL AND expires_at <= clock_timestamp() + interval '7 days') AS "guestsExpiringIn7Days",
+    (SELECT count(*)::int FROM incident WHERE workspace_id = $1 AND status = 'open') AS "openIncidents",
+    (SELECT count(*)::int FROM incident_workspace WHERE workspace_id = $1 AND acknowledged_at IS NULL) AS "unacknowledgedNotices"`, [workspace]);
+  const { rows: requestRows } = await db.query<{ status: string; total: number }>('SELECT status, count(*)::int AS total FROM privacy_request WHERE workspace_id = $1 GROUP BY status', [workspace]);
+  const roles = { owner: 0, administrator: 0, member: 0, guest: 0 };
+  for (const row of roleRows) if (row.role in roles) roles[row.role as keyof typeof roles] = row.total;
+  return { roles, ...other, requestsByStatus: Object.fromEntries(requestRows.map(row => [row.status, row.total])) };
+}
+
 // ---- Trilha do workspace ---------------------------------------------------------------------------------------------------------
 
 export const workspaceTrailPage = 25;
