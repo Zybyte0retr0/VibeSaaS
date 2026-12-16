@@ -22,7 +22,8 @@ export const escapeHtml = (value: string) => value.replace(/[&<>"']/g, character
 
 export const brand = '<a class="brand" href="/"><span>&gt;_</span>TalkByte</a>';
 
-export function page(title: string, content: string, script = '') {
+export function page(title: string, content: string, script: string | string[] = '') {
+  const scripts = [script].flat().filter(Boolean);
   return (theme: Theme) => `<!doctype html>
   <html lang="pt-BR" data-theme="${theme}">
   <head>
@@ -43,8 +44,8 @@ export function page(title: string, content: string, script = '') {
     ${content}
     <script src="/live.js" defer></script>
     <script src="/panels.js" defer></script>
-    <script src="/pwa-client.js" defer></script>${script ? `
-    <script src="${script}" defer></script>` : ''}
+    <script src="/pwa-client.js" defer></script>${scripts.map(item => `
+    <script src="${item}" defer></script>`).join('')}
   </body>
   </html>`;
 }
@@ -83,7 +84,9 @@ export function agePage(needed: boolean, error = '') {
   </main>`);
 }
 
-export function authPage(mode: 'login' | 'register', error = '') {
+export type PasskeyUi = { available: boolean; reason?: string };
+
+export function authPage(mode: 'login' | 'register', error = '', passkey?: PasskeyUi) {
   const register = mode === 'register';
   const title = register ? 'Crie seu workspace' : 'Entre no seu workspace';
   return page(title, `<main id="main-content" tabindex="-1" class="auth-layout">
@@ -104,12 +107,24 @@ export function authPage(mode: 'login' | 'register', error = '') {
         <button>${register ? 'Criar workspace' : 'Entrar'}</button>
         <a href="/${register ? 'login' : 'register'}">${register ? 'Já tenho uma conta' : 'Criar conta'}</a>
       </form>
+      ${!register && passkey ? passkeyBox('login', passkey) : ''}
     </section>
-  </main>`);
+  </main>`, !register && passkey?.available ? '/passkey.js' : '');
+}
+
+/** Botão "Entrar com passkey" (login) ou "Usar passkey" (segundo passo). O passkey.js liga o botão; sem WebAuthn no navegador ele mostra o aviso. */
+function passkeyBox(kind: 'login' | 'second', passkey: PasskeyUi) {
+  if (!passkey.available) return `<div class="passkey-box"><p class="hint"><small>Passkeys indisponíveis aqui. ${escapeHtml(passkey.reason ?? '')}</small></p></div>`;
+  return `<div class="passkey-box" data-passkey-box>
+        <h3>${kind === 'login' ? 'Ou entre sem senha' : 'Ou use uma passkey'}</h3>
+        <p><small>Passkey: o PIN, a biometria ou a chave de segurança do aparelho. ${kind === 'login' ? 'Dispensa a senha e o código.' : 'Dispensa o código do aplicativo.'}</small></p>
+        <button type="button" class="secondary" data-passkey="${kind}" hidden>${kind === 'login' ? 'Entrar com passkey' : 'Usar passkey'}</button>
+        <p role="status" data-passkey-status></p>
+      </div>`;
 }
 
 /** Segunda etapa do login: código do autenticador (6 dígitos) ou código de recuperação. */
-export function loginCodePage(recovery: boolean, error = '') {
+export function loginCodePage(recovery: boolean, error = '', passkey?: PasskeyUi) {
   return page('Código do autenticador', `<main id="main-content" tabindex="-1" class="auth-layout">
     <section class="intro">
       ${brand}
@@ -131,8 +146,9 @@ export function loginCodePage(recovery: boolean, error = '') {
         <a href="${recovery ? '/login/code' : '/login/code?recovery=1'}">${recovery ? 'Usar o código do aplicativo' : 'Usar código de recuperação'}</a>
         <a href="/login">Voltar ao login</a>
       </form>
+      ${passkey ? passkeyBox('second', passkey) : ''}
     </section>
-  </main>`);
+  </main>`, passkey?.available ? '/passkey.js' : '');
 }
 
 export const dateFormatter = new Intl.DateTimeFormat('pt-BR', {
@@ -753,7 +769,7 @@ const homeChoices: [string, string, string][] = [
   ['dashboard', 'Dashboard', 'Resumo de mensagens, menções, comunidades e Feed.']
 ];
 
-export function settingsPage(selected: Theme, saved: boolean, logo = false, options: { home?: string; homeSaved?: boolean; presenceHidden?: boolean; presenceSaved?: boolean; github?: boolean; exportError?: string; exportCode?: boolean; security?: string; danger?: string } = {}) {
+export function settingsPage(selected: Theme, saved: boolean, logo = false, options: { home?: string; homeSaved?: boolean; presenceHidden?: boolean; presenceSaved?: boolean; github?: boolean; exportError?: string; exportCode?: boolean; security?: string; danger?: string; passkeyScript?: boolean } = {}) {
   return page('Configurações', `<main id="main-content" class="access-panel settings" tabindex="-1">
     <header>${brand}<nav aria-label="Navegação"><a href="/">Voltar ao workspace</a></nav></header>
     <h1>Configurações</h1>
@@ -845,5 +861,5 @@ export function settingsPage(selected: Theme, saved: boolean, logo = false, opti
     <footer class="signature">Feito por ${logo
       ? '<span class="seal"><img src="/brand/cezbyte.png" alt="Cezbyte" width="96" height="32"></span>'
       : '<span>Cezbyte</span>'}</footer>
-  </main>`, '/settings-device.js');
+  </main>`, options.passkeyScript ? ['/settings-device.js', '/passkey.js'] : '/settings-device.js');
 }

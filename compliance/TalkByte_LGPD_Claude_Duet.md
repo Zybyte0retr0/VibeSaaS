@@ -83,7 +83,7 @@ Criar ou evoluir `Configurações > Privacidade e segurança`, respeitando o des
 ## 3. Segurança das contas — P0
 
 - [x] Autenticação de dois fatores (MFA/2FA); exigir para acessos privilegiados e avaliar exigência para Remote Control. — Evidência: 2FA no login (PR #103) e 2FA confirmada exigida de responsáveis de privacidade e moderadores (apps/web/src/privileged.ts); Remote Control avaliado e decisão documentada em docs/SECURITY_AUDIT.md; tests/data-block.test.ts, tests/login-two-factor.test.ts; PR claude/lgpd-fase2
-- [ ] Suporte a Passkeys/WebAuthn quando compatível.
+- [x] Suporte a Passkeys/WebAuthn quando compatível. — Evidência: apps/web/src/webauthn.ts e passkeys.ts (sem dependência nova), migração 1047, scripts do cliente em apps/web/public/passkey.js; tests/webauthn.test.ts, tests/passkeys.test.ts, tests/fase6-postgres.test.ts e tests/browser/lgpd6.py; PR da fase 6 (claude/lgpd-fase6). Indisponível no app desktop e em endereço IP (limite do WebAuthn, mensagem na tela)
 - [x] Hash de senhas com Argon2id ou alternativa robusta, nunca armazenamento em texto puro. — Evidência: apps/web/src/auth.ts:6 scrypt com sal; hash de tokens de sessão
 - [ ] Verificação de e-mail e recuperação segura de conta.
 - [ ] Proteção contra força bruta, credential stuffing e enumeração de usuários.
@@ -265,7 +265,7 @@ Os períodos técnicos sugeridos não são prazos universais da LGPD. Não trans
 | Eventos de segurança | Dados financeiros completos |
 
 - [ ] Registrar ator, ação, escopo, horário, resultado e identificador de correlação quando necessário.
-- [ ] Mascarar informações confidenciais e sanitizar logs contra injeções.
+- [x] Mascarar informações confidenciais e sanitizar logs contra injeções. — Evidência: tests/log-masking.test.ts (varredura estática de console.* e falhas forçadas com e-mail, senha, token e IP completo); tests/audit.test.ts; PR da fase 6 (claude/lgpd-fase6)
 - [ ] Controle de acesso, integridade, retenção e proteção contra adulteração.
 - [x] Evitar que ferramentas de observabilidade capturem payloads completos, screenshots ou gravações sem necessidade demonstrada. — Evidência: sem ferramenta de observabilidade com payload (docs/PRIVACY.md)
 - [ ] Testar redaction de segredos e isolamento por organização.
@@ -274,7 +274,7 @@ Os períodos técnicos sugeridos não são prazos universais da LGPD. Não trans
 
 - [ ] Plano de resposta a incidentes, responsáveis e canais de escalonamento.
 - [ ] Detecção, classificação, triagem, contenção, erradicação e recuperação.
-- [ ] Revogação emergencial de credenciais, dispositivos e integrações.
+- [x] Revogação emergencial de credenciais, dispositivos e integrações. — Evidência: apps/web/src/emergency.ts, scripts/emergency-revoke.mjs, migração 1049, tela /settings/privacy/emergency; tests/emergency.test.ts e tests/fase6-postgres.test.ts; PR da fase 6 (claude/lgpd-fase6). Não troca senhas
 - [ ] Identificação dos dados e titulares afetados; avaliação documentada de risco ou dano relevante.
 - [ ] Preservação segura e proporcional de evidências e cronologia.
 - [ ] Comunicação tempestiva a clientes controladores; operador informa controlador sem demora injustificada. — Evidência parcial: o dono do workspace recebe aviso no painel e na central com mensagem da CEZBYTE e prazo de ciência de referência registrado; a ciência fica registrada (incident-notices.ts, migração 1044; tests/incident-scope.test.ts). PENDENTE_DE_VALIDACAO: prazo contratual e canal real de aviso (o sistema não envia e-mail). Falta: DPA e contatos da CEZBYTE.

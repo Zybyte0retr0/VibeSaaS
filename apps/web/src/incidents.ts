@@ -3,8 +3,9 @@ import { hashToken } from './auth.ts';
 import { accessLockError, denyConflict, lockSession } from './access-lock.ts';
 import type { Database, Queryable } from './database.ts';
 import {
-  incidentCategories, incidentDataCategories, incidentEventActions, incidentSeverities
+  incidentCategories, incidentDataCategories, incidentSeverities
 } from './incident-migration.ts';
+import { incidentEventActionsV2 } from './emergency-migration.ts';
 import { lockRate } from './limits.ts';
 import { requireActiveFactor } from './privileged.ts';
 import { isOfficer, PrivacyError } from './privacy.ts';
@@ -40,9 +41,9 @@ export const riskCriteria = {
   crit_large_scale: 'Tratamento em larga escala'
 } as const;
 export type Criterion = keyof typeof riskCriteria;
-export const eventLabels: Record<typeof incidentEventActions[number], string> = {
+export const eventLabels: Record<typeof incidentEventActionsV2[number], string> = {
   opened: 'Incidente aberto', classified: 'Classificação', impact: 'Dados e titulares afetados', risk: 'Avaliação de risco', containment: 'Contenção',
-  decision: 'Decisão de comunicação', communicated: 'Comunicação realizada', note: 'Anotação', lessons: 'Lições', closed: 'Incidente encerrado', exported: 'Registro exportado'
+  decision: 'Decisão de comunicação', communicated: 'Comunicação realizada', note: 'Anotação', lessons: 'Lições', closed: 'Incidente encerrado', exported: 'Registro exportado', revocation: 'Revogação emergencial'
 };
 
 // ---- Prazos ---------------------------------------------------------------------------------------------------------------
@@ -104,7 +105,7 @@ export type IncidentRow = {
   holders_decision: 'notify' | 'dont_notify' | null; holders_reason: string | null; holders_decided_at: Date | null; holders_communicated_at: Date | null; holders_reference: string | null; holders_due_at: Date;
   lessons: string | null; closed_at: Date | null; workspace_id: string | null;
 };
-export type IncidentEvent = { id: string; actor_id: string; action: typeof incidentEventActions[number]; value: string | null; detail: string | null; at: Date };
+export type IncidentEvent = { id: string; actor_id: string; action: typeof incidentEventActionsV2[number]; value: string | null; detail: string | null; at: Date };
 
 const columns = `id::text, code, title, summary, category, severity, status, detected_at, occurred_at, opened_at, data_categories, holders_count, holders_basis,
   crit_sensitive, crit_vulnerable, crit_financial, crit_authentication, crit_confidentiality, crit_large_scale, risk_relevant, risk_assessed_at, containment,
@@ -144,7 +145,7 @@ async function authorizeRead(db: Queryable, actor: string, scope: Scope) {
   const { rows } = await db.query('SELECT 1 FROM workspace WHERE id = $1 AND owner_id = $2', [scope.workspace, actor]);
   if (!rows.length) throw new PrivacyError(404, 'Página indisponível.');
 }
-export async function addEvent(tx: Queryable, incident: string, actor: string, action: typeof incidentEventActions[number], value?: string | null, detail?: string | null) {
+export async function addEvent(tx: Queryable, incident: string, actor: string, action: typeof incidentEventActionsV2[number], value?: string | null, detail?: string | null) {
   await tx.query('INSERT INTO incident_event (incident_id, actor_id, action, value, detail) VALUES ($1,$2,$3,$4,$5)', [incident, actor, action, value ?? null, detail ?? null]);
 }
 

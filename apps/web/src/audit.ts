@@ -34,13 +34,16 @@ export function ipPrefix(address: string): string | null {
   return null;
 }
 
-export async function recordAudit(db: Queryable, entry: AuditEntry) {
+// Mesma gravação, mas deixa o erro subir: para quem grava DENTRO de uma transação que não pode existir sem a trilha (revogação emergencial).
+export async function recordAuditStrict(db: Queryable, entry: AuditEntry) {
   const store = context.getStore();
-  try {
-    await db.query(`INSERT INTO audit_event (correlation_id, actor_id, action, target_kind, target_ref, result, ip_prefix, workspace_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-      [store?.id ?? null, entry.actor ?? null, entry.action, entry.targetKind ?? null, entry.targetRef === undefined ? null : String(entry.targetRef),
-        entry.result ?? 'ok', store?.ip ?? null, entry.workspace ?? null]);
-  } catch { console.error('Falha ao registrar evento de auditoria.'); }
+  await db.query(`INSERT INTO audit_event (correlation_id, actor_id, action, target_kind, target_ref, result, ip_prefix, workspace_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+    [store?.id ?? null, entry.actor ?? null, entry.action, entry.targetKind ?? null, entry.targetRef === undefined ? null : String(entry.targetRef),
+      entry.result ?? 'ok', store?.ip ?? null, entry.workspace ?? null]);
+}
+
+export async function recordAudit(db: Queryable, entry: AuditEntry) {
+  try { await recordAuditStrict(db, entry); } catch { console.error('Falha ao registrar evento de auditoria.'); }
 }
 
 // ---- Consulta (responsáveis) ------------------------------------------------------------------------------------------------

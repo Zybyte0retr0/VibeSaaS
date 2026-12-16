@@ -3,6 +3,8 @@ import { graceDays, groupSecret, type TwoFactorState } from './two-factor.ts';
 import { deletionGraceDays } from './account-data.ts';
 import { trustedDays, type TrustedDevice } from './login.ts';
 import { qrSvg } from './qr.ts';
+import type { Passkey } from './passkeys.ts';
+import { maxPasskeys } from './passkeys.ts';
 
 // HTML da seção Segurança, da zona de perigo e dos avisos globais da conta. Todo texto dinâmico passa por escape.
 const entities: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -15,11 +17,12 @@ const time = (date: Date) => `<time datetime="${date.toISOString()}">${esc(dateT
 
 export type SecurityView = {
   username: string; twoFactor: TwoFactorState; otherSessions: number; trusted?: TrustedDevice[];
+  passkeys?: Passkey[]; passkeyUi?: { available: boolean; reason?: string };
   deletion?: { requested: Date; due: Date; blockKind?: 'workspace' | 'community'; blockName?: string };
 };
 export type SecurityFlash = {
   setup?: { secret: string; uri: string }; codes?: string[]; notice?: string;
-  error?: { area: 'start' | 'confirm' | 'disable' | 'sessions' | 'request' | 'cancel' | 'password'; message: string };
+  error?: { area: 'start' | 'confirm' | 'disable' | 'sessions' | 'request' | 'cancel' | 'password' | 'passkey'; message: string };
 };
 
 const err = (flash: SecurityFlash, area: NonNullable<SecurityFlash['error']>['area']) =>
@@ -43,6 +46,32 @@ export function accountBanners(notice: AccountNotice | undefined) {
     </div>`;
   }
   return out;
+}
+
+function passkeySection(view: SecurityView, flash: SecurityFlash) {
+  const list = view.passkeys ?? [];
+  const ui = view.passkeyUi ?? { available: false };
+  const needCode = view.twoFactor.status === 'on';
+  const items = list.map(item => `<li><span><strong>${esc(item.label)}</strong>${item.backedUp ? ' <span class="badge">sincronizada</span>' : ''}<br>
+          <small>Criada em ${time(item.created)} · ${item.lastUsed ? `último uso em ${time(item.lastUsed)}` : 'ainda não usada'}</small></span></li>`).join('');
+  const reauth = (describing: boolean) => `<label>Senha atual<input type="password" name="password" autocomplete="current-password" required maxlength="128"${describing ? describe(flash, 'passkey') : ''}></label>
+        ${needCode ? '<label>Código do aplicativo ou de recuperação<input name="code" autocomplete="one-time-code" required maxlength="16" spellcheck="false"></label>' : ''}`;
+  return `<h3 id="passkeys">Passkeys</h3>
+      <p>Entre sem senha, com o PIN, a biometria ou a chave de segurança do aparelho. Uma passkey com verificação do usuário vale como senha mais segundo fator: dispensa o código do aplicativo. A chave privada nunca sai do aparelho; o TalkByte guarda só a chave pública. Trocar a senha <strong>não</strong> apaga passkeys (elas não dependem da senha); remova aqui as de aparelhos que você perdeu.</p>
+      ${list.length ? `<ul class="trusted-list">${items}</ul>` : '<p>Nenhuma passkey cadastrada.</p>'}
+      ${err(flash, 'passkey')}
+      ${ui.available ? `${list.length < maxPasskeys ? `<form method="post" action="/settings/passkeys/options" data-passkey-register>
+        <label>Nome da passkey (opcional)<input name="label" maxlength="40" autocomplete="off" placeholder="Ex.: Notebook do trabalho"></label>
+        ${reauth(true)}
+        <button type="button" data-passkey="register" hidden>Criar passkey</button>
+        <p role="status" data-passkey-status></p>
+      </form>` : `<p>Limite de ${maxPasskeys} passkeys atingido. Remova uma para criar outra.</p>`}
+      ${list.length ? `<form method="post" action="/settings/passkeys/remove">
+        <label>Passkey a remover<select name="id" required>${list.map(item => `<option value="${esc(item.id)}">${esc(item.label)}</option>`).join('')}</select></label>
+        ${reauth(false)}
+        <button class="secondary">Remover passkey</button>
+      </form>` : ''}` : `<p class="hint">${esc(ui.reason ?? 'Passkeys indisponíveis neste ambiente.')}</p>
+      ${list.length ? `<p>Suas passkeys continuam guardadas e voltam a funcionar quando você acessar pelo navegador.</p>` : ''}`}`;
 }
 
 function trustedSection(view: SecurityView) {
@@ -110,6 +139,7 @@ export function securitySection(view: SecurityView, flash: SecurityFlash = {}) {
       ${flash.notice ? `<p role="status" class="notice">${esc(flash.notice)}</p>` : ''}
       <h3>Verificação em duas etapas</h3>
       ${factor}
+      ${passkeySection(view, flash)}
       ${trustedSection(view)}
       <h3 id="password">Senha</h3>
       <p>Trocar a senha encerra todas as outras sessões desta conta e esquece os dispositivos lembrados${twoFactor.status === 'on' && !twoFactor.recent ? ' e exige também um código da verificação em duas etapas' : ''}. Uma exclusão agendada não é cancelada por isso.</p>

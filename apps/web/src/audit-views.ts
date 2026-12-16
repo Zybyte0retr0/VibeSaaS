@@ -6,14 +6,14 @@ import { brand, escapeHtml as esc, page } from './views.ts';
 // Tela da trilha de auditoria para responsáveis (só metadados: ator, ação, alvo, resultado, correlação e prefixo de IP).
 const resultLabels: Record<string, string> = { ok: 'Concluído', denied: 'Negado', failed: 'Falhou' };
 const short = (id: string) => `<code title="${esc(id)}">${esc(id.slice(0, 8))}</code>`;
-const prefixes = ['login', 'password', 'twofactor', 'trusted_device', 'session', 'account', 'data', 'device', 'audit', 'incident', 'privacy', 'community', 'moderation', 'erasure'];
+const prefixes = ['login', 'password', 'twofactor', 'trusted_device', 'session', 'account', 'data', 'device', 'audit', 'incident', 'privacy', 'community', 'moderation', 'erasure', 'passkey', 'emergency'];
 
 export function auditPage(data: { rows: TrailRow[]; next?: string }, filter: TrailFilter, error = '') {
   const value = (name: keyof TrailFilter) => esc(filter[name] ?? '');
   const query = (cursor: string) => new URLSearchParams({ ...Object.fromEntries(Object.entries(filter).filter(([key, item]) => key !== 'cursor' && item)), cursor }).toString();
   const known = [...new Set([...prefixes, ...auditActions.map(action => action.split('.')[0])])];
   return page('Trilha de auditoria', `<main id="main-content" class="access-panel settings privacy" tabindex="-1">
-    <header>${brand}<nav aria-label="Navegação"><a href="/settings/privacy">Central de privacidade</a></nav></header>
+    <header>${brand}<nav aria-label="Navegação"><a href="/settings/privacy">Central de privacidade</a> <a href="/settings/privacy/audit/verify">Integridade da trilha</a></nav></header>
     <h1>Trilha de auditoria</h1>
     <p>Eventos críticos da operação: ator, ação, alvo, resultado e id de correlação da requisição. <strong>Nunca</strong> aparecem conteúdo de mensagens, prompts, senhas, tokens nem e-mails; o endereço de rede é só o prefixo (IPv4 /24, IPv6 /48). Consultar esta tela também fica registrado.</p>
     ${error ? `<p role="alert" class="error">${esc(error)}</p>` : ''}
