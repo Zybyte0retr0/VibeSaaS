@@ -1,4 +1,4 @@
-import { restrictRows, scoped, scopedRead } from './row-security.ts';
+import { restrictRows, scopedRead } from './row-security.ts';
 import { lockSession, accessLockError, denyConflict } from './access-lock.ts';
 import { wakeLive } from './live-wake.ts';
 import type { ServerResponse } from 'node:http';
@@ -104,11 +104,10 @@ export async function sendDirect(db: Database, workspace: string, account: strin
     `, [workspace, account, conversation]);
     if (!locked) return false;
     await restrictRows(db, tx, 'chat', account, workspace, tokenHash);
-    const sessions = scoped(db) ? 'talkbyte_current_session' : 'session';
     const result = await tx.query(`
       INSERT INTO direct_message (conversation_id, author_id, body)
       SELECT id, $2, $4 FROM direct_access WHERE workspace_id = $1 AND account_id = $2 AND id = $3
-        AND EXISTS (SELECT 1 FROM ${sessions} WHERE account_id=$2 AND token_hash=$5 AND expires_at > clock_timestamp())
+        AND EXISTS (SELECT 1 FROM session WHERE account_id=$2 AND token_hash=$5 AND expires_at > clock_timestamp())
     `, [workspace, account, conversation, body, tokenHash]);
     if (result.affectedRows) await wakeLive(tx, 'direct', conversation);
     return Boolean(result.affectedRows);

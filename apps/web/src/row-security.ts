@@ -7,7 +7,7 @@ const scopes = {
   chat: { role: 'talkbyte_chat', tables: ['message', 'channel_reply', 'direct_message', 'mention'] }
 } as const;
 
-export function scoped(db: Database, kind: keyof typeof scopes = 'chat') {
+function scoped(db: Database, kind: keyof typeof scopes) {
   return Boolean(db.instance && (process.env.TALKBYTE_SCOPED_RLS === '1' ||
     (kind === 'holder' && process.env.TALKBYTE_HOLDER_RLS === '1')));
 }
@@ -16,7 +16,10 @@ export function scoped(db: Database, kind: keyof typeof scopes = 'chat') {
 export async function restrictRows(db: Database, tx: Queryable, kind: keyof typeof scopes, actor: string, workspace?: string | null, sessionHash = '') {
   if (!scoped(db, kind)) return;
   const { role, tables } = scopes[kind];
-  await tx.exec(`SET LOCAL ROLE ${role}; SET LOCAL search_path = pg_catalog, public, pg_temp`);
+  await tx.query("SELECT pg_catalog.set_config('role', $1, true)", [role]);
+  // No chat, a view de sessão restringe a leitura ao hash do token atual.
+  if (kind === 'chat') await tx.exec('SET LOCAL search_path = pg_catalog, talkbyte_rls, public, pg_temp');
+  else await tx.exec('SET LOCAL search_path = pg_catalog, public, pg_temp');
   const { rows: [guard] } = await tx.query<{ protected: boolean }>(`
     SELECT current_user = $5 AND bool_and(row_security_active(name::regclass)) AS protected,
       set_config('talkbyte.holder', $1::uuid::text, true),

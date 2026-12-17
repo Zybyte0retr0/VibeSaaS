@@ -70,7 +70,11 @@ CREATE POLICY controller_events ON incident_event FOR SELECT TO talkbyte_control
 CREATE POLICY controller_log ON incident_event FOR INSERT TO talkbyte_controller
   WITH CHECK (incident_id IN (SELECT id FROM incident) AND actor_id=nullif(current_setting('talkbyte.actor',true),'')::uuid);
 
-CREATE VIEW public.talkbyte_current_session WITH (security_barrier=true) AS
+-- Só a role de chat usa esta projeção no lugar da tabela de sessões durante a escrita.
+CREATE SCHEMA talkbyte_rls;
+REVOKE ALL ON SCHEMA talkbyte_rls FROM PUBLIC;
+GRANT USAGE ON SCHEMA talkbyte_rls TO talkbyte_chat;
+CREATE VIEW talkbyte_rls.session WITH (security_barrier=true) AS
   SELECT account_id, token_hash, expires_at FROM public.session
   WHERE token_hash=current_setting('talkbyte.session_hash',true)
     AND account_id=nullif(current_setting('talkbyte.actor',true),'')::uuid;
@@ -78,7 +82,7 @@ ALTER TABLE mention ENABLE ROW LEVEL SECURITY;
 ALTER TABLE message ENABLE ROW LEVEL SECURITY;
 ALTER TABLE channel_reply ENABLE ROW LEVEL SECURITY;
 ALTER TABLE direct_message ENABLE ROW LEVEL SECURITY;
-GRANT SELECT ON talkbyte_current_session, message, channel_reply, direct_message,
+GRANT SELECT ON talkbyte_rls.session, message, channel_reply, direct_message,
   workspace_access, direct_read_access, direct_access TO talkbyte_chat;
 GRANT SELECT (id,name,username,removed_at) ON account TO talkbyte_chat;
 GRANT SELECT (id,workspace_id,name) ON channel TO talkbyte_chat;

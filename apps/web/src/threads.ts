@@ -1,4 +1,4 @@
-import { restrictRows, scoped, scopedRead } from './row-security.ts';
+import { restrictRows, scopedRead } from './row-security.ts';
 import { accessLockError, denyConflict, lockSession } from './access-lock.ts';
 import { wakeLive } from './live-wake.ts';
 import type { ServerResponse } from 'node:http';
@@ -78,10 +78,9 @@ export async function sendChannelReply(
     if (!allowed) return false;
 
     await restrictRows(db, tx, 'chat', account, workspace, tokenHash);
-    const sessions = scoped(db) ? 'talkbyte_current_session' : 'session';
     const result = await tx.query(`
       INSERT INTO channel_reply (parent_id, author_id, body)
-      SELECT $1, $2, $3 FROM ${sessions}
+      SELECT $1, $2, $3 FROM session
       WHERE account_id = $2 AND token_hash = $4 AND expires_at > clock_timestamp()
     `, [parent, account, body, tokenHash]);
     if (result.affectedRows) await wakeLive(tx, 'thread', parent);

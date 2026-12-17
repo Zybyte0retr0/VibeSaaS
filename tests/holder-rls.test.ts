@@ -58,8 +58,9 @@ test('PostgreSQL descartável: RLS do titular, eventos, concorrência e rollback
   const tb = await createSession(db, b.id);
   const tc = await createSession(db, c.id);
   assert(await sendChannelMessage(db, two.id, b.id, tb, second.id, 'mensagem de outro workspace'));
-  await db.exec(await readFile('scripts/setup/scoped-rls.sql', 'utf8'));
   process.env.TALKBYTE_SCOPED_RLS = '1';
+  await assert.rejects(openPostgres(socket!, 'holder_test', 'fixture_owner'), /talkbyte_request/);
+  await db.exec(await readFile('scripts/setup/scoped-rls.sql', 'utf8'));
   delete process.env.TALKBYTE_HOLDER_RLS;
   t.after(() => { delete process.env.TALKBYTE_SCOPED_RLS; });
 
@@ -146,6 +147,9 @@ test('PostgreSQL descartável: RLS do titular, eventos, concorrência e rollback
       tx.query("INSERT INTO message(channel_id,author_id,body) VALUES ($1,$2,'fora')", [second.id,a.id])), { code: '42501' });
     await db.query("UPDATE membership SET expires_at=now()-interval '1 second' WHERE account_id=$1", [b.id]);
     assert.deepEqual(await all(b.id, one.id), []);
+    await assert.rejects(openRequest(db, b.id, tb, {
+      kind: 'access', scope: 'workspace', workspace: one.id, detail: 'Vínculo vencido'
+    }), /Workspace indisponível/);
     await db.query('DELETE FROM membership WHERE account_id=$1', [c.id]);
     assert.deepEqual(await all(c.id, one.id), []);
     assert.equal(await sendDirect(db, one.id, a.id, ta, dm, 'bloqueada'), false);
