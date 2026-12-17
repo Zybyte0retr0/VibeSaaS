@@ -41,10 +41,14 @@ const describe = (flash: SecurityFlash, area: NonNullable<SecurityFlash['error']
 export function accountBanners(notice: AccountNotice | undefined) {
   if (!notice) return '';
   let out = '';
+  // A faixa de sete dias continua mesmo depois de o alerta ser marcado como visto.
+  const since = notice.twoFactorSince;
+  const activation = since && `Verificação em duas etapas ativada em ${time(since)}. Não foi você? <a href="/settings#security">Desative</a> e <a href="/settings#password">troque a senha</a>.`;
+  const current = since && notice.alerts?.items.find(item => item.kind === 'twofactor_enable' && item.at >= since);
   if (notice.alerts) {
     const { total, items } = notice.alerts;
     out += `<div class="account-banner account-banner-danger" role="region" aria-label="Alertas de segurança da conta">
-      <p><strong>${total === 1 ? '1 alerta de segurança não visto' : `${total} alertas de segurança não vistos`}.</strong> ${items.map(item => `${esc(alertTitles[item.kind as AlertKind] ?? 'Alerta de segurança')}${item.detail ? `: ${esc(item.detail)}` : ''} (${time(item.at)})`).join('; ')}${total > items.length ? '; e outros' : ''}.
+      <p><strong>${total === 1 ? '1 alerta de segurança não visto' : `${total} alertas de segurança não vistos`}.</strong> ${items.map(item => item === current ? activation : `${esc(alertTitles[item.kind as AlertKind] ?? 'Alerta de segurança')}${item.detail ? `: ${esc(item.detail)}` : ''} (${time(item.at)}).`).join(' ')}${total > items.length ? ' E outros.' : ''}
         <a href="/settings/alerts">Ver e responder</a></p>
       <form method="post" action="/settings/alerts/seen"><input type="hidden" name="id" value="all"><button class="secondary">Marcar como visto</button></form>
       <form method="post" action="/settings/alerts/not-me"><input type="hidden" name="id" value="all"><button class="secondary">Não fui eu</button></form>
@@ -56,9 +60,9 @@ export function accountBanners(notice: AccountNotice | undefined) {
     ? ` <span>A exclusão não foi executada: você ainda é dono ${notice.blockKind === 'workspace' ? 'do workspace' : 'da comunidade'} <q>${esc(notice.blockName ?? '')}</q> com outras pessoas. Resolva isso ou cancele.</span>` : ''}</p>
     </div>`;
   }
-  if (notice.twoFactorSince) {
-    out += `<div class="account-banner account-banner-warning" role="region" aria-label="Verificação em duas etapas ativada">
-      <p>Verificação em duas etapas ativada em ${time(notice.twoFactorSince)}. Não foi você? <a href="/settings#security">Desative</a> e <a href="/settings#password">troque a senha</a>.</p>
+  if (activation && !current) {
+    out += `<div class="account-banner account-banner-warning" role="region" aria-label="Segurança da conta">
+      <p>${activation}</p>
     </div>`;
   }
   return out;
