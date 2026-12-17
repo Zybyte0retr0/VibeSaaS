@@ -1,7 +1,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 
 const root = new URL('../compliance/lgpd/', import.meta.url);
-const records = JSON.parse(await readFile(new URL('fields.json', root), 'utf8'));
+const { tables, other } = JSON.parse(await readFile(new URL('fields.json', root), 'utf8'));
 const output = `# Dicionário de dados do TalkByte
 
 Gerado por \`node scripts/data-dictionary.mjs\` a partir de \`fields.json\`. A classificação conservadora de cada linha vale para todos os campos listados. Os prazos são padrões técnicos configuráveis, sujeitos à validação jurídica. A ausência de prazo confirmado não autoriza descarte.
@@ -10,7 +10,7 @@ Origem e destino padrão das tabelas abaixo são os serviços internos do TalkBy
 
 | Armazenamento | Campos | Categoria | Finalidade | Classificação | Retenção e evento |
 |---|---|---|---|---|---|
-${records.map(row => '| ' + row.join(' | ') + ' |').join('\n')}
+${[...tables, ...other].map(row => '| ' + row.join(' | ') + ' |').join('\n')}
 `;
 const target = new URL('FIELDS.md', root);
 if (process.argv.includes('--check')) {

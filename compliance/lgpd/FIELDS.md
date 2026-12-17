@@ -80,3 +80,10 @@ Origem e destino padrão das tabelas abaixo são os serviços internos do TalkBy
 | talkbyte_migration | version, applied_at | Operação | Controle de esquema e expurgo | Técnico | Prazo e descarte a validar |
 | workspace | id, owner_id, name | Organização | Acesso, projetos e colaboração | Restrito, potencialmente pessoal | Prazo e descarte a validar |
 | workspace_policy | workspace_id, message_retention_days, retention_announced_at, retention_effective_at, require_two_factor, updated_at, updated_by | Organização | Acesso, projetos e colaboração | Restrito, potencialmente pessoal | Prazo e descarte a validar |
+| Cookies HTTP | sessão, desafio, dispositivo lembrado | Autenticação | Servidor → navegador → servidor (login.ts e server.ts) | Segredo | Sessão 24 h, desafio 5 min, lembrança conforme login.ts. Expiração ou revogação |
+| localStorage | aparência, painéis abertos | Preferências | Navegador local (appearance.js e panels.js) | Preferência local | Até reset ou limpeza do armazenamento |
+| Arquivos do perfil | banco, material de proteção | Persistência | Servidor → disco local (database.ts e secrets-migration.ts) | Confidencial | Guarda e descarte do perfil e backups pendentes de política operacional |
+| Memória do agente | entrada e resposta | Bridge | Solicitante → agente autorizado → solicitante (agent-sessions.ts) | Conteúdo privado | Volátil, sem persistência na trilha de execução |
+| Fila de conexões | operações aguardando vaga | PostgreSQL | Aplicação → pool local (postgres.ts) | Potencialmente pessoal | Aquisição, timeout ou encerramento do processo |
+| Cache em memória | tentativas por IP | Segurança | Requisição → limitador (server.ts) | Identificador de rede | Janela do limitador ou término do processo |
+| Logs operacionais | falhas e diagnósticos | Operação | Servidor → saída de processo (main.ts) | Potencialmente pessoal | Retenção pelo operador a validar |
