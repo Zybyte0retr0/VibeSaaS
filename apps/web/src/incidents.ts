@@ -1,3 +1,4 @@
+import { restrictRows, scopedRead } from './row-security.ts';
 import { randomBytes } from 'node:crypto';
 import { hashToken } from './auth.ts';
 import { accessLockError, denyConflict, lockSession } from './access-lock.ts';
@@ -171,6 +172,7 @@ export type OpenInput = { title?: string; summary?: string; category?: string; s
 export function openIncident(db: Database, actor: string, token: string, input: OpenInput, env: NodeJS.ProcessEnv = process.env, scope: Scope = {}) {
   return db.transaction(async tx => {
     await authorize(tx, actor, token, scope);
+    if (scope.workspace) await restrictRows(db, tx, 'controller', actor, scope.workspace);
     if (scope.workspace) {
       const { rows: [open] } = await tx.query<{ total: number }>("SELECT count(*)::int AS total FROM incident WHERE workspace_id = $1 AND status = 'open'", [scope.workspace]);
       if (open.total >= maxOpenWorkspaceIncidents) throw new PrivacyError(409, `Limite de ${maxOpenWorkspaceIncidents} incidentes abertos neste workspace. Encerre algum antes de abrir outro.`);
@@ -200,6 +202,7 @@ async function change(db: Database, actor: string, token: string, code: string, 
   if (!codePattern.test(code)) throw new PrivacyError(404, 'Incidente indisponível.');
   await db.transaction(async tx => {
     await authorize(tx, actor, token, scope);
+    if (scope.workspace) await restrictRows(db, tx, 'controller', actor, scope.workspace);
     const { rows: [row] } = await tx.query<IncidentRow>(selectIncident + ` WHERE code = $1 AND workspace_id IS NOT DISTINCT FROM $2::uuid FOR UPDATE`, [code, scope.workspace ?? null]);
     if (!row) throw new PrivacyError(404, 'Incidente indisponível.');
     if (row.status === 'closed') throw new PrivacyError(409, 'O incidente está encerrado e não aceita mudanças.');
@@ -306,26 +309,32 @@ export function closeIncident(db: Database, actor: string, token: string, code: 
 
 // ---- Consulta e exportação -----------------------------------------------------------------------------------------------
 
-export async function listIncidents(db: Queryable, actor: string, filter: 'open' | 'all' = 'open', scope: Scope = {}) {
+export async function listIncidents(db: Database, actor: string, filter: 'open' | 'all' = 'open', scope: Scope = {}) {
   await authorizeRead(db, actor, scope);
-  const { rows } = await db.query<IncidentRow>(selectIncident + ` WHERE ($1 = 'all' OR status = 'open') AND workspace_id IS NOT DISTINCT FROM $2::uuid
-    ORDER BY (status = 'closed'), opened_at DESC LIMIT 200`, [filter, scope.workspace ?? null]);
-  return rows;
+  return scopedRead(db, 'controller', actor, scope.workspace, async tx => {
+    const { rows } = await tx.query<IncidentRow>(selectIncident + ` WHERE ($1 = 'all' OR status = 'open') AND workspace_id IS NOT DISTINCT FROM $2::uuid
+      ORDER BY (status = 'closed'), opened_at DESC LIMIT 200`, [filter, scope.workspace ?? null]);
+    return rows;
+  });
 }
-export async function getIncident(db: Queryable, actor: string, code: string, scope: Scope = {}) {
+export async function getIncident(db: Database, actor: string, code: string, scope: Scope = {}) {
   await authorizeRead(db, actor, scope);
   if (!codePattern.test(code)) return undefined;
-  const { rows: [row] } = await db.query<IncidentRow>(selectIncident + ` WHERE code = $1 AND workspace_id IS NOT DISTINCT FROM $2::uuid`, [code, scope.workspace ?? null]);
-  if (!row) return undefined;
-  const { rows: events } = await db.query<IncidentEvent>('SELECT e.id::text, e.actor_id::text, e.action, e.value, e.detail, e.at FROM incident_event e WHERE e.incident_id = $1 ORDER BY e.id', [row.id]);
-  return { incident: row, events };
+  return scopedRead(db, 'controller', actor, scope.workspace, async tx => {
+    const { rows: [row] } = await tx.query<IncidentRow>(selectIncident + ` WHERE code = $1 AND workspace_id IS NOT DISTINCT FROM $2::uuid`, [code, scope.workspace ?? null]);
+    if (!row) return undefined;
+    const { rows: events } = await tx.query<IncidentEvent>('SELECT e.id::text, e.actor_id::text, e.action, e.value, e.detail, e.at FROM incident_event e WHERE e.incident_id = $1 ORDER BY e.id', [row.id]);
+    return { incident: row, events };
+  });
 }
 // Painel da central de privacidade: contagens simples para o responsável (sem exigir a 2FA para mostrar o número).
-export async function incidentCounts(db: Queryable, actor: string, scope: Scope = {}) {
+export async function incidentCounts(db: Database, actor: string, scope: Scope = {}) {
   if (scope.workspace ? !(await db.query('SELECT 1 FROM workspace WHERE id = $1 AND owner_id = $2', [scope.workspace, actor])).rows.length : !isOfficer(actor)) return undefined;
-  const rows = await db.query<IncidentRow>(selectIncident + ` WHERE status = 'open' AND workspace_id IS NOT DISTINCT FROM $1::uuid LIMIT 500`, [scope.workspace ?? null]).then(result => result.rows);
-  const states = rows.flatMap(row => [noticeAttention(row, 'anpd'), noticeAttention(row, 'holders')]);
-  return { open: rows.length, overdue: states.filter(item => item === 'overdue').length, soon: states.filter(item => item === 'soon').length };
+  return scopedRead(db, 'controller', actor, scope.workspace, async tx => {
+    const rows = await tx.query<IncidentRow>(selectIncident + ` WHERE status = 'open' AND workspace_id IS NOT DISTINCT FROM $1::uuid LIMIT 500`, [scope.workspace ?? null]).then(result => result.rows);
+    const states = rows.flatMap(row => [noticeAttention(row, 'anpd'), noticeAttention(row, 'holders')]);
+    return { open: rows.length, overdue: states.filter(item => item === 'overdue').length, soon: states.filter(item => item === 'soon').length };
+  });
 }
 
 export const exportSchema = 'talkbyte.incident.v1';
@@ -334,6 +343,7 @@ export function exportIncident(db: Database, actor: string, token: string, code:
   if (!codePattern.test(code)) return Promise.resolve(undefined);
   return db.transaction(async tx => {
     await authorize(tx, actor, token, scope);
+    if (scope.workspace) await restrictRows(db, tx, 'controller', actor, scope.workspace);
     const { rows: [row] } = await tx.query<IncidentRow>(selectIncident + ` WHERE code = $1 AND workspace_id IS NOT DISTINCT FROM $2::uuid FOR UPDATE`, [code, scope.workspace ?? null]);
     if (!row) return undefined;
     await addEvent(tx, row.id, actor, 'exported');

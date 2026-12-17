@@ -1,3 +1,4 @@
+import { restrictRows, scoped } from './row-security.ts';
 import { hashToken } from './auth.ts';
 import { wakeLive } from './live-wake.ts';
 import { accessLockError, denyConflict, lockSession } from './access-lock.ts';
@@ -19,9 +20,11 @@ export async function sendChannelMessage(db: Database, workspace: string, accoun
       FOR UPDATE OF channel
     `, [channel, workspace, account]);
     if (!allowed) return false;
+    await restrictRows(db, tx, 'chat', account, workspace, tokenHash);
+    const sessions = scoped(db) ? 'talkbyte_current_session' : 'session';
     const { rows: [created] } = await tx.query<{ id: string }>(
       `INSERT INTO message (channel_id, author_id, body)
-       SELECT $1, $2, $3 FROM session
+       SELECT $1, $2, $3 FROM ${sessions}
        WHERE account_id = $2 AND token_hash = $4 AND expires_at > clock_timestamp()
        RETURNING id::text`,
       [channel, account, body, tokenHash]

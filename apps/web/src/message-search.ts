@@ -1,3 +1,4 @@
+import { restrictRows } from './row-security.ts';
 import type { Database } from './database.ts';
 
 // Busca de mensagens: canais e respostas de thread do workspace atual e conversas diretas em que a conta participa.
@@ -82,6 +83,7 @@ export async function searchMessages(
 ): Promise<SearchResult> {
   const parameters = [workspace, account, likePattern(term), cursor?.at ?? null, cursor?.rank ?? null, cursor?.id ?? null, scope !== 'direct', scope !== 'channels'];
   const rows = await db.transaction(async tx => {
+    await restrictRows(db, tx, 'chat', account, workspace);
     // Teto de tempo por busca: termos muito comuns em bases enormes não seguram o servidor.
     await tx.query("SET LOCAL statement_timeout = '5s'");
     return (await tx.query<Row>(searchSql, parameters)).rows;

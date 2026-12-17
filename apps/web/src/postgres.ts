@@ -1,3 +1,4 @@
+import { verifyRowSecurity } from './row-security.ts';
 import { Client, Pool, type PoolClient } from 'pg';
 import { DatabaseUnavailable, migrate, type Database, type OpenOptions, type Queryable } from './database.ts';
 import type { SecretBox } from './secret-box.ts';
@@ -125,6 +126,7 @@ export async function openPostgres(socket: string, database: string, user: strin
   };
   try {
     await migrate(db);
+    await verifyRowSecurity(db);
     db.secrets = await prepareSecrets(db, options);
     await interruptAgentJobs(db, instance);
     return db;
