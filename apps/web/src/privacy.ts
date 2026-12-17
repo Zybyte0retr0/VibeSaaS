@@ -255,15 +255,32 @@ export type RequestView = {
 const viewColumns = `r.id::text, r.protocol, r.kind, r.scope, (SELECT w.name FROM workspace w WHERE w.id = r.workspace_id) AS workspace, r.status,
   r.detail, r.response, r.received_at AS received, r.due_at AS due, r.responded_at AS responded, r.closed_at AS closed, r.escalated_at AS escalated`;
 
-export async function listMine(db: Queryable, account: string) {
-  const { rows } = await db.query<RequestView>(`SELECT ${viewColumns} FROM privacy_request r WHERE r.account_id = $1 ORDER BY r.received_at DESC LIMIT 50`, [account]);
-  return rows;
+// Somente o servidor fornece a identidade autenticada. Nunca reutilizar esta role em fluxos administrativos.
+export function holderRead<T>(db: Database, account: string, read: (tx: Queryable) => Promise<T>): Promise<T> {
+  if (!db.instance || process.env.TALKBYTE_HOLDER_RLS !== '1') return read(db);
+  return db.transaction(async tx => {
+    await tx.exec('SET LOCAL ROLE talkbyte_holder; SET LOCAL search_path = pg_catalog, public');
+    const { rows: [guard] } = await tx.query<{ protected: boolean }>(`
+      SELECT row_security_active('public.privacy_request') AND row_security_active('public.privacy_request_event') AS protected,
+        set_config('talkbyte.holder', $1::uuid::text, true)`, [account]);
+    if (!guard?.protected) throw new Error('Políticas de leitura do titular indisponíveis.');
+    return read(tx);
+  });
 }
-export async function getMine(db: Queryable, account: string, protocol: string) {
-  const { rows: [row] } = await db.query<RequestView>(`SELECT ${viewColumns} FROM privacy_request r WHERE r.account_id = $1 AND r.protocol = $2`, [account, protocol]);
-  if (!row) return undefined;
-  const { rows: events } = await db.query<EventView>(eventSql, [row.id]);
-  return { request: row, events };
+
+export function listMine(db: Database, account: string) {
+  return holderRead(db, account, async tx => {
+    const { rows } = await tx.query<RequestView>(`SELECT ${viewColumns} FROM privacy_request r WHERE r.account_id = $1 ORDER BY r.received_at DESC LIMIT 50`, [account]);
+    return rows;
+  });
+}
+export function getMine(db: Database, account: string, protocol: string) {
+  return holderRead(db, account, async tx => {
+    const { rows: [row] } = await tx.query<RequestView>(`SELECT ${viewColumns} FROM privacy_request r WHERE r.account_id = $1 AND r.protocol = $2`, [account, protocol]);
+    if (!row) return undefined;
+    const { rows: events } = await tx.query<EventView>(eventSql, [row.id]);
+    return { request: row, events };
+  });
 }
 export async function trackPublic(db: Queryable, protocol: string, code: string) {
   if (!/^LGPD-[0-9]{4}-[A-Z0-9]{8}$/.test(protocol) || !/^[\w-]{20}$/.test(code)) return undefined;
