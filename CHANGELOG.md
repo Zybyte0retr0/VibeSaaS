@@ -1,5 +1,9 @@
 # Alterações
 
+## Ordem dos arquivos de skills
+
+A branch codex/skills-ordem-postgres depende do PR #112. O PostgreSQL 17.6 ordenava SKILL.md depois dos nomes minúsculos. A leitura de versões agora usa o mesmo comparador da montagem e do hash. Nenhuma alteração nos arquivos armazenados ou no formato dos hashes. Confira o teste de versões de tests/skills.test.ts com PGlite e TALKBYTE_TEST_SOCKET em PostgreSQL descartável.
+
 ## Fase 8 em desenvolvimento · PR #112
 
 [Escopo e validação](docs/LGPD_FASE8.md) de 2FA, revogação de dispositivos, inventário e leitura do titular com RLS opcional. A integração à main e a publicação seguem pendentes.

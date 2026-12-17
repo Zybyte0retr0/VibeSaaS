@@ -2,6 +2,8 @@
 
 ## Próximo Passo Exato
 
+A branch codex/skills-ordem-postgres depende do PR #112. O PostgreSQL 17.6 ordenava SKILL.md depois dos nomes minúsculos. A leitura de versões agora usa o mesmo comparador da montagem e do hash. Nenhuma alteração nos arquivos armazenados ou no formato dos hashes. Confira o teste de versões de tests/skills.test.ts com PGlite e TALKBYTE_TEST_SOCKET em PostgreSQL descartável.
+
 Na branch codex/lgpd-fase8, PR #112, confira o SHA e os checks no GitHub. O incremento sobre d53d9e0 cobre avisos de 2FA, dispositivos, inventário e leitura opcional do titular com RLS. Consulte [escopo, decisões e limitações](docs/LGPD_FASE8.md). Execute `npm run lint`, `npm run typecheck`, `npm test` e `bash scripts/test-holder-rls.sh` após preparar a imagem PostgreSQL indicada. Em seguida valide a separação de papéis para escritas e incidentes em dois workspaces descartáveis. Exija negação sem contexto, isolamento sob concorrência e preservação dos fluxos administrativos. Não publicar sem aprovação do SHA.
 
 ## Histórico da base
