@@ -710,6 +710,9 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         if (!result.ok) return jsonReply(res, result.reason === 'session' ? 403 : 401, { error: result.reason === 'clone' ? 'Esta passkey foi recusada por segurança.' : 'Passkey não reconhecida ou recusada. Tente de novo.' });
         return jsonReply(res, 200, { ok: true });
       }
+      if (method === 'GET' && path === '/settings/remote-status') {
+        return jsonReply(res, 200, (viewer.notice?.remote ?? []).map(item => ({ id: item.workspace_id, name: item.workspace_name })));
+      }
       // Alertas de segurança da conta (security-alerts.ts).
       if (path === '/settings/alerts' && method === 'GET') {
         return html(securityAlertsPage(await listAlerts(db, viewer.id), url.searchParams.get('notme') === '1' ? 'not_me' : url.searchParams.has('seen') ? 'seen' : undefined, Number(url.searchParams.get('ended') ?? 0) || 0));

@@ -104,7 +104,7 @@ export async function getViewer(db: Database, token: string, rotateAfter = rotat
           OR EXISTS (SELECT 1 FROM agent_job j WHERE j.device_id=d.id AND j.state IN ('running','cancelling') AND j.expires_at>now()))`,
     [owned.map(item => item.workspace_id)]);
     const ids = new Set(activeDevices.rows.map(row => row.workspace_id));
-    if (ids.size) notice.remote = owned.filter(item => ids.has(item.workspace_id));
+    notice.remote = owned.filter(item => ids.has(item.workspace_id));
   }
   if (first.deletion_due_at) {
     notice.deletionDue = first.deletion_due_at;

@@ -182,3 +182,35 @@ document.addEventListener('keydown', event => {
   event.preventDefault();
   event.stopImmediatePropagation();
 }, true);
+
+// Uma falha de transporte não confirma o fim da operação.
+const activity = document.querySelector('[data-remote-activity]');
+if (activity) {
+  let previous;
+  async function refreshActivity() {
+    try {
+      if (document.hidden) return;
+      const response = await fetch('/settings/remote-status', { cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(5000) });
+      if (!response.ok) throw new Error();
+      const items = await response.json();
+      const snapshot = JSON.stringify(items);
+      if (snapshot === previous) return;
+      activity.replaceChildren(...items.map(item => {
+        const banner = document.createElement('div');
+        banner.className = 'account-banner account-banner-warning';
+        const link = document.createElement('a');
+        link.href = '/devices?workspace=' + encodeURIComponent(item.id);
+        link.textContent = 'Ver detalhes e revogar acesso';
+        banner.append('Controle remoto ativo · ' + item.name + ' ', link);
+        return banner;
+      }));
+      previous = snapshot;
+    } catch {
+      previous = undefined;
+      activity.textContent = 'Não foi possível confirmar a atividade remota. Verifique a conexão e a sessão.';
+    } finally {
+      setTimeout(refreshActivity, 10000);
+    }
+  }
+  setTimeout(refreshActivity, 10000);
+}

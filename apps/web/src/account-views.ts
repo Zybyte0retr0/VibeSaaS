@@ -46,9 +46,9 @@ export function deviceLinks(access: Access[]) {
 // Avisos no topo de TODAS as páginas (inseridos pelo servidor em cada resposta HTML de sessão).
 export function accountBanners(notice: AccountNotice | undefined) {
   if (!notice) return '';
-  let out = notice.remote?.map(item => `<div class="account-banner account-banner-warning" role="status">
-    Controle remoto ativo ao carregar esta página · ${esc(item.workspace_name)}
-    <a href="/devices?workspace=${item.workspace_id}">Ver detalhes e revogar acesso</a></div>`).join('') ?? '';
+  let out = notice.remote ? `<div data-remote-activity aria-live="polite">${notice.remote.map(item => `<div class="account-banner account-banner-warning" role="status">
+    Controle remoto ativo · ${esc(item.workspace_name)}
+    <a href="/devices?workspace=${item.workspace_id}">Ver detalhes e revogar acesso</a></div>`).join('')}</div>` : '';
   // A faixa de sete dias continua mesmo depois de o alerta ser marcado como visto.
   const since = notice.twoFactorSince;
   const activation = since && `Verificação em duas etapas ativada em ${time(since)}. Não foi você? <a href="/settings#security">Desative</a> e <a href="/settings#password">troque a senha</a>.`;

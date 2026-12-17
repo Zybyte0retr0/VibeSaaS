@@ -684,11 +684,15 @@ for (const all of [false, true]) test(`sessão remota ordena eventos e bloqueia 
     assert.match(settings, /Controle remoto ativo/);
     assert.doesNotMatch(await (await app.get('/settings', outsider)).text(), /Controle remoto ativo/);
     assert.match(await (await app.get('/devices' + scope, owner)).text(), /Diagnóstico remoto ativo/);
+    const activity = async (cookie: string) => (await app.get('/settings/remote-status', cookie)).json();
+    assert.equal((await activity(owner))[0].id, workspace);
+    assert.deepEqual(await activity(outsider), []);
     const revokeAll = (cookie: string) => app.post('/devices/revoke' + scope, { all: 'workspace' }, cookie);
     assert.equal((await revokeAll(outsider)).status, 404);
     const stream = await app.get(endpoint, owner);
     assert.equal(stream.status, 200);
     assert.equal((await (all ? revokeAll(owner) : app.post('/devices/revoke' + scope, { id: device }, owner))).status, 303);
+    assert.deepEqual(await activity(owner), []);
     assert.doesNotMatch(await (await app.get('/settings', owner)).text(), /Controle remoto ativo/);
     assert.equal((await transition(pending.id, 'complete', '2')).status, 401);
     assert.equal((await next()).status, 401);
