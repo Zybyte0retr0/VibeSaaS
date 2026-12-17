@@ -1,5 +1,9 @@
 # Alterações
 
+## Fase 8 em desenvolvimento · PR #112
+
+[Escopo e validação](docs/LGPD_FASE8.md) de 2FA, revogação de dispositivos, inventário e leitura do titular com RLS opcional. A integração à main e a publicação seguem pendentes.
+
 ## Ainda sem versão · LGPD fase 7: rotação do token, alertas de segurança, passkey nas ações sensíveis e cópia da ponta da trilha (16/12/2026, migrações 1050 a 1052)
 
 - **O que muda para quem usa**: o cookie de sessão é trocado sozinho a cada 6 horas de uso e depois de trocar a senha ou ligar ou desligar a verificação em duas etapas (sem pedir nada e sem encurtar nem ampliar as 24 horas da sessão). Um aviso vermelho no topo de toda página (e a página Configurações, Alertas de segurança) mostra acesso de navegador ou rede nunca vistos, troca de senha, 2FA ligada ou desligada, passkey criada ou removida, exportação, exclusão agendada, revogação emergencial e reutilização de token, até você marcar como visto; "Não fui eu" encerra as outras sessões, esquece os dispositivos lembrados e leva à troca da senha. Quem tem passkey pode usá-la no lugar do código ao exportar os dados, agendar a exclusão e trocar a senha. A central de privacidade lista os cookies (todos necessários; sem banner de consentimento) e o armazenamento do navegador.
