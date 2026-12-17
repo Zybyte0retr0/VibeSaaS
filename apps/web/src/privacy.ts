@@ -1,3 +1,4 @@
+import { restrictRows, scopedRead } from './row-security.ts';
 import { createHash, randomBytes } from 'node:crypto';
 import { hashToken } from './auth.ts';
 import { denyConflict, lockSession } from './access-lock.ts';
@@ -207,10 +208,11 @@ export function openRequest(db: Database, account: string, token: string, input:
     if (scope === 'workspace') {
       if (!input.workspace || !isId(input.workspace)) throw new PrivacyError(400, 'Escolha o workspace.');
       const { rows: [mine] } = await tx.query(`SELECT 1 FROM workspace w WHERE w.id = $1 AND (w.owner_id = $2 OR EXISTS
-        (SELECT 1 FROM membership m WHERE m.workspace_id = w.id AND m.account_id = $2))`, [input.workspace, account]);
+        (SELECT 1 FROM membership m WHERE m.workspace_id = w.id AND m.account_id = $2 AND (m.role <> 'guest' OR m.expires_at IS NULL OR m.expires_at > clock_timestamp())))`, [input.workspace, account]);
       if (!mine) throw new PrivacyError(404, 'Workspace indisponível.');
       workspace = input.workspace;
     }
+    await restrictRows(db, tx, 'request', account, workspace);
     const { rows: [load] } = await tx.query<{ open: number; today: number }>(`SELECT
       count(*) FILTER (WHERE closed_at IS NULL)::int AS open, count(*) FILTER (WHERE received_at > clock_timestamp() - interval '1 day')::int AS today
       FROM privacy_request WHERE account_id = $1`, [account]);
@@ -257,15 +259,7 @@ const viewColumns = `r.id::text, r.protocol, r.kind, r.scope, (SELECT w.name FRO
 
 // Somente o servidor fornece a identidade autenticada. Nunca reutilizar esta role em fluxos administrativos.
 export function holderRead<T>(db: Database, account: string, read: (tx: Queryable) => Promise<T>): Promise<T> {
-  if (!db.instance || process.env.TALKBYTE_HOLDER_RLS !== '1') return read(db);
-  return db.transaction(async tx => {
-    await tx.exec('SET LOCAL ROLE talkbyte_holder; SET LOCAL search_path = pg_catalog, public');
-    const { rows: [guard] } = await tx.query<{ protected: boolean }>(`
-      SELECT row_security_active('public.privacy_request') AND row_security_active('public.privacy_request_event') AS protected,
-        set_config('talkbyte.holder', $1::uuid::text, true)`, [account]);
-    if (!guard?.protected) throw new Error('Políticas de leitura do titular indisponíveis.');
-    return read(tx);
-  });
+  return scopedRead(db, 'holder', account, undefined, read);
 }
 
 export function listMine(db: Database, account: string) {
@@ -296,6 +290,7 @@ const eventSql = 'SELECT actor_role AS role, action, status, at FROM privacy_req
 export function withdrawRequest(db: Database, account: string, token: string, protocol: string) {
   return db.transaction(async tx => {
     if (!await lockSession(tx, account, hashToken(token))) return false;
+    await restrictRows(db, tx, 'request', account);
     const { rows: [row] } = await tx.query<{ id: string }>(`UPDATE privacy_request SET status = 'withdrawn', closed_at = clock_timestamp(), contact = NULL
       WHERE account_id = $1 AND protocol = $2 AND closed_at IS NULL RETURNING id::text`, [account, protocol]);
     if (!row) return false;

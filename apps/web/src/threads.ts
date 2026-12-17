@@ -1,3 +1,4 @@
+import { restrictRows, scopedRead } from './row-security.ts';
 import { accessLockError, denyConflict, lockSession } from './access-lock.ts';
 import { wakeLive } from './live-wake.ts';
 import type { ServerResponse } from 'node:http';
@@ -17,41 +18,43 @@ export type ChannelThread = {
 export async function readChannelThread(
   db: Database, workspace: string, account: string, channel: string, parent: string, before: string | null
 ): Promise<ChannelThread | undefined> {
-  const { rows } = await db.query<{
-    channel_name: string; parent_author: string; parent_body: string; parent_created_at: Date; id: string | null;
-    author: string; author_id: string; body: string; created_at: Date; total: string; edited: boolean; deleted: boolean;
-    parent_author_id: string; parent_edited: boolean; parent_deleted: boolean;
-  }>(`
-    SELECT c.name AS channel_name, author.name AS parent_author, m.author_id AS parent_author_id,
-      CASE WHEN m.deleted_at IS NULL THEN m.body ELSE '' END AS parent_body, m.edited_at IS NOT NULL AS parent_edited, m.deleted_at IS NOT NULL AS parent_deleted,
-      m.created_at AS parent_created_at, recent.id, recent.author, recent.author_id, recent.body, recent.created_at, recent.edited, recent.deleted, counts.total
-    FROM channel c
-    JOIN workspace_access access ON access.workspace_id = c.workspace_id
-    JOIN message m ON m.channel_id = c.id
-    JOIN account author ON author.id = m.author_id
-    CROSS JOIN LATERAL (SELECT count(*)::text AS total FROM channel_reply WHERE parent_id = m.id) counts
-    LEFT JOIN LATERAL (
-      SELECT r.id::text AS id, reply_author.name AS author, r.author_id, CASE WHEN r.deleted_at IS NULL THEN r.body ELSE '' END AS body, r.created_at, r.id AS order_id,
-        r.edited_at IS NOT NULL AS edited, r.deleted_at IS NOT NULL AS deleted
-      FROM channel_reply r JOIN account reply_author ON reply_author.id = r.author_id
-      WHERE r.parent_id = m.id AND ($5::bigint IS NULL OR r.id < $5)
-      ORDER BY r.id DESC LIMIT 51
-    ) recent ON true
-    WHERE c.workspace_id = $1 AND access.account_id = $2 AND c.id = $3 AND m.id = $4
-    ORDER BY recent.order_id DESC
-  `, [workspace, account, channel, parent, before]);
-  if (!rows.length) return;
-  const [root] = rows;
-  const replies = rows.slice(0, 50).flatMap(({ id, author, author_id, body, created_at, edited, deleted }) =>
-    id ? [{ id, author, author_id, body, created_at, edited, deleted }] : []);
-  return {
-    channel: { id: channel, name: root.channel_name },
-    parent: { id: parent, author: root.parent_author, author_id: root.parent_author_id, body: root.parent_body, created_at: root.parent_created_at,
-      edited: root.parent_edited, deleted: root.parent_deleted },
-    total: root.total,
-    older: rows.length > 50 ? replies.at(-1)?.id : undefined,
-    replies: replies.reverse()
-  };
+  return scopedRead(db, 'chat', account, workspace, async tx => {
+    const { rows } = await tx.query<{
+      channel_name: string; parent_author: string; parent_body: string; parent_created_at: Date; id: string | null;
+      author: string; author_id: string; body: string; created_at: Date; total: string; edited: boolean; deleted: boolean;
+      parent_author_id: string; parent_edited: boolean; parent_deleted: boolean;
+    }>(`
+      SELECT c.name AS channel_name, author.name AS parent_author, m.author_id AS parent_author_id,
+        CASE WHEN m.deleted_at IS NULL THEN m.body ELSE '' END AS parent_body, m.edited_at IS NOT NULL AS parent_edited, m.deleted_at IS NOT NULL AS parent_deleted,
+        m.created_at AS parent_created_at, recent.id, recent.author, recent.author_id, recent.body, recent.created_at, recent.edited, recent.deleted, counts.total
+      FROM channel c
+      JOIN workspace_access access ON access.workspace_id = c.workspace_id
+      JOIN message m ON m.channel_id = c.id
+      JOIN account author ON author.id = m.author_id
+      CROSS JOIN LATERAL (SELECT count(*)::text AS total FROM channel_reply WHERE parent_id = m.id) counts
+      LEFT JOIN LATERAL (
+        SELECT r.id::text AS id, reply_author.name AS author, r.author_id, CASE WHEN r.deleted_at IS NULL THEN r.body ELSE '' END AS body, r.created_at, r.id AS order_id,
+          r.edited_at IS NOT NULL AS edited, r.deleted_at IS NOT NULL AS deleted
+        FROM channel_reply r JOIN account reply_author ON reply_author.id = r.author_id
+        WHERE r.parent_id = m.id AND ($5::bigint IS NULL OR r.id < $5)
+        ORDER BY r.id DESC LIMIT 51
+      ) recent ON true
+      WHERE c.workspace_id = $1 AND access.account_id = $2 AND c.id = $3 AND m.id = $4
+      ORDER BY recent.order_id DESC
+    `, [workspace, account, channel, parent, before]);
+    if (!rows.length) return;
+    const [root] = rows;
+    const replies = rows.slice(0, 50).flatMap(({ id, author, author_id, body, created_at, edited, deleted }) =>
+      id ? [{ id, author, author_id, body, created_at, edited, deleted }] : []);
+    return {
+      channel: { id: channel, name: root.channel_name },
+      parent: { id: parent, author: root.parent_author, author_id: root.parent_author_id, body: root.parent_body, created_at: root.parent_created_at,
+        edited: root.parent_edited, deleted: root.parent_deleted },
+      total: root.total,
+      older: rows.length > 50 ? replies.at(-1)?.id : undefined,
+      replies: replies.reverse()
+    };
+  });
 }
 
 export async function sendChannelReply(
@@ -74,6 +77,7 @@ export async function sendChannelReply(
     `, [workspace, account, channel, parent]);
     if (!allowed) return false;
 
+    await restrictRows(db, tx, 'chat', account, workspace, tokenHash);
     const result = await tx.query(`
       INSERT INTO channel_reply (parent_id, author_id, body)
       SELECT $1, $2, $3 FROM session

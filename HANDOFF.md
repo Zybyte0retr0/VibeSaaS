@@ -2,9 +2,9 @@
 
 ## Próximo Passo Exato
 
-A branch codex/skills-ordem-postgres depende do PR #112. O PostgreSQL 17.6 ordenava SKILL.md depois dos nomes minúsculos. A leitura de versões agora usa o mesmo comparador da montagem e do hash. Nenhuma alteração nos arquivos armazenados ou no formato dos hashes. Confira o teste de versões de tests/skills.test.ts com PGlite e TALKBYTE_TEST_SOCKET em PostgreSQL descartável.
+A branch codex/lgpd-isolamento parte de 98bca6f (PR #113, dependente do #112). A prévia 10 inclui [isolamento opcional por transação](docs/LGPD_FASE8.md) e uma chave de desinstalação própria no Windows. RLS segue parcial e não foi aplicada em produção.
 
-Na branch codex/lgpd-fase8, PR #112, confira o SHA e os checks no GitHub. O incremento sobre d53d9e0 cobre avisos de 2FA, dispositivos, inventário e leitura opcional do titular com RLS. Consulte [escopo, decisões e limitações](docs/LGPD_FASE8.md). Execute `npm run lint`, `npm run typecheck`, `npm test` e `bash scripts/test-holder-rls.sh` após preparar a imagem PostgreSQL indicada. Em seguida valide a separação de papéis para escritas e incidentes em dois workspaces descartáveis. Exija negação sem contexto, isolamento sob concorrência e preservação dos fluxos administrativos. Não publicar sem aprovação do SHA.
+Confira o SHA do PR e o rascunho antes de integrar. Rode `bash scripts/test-holder-rls.sh` após baixar postgres:17.6-bookworm e confirme as operações com e sem contexto. Próximo incremento técnico para LGPD-060 — separar os acessos de manutenção e proteger a leitura em lote do LiveHub sem compartilhar contexto entre usuários. Exija revogação durante SSE, reconexão e ausência de eventos de outro workspace. Teste também edição e exclusão com o registro de exclusões e restauração. Preserve mensagens diretas de leitura permitida após anonimização. A publicação requer aprovação explícita do dono para a versão e o SHA verificados.
 
 ## Histórico da base
 

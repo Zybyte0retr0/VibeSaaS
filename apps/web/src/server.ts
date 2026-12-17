@@ -1,3 +1,4 @@
+import { scopedRead } from './row-security.ts';
 import { cleanMessage } from './message-text.ts';
 import { cancelDeletion, exportChunks, Limiter, requestDeletion } from './account-data.ts';
 import { accountBanners, deviceLinks, dangerSection, dateText, securitySection, stepUpControl, type SecurityFlash } from './account-views.ts';
@@ -2062,24 +2063,27 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
 
       const signedInViewer = viewer;
       async function renderWorkspace(selected: string | null, error = '', status = 200) {
-        const { rows: channels } = await db.query<Channel>(
-          `SELECT channel.id, channel.name,
-            (SELECT m.id::text FROM message m WHERE m.channel_id = channel.id ORDER BY m.id DESC LIMIT 1) AS latest
-            FROM channel
-            JOIN workspace_access ON workspace_access.workspace_id = channel.workspace_id
-            WHERE channel.workspace_id = $1 AND account_id = $2 ORDER BY (channel.name = 'geral') DESC, channel.name`,
-          [workspaceId, accountId]
-        );
-        const active = selected ? channels.find(channel => channel.id === selected) : channels[0];
-        if (!active) throw new HttpError(404, 'Canal indisponível.');
-        const { rows: messages } = await db.query<Message>(`
-          SELECT recent.id::text AS id, account.name AS author, recent.author_id, CASE WHEN recent.deleted_at IS NULL THEN recent.body ELSE '' END AS body,
-            recent.created_at, recent.edited_at IS NOT NULL AS edited, recent.deleted_at IS NOT NULL AS deleted
-          FROM (SELECT message.* FROM message JOIN channel ON channel.id = message.channel_id
-            JOIN workspace_access ON workspace_access.workspace_id = channel.workspace_id
-            WHERE channel_id = $1 AND account_id = $2 ORDER BY message.id DESC LIMIT 100) AS recent
-          JOIN account ON account.id = recent.author_id ORDER BY recent.id
-        `, [active.id, accountId]);
+        const { channels, active, messages } = await scopedRead(db, 'chat', accountId, workspaceId, async tx => {
+          const { rows: channels } = await tx.query<Channel>(
+            `SELECT channel.id, channel.name,
+              (SELECT m.id::text FROM message m WHERE m.channel_id = channel.id ORDER BY m.id DESC LIMIT 1) AS latest
+              FROM channel
+              JOIN workspace_access ON workspace_access.workspace_id = channel.workspace_id
+              WHERE channel.workspace_id = $1 AND account_id = $2 ORDER BY (channel.name = 'geral') DESC, channel.name`,
+            [workspaceId, accountId]
+          );
+          const active = selected ? channels.find(channel => channel.id === selected) : channels[0];
+          if (!active) throw new HttpError(404, 'Canal indisponível.');
+          const { rows: messages } = await tx.query<Message>(`
+            SELECT recent.id::text AS id, account.name AS author, recent.author_id, CASE WHEN recent.deleted_at IS NULL THEN recent.body ELSE '' END AS body,
+              recent.created_at, recent.edited_at IS NOT NULL AS edited, recent.deleted_at IS NOT NULL AS deleted
+            FROM (SELECT message.* FROM message JOIN channel ON channel.id = message.channel_id
+              JOIN workspace_access ON workspace_access.workspace_id = channel.workspace_id
+              WHERE channel_id = $1 AND account_id = $2 ORDER BY message.id DESC LIMIT 100) AS recent
+            JOIN account ON account.id = recent.author_id ORDER BY recent.id
+          `, [active.id, accountId]);
+          return { channels, active, messages };
+        });
         // Abrir o canal marca as mensagens exibidas como lidas (o cursor só avança).
         if (messages.length) await markRead(db, workspaceId, accountId, token, 'channel', active.id, messages[messages.length - 1].id);
         html(workspacePage(signedInViewer, access!, channels, active, messages, error, revision), status);
