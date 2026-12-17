@@ -1,4 +1,4 @@
-import type { AccountNotice } from './auth.ts';
+import type { Access, AccountNotice } from './auth.ts';
 import { graceDays, groupSecret, type TwoFactorState } from './two-factor.ts';
 import { deletionGraceDays } from './account-data.ts';
 import { trustedDays, type TrustedDevice } from './login.ts';
@@ -37,10 +37,18 @@ const err = (flash: SecurityFlash, area: NonNullable<SecurityFlash['error']>['ar
 const describe = (flash: SecurityFlash, area: NonNullable<SecurityFlash['error']>['area']) =>
   flash.error?.area === area ? ` aria-describedby="${area}-error"` : '';
 
+export function deviceLinks(access: Access[]) {
+  const links = access.filter(item => item.role === 'owner').map(item =>
+    `<li><a href="/devices?workspace=${item.workspace_id}">${esc(item.workspace_name)}</a></li>`);
+  return links.length ? `<section><h2>Agentes e dispositivos</h2><p>Confira os vínculos do Bridge e revogue acessos por workspace.</p><ul>${links.join('')}</ul></section>` : '';
+}
+
 // Avisos no topo de TODAS as páginas (inseridos pelo servidor em cada resposta HTML de sessão).
 export function accountBanners(notice: AccountNotice | undefined) {
   if (!notice) return '';
-  let out = '';
+  let out = notice.remote?.map(item => `<div class="account-banner account-banner-warning" role="status">
+    Controle remoto ativo ao carregar esta página · ${esc(item.workspace_name)}
+    <a href="/devices?workspace=${item.workspace_id}">Ver detalhes e revogar acesso</a></div>`).join('') ?? '';
   // A faixa de sete dias continua mesmo depois de o alerta ser marcado como visto.
   const since = notice.twoFactorSince;
   const activation = since && `Verificação em duas etapas ativada em ${time(since)}. Não foi você? <a href="/settings#security">Desative</a> e <a href="/settings#password">troque a senha</a>.`;

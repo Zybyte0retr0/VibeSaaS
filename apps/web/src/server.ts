@@ -1,6 +1,6 @@
 import { cleanMessage } from './message-text.ts';
 import { cancelDeletion, exportChunks, Limiter, requestDeletion } from './account-data.ts';
-import { accountBanners, dangerSection, dateText, securitySection, stepUpControl, type SecurityFlash } from './account-views.ts';
+import { accountBanners, deviceLinks, dangerSection, dateText, securitySection, stepUpControl, type SecurityFlash } from './account-views.ts';
 import { SecretKeyError, SecretUnavailable } from './secret-box.ts';
 import { challengeCookieName, challengeLive, challengeMaxAge, completeChallenge, listTrustedDevices, loginCookie, readCookie, removeTrustedDevices, startChallenge, trustedCookieName, trustedMaxAge, twoFactorActive, useTrustedDevice } from './login.ts';
 import { changePassword, checkPassword, confirmTwoFactor, disableTwoFactor, maxPasswordLength, minPasswordLength, isRecoveryShape, requireFactor, startTwoFactor, twoFactorState } from './two-factor.ts';
@@ -85,7 +85,7 @@ import { createChannel, sendChannelMessage } from './messages.ts';
 import { createSession, getViewer, hashPassword, hashToken, rotateSeconds, verifyPassword, permits, roles, type InviteRole } from './auth.ts';
 import type { Database } from './database.ts';
 import { AgentSessions, renewMs, streamAgentSession, validLocalModel } from './agent-sessions.ts';
-import { getBridgeIdentity, heartbeat, listDevices, newPairing, pairDevice, revokeDevice } from './bridge.ts';
+import { getBridgeIdentity, heartbeat, listDevices, newPairing, pairDevice, revokeDevices } from './bridge.ts';
 import { openStream, validCursor } from './live.ts';
 import { createGate, liveHub } from './live-hub.ts';
 import { canType, canTypeInCommunity, setPresenceHidden } from './presence.ts';
@@ -683,7 +683,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         const flash = extra.flash ?? (url.searchParams.get('passkey') === 'added' ? { notice: 'Passkey criada. Na próxima vez você pode entrar sem senha.' } : {});
         return html(settingsPage(viewer!.theme, url.searchParams.get('saved') === viewer!.theme, logo,
           { home: prefs?.home_page ?? 'workspace', homeSaved: url.searchParams.has('home'), presenceHidden: prefs?.presence_hidden ?? false, presenceSaved: url.searchParams.has('presence'), exportError: extra.exportError, exportCode: view.twoFactor.status === 'on', exportStepUp: stepUpControl('export', view),
-            security: securitySection(view, flash), passkeyScript: passkey.available, danger: dangerSection(view, flash) }), status);
+            security: securitySection(view, flash) + deviceLinks(viewer!.access), passkeyScript: passkey.available, danger: dangerSection(view, flash) }), status);
       }
       // Reautenticação por senha, com limite de 5 erros em 15 min por conta guardado no banco (vale entre processos).
       async function confirmPassword(password: string) {
@@ -1851,14 +1851,16 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           return redirect(res, `/devices?workspace=${workspaceId}`);
         }
         if (method === 'POST' && path === '/devices/revoke') {
-          const id = (await form(req)).get('id') ?? '';
-          const revokedJobs = uuid.test(id) && await revokeDevice(db, workspaceId, accountId, id);
-          if (!revokedJobs) {
-            throw new HttpError(404, 'Dispositivo indisponível.');
+          const fields = await form(req);
+          const target = fields.get('all') === 'workspace' ? null : fields.get('id') ?? '';
+          if (target !== null && !uuid.test(target)) throw new HttpError(404, 'Dispositivo indisponível.');
+          const revoked = await revokeDevices(db, workspaceId, accountId, target);
+          if (target && !revoked.length) throw new HttpError(404, 'Dispositivo indisponível.');
+          for (const { id, jobs } of revoked) {
+            notices.forget(id);
+            agents.forgetDevice(id, jobs);
+            await log({ action: 'device.revoke', actor: accountId, targetKind: 'device', targetRef: id, workspace: workspaceId });
           }
-          await log({ action: 'device.revoke', actor: accountId, targetKind: 'device', targetRef: id, workspace: workspaceId });
-          notices.forget(id);
-          agents.forgetDevice(id, revokedJobs);
           return redirect(res, `/devices?workspace=${workspaceId}`);
         }
       }
