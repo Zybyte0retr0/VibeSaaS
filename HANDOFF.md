@@ -1,5 +1,11 @@
 # Handoff do TalkByte
 
+## Próximo Passo Exato
+
+Na branch codex/lgpd-fase8, PR #112, confira o SHA e os checks no GitHub. O incremento sobre d53d9e0 cobre avisos de 2FA, dispositivos, inventário e leitura opcional do titular com RLS. Consulte [escopo, decisões e limitações](docs/LGPD_FASE8.md). Execute `npm run lint`, `npm run typecheck`, `npm test` e `bash scripts/test-holder-rls.sh` após preparar a imagem PostgreSQL indicada. Em seguida valide a separação de papéis para escritas e incidentes em dois workspaces descartáveis. Exija negação sem contexto, isolamento sob concorrência e preservação dos fluxos administrativos. Não publicar sem aprovação do SHA.
+
+## Histórico da base
+
 O histórico detalhado das rodadas anteriores está no git (`git log -- HANDOFF.md`) e no [CHANGELOG](CHANGELOG.md).
 
 ## 1. Resumo
@@ -103,7 +109,7 @@ Conferência item a item do que está registrado na `main` (`39b2f15`) contra o 
 
 Teste real no Windows (instalação, remoção, SmartScreen, touchpad) e no celular; ensaio Ollama real de cancelamento e revogação (CRITICAL-09/13); leitor de tela real (NVDA, VoiceOver); links clicáveis do Feed e quem é dono do servidor para moderação do Feed; quem revisa denúncias contra o dono de uma comunidade; conciliar #51–#54, fechar PRs antigos, 1017/1023 e Previews 5–7; avisos de limite (partes 6–8); rotas de Projects e acesso a pastas (CRITICAL-08). A tabela completa dos 55 itens está na descrição do PR.
 
-## 5. Próximo Passo Exato
+## 5. Proposta histórica após a fase 7
 
 LGPD fase 8 (proposta; a fase 7 entrou em `claude/lgpd-fase7`): o que resta é principalmente do dono e do jurídico (dados reais da CEZBYTE, minutas e bases, fornecedores, DPA, prazos e critérios da Res. CD/ANPD nº 15/2024, valor da idade mínima e ECA Digital, prazo de guarda dos backups). No código: inventário e matriz de retenção por dado (seção 10), controle de anexos (seção 5), alerta por e-mail de acesso suspeito (depende de provedor), RLS e isolamento de cache e fila (seção 4), permissões de agentes no painel (seção 9) e a decisão do dono sobre E2EE só para mensagens diretas (estudo na fase 5). Lista completa no fim de `compliance/LGPD_MATRIZ.md`.
 

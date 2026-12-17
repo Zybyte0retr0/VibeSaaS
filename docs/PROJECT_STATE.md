@@ -1,5 +1,9 @@
 # Estado do projeto
 
+## Fase 8 em desenvolvimento · PR #112
+
+[Escopo e validação](LGPD_FASE8.md) de 2FA, revogação de dispositivos, inventário e leitura do titular com RLS opcional. A integração à main e a publicação seguem pendentes.
+
 ## 2026-12-12 · Estado dos instaladores
 
 A Preview 4 é a última publicada. A Preview 5 está em rascunho com [hashes conferidos](https://github.com/Zybyte0retr0/VibeSaaS/pull/45#issuecomment-7660992589). A Preview 6 falhou ao abrir o cadastro durante o carregamento e deve permanecer em rascunho. A Preview 7 corrige a corrida e também exige autorização do dono para publicação. Consulte o [PR #46](https://github.com/Zybyte0retr0/VibeSaaS/pull/46) para os resultados do empacotamento e o [PR #47](https://github.com/Zybyte0retr0/VibeSaaS/pull/47) para recuperação.

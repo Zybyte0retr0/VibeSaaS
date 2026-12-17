@@ -1,5 +1,9 @@
 # Fila de continuidade do TalkByte
 
+## Fase 8 em desenvolvimento · PR #112
+
+[Escopo e validação](LGPD_FASE8.md) de 2FA, revogação de dispositivos, inventário e leitura do titular com RLS opcional. A integração à main e a publicação seguem pendentes.
+
 ## 2026-12-12 · Preview 2 publicada para testes
 
 O [pré-lançamento privado](https://github.com/Zybyte0retr0/VibeSaaS/releases/tag/v0.1.0-preview.2) saiu do PR #38, commit `00e7962`, após a [execução 48943922284](https://github.com/Zybyte0retr0/VibeSaaS/actions/runs/48943922284). O Actions gerou EXE, DEB, AppImage e `SHA256SUMS.txt`. É uma versão de teste sem assinatura. O SmartScreen vai alertar. A instalação nativa ainda precisa de teste.
