@@ -1,18 +1,31 @@
-# Fase 8 · PR #112
+# Fase 8 · isolamento por transação no PostgreSQL
 
 Base d53d9e063b011c599545b48bbc8f033e2d969d27. O PR #111 inclui 4d55e71. Nenhuma branch claude/lgpd-fase8 apareceu na consulta. A última migração compartilhada continua sendo a 1052.
 
-## Isolamento das consultas do titular
+## Isolamento das operações
 
-LGPD-060 passou de AUSENTE para PARCIAL. A lista e o detalhe de solicitações próprias em privacy.ts mantêm os filtros do servidor e podem usar uma segunda barreira PostgreSQL. O contexto vem da conta autenticada. O pool mantém uma única conexão por transação. SET LOCAL e set_config local expiram no commit. Falhas descartam a conexão. O teste de integração força consultas sem filtro, com contas concorrentes, escrita proibida, leitura sem contexto e eventos.
+O item LGPD-060 continua PARCIAL. A prévia 10 estende a leitura do titular do PR #112. Cada operação protegida define um papel PostgreSQL e o contexto da conta somente na conexão da transação. A aplicação verifica a identidade do papel e a efetividade de RLS ao abrir o banco e novamente em cada operação. No commit o contexto expira. Em erro o pool descarta a conexão e o PostgreSQL reverte a transação. As travas e os filtros de autorização do servidor continuam obrigatórios.
 
-Para reproduzir em ambiente descartável com Docker e Node 24, rode `docker pull postgres:17.6-bookworm` e `bash scripts/test-holder-rls.sh`. Para a suíte de concorrência geral use `bash scripts/test-postgres-pool.sh`.
+| Papel sem login | Cobertura adicional quando habilitado |
+|---|---|
+| talkbyte_holder | Lista, detalhe e eventos de solicitações da própria conta |
+| talkbyte_request | Abertura, cancelamento e eventos dessas operações. O pedido ligado a um workspace exige vínculo vigente |
+| talkbyte_controller | Contagem, lista, detalhe, abertura, alterações, linha do tempo e exportação dos incidentes do workspace de que a conta é dona |
+| talkbyte_chat | Histórico de canal, thread e conversa direta, busca, envio de mensagens e respostas e inserção de menções. A view talkbyte_rls.session só permite revalidar a sessão em uso |
 
-O script SQL é opcional e vale apenas para uma instalação dedicada. Antes de usá-lo, revise as permissões de todos os clientes. A ativação de RLS bloqueia por padrão outras funções sem política. O proprietário das tabelas continua com os fluxos administrativos originais. O leitor não tem login, escrita ou BYPASSRLS e só recebe as colunas necessárias de solicitações, eventos e nomes de workspaces. A aplicação ainda abre o pool como proprietária e assume o leitor no recorte protegido. Isso não protege contra comprometimento do servidor nem contra SQL arbitrário.
+O modelo atual de canais autoriza por workspace. Não há atributo de canal privado no esquema analisado. Mensagens diretas exigem participante autorizado e mantêm a distinção entre acesso de leitura e de escrita após exclusão de conta. A proteção de mensagens não cobre todos os caminhos. Edições, remoções, SSE, exportações de dados, rotinas de retenção, manutenção, metadados de contas e vínculos, fila administrativa, acompanhamento público e incidentes da plataforma ainda dependem de controles da aplicação. O login do serviço continua sendo proprietário do esquema para migrar e executar essas operações. É preciso separar credenciais de execução e migração antes de alegar proteção contra comprometimento do servidor.
 
-Em um banco de teste já migrado, execute uma vez `psql -X -v ON_ERROR_STOP=1 -f scripts/setup/privacy-reader.sql` como proprietário com CREATEROLE. Configure TALKBYTE_HOLDER_RLS=1 no processo PostgreSQL do TalkByte e reinicie. A aplicação exige RLS efetiva nas duas tabelas. Para voltar às consultas originais, retire a variável e reinicie. Isso preserva as políticas no banco. O PGlite mantém a autorização da aplicação.
+### Reprodução e instalação
 
-Ainda fora do recorte estão escritas, acompanhamento público por código, fila dos responsáveis, painel do controlador, incidentes, canais e mensagens diretas. Antes de ampliar, testar cada papel contra dois workspaces, remoção, convite vencido, canal privado, participantes de DM, retenção e restauração. Avaliar separação definitiva das credenciais de migração e execução.
+1. Para validar sem dados reais, execute `docker pull postgres:17.6-bookworm` e `bash scripts/test-holder-rls.sh` na raiz com Node 24. O script cria um cluster descartável sem porta TCP e usa um proprietário sem privilégios de superusuário. Ele testa atualização sobre dados existentes, duas organizações, concorrência, rollback, HTTP, remoção de membro, convidado vencido, leitura sem filtro e falha segura na abertura. A suíte geral de concorrência está em `bash scripts/test-postgres-pool.sh`.
+2. Use um cluster dedicado de teste já migrado. Confira o destino de psql, o backup e as permissões de todos os clientes. As funções de banco valem para todo o cluster. Outros usuários sem políticas podem perder acesso. Os scripts requerem o dono das tabelas com CREATEROLE e permissão de criar esquema. Não execute em produção sem revisão de papéis e plano de restauração.
+3. Execute uma única vez `psql -X -v ON_ERROR_STOP=1 -f scripts/setup/privacy-reader.sql` se o leitor da prévia 8 ainda não estiver instalado. Depois execute `psql -X -v ON_ERROR_STOP=1 -f scripts/setup/scoped-rls.sql`. Cada script usa transação própria. Papéis conflitantes ou políticas adicionais exigem revisão.
+4. Defina `TALKBYTE_SCOPED_RLS=1` no processo do TalkByte configurado com PostgreSQL. Reinicie e confira a saúde, as permissões e os fluxos acima. Se faltar papel ou uma tabela protegida estiver sem RLS, a abertura deve falhar. O modo anterior `TALKBYTE_HOLDER_RLS=1` habilita apenas leitura do titular. PGlite mantém a autorização da aplicação.
+5. Para voltar ao comportamento anterior, remova a variável nova e reinicie o serviço. Isso preserva políticas e papéis no banco e não restaura as permissões de outros clientes. Para reverter alterações no banco use o plano de recuperação aprovado para a instância.
+
+## Prévia 10 no Windows
+
+As prévias 8 e 9 compartilhavam a chave de desinstalação da 7. A nova instalação registra TalkBytePreview10 sem alterar as chaves anteriores. O job de empacotamento instala o EXE no Windows da CI, verifica registro e hash e executa tests/desktop-smoke.mjs com perfil temporário. A validação final no computador do proprietário e a autorização para publicar continuam pendentes.
 
 ## Dispositivos e conta
 

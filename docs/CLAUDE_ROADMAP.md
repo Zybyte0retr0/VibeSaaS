@@ -1,5 +1,9 @@
 # Fila de continuidade do TalkByte
 
+## Prévia 10 · Fase 8
+
+A branch codex/lgpd-isolamento parte de 98bca6f (PR #113, dependente do #112). A prévia 10 inclui [isolamento opcional por transação](LGPD_FASE8.md) e uma chave de desinstalação própria no Windows. RLS segue parcial e não foi aplicada em produção.
+
 ## Fase 8 em desenvolvimento · PR #112
 
 [Escopo e validação](LGPD_FASE8.md) de 2FA, revogação de dispositivos, inventário e leitura do titular com RLS opcional. A integração à main e a publicação seguem pendentes.

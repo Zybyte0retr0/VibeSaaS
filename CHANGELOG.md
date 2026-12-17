@@ -1,5 +1,9 @@
 # Alterações
 
+## Prévia 10 · Fase 8
+
+A branch codex/lgpd-isolamento parte de 98bca6f (PR #113, dependente do #112). A prévia 10 inclui [isolamento opcional por transação](docs/LGPD_FASE8.md) e uma chave de desinstalação própria no Windows. RLS segue parcial e não foi aplicada em produção.
+
 ## Ordem dos arquivos de skills
 
 A branch codex/skills-ordem-postgres depende do PR #112. O PostgreSQL 17.6 ordenava SKILL.md depois dos nomes minúsculos. A leitura de versões agora usa o mesmo comparador da montagem e do hash. Nenhuma alteração nos arquivos armazenados ou no formato dos hashes. Confira o teste de versões de tests/skills.test.ts com PGlite e TALKBYTE_TEST_SOCKET em PostgreSQL descartável.
