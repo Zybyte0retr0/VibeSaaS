@@ -66,3 +66,13 @@ test('-Fumaca roda o roteiro de fumaça com o TalkByte.exe do bundle e imprime P
   // Só o contêiner root desliga a sandbox; nunca no Windows.
   assert.match(smoke, /const root = !windows && process\.getuid\(\) === 0;/);
 });
+
+test('cada prévia tem uma chave de desinstalação própria e versão consistente', () => {
+  const nsi = readFileSync('scripts/desktop/windows.nsi', 'utf8');
+  const stage = readFileSync('scripts/desktop/stage.mjs', 'utf8');
+  const number = stage.match(/version: '0\.1\.0-preview\.(\d+)'/)?.[1];
+  assert(number);
+  assert(nsi.includes(`!define AppName "TalkByte Preview ${number}"`));
+  assert(nsi.includes(`\\Uninstall\\TalkBytePreview${number}"`));
+  assert(nsi.includes(`"DisplayVersion" "0.1.0-preview.${number}"`));
+});
