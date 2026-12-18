@@ -117,8 +117,7 @@ export async function sendDirect(db: Database, workspace: string, account: strin
 export function streamDirect(
   db: Database, response: ServerResponse, token: string, workspace: string, conversation: string, cursor: string, account?: string, since?: string | null
 ) {
-  return streamMessages(db, response, cursor, { kind: 'direct', workspace, target: conversation, parent: null, tokenHash: hashToken(token), account, since }, async after => {
-    const result = await db.query<Message | { id: null }>(`
+  return streamMessages(db, response, cursor, { kind: 'direct', workspace, target: conversation, parent: null, tokenHash: hashToken(token), account, since }, (tx, after) => tx.query<Message | { id: null }>(`
     WITH allowed AS (
       SELECT access.id FROM session
       JOIN direct_access access ON access.account_id = session.account_id
@@ -131,9 +130,8 @@ export function streamDirect(
       FROM direct_message m JOIN account ON account.id = m.author_id
       WHERE m.conversation_id = allowed.id AND m.id > $4::bigint ORDER BY m.id LIMIT 100
     ) next ON true
-  `, [hashToken(token), workspace, conversation, after]);
-    if (account) markDelivered(db, workspace, account, token, 'direct', conversation, result.rows);
-    return result;
+  `, [hashToken(token), workspace, conversation, after]), rows => {
+    if (account) markDelivered(db, workspace, account, token, 'direct', conversation, rows);
   });
 }
 

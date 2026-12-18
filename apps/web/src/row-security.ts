@@ -7,7 +7,7 @@ const scopes = {
   chat: { role: 'talkbyte_chat', tables: ['message', 'channel_reply', 'direct_message', 'mention'] }
 } as const;
 
-function scoped(db: Database, kind: keyof typeof scopes) {
+export function scoped(db: Database, kind: keyof typeof scopes) {
   return Boolean(db.instance && (process.env.TALKBYTE_SCOPED_RLS === '1' ||
     (kind === 'holder' && process.env.TALKBYTE_HOLDER_RLS === '1')));
 }
@@ -31,11 +31,11 @@ export async function restrictRows(db: Database, tx: Queryable, kind: keyof type
 }
 
 export function scopedRead<T>(db: Database, kind: 'controller' | 'chat' | 'holder', actor: string, workspace: string | undefined,
-  read: (tx: Queryable) => Promise<T>): Promise<T> {
+  read: (tx: Queryable) => Promise<T>, sessionHash = ''): Promise<T> {
   if (!scoped(db, kind) || (kind === 'controller' && workspace === undefined)) return read(db);
   if (kind !== 'holder' && !workspace) throw new Error('Workspace obrigatório para isolamento.');
   return db.transaction(async tx => {
-    await restrictRows(db, tx, kind, actor, workspace);
+    await restrictRows(db, tx, kind, actor, workspace, sessionHash);
     return read(tx);
   });
 }
