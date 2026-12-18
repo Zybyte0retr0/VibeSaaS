@@ -8,7 +8,7 @@ permissions:
   contents: read
 jobs:
   installers:
-    if: github.head_ref == 'codex/lgpd-isolamento' && github.event.pull_request.head.repo.full_name == github.repository
+    if: github.head_ref == 'codex/lgpd-streams' && github.event.pull_request.head.repo.full_name == github.repository
     strategy:
       fail-fast: false
       matrix:
@@ -64,10 +64,10 @@ jobs:
           $installer = (Get-Item packages/*-win-x64.exe).FullName
           $installed = Start-Process -FilePath $installer -ArgumentList '/S' -Wait -PassThru
           if ($installed.ExitCode -ne 0) { throw 'Installation failed' }
-          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\TalkBytePreview10'
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\TalkBytePreview11'
           $entry = Get-ItemProperty -LiteralPath $key -ErrorAction Stop
-          if ($entry.DisplayVersion -ne '0.1.0-preview.10') { throw 'Incorrect installed version' }
-          $exe = Join-Path $env:LOCALAPPDATA 'Programs\TalkByte Preview 10\TalkByte.exe'
+          if ($entry.DisplayVersion -ne '0.1.0-preview.11') { throw 'Incorrect installed version' }
+          $exe = Join-Path $env:LOCALAPPDATA 'Programs\TalkByte Preview 11\TalkByte.exe'
           if ((Get-FileHash $exe).Hash -ne (Get-FileHash bundle/TalkByte.exe).Hash) { throw 'Executable mismatch' }
           node tests/desktop-smoke.mjs $exe
           if ($LASTEXITCODE -ne 0) { throw 'Installed application failed the smoke test' }
@@ -97,7 +97,7 @@ jobs:
           compression-level: 0
   preview-draft:
     needs: installers
-    if: github.base_ref == 'codex/skills-ordem-postgres' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'codex/lgpd-isolamento'
+    if: github.base_ref == 'codex/lgpd-isolamento' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'codex/lgpd-streams'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -113,7 +113,7 @@ jobs:
         working-directory: packages
         run: |
           set -euo pipefail
-          files=(TalkByte-0.1.0-preview.10-{win-x64.exe,linux-amd64.deb,linux-x86_64.AppImage})
+          files=(TalkByte-0.1.0-preview.11-{win-x64.exe,linux-amd64.deb,linux-x86_64.AppImage})
           for f in "${files[@]}"; do test -s "$f" && test ! -L "$f" || exit 1; done
           file "${files[0]}" | grep -q 'PE32'
           dpkg-deb -f "${files[1]}" Package | grep -x talkbyte-preview
@@ -128,13 +128,13 @@ jobs:
           TARGET: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          gh release create v0.1.0-preview.10 --target "$TARGET" --draft --prerelease --latest=false \
-            --title 'TalkByte 0.1.0 Preview 10 (isolamento no PostgreSQL)' --notes 'Aguardando verificação. Não publicar automaticamente.' \
-            TalkByte-0.1.0-preview.10-{win-x64.exe,linux-amd64.deb,linux-x86_64.AppImage} SHA256SUMS.txt
+          gh release create v0.1.0-preview.11 --target "$TARGET" --draft --prerelease --latest=false \
+            --title 'TalkByte 0.1.0 Preview 11 (isolamento de eventos)' --notes 'Aguardando verificação. Não publicar automaticamente.' \
+            TalkByte-0.1.0-preview.11-{win-x64.exe,linux-amd64.deb,linux-x86_64.AppImage} SHA256SUMS.txt
           mkdir verified
-          for f in TalkByte-0.1.0-preview.10-{win-x64.exe,linux-amd64.deb,linux-x86_64.AppImage} SHA256SUMS.txt; do
+          for f in TalkByte-0.1.0-preview.11-{win-x64.exe,linux-amd64.deb,linux-x86_64.AppImage} SHA256SUMS.txt; do
             id=$(gh api "repos/$GH_REPO/releases" | jq -er --arg f "$f" --arg sha "$TARGET" '
-              .[] | select(.draft and .prerelease and .tag_name == "v0.1.0-preview.10" and .target_commitish == $sha)
+              .[] | select(.draft and .prerelease and .tag_name == "v0.1.0-preview.11" and .target_commitish == $sha)
               | .assets[] | select(.name == $f) | .id')
             gh api "repos/$GH_REPO/releases/assets/$id" -H 'Accept: application/octet-stream' > "verified/$f"
           done

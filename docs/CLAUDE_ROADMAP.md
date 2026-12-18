@@ -1,5 +1,9 @@
 # Fila de continuidade do TalkByte
 
+## Prévia 11 · Fase 8
+
+A prévia 11 em `codex/lgpd-streams` parte do PR #114 (`5d38b49`). O chat aplica RLS opcional à abertura, à reconexão e às leituras em lote dos eventos de canal, thread e conversa direta. O LiveHub revalida a sessão e o vínculo antes de enviar alterações. LGPD-060 permanece parcial. Veja a [cobertura e os limites](LGPD_FASE8.md).
+
 ## Prévia 10 · Fase 8
 
 A branch codex/lgpd-isolamento parte de 98bca6f (PR #113, dependente do #112). A prévia 10 inclui [isolamento opcional por transação](LGPD_FASE8.md) e uma chave de desinstalação própria no Windows. RLS segue parcial e não foi aplicada em produção.
