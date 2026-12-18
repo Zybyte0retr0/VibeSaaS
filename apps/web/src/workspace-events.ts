@@ -46,6 +46,8 @@ export function workspaceEvents(db: Database) {
         SELECT 1 FROM session s JOIN workspace_access a ON a.account_id=s.account_id
         WHERE s.token_hash=$1 AND a.workspace_id=$2 AND s.active_workspace=$2
           AND s.scope_version=$3 AND a.access_version=$4 AND s.expires_at>clock_timestamp()
+          AND NOT EXISTS (SELECT 1 FROM membership m WHERE m.workspace_id=a.workspace_id
+            AND m.account_id=s.account_id AND m.role='guest' AND m.expires_at<=clock_timestamp())
           AND ($5::uuid IS NULL OR EXISTS (SELECT FROM workspace_access p
             WHERE p.workspace_id=$2 AND p.access_version=$5))`, [...args, versions[2] ?? null]);
       return !!rows.length && !res.destroyed && !res.writableEnded;

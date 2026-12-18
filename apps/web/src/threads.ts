@@ -92,7 +92,7 @@ export function streamChannelThread(
   db: Database, response: ServerResponse, token: string, workspace: string, channel: string, parent: string, cursor: string, account?: string, since?: string | null
 ) {
   const parameters = [hashToken(token), workspace, channel, parent];
-  return streamMessages(db, response, cursor, { kind: 'thread', workspace, target: channel, parent, tokenHash: parameters[0], account, since }, after => db.query<Message | { id: null }>(`
+  return streamMessages(db, response, cursor, { kind: 'thread', workspace, target: channel, parent, tokenHash: parameters[0], account, since }, (tx, after) => tx.query<Message | { id: null }>(`
     WITH allowed AS (
       SELECT m.id FROM message m JOIN channel c ON c.id = m.channel_id
       JOIN workspace_access access ON access.workspace_id = c.workspace_id

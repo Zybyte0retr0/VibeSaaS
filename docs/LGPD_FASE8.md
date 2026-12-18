@@ -11,9 +11,17 @@ O item LGPD-060 continua PARCIAL. A prévia 10 estende a leitura do titular do P
 | talkbyte_holder | Lista, detalhe e eventos de solicitações da própria conta |
 | talkbyte_request | Abertura, cancelamento e eventos dessas operações. O pedido ligado a um workspace exige vínculo vigente |
 | talkbyte_controller | Contagem, lista, detalhe, abertura, alterações, linha do tempo e exportação dos incidentes do workspace de que a conta é dona |
-| talkbyte_chat | Histórico de canal, thread e conversa direta, busca, envio de mensagens e respostas e inserção de menções. A view talkbyte_rls.session só permite revalidar a sessão em uso |
+| talkbyte_chat | Histórico de canal, thread e conversa direta, busca, envio de mensagens e respostas e inserção de menções. A prévia 11 inclui a leitura do conteúdo em eventos SSE de chat. A view talkbyte_rls.session só permite revalidar a sessão em uso |
 
-O modelo atual de canais autoriza por workspace. Não há atributo de canal privado no esquema analisado. Mensagens diretas exigem participante autorizado e mantêm a distinção entre acesso de leitura e de escrita após exclusão de conta. A proteção de mensagens não cobre todos os caminhos. Edições, remoções, SSE, exportações de dados, rotinas de retenção, manutenção, metadados de contas e vínculos, fila administrativa, acompanhamento público e incidentes da plataforma ainda dependem de controles da aplicação. O login do serviço continua sendo proprietário do esquema para migrar e executar essas operações. É preciso separar credenciais de execução e migração antes de alegar proteção contra comprometimento do servidor.
+O modelo atual de canais autoriza por workspace. Não há atributo de canal privado no esquema analisado. Mensagens diretas exigem participante autorizado e mantêm a distinção entre acesso de leitura e de escrita após exclusão de conta. A proteção de mensagens não cobre todos os caminhos. Escritas de edição e exclusão, SSE de comunidades, exportações de dados, rotinas de retenção, manutenção, metadados de contas e vínculos, fila administrativa, acompanhamento público e incidentes da plataforma ainda dependem de controles da aplicação. O login do serviço continua sendo proprietário do esquema para migrar e executar essas operações. É preciso separar credenciais de execução e migração antes de alegar proteção contra comprometimento do servidor.
+
+### Eventos ao vivo na prévia 11
+
+A abertura e a reconexão de canais, threads e mensagens diretas usam a conta autenticada e o hash da sessão. Com RLS ativo, a ausência da conta impede a abertura. A view de sessão exige que o hash pertença a essa conta. O LiveHub verifica os vínculos e agrupa as conexões por tipo de fluxo, conta e workspace. As leituras de mensagens novas, edições, remoções e mudanças na raiz das threads usam o papel de chat, uma transação por lote de leitura. A transação termina antes de revalidar o acesso e enviar o conteúdo.
+
+A validação de metadados (sessões, vínculos, alvo e existência da raiz) continua com o login do serviço. A aplicação descarta edições se a revalidação detectar revogação após a consulta e recusa convidados vencidos mesmo antes da limpeza periódica. A escrita no socket não é atômica com a consulta. Presença, recibos e notificações de outros módulos continuam fora desta cobertura.
+
+Com a opção desligada, os lotes de novidades continuam agrupados por tipo. Uma alteração a entregar exige uma nova validação. A opção ligada aumenta o número de transações com o número de pares conta/workspace ativos. Meça latência do ciclo e pressão do pool antes de qualquer ativação em escala.
 
 ### Reprodução e instalação
 

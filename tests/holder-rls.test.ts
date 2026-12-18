@@ -1,17 +1,32 @@
-import { once } from 'node:events';
+import { setTimeout as wait } from 'node:timers/promises';
+import type { ServerResponse } from 'node:http';
+import type { Database } from '../apps/web/src/database.ts';
+import { liveHub } from '../apps/web/src/live-hub.ts';
+import { openStream } from '../apps/web/src/live.ts';
+import { EventEmitter, once } from 'node:events';
 import { createTalkByteServer } from '../apps/web/src/server.ts';
 import { createSession } from '../apps/web/src/auth.ts';
 import { getMine, holderRead, listMine, openRequest, withdrawRequest, openPublicRequest, trackPublic } from '../apps/web/src/privacy.ts';
 import { getIncident, openIncident, listIncidents, incidentCounts, addNote, exportIncident } from '../apps/web/src/incidents.ts';
 import { sendChannelMessage } from '../apps/web/src/messages.ts';
-import { sendChannelReply, readChannelThread } from '../apps/web/src/threads.ts';
-import { startDirect, sendDirect, readDirect, listDirect } from '../apps/web/src/direct.ts';
+import { streamChannelThread, sendChannelReply, readChannelThread } from '../apps/web/src/threads.ts';
+import { streamDirect, startDirect, sendDirect, readDirect, listDirect } from '../apps/web/src/direct.ts';
 import { searchMessages } from '../apps/web/src/message-search.ts';
 import { restrictRows, scopedRead } from '../apps/web/src/row-security.ts';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { openPostgres } from '../apps/web/src/postgres.ts';
+
+class StreamResponse extends EventEmitter {
+  destroyed = false;
+  writableEnded = false;
+  frames = '';
+  writeHead() { return this; }
+  write(chunk: string) { this.frames += chunk; return true; }
+  end(chunk = '') { this.frames += chunk; this.writableEnded = true; this.emit('close'); }
+  get response() { return this as unknown as ServerResponse; }
+}
 
 const socket = process.env.TALKBYTE_RLS_TEST_SOCKET;
 test('PostgreSQL descartável: RLS do titular, eventos, concorrência e rollback', { skip: !socket }, async t => {
@@ -98,7 +113,7 @@ test('PostgreSQL descartável: RLS do titular, eventos, concorrência e rollback
     });
   });
 
-  await t.test('mensagens, respostas e conversas respeitam participação e revogação', async () => {
+  await t.test('mensagens, respostas e conversas respeitam participação e revogação', async t => {
     await db.query("UPDATE account SET username='colega' WHERE id=$1", [c.id]);
     assert(await sendChannelMessage(db, one.id, a.id, ta, first.id, 'mensagem inicial @colega'));
     assert.equal((await db.query('SELECT id FROM mention WHERE account_id=$1', [c.id])).rows.length, 1);
@@ -145,12 +160,99 @@ test('PostgreSQL descartável: RLS do titular, eventos, concorrência e rollback
     } finally { server.close(); }
     await assert.rejects(scopedRead(db, 'chat', a.id, one.id, tx =>
       tx.query("INSERT INTO message(channel_id,author_id,body) VALUES ($1,$2,'fora')", [second.id,a.id])), { code: '42501' });
-    await db.query("UPDATE membership SET expires_at=now()-interval '1 second' WHERE account_id=$1", [b.id]);
+    await t.test('SSE isola contas, workspaces, reconexão, respostas, edições e revogação', async () => {
+      const frames: StreamResponse[] = [];
+      const client = () => {
+        const res = new StreamResponse();
+        frames.push(res);
+        return res;
+      };
+      const streams: Database = { ...db, watchLive: undefined };
+      const hub = liveHub(streams);
+      // Usa o agendador real. Um tick já em andamento pode terminar antes do próximo despertar.
+      async function receive(source: Database, ready: () => boolean) {
+        const scheduler = liveHub(source);
+        scheduler.wake();
+        const deadline = Date.now() + 10_000;
+        while (!ready() && !scheduler.stats.failed && Date.now() < deadline) await wait(10);
+        assert.equal(scheduler.stats.failed, 0);
+        assert(ready(), 'evento esperado não chegou');
+      }
+      const owner = client(), guest = client(), other = client(), reply = client(), direct = client();
+      try {
+        assert.equal(await openStream(streams, client().response, ta, one.id, first.id, '0'), false);
+        assert.equal(await openStream(streams, client().response, ta, one.id, first.id, '0', b.id), false);
+        assert(await openStream(streams, owner.response, ta, one.id, first.id, '0', a.id));
+        assert.match(owner.frames, /mensagem inicial/);
+        assert(await openStream(streams, guest.response, tb, one.id, first.id, root.id, b.id));
+        assert(await openStream(streams, other.response, tb, two.id, second.id, '0', b.id));
+        assert.match(other.frames, /mensagem de outro workspace/);
+        assert(await streamChannelThread(streams, reply.response, tc, one.id, first.id, root.id, '0', c.id));
+        assert.match(reply.frames, /mensagem resposta/);
+        assert(await streamDirect(streams, direct.response, tc, one.id, dm, '0', c.id));
+        assert.match(direct.frames, /mensagem direta/);
+        const resumed = client();
+        assert(await openStream(streams, resumed.response, ta, one.id, first.id, root.id, a.id));
+        assert.doesNotMatch(resumed.frames, /mensagem inicial/);
+        await db.query("UPDATE message SET body='edição do canal', edited_at=now(), changed_at=now() WHERE id=$1", [root.id]);
+        await db.query("UPDATE direct_message SET body='edição privada', edited_at=now(), changed_at=now() WHERE conversation_id=$1", [dm]);
+        await db.query("UPDATE channel_reply SET body='edição da resposta', edited_at=now(), changed_at=now() WHERE parent_id=$1", [root.id]);
+        await receive(streams, () => [resumed, guest, reply, direct].every(frame => frame.frames.includes('event: updated'))
+          && reply.frames.includes('"root":true'));
+        assert.match(resumed.frames, /edição do canal/);
+        assert.match(reply.frames, /edição do canal.*"root":true/);
+        assert.match(reply.frames, /edição da resposta/);
+        assert.match(direct.frames, /edição privada/);
+        assert.doesNotMatch(other.frames, /edição|mensagem inicial/);
+        assert.doesNotMatch(owner.frames + guest.frames, /privada|outro workspace|da resposta/);
+        // Uma política mais restritiva deve valer na abertura e em cada lote, mesmo para o dono.
+        await db.exec('CREATE POLICY teste_sse ON message AS RESTRICTIVE FOR SELECT TO talkbyte_chat USING (false)');
+        const blocked = client();
+        assert(await openStream(streams, blocked.response, ta, one.id, first.id, '0', a.id));
+        await receive(streams, () => blocked.frames.split(': heartbeat').length >= 3);
+        assert.doesNotMatch(blocked.frames, /edição do canal/);
+        await db.exec('DROP POLICY teste_sse ON message');
+        await receive(streams, () => blocked.frames.includes('event: message'));
+        assert.match(blocked.frames, /edição do canal/);
+        // O mesmo conteúdo desaparece para o membro removido, sem encerrar as outras contas.
+        await db.query('DELETE FROM membership WHERE account_id=$1 AND workspace_id=$2', [c.id, one.id]);
+        await receive(streams, () => reply.writableEnded && direct.writableEnded);
+        assert.match(reply.frames, /event: revoked/);
+        assert.match(direct.frames, /event: revoked/);
+        assert(!owner.writableEnded && !other.writableEnded);
+        assert.equal(hub.stats.failed, 0);
+      } finally {
+        for (const frame of frames) frame.end();
+      }
+      // Expira o vínculo após a consulta das edições e antes da entrega.
+      let expire = false;
+      const racing: Database = { ...streams, async transaction(operation) {
+        const value = await db.transaction(async tx => operation({
+          exec: tx.exec.bind(tx),
+          async query<T>(sql: string, params?: unknown[]) {
+            const result = await tx.query<T>(sql, params);
+            if (sql.includes('r.changed_at') && sql.includes('FROM message')) expire = true;
+            return result;
+          }
+        }));
+        if (expire) {
+          expire = false;
+          await db.query("UPDATE membership SET expires_at=now()-interval '1 second' WHERE account_id=$1", [b.id]);
+        }
+        return value;
+      } };
+      const closing = client();
+      try {
+        assert(await openStream(racing, closing.response, tb, one.id, first.id, root.id, b.id));
+        await receive(racing, () => closing.writableEnded);
+        assert.match(closing.frames, /event: revoked/);
+        assert.doesNotMatch(closing.frames, /edição do canal/);
+      } finally { closing.end(); }
+    });
     assert.deepEqual(await all(b.id, one.id), []);
     await assert.rejects(openRequest(db, b.id, tb, {
       kind: 'access', scope: 'workspace', workspace: one.id, detail: 'Vínculo vencido'
     }), /Workspace indisponível/);
-    await db.query('DELETE FROM membership WHERE account_id=$1', [c.id]);
     assert.deepEqual(await all(c.id, one.id), []);
     assert.equal(await sendDirect(db, one.id, a.id, ta, dm, 'bloqueada'), false);
     assert.equal((await all(a.id, one.id)).length, 2);

@@ -2,9 +2,13 @@
 
 ## Próximo Passo Exato
 
-A branch codex/lgpd-isolamento parte de 98bca6f (PR #113, dependente do #112). A prévia 10 inclui [isolamento opcional por transação](docs/LGPD_FASE8.md) e uma chave de desinstalação própria no Windows. RLS segue parcial e não foi aplicada em produção.
+Atualizado em 18/12/2026 (UTC). A prévia 11 em `codex/lgpd-streams` parte do PR #114, último SHA remoto conferido `5d38b49bc224da98e4201255840d5d6e96c44e48`. Consulte o PR da entrega com `gh pr view codex/lgpd-streams` e compare o SHA com `git rev-parse HEAD`.
 
-Confira o SHA do PR e o rascunho antes de integrar. Rode `bash scripts/test-holder-rls.sh` após baixar postgres:17.6-bookworm e confirme as operações com e sem contexto. Próximo incremento técnico para LGPD-060 — separar os acessos de manutenção e proteger a leitura em lote do LiveHub sem compartilhar contexto entre usuários. Exija revogação durante SSE, reconexão e ausência de eventos de outro workspace. Teste também edição e exclusão com o registro de exclusões e restauração. Preserve mensagens diretas de leitura permitida após anonimização. A publicação requer aprovação explícita do dono para a versão e o SHA verificados.
+A alteração está em `apps/web/src/live.ts`, `live-hub.ts`, `direct.ts`, `threads.ts`, `workspace-events.ts` e `row-security.ts`. O chat aplica RLS opcional à abertura, à reconexão e às leituras em lote dos eventos de canal, thread e conversa direta. O LiveHub revalida a sessão e o vínculo antes de enviar alterações. LGPD-060 permanece parcial. Veja a [cobertura e os limites](docs/LGPD_FASE8.md).
+
+Passaram build, lint, tipos, auditoria npm, Gitleaks e Semgrep. Passaram 18 testes locais de regressão e os cinco testes com políticas em `tests/holder-rls.test.ts`, inclusive remoção de membro e expiração após a leitura de uma edição. O roteiro Chromium de edição não preenchia a declaração de idade obrigatória. A correção afeta apenas as contas sintéticas do teste. O roteiro passou em 1280 e 390 px com CSP. Em execução concorrente com a suíte local, houve falhas no limite de 300 ms após reconexão e no teste de ordem de edições. Os dois cenários passaram na repetição isolada, mantendo os limites originais. Repita os testes de latência sob carga antes de ativar em escala. A suíte completa e o empacotamento no SHA final devem ser conferidos na CI do PR.
+
+Repita `bash scripts/test-holder-rls.sh` em PostgreSQL descartável. A entrega depende da pilha #112–#114. Confira os SHAs da CI e dos rascunhos antes de integrar. O próximo passo de LGPD-060 é separar o acesso de manutenção, proteger as escritas de edição e exclusão com registro de exclusões e repetir a restauração. Execute `npm test` e os ensaios de `tests/lifecycle-postgres.test.ts` com pg_dump e pg_restore em um cluster descartável. Exija recusa de alteração por terceiros, registro da remoção, ausência de conteúdo excluído após restaurar o backup e preservação do histórico permitido após anonimização. Meça a latência do LiveHub com várias contas e workspaces antes de habilitar RLS em escala. Publicação somente com aprovação explícita do dono para versão e SHA conferidos.
 
 ## Histórico da base
 

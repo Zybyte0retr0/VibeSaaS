@@ -2,7 +2,8 @@ import { currentStream, streamBinding } from './workspace-events.ts';
 import { authorGroup, liveHub, type WorkspaceConn } from './live-hub.ts';
 import type { ServerResponse } from 'node:http';
 import { hashToken } from './auth.ts';
-import type { Database } from './database.ts';
+import { scoped, scopedRead } from './row-security.ts';
+import type { Database, Queryable } from './database.ts';
 import type { Message } from './views.ts';
 import { markDelivered } from './read-state.ts';
 import { presenceProfile } from './presence.ts';
@@ -28,8 +29,7 @@ export async function openStream(
   db: Database, response: ServerResponse, token: string, workspace: string, channel: string, cursor: string, account?: string, since?: string | null
 ) {
   const params = [hashToken(token), workspace, channel];
-  return streamMessages(db, response, cursor, { kind: 'channel', workspace, target: channel, parent: null, tokenHash: params[0], account, since }, async after => {
-    const result = await db.query<Message | { id: null }>(`
+  return streamMessages(db, response, cursor, { kind: 'channel', workspace, target: channel, parent: null, tokenHash: params[0], account, since }, (tx, after) => tx.query<Message | { id: null }>(`
     WITH allowed AS (
       SELECT channel.id FROM session
       JOIN workspace_access access ON access.account_id = session.account_id
@@ -45,9 +45,8 @@ export async function openStream(
       WHERE message.channel_id = allowed.id AND message.id > $4::bigint
       ORDER BY message.id LIMIT 100
     ) next ON true
-  `, [...params, after]);
-    if (account) markDelivered(db, workspace, account, token, 'channel', channel, result.rows);
-    return result;
+  `, [...params, after]), rows => {
+    if (account) markDelivered(db, workspace, account, token, 'channel', channel, rows);
   });
 }
 
@@ -56,12 +55,17 @@ export type StreamSpec = Pick<WorkspaceConn, 'kind' | 'workspace' | 'target' | '
 // A primeira leitura (e a checagem de acesso) é feita aqui, por conexão. As seguintes ficam com o agendador central.
 export async function streamMessages(
   db: Database, response: ServerResponse, cursor: string, spec: StreamSpec,
-  read: (after: string) => Promise<{ rows: (Message | { id: null })[] }>
+  read: (tx: Queryable, after: string) => Promise<{ rows: (Message | { id: null })[] }>,
+  delivered?: (rows: { id: string | null }[]) => void
 ) {
-  const initial = await read(cursor);
-  if (!initial.rows.length || !await currentStream(response)) return false;
+  if (!spec.account && scoped(db, 'chat')) return false;
+  const initial = spec.account
+    ? await scopedRead(db, 'chat', spec.account, spec.workspace, tx => read(tx, cursor), spec.tokenHash)
+    : await read(db, cursor);
+  if (!initial.rows.length) return false;
   const profile = spec.account ? await presenceProfile(db, spec.account) : undefined;
-  if (response.destroyed) return true;
+  if (!await currentStream(response)) return false;
+  delivered?.(initial.rows);
   response.writeHead(200, {
     'Content-Type': 'text/event-stream; charset=utf-8',
     'X-Accel-Buffering': 'no',

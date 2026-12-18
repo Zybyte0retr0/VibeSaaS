@@ -1,8 +1,8 @@
 Unicode true
-!define AppName "TalkByte Preview 10"
-!define UninstallKey "Software\Microsoft\Windows\CurrentVersion\Uninstall\TalkBytePreview10"
-Name "TalkByte 0.1.0 Preview 10"
-OutFile "..\..\packages\TalkByte-0.1.0-preview.10-win-x64.exe"
+!define AppName "TalkByte Preview 11"
+!define UninstallKey "Software\Microsoft\Windows\CurrentVersion\Uninstall\TalkBytePreview11"
+Name "TalkByte 0.1.0 Preview 11"
+OutFile "..\..\packages\TalkByte-0.1.0-preview.11-win-x64.exe"
 InstallDir "$LOCALAPPDATA\Programs\${AppName}"
 RequestExecutionLevel user
 SetCompressor lzma
@@ -22,7 +22,7 @@ Section
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortcut "$SMPROGRAMS\${AppName}.lnk" "$INSTDIR\TalkByte.exe"
   WriteRegStr HKCU "${UninstallKey}" "DisplayName" "${AppName}"
-  WriteRegStr HKCU "${UninstallKey}" "DisplayVersion" "0.1.0-preview.10"
+  WriteRegStr HKCU "${UninstallKey}" "DisplayVersion" "0.1.0-preview.11"
   WriteRegStr HKCU "${UninstallKey}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegDWORD HKCU "${UninstallKey}" "NoModify" 1
   WriteRegDWORD HKCU "${UninstallKey}" "NoRepair" 1
