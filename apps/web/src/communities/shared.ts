@@ -22,6 +22,10 @@ export type CommunityMessage = {
   id: string; author: string; author_id: string; body: string | null; created_at: Date; removed: boolean;
 };
 
+export type CommunityReply = {
+  id: string; author: string; author_id: string; body: string | null; created_at: Date; edited: boolean; removed: boolean;
+};
+
 export class CommunityError extends Error {
   status: number;
   retryAfter?: number;
@@ -56,6 +60,24 @@ export async function auditBudget(tx: Queryable, actor: string) {
       AND action NOT IN ('join','request','cancel','leave','create')`, [actor]);
   if (Number(recent.total) >= maxModerationPerHour) {
     throw new CommunityError(429, `Limite de ${maxModerationPerHour} ações de moderação por hora. Aguarde.`, 3600);
+  }
+}
+
+// Teto de envios por conta e minuto, somando mensagens da sala e respostas de thread (uma só cota). Chamar logo depois de session().
+export async function postBudget(tx: Queryable, account: string, limit: number) {
+  await tx.query("SELECT pg_advisory_xact_lock(hashtext('talkbyte.community.rate'), hashtext($1))", [account]);
+  const { rows: [rate] } = await tx.query<{ total: number; wait: number }>(`
+    SELECT count(*)::int AS total,
+      ceil(extract(epoch FROM min(created_at) + interval '60 seconds' - clock_timestamp()))::int AS wait
+    FROM (
+      SELECT created_at FROM (
+        SELECT created_at FROM community_message WHERE author_id=$1 AND created_at > clock_timestamp() - interval '60 seconds'
+        UNION ALL
+        SELECT created_at FROM community_reply WHERE author_id=$1 AND created_at > clock_timestamp() - interval '60 seconds'
+      ) both_kinds ORDER BY created_at DESC LIMIT $2) recent`, [account, limit]);
+  if (Number(rate.total) >= limit) {
+    const wait = Math.max(1, Number(rate.wait));
+    throw new CommunityError(429, `Limite de mensagens atingido. Aguarde ${wait} s.`, wait);
   }
 }
 

@@ -6,6 +6,7 @@ import { dmMigration } from './dm-migration.ts';
 import { threadMigration } from './thread-migration.ts';
 import { projectMigration } from './project-migration.ts';
 import { communityActionActorMigration, communityMigration } from './community-migration.ts';
+import { communityThreadMigration } from './community-thread-migration.ts';
 import { postMigration } from './post-migration.ts';
 import { skillMigration } from './skill-migration.ts';
 import { dashboardMigration } from './dashboard-migration.ts';
@@ -101,7 +102,8 @@ export const orderedMigrations = [
   securityAlertMigration,
   stepupMigration,
   sessionStrengthMigration,
-  reactionMigration
+  reactionMigration,
+  communityThreadMigration
 ];
 if (new Set(orderedMigrations.map(item => item.version)).size !== orderedMigrations.length) {
   throw new Error('Identificadores de migração duplicados.');

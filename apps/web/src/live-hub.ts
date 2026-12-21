@@ -40,6 +40,14 @@ export type CommunityConn = Base & {
   after: string; cursor: string; since: string; sinceId: string;
   // Presença e digitação da sala: nome, preferência de ocultar e contas bloqueadas nos dois sentidos (renovadas a cada tick).
   name?: string; hidden?: boolean; hides?: Set<string>;
+  // Cursor composto (changed_at, id) das respostas de thread da sala, só para contagens (evento `replies`).
+  rsince?: string; rsinceId?: string;
+};
+// Fio de uma mensagem da sala: respostas novas por id e alterações (edição, remoção) pelo cursor composto (changed_at, id).
+export type CommunityThreadConn = Base & {
+  kind: 'cthread'; account: string; community: string; room: string; parent: string; version: string;
+  after: string; cursor: string; since: string; sinceId: string;
+  name?: string; hidden?: boolean; hides?: Set<string>;
 };
 // Sessão de agente (/agent/events): só o dono do workspace (ação manage). O texto vem da memória do processo (nunca do banco).
 export type AgentConn = Base & {
@@ -48,7 +56,7 @@ export type AgentConn = Base & {
 };
 // Sessão de Remote Control (/remote/events): diagnóstico, protocolo v2 intacto.
 export type RemoteConn = Base & { kind: 'remote'; workspace: string; job: string; cursor: number };
-export type Conn = WorkspaceConn | CommunityConn | AgentConn | RemoteConn;
+export type Conn = WorkspaceConn | CommunityConn | CommunityThreadConn | AgentConn | RemoteConn;
 type Held = AgentConn | RemoteConn;
 const manageRoles = (['owner', 'administrator', 'member', 'guest'] as const).filter(role => permits(role, 'manage'));
 const activeAgent = new Set(['pending', 'running', 'cancelling']);
@@ -223,7 +231,7 @@ export class LiveHub {
   private async cycle() {
     const all = [...this.conns].filter(conn => open(conn.res));
     const workspace = all.filter((conn): conn is WorkspaceConn => conn.kind === 'channel' || conn.kind === 'thread' || conn.kind === 'direct');
-    const community = all.filter((conn): conn is CommunityConn => conn.kind === 'community');
+    const community = all.filter((conn): conn is CommunityConn | CommunityThreadConn => conn.kind === 'community' || conn.kind === 'cthread');
     const remote = all.filter((conn): conn is RemoteConn => conn.kind === 'remote');
     for (const kind of ['channel', 'thread', 'direct'] as const) {
       const group = workspace.filter(conn => conn.kind === kind);
@@ -514,8 +522,9 @@ export class LiveHub {
   }
 
   // ---- Salas de comunidade ----
-  private async communityCycle(conns: CommunityConn[]) {
-    const valid = new Set<CommunityConn>();
+  private async communityCycle(all: (CommunityConn | CommunityThreadConn)[]) {
+    const valid = new Set<CommunityConn | CommunityThreadConn>();
+    const conns = all;
     for (const part of chunks(conns, connectionsPerQuery)) {
       const rows = await this.query<{ n: number }>(`
         SELECT t.n::int AS n
@@ -526,10 +535,12 @@ export class LiveHub {
       [part.map(conn => conn.tokenHash), part.map(conn => conn.community), part.map(conn => conn.version)]);
       for (const { n } of rows) valid.add(part[n - 1]);
     }
-    const alive = conns.filter(conn => open(conn.res) && valid.has(conn));
+    const living = conns.filter(conn => open(conn.res) && valid.has(conn));
     for (const conn of conns) if (open(conn.res) && !valid.has(conn)) this.revoke(conn);
-    if (!alive.length) return;
-    const accounts = [...new Set(alive.map(conn => conn.account))];
+    if (!living.length) return;
+    const alive = living.filter((conn): conn is CommunityConn => conn.kind === 'community');
+    const threads = living.filter((conn): conn is CommunityThreadConn => conn.kind === 'cthread');
+    const accounts = [...new Set(living.map(conn => conn.account))];
     const blocks = new Map<string, Set<string>>();
     const apart = new Map<string, Set<string>>();
     const add = (map: Map<string, Set<string>>, key: string, value: string) => {
@@ -547,7 +558,9 @@ export class LiveHub {
         if (mine.has(row.blocker_id)) add(blocks, row.blocker_id, row.blocked_id);
       }
     }
-    for (const conn of alive) conn.hides = apart.get(conn.account) ?? new Set<string>();
+    for (const conn of living) conn.hides = apart.get(conn.account) ?? new Set<string>();
+    if (threads.length) await this.threadDelivery(threads, blocks);
+    if (!alive.length) return;
     const news = await this.fetchRounds(alive, conn => conn.room, async (keys, afters) => {
       const rows = await this.query<Row & { room: string }>(`
         SELECT g.room::text AS room, msg.id::text AS id, a.name AS author, msg.author_id, msg.body, msg.created_at,
@@ -592,6 +605,7 @@ export class LiveHub {
         removals.set(row.room, list);
       }
     }
+    const counts = await this.replyChanges(alive);
     for (const conn of alive) {
       if (!open(conn.res)) continue;
       conn.validatedAt = Date.now();
@@ -613,12 +627,126 @@ export class LiveHub {
         conn.since = row.removed_at;
         conn.sinceId = row.id;
       }
+      // Contagens de respostas por mensagem (só números, nunca texto): o último valor de cada mensagem desde o cursor da conexão.
+      const totals = new Map<string, number>();
+      for (const row of counts.get(conn.room) ?? []) {
+        if (!after(row.changed_at, row.reply, conn.rsince ?? conn.since, conn.rsinceId ?? '0')) continue;
+        totals.set(row.id, Number(row.total));
+        conn.rsince = row.changed_at;
+        conn.rsinceId = row.reply;
+      }
+      for (const [id, total] of totals) this.write(conn, `event: replies\ndata: ${JSON.stringify({ id, total })}\n\n`);
+      this.write(conn, ': heartbeat\n\n');
+    }
+  }
+
+  // Alterações de respostas (criação, edição, remoção) de cada sala aberta, a partir do menor cursor composto de cada sala.
+  private async replyChanges(conns: CommunityConn[]) {
+    const rooms = new Map<string, { since: string; sinceId: string }>();
+    for (const conn of conns) {
+      const since = conn.rsince ?? conn.since;
+      const sinceId = conn.rsinceId ?? '0';
+      const current = rooms.get(conn.room);
+      if (!current || !after(since, sinceId, current.since, current.sinceId)) rooms.set(conn.room, { since, sinceId });
+    }
+    const out = new Map<string, { id: string; reply: string; changed_at: string; total: number }[]>();
+    const ids = [...rooms.keys()];
+    for (const part of chunks(ids, targetsPerQuery)) {
+      const rows = await this.query<{ room: string; id: string; reply: string; changed_at: string; total: number }>(`
+        SELECT g.room::text AS room, c.message_id::text AS id, c.id::text AS reply,
+          to_char(c.changed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS changed_at,
+          (SELECT count(*)::int FROM community_reply x WHERE x.message_id = c.message_id AND x.removed_at IS NULL) AS total
+        FROM unnest($1::uuid[], $2::timestamptz[], $3::bigint[]) AS g(room, since, since_id)
+        CROSS JOIN LATERAL (
+          SELECT id, message_id, changed_at FROM community_reply
+          WHERE room_id = g.room AND (changed_at, id) > (g.since, g.since_id) ORDER BY changed_at, id LIMIT 100
+        ) c ORDER BY g.room, c.changed_at, c.id`,
+      [part, part.map(room => rooms.get(room)!.since), part.map(room => rooms.get(room)!.sinceId)]);
+      for (const row of rows) {
+        const list = out.get(row.room) ?? [];
+        list.push(row);
+        out.set(row.room, list);
+      }
+    }
+    return out;
+  }
+
+  // ---- Fios de comunidade ----
+  // Respostas novas (por id) e alterações (edição e remoção, pelo cursor composto), sem as de pessoas que a conta bloqueou.
+  private async threadDelivery(conns: CommunityThreadConn[], blocks: Map<string, Set<string>>) {
+    const news = await this.fetchRounds(conns, conn => conn.parent, async (keys, afters) => {
+      const rows = await this.query<Row & { parent: string; removed: boolean; edited: boolean }>(`
+        SELECT g.parent::text AS parent, r.id::text AS id, a.name AS author, r.author_id, r.body, r.created_at,
+          r.removed_at IS NOT NULL AS removed, r.edited_at IS NOT NULL AS edited
+        FROM unnest($1::bigint[], $2::bigint[]) AS g(parent, after)
+        CROSS JOIN LATERAL (
+          SELECT id, author_id, body, created_at, removed_at, edited_at FROM community_reply
+          WHERE message_id = g.parent AND id > g.after ORDER BY id LIMIT 100
+        ) r JOIN account a ON a.id = r.author_id
+        ORDER BY g.parent, r.id`, [keys, afters]);
+      const out = new Map<string, Row[]>(keys.map(key => [key, []]));
+      for (const row of rows) out.get(row.parent)?.push(row);
+      return out;
+    }, true);
+    const parents = new Map<string, { since: string; sinceId: string; cursor: string }>();
+    for (const conn of conns) {
+      const current = parents.get(conn.parent);
+      const older = !current || !after(conn.since, conn.sinceId, current.since, current.sinceId);
+      parents.set(conn.parent, {
+        since: older ? conn.since : current.since,
+        sinceId: older ? conn.sinceId : current.sinceId,
+        cursor: !current || bigger(conn.cursor, current.cursor) ? conn.cursor : current.cursor
+      });
+    }
+    const changes = new Map<string, { id: string; author_id: string; body: string | null; edited: boolean; removed: boolean; changed_at: string }[]>();
+    const keys = [...parents.keys()];
+    for (const part of chunks(keys, targetsPerQuery)) {
+      const rows = await this.query<{ parent: string; id: string; author_id: string; body: string | null; edited: boolean; removed: boolean; changed_at: string }>(`
+        SELECT g.parent::text AS parent, r.id::text AS id, r.author_id, r.body, r.edited_at IS NOT NULL AS edited, r.removed_at IS NOT NULL AS removed,
+          to_char(r.changed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS changed_at
+        FROM unnest($1::bigint[], $2::timestamptz[], $3::bigint[], $4::bigint[]) AS g(parent, since, since_id, cursor)
+        CROSS JOIN LATERAL (
+          SELECT id, author_id, body, edited_at, removed_at, changed_at FROM community_reply
+          WHERE message_id = g.parent AND (edited_at IS NOT NULL OR removed_at IS NOT NULL)
+            AND (changed_at, id) > (g.since, g.since_id) AND id <= g.cursor
+          ORDER BY changed_at, id LIMIT 100
+        ) r ORDER BY g.parent, r.changed_at, r.id`,
+      [part, part.map(parent => parents.get(parent)!.since), part.map(parent => parents.get(parent)!.sinceId), part.map(parent => parents.get(parent)!.cursor)]);
+      for (const row of rows) {
+        const list = changes.get(row.parent) ?? [];
+        list.push(row);
+        changes.set(row.parent, list);
+      }
+    }
+    for (const conn of conns) {
+      if (!open(conn.res)) continue;
+      conn.validatedAt = Date.now();
+      const hidden = blocks.get(conn.account);
+      for (const row of news.get(conn) ?? []) {
+        conn.after = row.id;
+        if (hidden?.has(row.author_id)) continue;
+        const { author_id, ...rest } = row;
+        if (!this.write(conn, `id: ${row.id}\nevent: message\ndata: ${JSON.stringify({ ...rest, group: authorGroup(author_id), author_id })}\n\n`)) break;
+        conn.cursor = row.id;
+        this.stats.deliveries++;
+      }
+      let count = 0;
+      for (const row of changes.get(conn.parent) ?? []) {
+        if (count >= pageSize) break;
+        if (!after(row.changed_at, row.id, conn.since, conn.sinceId) || bigger(row.id, conn.cursor)) continue;
+        count++;
+        if (!hidden?.has(row.author_id)) {
+          this.write(conn, `event: updated\ndata: ${JSON.stringify({ id: row.id, body: row.body, edited: row.edited, removed: row.removed })}\n\n`);
+        }
+        conn.since = row.changed_at;
+        conn.sinceId = row.id;
+      }
       this.write(conn, ': heartbeat\n\n');
     }
   }
 
   // Entrega imediata de uma conexão recém-aberta (sala de comunidade), pelo mesmo caminho do tick.
-  async deliverNow(conn: CommunityConn) {
+  async deliverNow(conn: CommunityConn | CommunityThreadConn) {
     await this.communityCycle([conn]);
   }
 

@@ -4,7 +4,7 @@ import { wakeLive } from '../live-wake.ts';
 import { accessLockError } from '../access-lock.ts';
 import type { Database, Queryable } from '../database.ts';
 import { containsLink, messageLimit, slugify } from './rules.ts';
-import { CommunityError, audit, auditBudget, lockMembers, outranks, roleOf, run, session, unavailable } from './shared.ts';
+import { CommunityError, audit, auditBudget, lockMembers, outranks, postBudget, roleOf, run, session, unavailable } from './shared.ts';
 import type { MemberState } from './shared.ts';
 
 export async function createRoom(db: Database, account: string, token: string, community: string, rawName: string) {
@@ -38,17 +38,8 @@ export async function sendCommunityMessage(db: Database, account: string, token:
   const limit = messageLimit();
   return run(db, async tx => {
     await session(tx, account, token);
-    // Serialize the count and the insert per account, across rooms and communities.
-    await tx.query("SELECT pg_advisory_xact_lock(hashtext('talkbyte.community.rate'), hashtext($1))", [account]);
-    const { rows: [rate] } = await tx.query<{ total: number; wait: number }>(`
-      SELECT count(*)::int AS total,
-        ceil(extract(epoch FROM min(created_at) + interval '60 seconds' - clock_timestamp()))::int AS wait
-      FROM (SELECT created_at FROM community_message WHERE author_id=$1 AND created_at > clock_timestamp() - interval '60 seconds'
-        ORDER BY created_at DESC LIMIT $2) recent`, [account, limit]);
-    if (Number(rate.total) >= limit) {
-      const wait = Math.max(1, Number(rate.wait));
-      throw new CommunityError(429, `Limite de mensagens atingido. Aguarde ${wait} s.`, wait);
-    }
+    // Serialize the count and the insert per account, across rooms, threads and communities.
+    await postBudget(tx, account, limit);
     const { rows: [member] } = await tx.query<{ state: MemberState; muted: boolean; until: Date | null; fresh: boolean }>(`
       SELECT m.state, m.muted_until > clock_timestamp() AS muted, m.muted_until AS until,
         coalesce(a.registered_at > clock_timestamp() - interval '1 hour', false) AS fresh

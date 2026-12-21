@@ -1,7 +1,7 @@
 import type { ServerResponse } from 'node:http';
 import { hashToken } from './auth.ts';
 import type { Database } from './database.ts';
-import { liveHub, type CommunityConn } from './live-hub.ts';
+import { liveHub, type CommunityConn, type CommunityThreadConn } from './live-hub.ts';
 import { presenceProfile } from './presence.ts';
 
 // One stream per tab. It ends when the session, the membership version or the room stops matching,
@@ -16,7 +16,7 @@ export function communityEvents(db: Database) {
     }
   });
 
-  return async (res: ServerResponse, account: string, token: string, community: string, room: string, cursor: string) => {
+  return async (res: ServerResponse, account: string, token: string, community: string, room: string, cursor: string, parent = '') => {
     await ready;
     const tokenHash = hashToken(token);
     const { rows: [start] } = await db.query<{ version: string; now: string }>(`
@@ -24,7 +24,10 @@ export function communityEvents(db: Database) {
       JOIN community_member m ON m.account_id=s.account_id
       JOIN community_room r ON r.community_id=m.community_id
       WHERE s.token_hash=$1 AND s.account_id=$2 AND s.expires_at > clock_timestamp()
-        AND m.community_id=$3 AND m.state='active' AND r.id=$4`, [tokenHash, account, community, room]);
+        AND m.community_id=$3 AND m.state='active' AND r.id=$4
+        AND ($5='' OR EXISTS (SELECT FROM community_message msg WHERE msg.id=NULLIF($5,'')::bigint AND msg.room_id=r.id AND msg.community_id=m.community_id
+          AND NOT EXISTS (SELECT FROM account_block b WHERE b.blocker_id=s.account_id AND b.blocked_id=msg.author_id)))`,
+      [tokenHash, account, community, room, parent]);
     if (!start || res.destroyed) return false;
     const version = start.version;
     const since = start.now;
@@ -40,9 +43,9 @@ export function communityEvents(db: Database) {
     // Entrega inicial e ticks seguintes passam pelo agendador central (uma consulta por tick para todas as salas).
     const profile = await presenceProfile(db, account);
     if (res.destroyed) return true;
-    const conn: CommunityConn = {
-      kind: 'community', name: profile.name, hidden: profile.hidden, res, tokenHash, account, community, room, version, after: cursor, cursor, since, sinceId: '0', validatedAt: Date.now()
-    };
+    const conn: CommunityConn | CommunityThreadConn = parent
+      ? { kind: 'cthread', name: profile.name, hidden: profile.hidden, res, tokenHash, account, community, room, parent, version, after: cursor, cursor, since, sinceId: '0', validatedAt: Date.now() }
+      : { kind: 'community', name: profile.name, hidden: profile.hidden, res, tokenHash, account, community, room, version, after: cursor, cursor, since, sinceId: '0', rsince: since, rsinceId: '0', validatedAt: Date.now() };
     const hub = liveHub(db);
     try {
       await hub.deliverNow(conn);

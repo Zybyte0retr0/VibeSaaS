@@ -34,7 +34,7 @@ import { clientAddress, type TrustedProxies } from './client-ip.ts';
 import { isTheme, saveTheme, themes } from './themes.ts';
 import {
   CommunityError, createCommunity, createRoom, decideReport, getCommunity, history, joinCommunity, leaveCommunity, listBlocks,
-  listCommunities, listMembers, listRooms, moderate, moderationActions, moderationQueue, myReports, readable, removeMessage,
+  createReply, editReply, listCommunities, listMembers, listReplies, listRooms, moderate, removeReply, replyCounts, threadRoot, moderationActions, moderationQueue, myReports, readable, removeMessage,
   reportCommunity, reportDecisions, sendCommunityMessage, setBlock, setVisibility, type ModerationAction, type ReportDecision
 } from './communities.ts';
 import {
@@ -57,7 +57,7 @@ import {
 } from './skills.ts';
 import { catalogPage as skillCatalogPage, diffPage, newSkillPage, skillModerationPage, skillPage, versionPage, draftOf, type SkillDraft } from './skill-views.ts';
 import { communityEvents } from './community-live.ts';
-import { blocksPage, catalogPage, joinPage, membersPage, moderationPage, roomPage } from './community-views.ts';
+import { blocksPage, catalogPage, joinPage, membersPage, moderationPage, roomPage, communityThreadPage } from './community-views.ts';
 import { workspaceEvents, currentStream } from './workspace-events.ts';
 import { insertWorkspace, maxOwnedWorkspaces, selectWorkspace, WorkspaceLimit } from './workspaces.ts';
 import { findProfile, editProfile, insertAccount, normalizeUsername, PublicCodeExhausted, validNickname, type Profile } from './identity.ts';
@@ -92,7 +92,7 @@ import { AgentSessions, renewMs, streamAgentSession, validLocalModel } from './a
 import { getBridgeIdentity, heartbeat, listDevices, newPairing, pairDevice, revokeDevices } from './bridge.ts';
 import { openStream, validCursor } from './live.ts';
 import { createGate, liveHub } from './live-hub.ts';
-import { canType, canTypeInCommunity, setPresenceHidden } from './presence.ts';
+import { canType, canTypeInCommunity, canTypeInThread, setPresenceHidden } from './presence.ts';
 import { applySecurityHeaders, sessionCookieName } from './security-headers.ts';
 import { sendStatic } from './static-files.ts';
 import { ResourceLimit } from './limits.ts';
@@ -124,6 +124,7 @@ const assets = new Map([
   ['/agent.js', ['agent.js', 'text/javascript']],
   ['/remote.js', ['remote.js', 'text/javascript']],
   ['/community.js', ['community.js', 'text/javascript']],
+  ['/community-thread.js', ['community-thread.js', 'text/javascript']],
   ['/passkey.js', ['passkey.js', 'text/javascript']]
 ]);
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -1621,6 +1622,38 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             res.writeHead(204, { 'Cache-Control': 'no-store' }).end();
             return;
           }
+          const threadTyping = rest.match(/^rooms\/([0-9a-f-]{36})\/threads\/(\d{1,18})\/typing$/);
+          if (threadTyping) {
+            const wait = liveHub(db).presence.budget(viewer.id);
+            if (wait) throw new HttpError(429, 'Muitos avisos de digitação.', wait);
+            if (!await canTypeInThread(db, viewer.id, token, id, threadTyping[1], threadTyping[2])) throw new HttpError(404, 'Fio indisponível.');
+            liveHub(db).presence.typing('c:' + id, 'cthread', threadTyping[1], viewer.id, Date.now(), threadTyping[2]);
+            res.writeHead(204, { 'Cache-Control': 'no-store' }).end();
+            return;
+          }
+          const replyChange = rest.match(/^replies\/(\d{1,18})\/(edit|remove)$/);
+          if (replyChange) {
+            const home = replyChange[2] === 'edit'
+              ? await editReply(db, viewer.id, token, id, replyChange[1], fields.get('body') ?? '').catch(fail)
+              : await removeReply(db, viewer.id, token, id, replyChange[1]).catch(fail);
+            return redirect(res, `${base}/rooms/${home.room}/threads/${home.message}#r-${replyChange[1]}`);
+          }
+          const reply = rest.match(/^rooms\/([0-9a-f-]{36})\/threads\/(\d{1,18})\/replies$/);
+          if (reply) {
+            try {
+              await createReply(db, viewer.id, token, id, reply[1], reply[2], fields.get('body') ?? '');
+              return redirect(res, `${base}/rooms/${reply[1]}/threads/${reply[2]}#composer`);
+            } catch (error) {
+              if (!(error instanceof CommunityError) || error.status === 404) return fail(error);
+              const root = await threadRoot(db, viewer.id, id, reply[1], reply[2]);
+              const rooms = await listRooms(db, id);
+              const room = rooms.find(item => item.id === reply[1]);
+              if (!root || !room) return fail(error);
+              if (error.retryAfter) res.setHeader('Retry-After', String(error.retryAfter));
+              return html(communityThreadPage(viewer, community, membership, rooms, room, root, await listReplies(db, viewer.id, reply[2]),
+                await myReports(db, viewer.id, id), error.message, true), error.status);
+            }
+          }
           const send = rest.match(/^rooms\/([0-9a-f-]{36})\/messages$/);
           if (send) {
             try {
@@ -1632,7 +1665,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
               const room = (await listRooms(db, id)).find(item => item.id === send[1]);
               if (!messages || !room) return fail(error);
               if (error.retryAfter) res.setHeader('Retry-After', String(error.retryAfter));
-              return html(roomPage(viewer, community, membership, await listRooms(db, id), room, messages,
+              return html(roomPage(viewer, community, membership, await listRooms(db, id), room, messages, await replyCounts(db, messages.map(item => item.id)),
                 await myReports(db, viewer.id, id), error.message, true), error.status);
             }
           }
@@ -1653,6 +1686,21 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           if (!queue) throw new HttpError(404, 'Página indisponível.');
           return html(moderationPage(community, queue));
         }
+        const threadMatch = rest.match(/^rooms\/([0-9a-f-]{36})\/threads\/(\d{1,18})(\/events)?$/);
+        if (threadMatch) {
+          const room = (await listRooms(db, id)).find(item => item.id === threadMatch[1]);
+          const root = room && await threadRoot(db, viewer.id, id, room.id, threadMatch[2]);
+          if (!room || !root) throw new HttpError(404, 'Fio indisponível.');
+          if (threadMatch[3]) {
+            const after = url.searchParams.get('after') ?? req.headers['last-event-id']?.toString() ?? '0';
+            if (!validCursor(after)) throw new HttpError(400, 'Cursor inválido.');
+            reserveMessageStream(viewer.id, res);
+            if (!await communityStream(res, viewer.id, token, id, room.id, after, root.id)) throw new HttpError(404, 'Fio indisponível.');
+            return;
+          }
+          return html(communityThreadPage(viewer, community, membership, await listRooms(db, id), room, root, await listReplies(db, viewer.id, root.id),
+            await myReports(db, viewer.id, id)));
+        }
         const roomMatch = rest.match(/^rooms\/([0-9a-f-]{36})(\/events)?$/);
         if (rest && !roomMatch) throw new HttpError(404, 'Página não encontrada.');
         const roomId = await readable(db, viewer.id, id, roomMatch?.[1]);
@@ -1667,7 +1715,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         const rooms = await listRooms(db, id);
         const room = rooms.find(item => item.id === roomId)!;
         const messages = (await history(db, viewer.id, id, roomId))!;
-        return html(roomPage(viewer, community, membership, rooms, room, messages, await myReports(db, viewer.id, id),
+        return html(roomPage(viewer, community, membership, rooms, room, messages, await replyCounts(db, messages.map(item => item.id)), await myReports(db, viewer.id, id),
           url.searchParams.has('reported') ? 'Denúncia registrada. Quem denunciou não é exibido.' : ''));
       }
 

@@ -25,8 +25,18 @@ function postForm(action, fields, label, confirm) {
   for (const [name, value] of fields) form.append(hidden(name, value));
   return form;
 }
+const roomId = () => history?.dataset.communityEvents?.match(/\/rooms\/([0-9a-f-]{36})\//)?.[1] ?? '';
+function replyLabel(total) { return total ? total + (total === 1 ? ' resposta' : ' respostas') : 'Responder'; }
+function threadLink(base, id, total) {
+  const link = node('a', replyLabel(total), 'thread-link');
+  link.href = `${base}/rooms/${roomId()}/threads/${id}`;
+  link.dataset.thread = id;
+  link.dataset.total = String(total);
+  return link;
+}
 function tools(message, base, viewer, role) {
   const box = node('div', '', 'message-tools');
+  box.append(threadLink(base, message.id, 0));
   const own = message.author_id === viewer;
   if (own || role !== 'member') {
     const form = postForm(`${base}/messages/${message.id}/remove`, [], '', 'Remover esta mensagem para todos?');
@@ -141,15 +151,25 @@ if (history?.dataset.communityEvents) {
     history.append(article);
     if (follow) history.scrollTop = history.scrollHeight;
   });
+  // Contagem de respostas ao vivo: só o número; o texto do fio mora na página do fio.
+  stream.addEventListener('replies', event => {
+    const { id, total } = JSON.parse(event.data);
+    const link = history.querySelector(`.thread-link[data-thread="${CSS.escape(String(id))}"]`);
+    if (!link || !Number.isInteger(total)) return;
+    link.dataset.total = String(total);
+    link.textContent = replyLabel(total);
+  });
   stream.addEventListener('removed', event => {
     const { id } = JSON.parse(event.data);
     const article = history.querySelector(`article[data-id="${CSS.escape(String(id))}"]`);
     if (!article) return;
+    const link = article.querySelector('.thread-link');
     article.querySelector('.message-tools')?.remove();
     const text = article.querySelector('.message p');
     const removed = node('p', '', 'removed');
     removed.append(node('em', 'Mensagem removida.'));
     text?.replaceWith(removed);
+    if (link && Number(link.dataset.total) > 0) article.querySelector('.message')?.append(link);
   });
   const revoke = () => {
     if (stopped) return;

@@ -209,6 +209,14 @@
       "Prazo e descarte a validar"
     ],
     [
+      "community_reply",
+      "id, community_id, room_id, message_id, author_id, body, created_at, edited_at, removed_at, removed_by, changed_at",
+      "Mensagens",
+      "Comunicação e leitura (resposta em fio de sala)",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ],
+    [
       "community_report",
       "id, community_id, reporter_id, message_id, target_id, reason, created_at, state, handled_by, decision, decided_at",
       "Moderação",

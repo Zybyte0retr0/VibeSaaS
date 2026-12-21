@@ -2,8 +2,8 @@ import type { Viewer } from './auth.ts';
 import { avatar, brand, closeMenu, escapeHtml, icon, jump, menu, page, sidebarFooter, toolsDetails, topNav } from './views.ts';
 import { authorGroup } from './live.ts';
 import {
-  reportReasons, type CatalogFilter, type Community, type CommunityMessage, type CommunityRole, type Membership,
-  type moderationQueue, type Room
+  reportReasons, type CatalogFilter, type Community, type CommunityMessage, type CommunityReply, type CommunityRole, type Membership,
+  type moderationQueue, type Room, type ThreadRoot
 } from './communities.ts';
 
 const roleLabels: Record<CommunityRole, string> = { owner: 'Dono', moderator: 'Moderador', member: 'Membro' };
@@ -93,15 +93,22 @@ export function joinPage(community: Community, membership: Membership, message =
   </main>`);
 }
 
-function messageArticle(message: CommunityMessage, base: string, viewer: string, role: CommunityRole) {
+// Link do fio: sempre um link comum (funciona sem script); o número é atualizado ao vivo pelo community.js.
+export function replyLabel(total: number) { return total ? `${total} ${total === 1 ? 'resposta' : 'respostas'}` : 'Responder'; }
+function threadLink(base: string, room: string, message: string, total: number) {
+  return `<a class="thread-link" href="${base}/rooms/${room}/threads/${message}" data-thread="${message}" data-total="${total}">${replyLabel(total)}</a>`;
+}
+
+function messageArticle(message: CommunityMessage, base: string, viewer: string, role: CommunityRole, room: string, replies: number) {
   const own = message.author_id === viewer;
   const reasons = Object.entries(reportReasons).map(([value, label]) => `<option value="${value}">${label}</option>`).join('');
   return `<article data-id="${message.id}" data-group="${authorGroup(message.author_id)}">
     ${avatar(message.author)}
     <div class="message"><strong>${e(message.author)}</strong>
       <time datetime="${message.created_at.toISOString()}">${dateFormatter.format(message.created_at)}</time>
-      ${message.removed ? '<p class="removed"><em>Mensagem removida.</em></p>' : `<p>${e(message.body ?? '')}</p>
+      ${message.removed ? `<p class="removed"><em>Mensagem removida.</em></p>${replies ? threadLink(base, room, message.id, replies) : ''}` : `<p>${e(message.body ?? '')}</p>
       <div class="message-tools">
+        ${threadLink(base, room, message.id, replies)}
         ${own || role !== 'member' ? `<form method="post" action="${base}/messages/${message.id}/remove" data-confirm="Remover esta mensagem para todos?"><button class="secondary danger">Remover</button></form>` : ''}
         ${own ? '' : `<details><summary>Denunciar</summary>
           <form method="post" action="${base}/reports"><input type="hidden" name="message" value="${message.id}">
@@ -114,14 +121,11 @@ function messageArticle(message: CommunityMessage, base: string, viewer: string,
   </article>`;
 }
 
-export function roomPage(viewer: Viewer, community: Community, membership: Membership, rooms: Room[], room: Room,
-  messages: CommunityMessage[], reports: { reason: keyof typeof reportReasons; state: string; created_at: Date }[], message = '', error = false) {
+function sidebar(viewer: Viewer, community: Community, membership: Membership, rooms: Room[], room: Room,
+  reports: { reason: keyof typeof reportReasons; state: string; created_at: Date }[]) {
   const role = membership.role!;
   const base = `/communities/${community.id}`;
-  const roomBase = `${base}/rooms/${room.id}`;
-  const muted = membership.muted_until && membership.muted_until > new Date() ? membership.muted_until : null;
-  return page(`${community.name} · #${room.name}`, `<div class="community-space">
-    <aside id="sidebar" aria-label="Navegação da comunidade">
+  return `<aside id="sidebar" aria-label="Navegação da comunidade">
       <div class="side-title">${brand}${closeMenu}</div>
       <div class="options" tabindex="0" role="region" aria-label="Opções da comunidade">
       ${jump}
@@ -149,7 +153,17 @@ export function roomPage(viewer: Viewer, community: Community, membership: Membe
       </nav>`)}
       </div>
       ${sidebarFooter(viewer)}
-    </aside>
+    </aside>`;
+}
+
+export function roomPage(viewer: Viewer, community: Community, membership: Membership, rooms: Room[], room: Room,
+  messages: CommunityMessage[], counts: Map<string, number>, reports: { reason: keyof typeof reportReasons; state: string; created_at: Date }[], message = '', error = false) {
+  const role = membership.role!;
+  const base = `/communities/${community.id}`;
+  const roomBase = `${base}/rooms/${room.id}`;
+  const muted = membership.muted_until && membership.muted_until > new Date() ? membership.muted_until : null;
+  return page(`${community.name} · #${room.name}`, `<div class="community-space">
+    ${sidebar(viewer, community, membership, rooms, room, reports)}
     <main id="main-content" tabindex="-1" class="conversation">
       <header>${menu}<h1><span>#</span> ${e(room.name)}</h1>${topNav(undefined, 'communities')}</header>
       ${status(message, error)}
@@ -157,7 +171,7 @@ export function roomPage(viewer: Viewer, community: Community, membership: Membe
       <div class="presence-line" data-presence hidden><span class="presence-online"></span><span class="presence-typing" role="status" aria-live="polite"></span></div>
       <section tabindex="0" class="community-history" aria-label="Mensagens da sala" aria-live="polite"
         data-community-events="${roomBase}/events?after=${messages.at(-1)?.id ?? '0'}" data-typing="${muted ? '' : `${roomBase}/typing`}" data-base="${base}" data-viewer="${viewer.id}" data-role="${role}">
-        ${messages.length ? messages.map(item => messageArticle(item, base, viewer.id, role)).join('')
+        ${messages.length ? messages.map(item => messageArticle(item, base, viewer.id, role, room.id, counts.get(item.id) ?? 0)).join('')
           : '<div class="empty"><span aria-hidden="true">#</span><h2>Comece a conversa</h2><p>Envie a primeira mensagem nesta sala.</p></div>'}
       </section>
       ${muted ? `<p class="read-only" role="status">Você está silenciado até ${dateFormatter.format(muted)}. A leitura continua liberada.</p>` : `
@@ -167,6 +181,69 @@ export function roomPage(viewer: Viewer, community: Community, membership: Membe
       </form>`}
     </main>
   </div>`, '/community.js');
+}
+
+function replyArticle(reply: CommunityReply, base: string, viewer: string, role: CommunityRole, open: boolean) {
+  const own = reply.author_id === viewer;
+  const action = `${base}/replies/${reply.id}`;
+  return `<article id="r-${reply.id}" data-id="${reply.id}" data-author-id="${reply.author_id}" data-group="${authorGroup(reply.author_id)}">
+    ${avatar(reply.author)}
+    <div class="message"><strong>${e(reply.author)}</strong>
+      <time datetime="${reply.created_at.toISOString()}">${dateFormatter.format(reply.created_at)}</time>${reply.edited && !reply.removed ? ' <small class="edited">(editada)</small>' : ''}
+      ${reply.removed ? '<p class="removed"><em>Resposta removida.</em></p>' : `<p>${e(reply.body ?? '')}</p>
+      <div class="message-tools">
+        ${own && open ? `<details class="reply-edit"><summary>Editar</summary>
+          <form method="post" action="${action}/edit"><label>Resposta<textarea name="body" required maxlength="2000" rows="2">${e(reply.body ?? '')}</textarea></label>
+            <button class="secondary">Salvar</button></form></details>` : ''}
+        ${own || role !== 'member' ? `<form method="post" action="${action}/remove" data-confirm="Remover esta resposta para todos?"><button class="secondary danger">Remover</button></form>` : ''}
+        ${own ? '' : `<form method="post" action="/community-blocks" data-confirm="Bloquear ${e(reply.author)}? Você deixará de ver as mensagens dessa pessoa.">
+          <input type="hidden" name="account" value="${reply.author_id}"><input type="hidden" name="action" value="block">
+          <input type="hidden" name="back" value="${base}"><button class="secondary">Bloquear</button></form>`}
+      </div>`}
+    </div>
+  </article>`;
+}
+
+export function communityThreadPage(viewer: Viewer, community: Community, membership: Membership, rooms: Room[], room: Room, root: ThreadRoot,
+  replies: CommunityReply[], reports: { reason: keyof typeof reportReasons; state: string; created_at: Date }[], message = '', error = false) {
+  const role = membership.role!;
+  const base = `/communities/${community.id}`;
+  const roomBase = `${base}/rooms/${room.id}`;
+  const threadBase = `${roomBase}/threads/${root.id}`;
+  const muted = membership.muted_until && membership.muted_until > new Date() ? membership.muted_until : null;
+  const open = !root.removed;
+  return page(`Fio em #${room.name} · ${community.name}`, `<div class="community-space">
+    ${sidebar(viewer, community, membership, rooms, room, reports)}
+    <main id="main-content" tabindex="-1" class="conversation">
+      <header>${menu}<h1><span>#</span> ${e(room.name)} · fio</h1>${topNav(undefined, 'communities')}</header>
+      <p class="thread-back"><a href="${roomBase}">Voltar para #${e(room.name)}</a></p>
+      ${status(message, error)}
+      <div class="live-status community-status" role="status" aria-live="polite"></div>
+      <div class="presence-line" data-presence hidden><span class="presence-online"></span><span class="presence-typing" role="status" aria-live="polite"></span></div>
+      <section class="thread-root" aria-label="Mensagem original">
+        <article data-id="${root.id}">
+          ${avatar(root.author)}
+          <div class="message"><strong>${e(root.author)}</strong>
+            <time datetime="${root.created_at.toISOString()}">${dateFormatter.format(root.created_at)}</time>
+            ${root.removed ? '<p class="removed"><em>Mensagem removida. O fio ficou somente para leitura.</em></p>' : `<p>${e(root.body ?? '')}</p>`}
+          </div>
+        </article>
+      </section>
+      <h2 class="thread-title">Respostas</h2>
+      <section tabindex="0" class="community-history community-replies" aria-label="Respostas do fio" aria-live="polite"
+        data-thread-events="${threadBase}/events?after=${replies.at(-1)?.id ?? '0'}" data-typing="${muted || !open ? '' : `${threadBase}/typing`}"
+        data-base="${base}" data-viewer="${viewer.id}" data-role="${role}" data-open="${open ? '1' : ''}">
+        ${replies.length ? replies.map(item => replyArticle(item, base, viewer.id, role, !muted && open)).join('')
+          : '<div class="empty"><span aria-hidden="true">#</span><h2>Sem respostas ainda</h2><p>Responda para abrir a conversa deste fio.</p></div>'}
+      </section>
+      ${!open ? '<p class="read-only" role="status">A mensagem original foi removida. Não é possível responder.</p>'
+        : muted ? `<p class="read-only" role="status">Você está silenciado até ${dateFormatter.format(muted)}. A leitura continua liberada.</p>` : `
+      <form class="composer" id="composer" method="post" action="${threadBase}/replies">
+        <label>Resposta<textarea name="body" required maxlength="2000" rows="1" placeholder="Responder no fio"></textarea></label>
+        <button>${icon('send')}Responder</button>
+      </form>`}
+    </main>
+  </div>`, '/community-thread.js');
 }
 
 export function membersPage(community: Community, members: { account_id: string; name: string; role: CommunityRole }[], viewer: string) {
@@ -189,7 +266,7 @@ export function membersPage(community: Community, members: { account_id: string;
 
 const actionLabels: Record<string, string> = {
   approve: 'aprovou', decline: 'recusou', mute: 'silenciou', unmute: 'removeu o silêncio de', expel: 'expulsou', remove: 'removeu',
-  unban: 'revogou a expulsão de', promote: 'nomeou moderador', demote: 'destituiu', 'delete-message': 'apagou mensagem de',
+  unban: 'revogou a expulsão de', promote: 'nomeou moderador', demote: 'destituiu', 'delete-message': 'apagou mensagem de', 'delete-reply': 'apagou resposta de',
   dismiss: 'arquivou denúncia contra', room: 'criou a sala', visibility: 'alterou a visibilidade para'
 };
 
