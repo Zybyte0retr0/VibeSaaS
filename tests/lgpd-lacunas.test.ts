@@ -75,10 +75,13 @@ test('o envio ao agente bloqueia credenciais e mascara dados pessoais por padrã
     assert.match(agentPage, /aria-describedby="prompt-guard"/);
 
     const blocked = await h.post('/agent/start' + owner.scope, { selection, prompt: 'use a chave AKIAABCDEFGHIJKLMNOP aqui' }, owner.cookie);
-    assert.equal(blocked.status, 422);
-    const message = await blocked.text();
-    assert.match(message, /credenciais/);
-    assert(!message.includes('AKIAABCDEFGHIJKLMNOP'), 'o segredo não é devolvido');
+    assert.equal(blocked.status, 303);
+    const back = blocked.headers.get('location')!;
+    assert.match(back, /&blocked=1$/);
+    assert(!back.includes('AKIA'), 'o segredo não é devolvido');
+    const message = await (await h.get(back, owner.cookie)).text();
+    assert.match(message, /parecia conter credenciais/);
+    assert(!message.includes('AKIAABCDEFGHIJKLMNOP'));
     assert.equal((await (await next()).text()).includes('prompt'), false, 'nada foi enfileirado');
 
     const masked = await h.post('/agent/start' + owner.scope, { selection, prompt: 'meu CPF é 529.982.247-25' }, owner.cookie);

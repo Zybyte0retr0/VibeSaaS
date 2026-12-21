@@ -675,7 +675,7 @@ const agentStateLabels: Record<string, string> = {
 
 export function agentPage(location: string, devices: { id: string; name: string; model: string }[],
   history: { id: string; device_id: string; model: string; state: string; created_at: Date }[],
-  alerts: import('./agent-notices.ts').Notice[], selected: string | null, revision: string, session?: string, masked = 0) {
+  alerts: import('./agent-notices.ts').Notice[], selected: string | null, revision: string, session?: string, masked = 0, blocked = false) {
   const scope = location.slice('/agent'.length);
   const rooms = new Map<string, string>();
   for (const job of history) rooms.set(job.device_id + '|' + job.model, job.model + ' · ' + job.device_id.slice(0, 8));
@@ -707,6 +707,7 @@ export function agentPage(location: string, devices: { id: string; name: string;
       <p id="prompt-guard"><small>Antes de enviar, o TalkByte confere o texto. Credenciais (senhas, tokens, chaves) bloqueiam o envio. CPF, CNPJ, cartão, e-mail e telefone são trocados por um marcador, a menos que você marque a opção abaixo. A máscara reduz o risco, mas o resto do texto ainda pode identificar alguém.</small></p>
       <label class="discovery"><input type="checkbox" name="unmasked" value="1"> Enviar sem mascarar dados pessoais</label>
       <button>Solicitar aprovação</button></form>` : '<p>IA offline. Inicie o Bridge com um modelo local autorizado.</p>'}
+    ${blocked ? '<p role="alert" class="error">O texto parecia conter credenciais (senha, token ou chave). Nada foi enviado nem guardado. Remova o trecho e tente de novo.</p>' : ''}
     ${masked ? `<p role="status">${masked} trecho${masked > 1 ? 's' : ''} com dado pessoal ${masked > 1 ? 'foram mascarados' : 'foi mascarado'} antes do envio.</p>` : ''}
     ${session ? `<section data-agent-events="/agent/events${scope}&amp;v=${revision}&amp;session=${session}">
       <h3>Resposta</h3><p role="status"></p><pre class="agent-output"></pre>

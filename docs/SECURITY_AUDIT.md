@@ -4,7 +4,7 @@ Data: 14/12/2026 · base: `main` em `88cd2d0` (#17–#50, Comunidades 1016, Feed
 
 ## Adendo · LGPD lacunas (21/12/2026)
 
-Nova superfície: `/agent/start` passou a rejeitar credenciais (422) e a mascarar dados pessoais; `/settings/export` aceita `mode` e `section` (valores validados contra lista fixa, sem interpolação em SQL, nomes de coluna ou tabela); o Bridge avisa processo elevado. Sondas: segredos sintéticos em dez formatos, entrada de 400 mil caracteres processada em menos de 2 s (padrões lineares), seção inválida ignorada, portabilidade sem registros de segurança. SBOM CycloneDX (`scripts/security/sbom.mjs`) e Dependabot adicionados. Política de correção por gravidade proposta em `compliance/security/POLITICA_SI.md` (pendente de aprovação). Limitação: a detecção é por padrões e não substitui revisão humana; segredos em formato desconhecido passam.
+Nova superfície: `/agent/start` passou a rejeitar credenciais (redireciona ao chat com aviso) e a mascarar dados pessoais; `/settings/export` aceita `mode` e `section` (valores validados contra lista fixa, sem interpolação em SQL, nomes de coluna ou tabela); o Bridge avisa processo elevado. Sondas: segredos sintéticos em dez formatos, entrada de 400 mil caracteres processada em menos de 2 s (padrões lineares), seção inválida ignorada, portabilidade sem registros de segurança. SBOM CycloneDX (`scripts/security/sbom.mjs`) e Dependabot adicionados. Política de correção por gravidade proposta em `compliance/security/POLITICA_SI.md` (pendente de aprovação). Limitação: a detecção é por padrões e não substitui revisão humana; segredos em formato desconhecido passam.
 
 ## Escopo
 

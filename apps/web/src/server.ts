@@ -1734,7 +1734,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           });
           const job = await agents.forOwner(url.searchParams.get('session') ?? '', accountId, workspaceId);
           const selected = job ? job.device + '|' + job.model : url.searchParams.get('room');
-          return html(agentPage(location, devices, await agents.history(accountId, workspaceId), alerts, selected, revision, job?.id, /^\d{1,3}$/.test(url.searchParams.get('masked') ?? '') ? Number(url.searchParams.get('masked')) : 0));
+          return html(agentPage(location, devices, await agents.history(accountId, workspaceId), alerts, selected, revision, job?.id, /^\d{1,3}$/.test(url.searchParams.get('masked') ?? '') ? Number(url.searchParams.get('masked')) : 0, url.searchParams.has('blocked')));
         }
         if (method === 'POST' && path === '/agent/start') {
           const fields = await form(req);
@@ -1748,7 +1748,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           // LGPD-102/103: credenciais bloqueiam o envio; dados pessoais são mascarados por padrão (só "enviar sem mascarar" deixa passar).
           const findings = scanText(prompt);
           if (hasSecret(findings)) {
-            throw new HttpError(422, `O texto parece conter credenciais (${labelsOf(findings, 'secret').join(', ')}). Nada foi enviado nem guardado. Remova o trecho e tente de novo.`);
+            // Volta ao chat com o aviso (sem eco do texto) em vez de uma página de erro solta.
+            return redirect(res, `${location}&room=${encodeURIComponent(id + '|' + model)}&blocked=${labelsOf(findings, 'secret').length}`);
           }
           const personal = findings.filter(item => item.class === 'personal');
           const masked = personal.length > 0 && fields.get('unmasked') !== '1';
