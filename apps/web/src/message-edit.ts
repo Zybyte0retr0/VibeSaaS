@@ -4,12 +4,14 @@ import type { Database, Queryable } from './database.ts';
 import { lockRate, maxMessageChangesPerHour, ResourceLimit } from './limits.ts';
 import { wakeLive } from './live-wake.ts';
 import { extractMentions, recordMentions } from './read-state.ts';
+import { restrictRows } from './row-security.ts';
 
 // Editar e apagar a PRÓPRIA mensagem de canal, resposta de thread ou conversa direta.
 // Ordem de travas: sessão → taxa (advisory por conta) → associações (FOR SHARE) → sala (canal, mensagem raiz ou conversa, FOR UPDATE)
 // → linha da mensagem. A sala é a mesma que serializa o INSERT, então o cursor de alterações (changed_at, id) nunca é pulado.
 // Só o autor altera; quem perdeu a escrita no workspace não edita (apagar o próprio texto de uma conversa direta continua possível).
 // Apagar remove o texto do banco (sobra um marcador de 1 caractere e deleted_at) e as menções dele.
+// Com TALKBYTE_SCOPED_RLS=1 as escritas rodam sob talkbyte_chat (scripts/setup/scoped-rls-fase8.sql): só as próprias mensagens, no workspace atual.
 
 export type ChangeKind = 'channel' | 'thread' | 'direct';
 export type Changed = { channel?: string; parent?: string; conversation?: string };
@@ -105,6 +107,8 @@ export async function changeMessage(
       changed = kind === 'channel' ? { channel: room.channel } : { channel: room.channel, parent: home.scope };
       wake = kind === 'channel' ? ['channel', room.channel] : ['thread', home.scope];
     }
+    // RLS opcional (TALKBYTE_SCOPED_RLS=1): leitura da linha, edição, exclusão e menções seguem sob o papel de chat, depois de todas as travas.
+    await restrictRows(db, tx, 'chat', account, workspace, tokenHash);
     const { rows: [current] } = await tx.query<{ body: string }>(statements[kind].current, [id, account, home.scope]);
     if (!current) return undefined;
     if (body !== null && body === current.body) return changed;

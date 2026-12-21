@@ -2,6 +2,8 @@ import { dateText } from './account-views.ts';
 import type { Access } from './auth.ts';
 import type { QueueRow } from './privacy.ts';
 import { attentionOf, daysLeft, requestKinds, requestStatuses } from './privacy.ts';
+import { aiPolicySection } from './integration-views.ts';
+import type { AiPolicy } from './integrations.ts';
 import { brand, escapeHtml as esc, page } from './views.ts';
 import type { WorkspaceNotice } from './incident-notices.ts';
 import { noticeCategoryText } from './incident-notices.ts';
@@ -20,7 +22,7 @@ export function powersSection(level: 'h2' | 'h3' = 'h2', id = 'powers') {
       <p>Num workspace de empresa ou equipe, quem trata os dados das conversas é a organização (a controladora). O TalkByte presta o serviço como operador. Este quadro diz, sem rodeios, o que cada papel consegue ver e fazer.</p>
       <div class="table-scroll" role="region" aria-label="Poderes por papel" tabindex="0"><table class="privacy-table powers-table"><caption>O que cada papel pode</caption>
         <thead><tr><th scope="col">Papel</th><th scope="col">Pode</th><th scope="col">Não pode</th></tr></thead><tbody>
-        <tr><th scope="row">Dono do workspace</th><td>Ler os canais e threads (como qualquer membro), convidar, mudar papéis, remover pessoas, definir retenção de mensagens, exigir 2FA, exportar os dados do workspace, responder pedidos LGPD do workspace e ver a trilha do workspace.</td>
+        <tr><th scope="row">Dono do workspace</th><td>Ler os canais e threads (como qualquer membro), convidar, mudar papéis, remover pessoas, definir retenção de mensagens, exigir 2FA, definir quais provedores e modelos de IA valem no workspace, exportar os dados do workspace, responder pedidos LGPD do workspace e ver a trilha do workspace.</td>
           <td>Ler mensagens diretas de outras pessoas, apagar ou editar mensagens alheias, ver e-mail, senha, sessões ou dispositivos de outros membros, ver quem exatamente está sem 2FA, ler outros workspaces ou comunidades.</td></tr>
         <tr><th scope="row">Administrador</th><td>Criar canais, convidar e remover membros e convidados, e mudar o papel deles.</td>
           <td>Tudo o que o dono não pode, e ainda: promover alguém a administrador, mexer em outro administrador, definir retenção ou 2FA, exportar o workspace, ver a trilha ou os pedidos LGPD.</td></tr>
@@ -47,16 +49,17 @@ const actionLabels: Record<string, string> = {
   'member.role_administrator': 'Papel alterado para administrador', 'member.role_member': 'Papel alterado para membro', 'member.role_guest': 'Papel alterado para convidado',
   'member.remove': 'Pessoa removida', 'member.leave': 'Pessoa saiu', 'channel.create': 'Canal criado',
   'workspace.retention': 'Retenção alterada', 'workspace.twofactor_policy': 'Política de 2FA alterada', 'workspace.export': 'Exportação gerada',
-  'workspace.export_failure': 'Exportação negada', 'member.expire': 'Acesso de convidado encerrado por validade', 'member.guest_expiry': 'Validade de convidado alterada', 'workspace.trail_view': 'Trilha consultada', 'device.pair': 'Dispositivo pareado', 'device.revoke': 'Dispositivo revogado'
+  'workspace.export_failure': 'Exportação negada', 'member.expire': 'Acesso de convidado encerrado por validade', 'member.guest_expiry': 'Validade de convidado alterada', 'workspace.trail_view': 'Trilha consultada', 'device.pair': 'Dispositivo pareado', 'device.revoke': 'Dispositivo revogado',
+  'workspace.ai_policy': 'Política de IA alterada', 'integration.permission': 'Permissões de dispositivo alteradas', 'integration.pause': 'Dispositivo desativado', 'integration.resume': 'Dispositivo reativado'
 };
 const resultLabels: Record<string, string> = { ok: 'Concluído', denied: 'Negado', failed: 'Falhou' };
 const privacyAction = (action: string) => action.startsWith('privacy.') ? 'Solicitação LGPD: ' + action.slice(8) : undefined;
 const shortId = (id: string) => `<code title="${esc(id)}">${esc(id.slice(0, 8))}</code>`;
 
-export type Flash = { area?: 'retention' | 'twofactor' | 'export'; notice?: string; error?: string };
+export type Flash = { area?: 'retention' | 'twofactor' | 'export' | 'ai'; notice?: string; error?: string };
 export type PanelView = { access: Access; revision: string; policy: Policy; counts: PanelData; requests: QueueRow[];
   trail: { rows: WorkspaceTrailRow[]; next?: string }; ownerHasTwoFactor: boolean; flash?: Flash;
-  notices: WorkspaceNotice[]; incidents?: { open: number; overdue: number; soon: number }; report: PanelReport };
+  aiPolicy: AiPolicy; notices: WorkspaceNotice[]; incidents?: { open: number; overdue: number; soon: number }; report: PanelReport };
 
 const reauth = (area: string) => `<label>Sua senha<input type="password" name="password" required maxlength="128" autocomplete="current-password"></label>
         <label>Código da verificação em duas etapas (se a sua conta usa)<input name="code" inputmode="numeric" maxlength="16" autocomplete="one-time-code" spellcheck="false" aria-describedby="${area}-code-help"></label>
@@ -145,6 +148,8 @@ export function workspacePrivacyPage(view: PanelView) {
           <label class="choice"><input type="radio" name="mode" value="on"${policy.requireTwoFactor ? ' checked' : ''}> Obrigatória para membros e administradores</label></fieldset>
         ${reauth('twofactor')}
         <button${describedBy('twofactor')}>Salvar política</button></form></section>
+
+    ${aiPolicySection(view.aiPolicy, query, reauth('ai'), flash?.area === 'ai' && flash.error ? flash.error : '')}
 
     <section class="privacy-zone" id="export" aria-labelledby="export-title"><h2 id="export-title">Exportar os dados do workspace</h2>
       <p>Arquivo JSON com canais, mensagens de canal e respostas de thread ainda existentes e a lista de pessoas (apelido, usuário e papel). Não inclui mensagens diretas, e-mails, senhas, sessões, dispositivos, convites, pedidos de titulares nem dados de outros workspaces. Limite de 3 exportações por hora.</p>

@@ -13,6 +13,8 @@ import { streamChannelThread, sendChannelReply, readChannelThread } from '../app
 import { streamDirect, startDirect, sendDirect, readDirect, listDirect } from '../apps/web/src/direct.ts';
 import { searchMessages } from '../apps/web/src/message-search.ts';
 import { restrictRows, scopedRead } from '../apps/web/src/row-security.ts';
+import { changeMessage } from '../apps/web/src/message-edit.ts';
+import { listIntegrations, setAiPolicy, setDevicePermission, getAiPolicy } from '../apps/web/src/integrations.ts';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
@@ -76,6 +78,7 @@ test('PostgreSQL descartável: RLS do titular, eventos, concorrência e rollback
   process.env.TALKBYTE_SCOPED_RLS = '1';
   await assert.rejects(openPostgres(socket!, 'holder_test', 'fixture_owner'), /talkbyte_request/);
   await db.exec(await readFile('scripts/setup/scoped-rls.sql', 'utf8'));
+  await db.exec(await readFile('scripts/setup/scoped-rls-fase8.sql', 'utf8'));
   delete process.env.TALKBYTE_HOLDER_RLS;
   t.after(() => { delete process.env.TALKBYTE_SCOPED_RLS; });
 
@@ -122,6 +125,65 @@ test('PostgreSQL descartável: RLS do titular, eventos, concorrência e rollback
     await assert.rejects(scopedRead(db, 'chat', a.id, one.id, tx => tx.query('SELECT account_id FROM channel_reaction'), ta), { code: '42501' });
     await assert.rejects(scopedRead(db, 'chat', a.id, one.id, tx => tx.query("INSERT INTO channel_reaction(message_id,account_id,code) VALUES ($1,$2,'heart')", [msg.id, a.id]), ta), { code: '42501' });
     await db.query('DELETE FROM message WHERE id = ANY($1::bigint[])', [[msg.id, other.id]]);
+  });
+
+  await t.test('fase 8: edição e exclusão de mensagens rodam sob o papel de chat, só as próprias, só no workspace', async () => {
+    await db.query("UPDATE account SET username='colega8' WHERE id=$1", [c.id]);
+    assert(await sendChannelMessage(db, one.id, a.id, ta, first.id, 'texto original @colega8'));
+    const { rows: [mine] } = await db.query<{ id: string }>("SELECT id FROM message WHERE body LIKE 'texto original%'");
+    assert(await sendChannelReply(db, one.id, c.id, tc, first.id, mine.id, 'resposta original'));
+    const { rows: [answer] } = await db.query<{ id: string }>("SELECT id FROM channel_reply WHERE body='resposta original'");
+    assert.equal((await db.query('SELECT 1 FROM mention WHERE message_id=$1', [mine.id])).rows.length, 1);
+    await db.query("INSERT INTO channel_reaction(message_id,account_id,code) VALUES ($1,$2,'up')", [mine.id, c.id]);
+    // O papel de chat nunca escreve no que não é seu, nem em colunas fora das concedidas.
+    assert.equal((await scopedRead(db, 'chat', c.id, one.id, tx => tx.query("UPDATE message SET body='alheio' WHERE id=$1", [mine.id]), tc)).affectedRows, 0);
+    assert.equal((await scopedRead(db, 'chat', a.id, one.id, tx => tx.query("UPDATE message SET body='fora' WHERE id=(SELECT id FROM message WHERE channel_id=$1 LIMIT 1)", [second.id]), ta)).affectedRows, 0);
+    await assert.rejects(scopedRead(db, 'chat', a.id, one.id, tx => tx.query("UPDATE message SET author_id=$2 WHERE id=$1", [mine.id, c.id]), ta), { code: '42501' });
+    await assert.rejects(scopedRead(db, 'chat', a.id, one.id, tx => tx.query('DELETE FROM message WHERE id=$1', [mine.id]), ta), { code: '42501' });
+    await assert.rejects(scopedRead(db, 'chat', a.id, one.id, tx => tx.query('DELETE FROM deletion_ledger'), ta), { code: '42501' });
+    // Fluxo real: o autor edita (menção sai), o outro não consegue, o autor apaga (gatilhos do registro e das reações seguem funcionando).
+    assert.deepEqual(await changeMessage(db, one.id, a.id, ta, 'channel', mine.id, 'texto editado sem menção'), { channel: first.id });
+    assert.equal((await db.query('SELECT 1 FROM mention WHERE message_id=$1', [mine.id])).rows.length, 0);
+    assert.equal((await db.query<{ body: string }>('SELECT body FROM message WHERE id=$1', [mine.id])).rows[0].body, 'texto editado sem menção');
+    assert.equal(await changeMessage(db, one.id, c.id, tc, 'channel', mine.id, 'sequestro'), undefined);
+    assert.equal(await changeMessage(db, two.id, a.id, ta, 'channel', mine.id, 'outro workspace'), undefined);
+    assert.deepEqual(await changeMessage(db, one.id, c.id, tc, 'thread', answer.id, 'resposta editada'), { channel: first.id, parent: mine.id });
+    assert.deepEqual(await changeMessage(db, one.id, c.id, tc, 'thread', answer.id, null), { channel: first.id, parent: mine.id });
+    assert.deepEqual(await changeMessage(db, one.id, a.id, ta, 'channel', mine.id, null), { channel: first.id });
+    const { rows: [gone] } = await db.query<{ deleted_at: Date | null; body: string }>('SELECT deleted_at, body FROM message WHERE id=$1', [mine.id]);
+    assert(gone.deleted_at && gone.body === '.');
+    assert.equal((await db.query('SELECT 1 FROM deletion_ledger WHERE kind=$1 AND ref=$2', ['channel_message', mine.id])).rows.length, 1, 'registro de exclusões gravado pelo gatilho');
+    assert.equal((await db.query('SELECT 1 FROM channel_reaction WHERE message_id=$1', [mine.id])).rows.length, 0, 'reações apagadas pelo gatilho');
+    await db.query('DELETE FROM channel_reply WHERE id=$1', [answer.id]);
+    await db.query('DELETE FROM message WHERE id=$1', [mine.id]);
+  });
+
+  await t.test('fase 8: permissões de dispositivo e política de IA só da conta dona, sob o papel de integração', async () => {
+    const { rows: [mineDevice] } = await db.query<{ id: string }>("INSERT INTO device(workspace_id,name,token_hash) VALUES ($1,'NB-A',repeat('a',64)) RETURNING id", [one.id]);
+    const audit = { action: 'integration.permission' } as const;
+    assert.deepEqual(await setDevicePermission(db, a.id, ta, mineDevice.id, { allowDiagnostic: false, allowGenerate: true, models: ['llama3'] }, audit), { ok: true });
+    assert.deepEqual(await setDevicePermission(db, b.id, tb, mineDevice.id, { allowDiagnostic: true, allowGenerate: true, models: null }, audit), { ok: false, reason: 'denied' });
+    assert.equal((await listIntegrations(db, a.id)).find(item => item.id === mineDevice.id)?.permission.allowDiagnostic, false);
+    assert.equal((await listIntegrations(db, b.id)).length, 0);
+    const rows = (actor: string) => scopedRead(db, 'integration', actor, undefined, async tx => (await tx.query('SELECT device_id FROM device_permission')).rows);
+    assert.equal((await rows(a.id)).length, 1);
+    assert.deepEqual(await rows(b.id), [], 'a outra conta não enxerga a linha');
+    await assert.rejects(scopedRead(db, 'integration', b.id, undefined, tx => tx.query('INSERT INTO device_permission(device_id) VALUES ($1)', [mineDevice.id])), { code: '42501' });
+    assert.equal((await scopedRead(db, 'integration', b.id, undefined, tx => tx.query('UPDATE device_permission SET paused_at=now()'))).affectedRows, 0);
+    await assert.rejects(scopedRead(db, 'integration', a.id, undefined, tx => tx.query('SELECT name FROM device')), { code: '42501' });
+    assert.equal((await db.query<{ ok: boolean }>("SELECT talkbyte_device_allows($1,'generate','llama3') AS ok", [mineDevice.id])).rows[0].ok, true);
+    assert.equal((await db.query<{ ok: boolean }>("SELECT talkbyte_device_allows($1,'diagnostic',NULL) AS ok", [mineDevice.id])).rows[0].ok, false);
+    // Política de IA do workspace.
+    assert.deepEqual(await setAiPolicy(db, a.id, ta, one.id, { enabled: false, providers: null, models: null }, { action: 'workspace.ai_policy' }), { ok: true });
+    assert.deepEqual(await setAiPolicy(db, c.id, tc, one.id, { enabled: true, providers: null, models: null }, { action: 'workspace.ai_policy' }), { ok: false, reason: 'denied' });
+    assert.equal((await getAiPolicy(db, a.id, one.id)).enabled, false);
+    assert.equal((await getAiPolicy(db, b.id, one.id)).enabled, true, 'quem não é dono vê o padrão, nunca a linha');
+    await db.exec('ALTER TABLE device_permission DISABLE ROW LEVEL SECURITY');
+    await assert.rejects(listIntegrations(db, a.id), /Políticas de isolamento indisponíveis/);
+    await db.exec('ALTER TABLE device_permission ENABLE ROW LEVEL SECURITY');
+    await db.query('DELETE FROM workspace_ai_policy');
+    await db.query('DELETE FROM device WHERE id=$1', [mineDevice.id]);
+    assert.equal((await db.query("SELECT 1 FROM audit_event WHERE action IN ('integration.permission','workspace.ai_policy')")).rows.length, 2);
   });
 
   await t.test('mensagens, respostas e conversas respeitam participação e revogação', async t => {

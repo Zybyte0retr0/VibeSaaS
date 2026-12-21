@@ -18,6 +18,8 @@ export const auditActions = [
   'passkey.register', 'passkey.remove', 'passkey.login', 'passkey.login_failure', 'passkey.clone_suspected', 'audit.verify', 'emergency.revoke', 'emergency.revoke_failure',
   // Rotação do token, alertas da conta e passkey nas ações sensíveis (fase 7; sem migração própria: a coluna action só confere o formato).
   'session.reuse_detected', 'alert.seen', 'alert.not_me', 'stepup.passkey', 'stepup.passkey_failure',
+  // Fase 8: limite de senhas por conta e painel de integrações (sem migração: a coluna action só confere o formato).
+  'login.limit', 'integration.permission', 'integration.pause', 'integration.resume', 'workspace.ai_policy',
   // Mensagens fixadas no canal (migração 1056): só quem, o quê e sobre qual mensagem.
   'message.pin', 'message.unpin'
 ] as const;

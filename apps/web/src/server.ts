@@ -13,6 +13,9 @@ import {
 } from './passkeys.ts';
 import { checkHeadFile, verifyForOfficer } from './audit-chain.ts';
 import { ipPrefix } from './audit.ts';
+import { deviceDenial, getAiPolicy, listIntegrations, parseModels, setAiPolicy, setDevicePermission, isProvider } from './integrations.ts';
+import { integrationsPage } from './integration-views.ts';
+import { clearMisses, loginGate, loginKey, loginMissLimit, recordMiss } from './login-limit.ts';
 import { graceSeconds, handleReuse, rotateSession } from './session-rotation.ts';
 import { listAlerts, markSeen, noteLogin, notMe, tryAlert, type AlertKind } from './security-alerts.ts';
 import { securityAlertsPage } from './security-alert-views.ts';
@@ -549,6 +552,9 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             return html(authPage(mode, 'Confira os dados do formulário.'), 400);
           }
           let accountId: string;
+          let loginId = '';
+          let rememberedCookie: string | undefined;
+          let trustedChecked = false;
           if (mode === 'register') {
             const username = (fields.get('username') ?? '').trim();
             if ((username && !normalizeUsername(username)) || !validNickname(name)) {
@@ -571,22 +577,37 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
               return html(authPage(mode, 'Não foi possível criar a conta com esses dados.'), 409);
             }
           } else {
+            // Limite por conta no banco (login-limit.ts): a mesma sequência de consultas e o mesmo custo de senha para conta existente ou não.
+            loginId = loginKey(email);
+            const gate = await loginGate(db, loginId);
             const { rows: [account] } = await db.query<{ id: string; password: string }>(
               'SELECT id, password FROM account WHERE email = $1', [email]
             );
             const matches = await verifyPassword(password, account?.password ?? await dummyPassword);
-            if (!account || !matches) {
-              await log({ action: 'login.failure', actor: account?.id, targetKind: 'account', targetRef: account?.id, result: 'denied' });
-              return html(authPage(mode, 'E-mail ou senha inválidos.'), 401);
+            // Dispositivo lembrado (cookie tb_td_ da conta, só com 2FA) e passkey não esperam: a espera vale só para aparelhos sem essa prova.
+            let known = false;
+            if (account && matches && await twoFactorActive(db, account.id)) {
+              rememberedCookie = readCookie(req.headers.cookie, trustedCookieName(account.id, secure));
+              known = Boolean(rememberedCookie) && await useTrustedDevice(db, account.id, rememberedCookie!);
             }
+            trustedChecked = known;
+            if (!account || !matches || (gate.blocked && !known)) {
+              if (!gate.blocked || known) {
+                const total = await recordMiss(db, loginId, account?.id, `${deviceLabel(req.headers['user-agent'])} · rede ${ipPrefix(clientIp(req)) ?? 'desconhecida'}`);
+                if (account && total === loginMissLimit) await log({ action: 'login.limit', actor: account.id, targetKind: 'account', targetRef: account.id, result: 'denied' });
+              }
+              await log({ action: 'login.failure', actor: account?.id, targetKind: 'account', targetRef: account?.id, result: 'denied' });
+              return html(authPage(mode, 'E-mail ou senha inválidos. Depois de muitos erros seguidos, aguarde alguns minutos antes de tentar de novo.'), 401);
+            }
+            if (!gate.blocked) await clearMisses(db, loginId);
             accountId = account.id;
           }
           // Conta com verificação em duas etapas: sem sessão até o segundo fator. Um dispositivo lembrado (cookie por conta) dispensa o código.
           let method: AuthMethod = 'password';
           if (mode === 'login' && await twoFactorActive(db, accountId)) {
             const name = trustedCookieName(accountId, secure);
-            const remembered = readCookie(req.headers.cookie, name);
-            if (!remembered || !await useTrustedDevice(db, accountId, remembered)) {
+            const remembered = rememberedCookie;
+            if (!remembered || !trustedChecked) {
               const cookies = [loginCookie(challengeCookieName(secure), await startChallenge(db, accountId), challengeMaxAge, secure)];
               if (remembered) cookies.push(loginCookie(name, '', 0, secure));
               res.setHeader('Set-Cookie', cookies);
@@ -744,6 +765,52 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         if (!done) throw new HttpError(403, 'Sessão inválida.');
         await log({ action: 'alert.not_me', actor: viewer.id, targetKind: 'account', targetRef: viewer.id });
         return redirect(res, `/settings/alerts?notme=1&ended=${done.revoked}`);
+      }
+      // Painel de integrações por conta (integrations.ts): permissões por dispositivo, pausa e revogação. Cada mudança entra na trilha na mesma transação.
+      if (path === '/settings/integrations' || path.startsWith('/settings/integrations/')) {
+        const owned = viewer.access.filter(item => item.role === 'owner').map(item => ({ id: item.workspace_id, name: item.workspace_name }));
+        const renderIntegrations = async (flash?: { notice?: string; error?: string }, status = 200) => {
+          const devices = await listIntegrations(db, viewer.id);
+          return html(integrationsPage({ devices, announced: new Map(devices.flatMap(device => { const model = agents.model(device.id); return model ? [[device.id, model] as const] : []; })), owned, flash }), status);
+        };
+        if (method === 'GET' && path === '/settings/integrations') {
+          const ok = url.searchParams.get('ok');
+          const notices: Record<string, string> = { permissions: 'Permissões salvas.', paused: 'Dispositivo desativado. Novas operações são recusadas.', resumed: 'Dispositivo reativado.', revoked: 'Dispositivo revogado.' };
+          return await renderIntegrations(ok && notices[ok] ? { notice: notices[ok] } : undefined);
+        }
+        if (method !== 'POST') throw new HttpError(405, 'Método não permitido.');
+        const fields = await form(req);
+        const id = fields.get('id') ?? '';
+        if (!uuid.test(id)) throw new HttpError(404, 'Dispositivo indisponível.');
+        const fail = (result: { reason: 'denied' | 'invalid' }) => result.reason === 'invalid'
+          ? renderIntegrations({ error: 'Confira a lista de modelos: até 20 nomes válidos, sem modelos em nuvem.' }, 400)
+          : renderIntegrations({ error: 'Dispositivo indisponível ou sessão inválida.' }, 403);
+        if (path === '/settings/integrations/permissions') {
+          const models = parseModels(fields.get('models') ?? '');
+          if (models === undefined) return await fail({ reason: 'invalid' });
+          const result = await setDevicePermission(db, viewer.id, token, id, { allowDiagnostic: fields.has('diagnostic'), allowGenerate: fields.has('generate'), models }, { action: 'integration.permission' });
+          if (!result.ok) return await fail(result);
+          return redirect(res, '/settings/integrations?ok=permissions#device-' + id);
+        }
+        if (path === '/settings/integrations/pause') {
+          const pause = fields.get('mode') === 'pause';
+          if (!pause && fields.get('mode') !== 'resume') throw new HttpError(400, 'Pedido inválido.');
+          const result = await setDevicePermission(db, viewer.id, token, id, { paused: pause }, { action: pause ? 'integration.pause' : 'integration.resume' });
+          if (!result.ok) return await fail(result);
+          return redirect(res, `/settings/integrations?ok=${pause ? 'paused' : 'resumed'}#device-${id}`);
+        }
+        if (path === '/settings/integrations/revoke') {
+          const mine = (await listIntegrations(db, viewer.id)).find(device => device.id === id && !device.revoked);
+          if (!mine) throw new HttpError(404, 'Dispositivo indisponível.');
+          const revoked = await revokeDevices(db, mine.workspaceId, viewer.id, id);
+          for (const { id: gone, jobs } of revoked) {
+            notices.forget(gone);
+            agents.forgetDevice(gone, jobs);
+            await log({ action: 'device.revoke', actor: viewer.id, targetKind: 'device', targetRef: gone, workspace: mine.workspaceId });
+          }
+          return redirect(res, '/settings/integrations?ok=revoked');
+        }
+        throw new HttpError(404, 'Página indisponível.');
       }
       if (method === 'POST' && path === '/settings/export') {
         const fields = await form(req);
@@ -1830,6 +1897,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
               !(await listDevices(db, workspaceId, accountId)).some(device => device.id === id && !device.revoked_at)) {
             throw new HttpError(400, 'Dispositivo, modelo ou solicitação indisponível.');
           }
+          const denial = await deviceDenial(db, id, 'generate', model);
+          if (denial) throw new HttpError(403, denial === 'workspace' ? 'A política de IA deste workspace não permite este uso. Fale com o dono do workspace.' : 'Este dispositivo está desativado ou não tem permissão para este modelo. Veja Integrações em Configurações.');
           // LGPD-102/103: credenciais bloqueiam o envio; dados pessoais são mascarados por padrão (só "enviar sem mascarar" deixa passar).
           const findings = scanText(prompt);
           if (hasSecret(findings)) {
@@ -1880,6 +1949,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         }
         if (method === 'POST' && path === '/remote/start') {
           const id = (await form(req)).get('id') ?? '';
+          if (uuid.test(id) && await deviceDenial(db, id, 'diagnostic', null)) throw new HttpError(403, 'O diagnóstico está desativado para este dispositivo. Veja Integrações em Configurações.');
           const sessionId = uuid.test(id) && await createRemoteSession(db, workspaceId, accountId, id);
           if (!sessionId) throw new HttpError(409, 'Dispositivo indisponível ou com sessão ativa.');
           return redirect(res, `${location}&session=${sessionId}`);
@@ -1941,6 +2011,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         if (method === 'POST' && (path === '/devices/status' || path === '/devices/cancel-request')) {
           const id = (await form(req)).get('id') ?? '';
           if (!uuid.test(id)) throw new HttpError(404, 'Recurso indisponível.');
+          if (path.endsWith('/status') && await deviceDenial(db, id, 'diagnostic', null)) throw new HttpError(403, 'O diagnóstico está desativado para este dispositivo. Veja Integrações em Configurações.');
           const operation = path.endsWith('/status') ? requestBridgeStatus : cancelBridgeRequest;
           if (!await operation(db, workspaceId, accountId, id)) throw new HttpError(404, 'Recurso indisponível.');
           return redirect(res, `/devices?workspace=${workspaceId}`);
@@ -2020,12 +2091,13 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             if (error instanceof PrivacyError) throw new HttpError(error.status, error.message);
             throw error;
           });
+          const aiPolicy = await getAiPolicy(db, accountId, workspaceId);
           const [policy, counts, requests, ownerHasTwoFactor] = await Promise.all([getPolicy(db, workspaceId), panelCounts(db, workspaceId),
             workspaceRequests(db, accountId, workspaceId), twoFactorActive(db, accountId)]);
           const [notices, wsIncidents, report] = await Promise.all([listWorkspaceNotices(db, accountId, workspaceId), incidentCounts(db, accountId, { workspace: workspaceId }), panelReport(db, accountId, workspaceId)]);
           if (!report) throw new HttpError(404, 'Página indisponível.');
           if (method === 'GET' && !cursor) await log({ action: 'workspace.trail_view', actor: accountId, targetKind: 'workspace', targetRef: workspaceId, workspace: workspaceId });
-          return html(workspacePrivacyPage({ access, revision, policy, counts, requests, trail, ownerHasTwoFactor, flash, notices, incidents: wsIncidents, report }), status);
+          return html(workspacePrivacyPage({ access, revision, policy, counts, requests, trail, ownerHasTwoFactor, flash, notices, incidents: wsIncidents, report, aiPolicy }), status);
         };
         // Incidentes do próprio workspace e avisos da CEZBYTE (LGPD fase 5, modelo B). Só o dono (permissão "manage"); cada consulta filtra por workspace.
         const incidentScope = { workspace: workspaceId };
@@ -2098,15 +2170,15 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         }
         if (method === 'GET' && path === '/workspace-privacy') {
           const ok = url.searchParams.get('ok');
-          const notices: Record<string, string> = { retention: 'Retenção salva. Os membros já veem o aviso.', twofactor: 'Política de verificação em duas etapas salva.', incidents: 'Ciência registrada.' };
+          const notices: Record<string, string> = { ai: 'Política de IA salva.', retention: 'Retenção salva. Os membros já veem o aviso.', twofactor: 'Política de verificação em duas etapas salva.', incidents: 'Ciência registrada.' };
           return await renderPanel(ok && notices[ok] ? { notice: notices[ok] } : undefined);
         }
-        const action = method === 'POST' ? path.match(/^\/workspace-privacy\/(retention|two-factor|export)$/)?.[1] : undefined;
+        const action = method === 'POST' ? path.match(/^\/workspace-privacy\/(retention|two-factor|export|ai)$/)?.[1] : undefined;
         if (!action) throw new HttpError(method === 'POST' ? 404 : 405, method === 'POST' ? 'Página indisponível.' : 'Método não permitido.');
         const fields = await form(req);
-        const area: NonNullable<Flash['area']> = action === 'two-factor' ? 'twofactor' : action === 'export' ? 'export' : 'retention';
-        const auditName = action === 'export' ? 'workspace.export_failure' : action === 'retention' ? 'workspace.retention' : 'workspace.twofactor_policy';
-        const target = action === 'export' ? { targetKind: 'workspace', targetRef: workspaceId } : action === 'retention' ? { targetKind: 'retention_days' } : { targetKind: 'twofactor_policy' };
+        const area: NonNullable<Flash['area']> = action === 'two-factor' ? 'twofactor' : action === 'export' ? 'export' : action === 'ai' ? 'ai' : 'retention';
+        const auditName = action === 'export' ? 'workspace.export_failure' : action === 'retention' ? 'workspace.retention' : action === 'ai' ? 'workspace.ai_policy' : 'workspace.twofactor_policy';
+        const target = action === 'ai' ? { targetKind: 'workspace', targetRef: workspaceId } : action === 'export' ? { targetKind: 'workspace', targetRef: workspaceId } : action === 'retention' ? { targetKind: 'retention_days' } : { targetKind: 'twofactor_policy' };
         const denied = async (flash: Flash, status: number) => {
           await log({ action: auditName, actor: accountId, ...target, workspace: workspaceId, result: 'denied' });
           return await renderPanel(flash, status);
@@ -2131,6 +2203,15 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             res.end();
           } catch { res.destroy(); }
           return;
+        }
+        if (action === 'ai') {
+          const models = parseModels(fields.get('models') ?? '');
+          const providers = fields.getAll('provider');
+          if (models === undefined || !providers.every(isProvider)) return await renderPanel({ area, error: 'Confira a lista de modelos: até 20 nomes válidos, sem modelos em nuvem.' }, 400);
+          if (fields.get('enabled') === '1' && !providers.length) return await renderPanel({ area, error: 'Escolha ao menos um provedor ou desligue a IA.' }, 400);
+          const result = await setAiPolicy(db, accountId, token, workspaceId, { enabled: fields.get('enabled') === '1', providers: providers.length ? providers : null, models }, { action: 'workspace.ai_policy' });
+          if (!result.ok) return await denied({ area, error: 'Não foi possível salvar. Entre de novo e tente outra vez.' }, result.reason === 'invalid' ? 400 : 403);
+          return redirect(res, panelLocation(area));
         }
         let change: Parameters<typeof setPolicy>[4];
         if (action === 'retention') {

@@ -4,6 +4,7 @@ const scopes = {
   holder: { role: 'talkbyte_holder', tables: ['privacy_request', 'privacy_request_event'] },
   request: { role: 'talkbyte_request', tables: ['privacy_request', 'privacy_request_event'] },
   controller: { role: 'talkbyte_controller', tables: ['incident', 'incident_event'] },
+  integration: { role: 'talkbyte_integration', tables: ['device_permission', 'workspace_ai_policy'] },
   chat: { role: 'talkbyte_chat', tables: ['message', 'channel_reply', 'direct_message', 'mention', 'channel_reaction', 'thread_reaction', 'direct_reaction'] }
 } as const;
 
@@ -30,10 +31,10 @@ export async function restrictRows(db: Database, tx: Queryable, kind: keyof type
   if (!guard?.protected) throw new Error('Políticas de isolamento indisponíveis.');
 }
 
-export function scopedRead<T>(db: Database, kind: 'controller' | 'chat' | 'holder', actor: string, workspace: string | undefined,
+export function scopedRead<T>(db: Database, kind: 'controller' | 'chat' | 'holder' | 'integration', actor: string, workspace: string | undefined,
   read: (tx: Queryable) => Promise<T>, sessionHash = ''): Promise<T> {
   if (!scoped(db, kind) || (kind === 'controller' && workspace === undefined)) return read(db);
-  if (kind !== 'holder' && !workspace) throw new Error('Workspace obrigatório para isolamento.');
+  if (kind !== 'holder' && kind !== 'integration' && !workspace) throw new Error('Workspace obrigatório para isolamento.');
   return db.transaction(async tx => {
     await restrictRows(db, tx, kind, actor, workspace, sessionHash);
     return read(tx);

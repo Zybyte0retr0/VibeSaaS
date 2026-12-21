@@ -31,6 +31,12 @@ Com a opção desligada, os lotes de novidades continuam agrupados por tipo. Uma
 4. Defina `TALKBYTE_SCOPED_RLS=1` no processo do TalkByte configurado com PostgreSQL. Reinicie e confira a saúde, as permissões e os fluxos acima. Se faltar papel ou uma tabela protegida estiver sem RLS, a abertura deve falhar. O modo anterior `TALKBYTE_HOLDER_RLS=1` habilita apenas leitura do titular. PGlite mantém a autorização da aplicação.
 5. Para voltar ao comportamento anterior, remova a variável nova e reinicie o serviço. Isso preserva políticas e papéis no banco e não restaura as permissões de outros clientes. Para reverter alterações no banco use o plano de recuperação aprovado para a instância.
 
+## Escritas de edição e exclusão e integrações (migrações 1060–1062)
+
+Com `TALKBYTE_SCOPED_RLS=1`, editar e apagar a própria mensagem de canal, resposta de thread ou conversa direta, e as menções, passam a rodar sob `talkbyte_chat`, depois de todas as travas (`message-edit.ts`). Cada tabela tem política de UPDATE (autor igual à conta, escopo do workspace) e concessão só das colunas de texto e de tempo. Os gatilhos do registro de exclusões e das reações usam `SECURITY DEFINER` (1062): o papel de chat não ganha escrita nessas tabelas. O papel novo `talkbyte_integration` lê e escreve `device_permission` e `workspace_ai_policy` apenas das linhas de dispositivos e workspaces da conta (`integrations.ts`). A trilha é gravada antes de trocar de papel, na mesma transação.
+
+Instalação: depois de `scoped-rls.sql`, execute uma vez `psql -X -v ON_ERROR_STOP=1 -f scripts/setup/scoped-rls-fase8.sql` (exige as migrações 1061 e 1062, aplicadas ao abrir o banco). Sem esse arquivo a partida com a opção ligada falha de propósito. `scripts/test-holder-rls.sh` não aplica o arquivo novo; o teste `tests/holder-rls.test.ts` aplica os dois. Ainda sem RLS: exportações, retenção, comunidades, fila administrativa e demais tabelas da fase.
+
 ## Windows e prévias
 
 Os rascunhos #112–#115 criavam prévias 8 a 11 e testavam o instalador no Windows da CI. A integração removeu isso por decisão do dono: nenhum job `windows-*` novo, nenhum teste automático em Windows no GitHub Actions e nenhuma criação de rascunho de prévia. `desktop.yml`, `scripts/desktop` e a versão do instalador voltaram ao estado da `main`. A validação no Windows é manual, pelo roteiro do PR.

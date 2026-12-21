@@ -36,6 +36,7 @@ export async function createRemoteSession(db: Database, workspace: string, owner
         SELECT device.id, 'bridge.probe' FROM device
         JOIN workspace ON workspace.id = device.workspace_id
         WHERE workspace.id = $1 AND workspace.owner_id = $2 AND device.id = $3 AND device.revoked_at IS NULL
+          AND talkbyte_device_allows(device.id, 'diagnostic', NULL)
         ON CONFLICT DO NOTHING
         RETURNING id, sequence, state
       )
@@ -82,10 +83,11 @@ export async function transitionRemoteSession(db: Database, token: string, id: s
       WHERE authorized.id = remote_session.device_id
         AND remote_session.id = $2 AND remote_session.sequence = $3 AND remote_session.state = $4
         AND remote_session.operation = 'bridge.probe' AND expires_at > now()
+        AND ($6::text <> 'approve' OR talkbyte_device_allows(authorized.id, 'diagnostic', NULL))
       RETURNING remote_session.id, sequence, state
     )
     INSERT INTO remote_session_event (session_id, sequence, state) SELECT id, sequence, state FROM updated
-  `, [credential, id, sequence, from, target]);
+  `, [credential, id, sequence, from, target, action]);
   return Boolean(result.affectedRows);
 }
 

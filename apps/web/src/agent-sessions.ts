@@ -142,6 +142,9 @@ export class AgentSessions {
         await enforceStartLimit(tx, 'agent.start', owner,
           "SELECT count(*)::int AS total FROM agent_job WHERE owner_id=$1 AND created_at > clock_timestamp() - interval '1 hour'",
           'sessões do agente');
+        // Permissões do dispositivo e política de IA do workspace (integrations.ts): a regra única do banco, de novo na hora de gravar.
+        const { rows: [rule] } = await tx.query<{ ok: boolean }>("SELECT talkbyte_device_allows($1::uuid, 'generate', $2) AS ok", [device, model]);
+        if (!rule?.ok) return;
         const { rows: [job] } = await tx.query<{ session_id: string }>(`
           WITH permitted AS MATERIALIZED (
             SELECT device.id FROM device JOIN workspace ON workspace.id = device.workspace_id
@@ -170,7 +173,7 @@ export class AgentSessions {
     const { rows: [job] } = await this.db.query<{ id: string; expires_at: Date }>(`
       SELECT j.id, j.expires_at FROM agent_job j JOIN device d ON d.id = j.device_id
       WHERE j.device_id = $1 AND j.model = $2 AND j.state = 'pending'
-        AND j.expires_at > now() AND d.revoked_at IS NULL
+        AND j.expires_at > now() AND d.revoked_at IS NULL AND talkbyte_device_allows(j.device_id, 'generate', j.model)
     `, [device, model]);
     const prompt = job && this.payloads.get(job.id)?.prompt;
     if (job && prompt) return {
@@ -224,7 +227,7 @@ export class AgentSessions {
         UPDATE agent_job j SET state = 'running', sequence = sequence + 1,
           dispatch_hash = $5, dispatch_expires_at = LEAST(expires_at, clock_timestamp() + interval '5 seconds')
         FROM permitted d WHERE j.id = $1 AND j.device_id = d.id AND j.operation = $3 AND j.model = $4
-          AND j.state = 'pending' AND j.expires_at > clock_timestamp()
+          AND j.state = 'pending' AND j.expires_at > clock_timestamp() AND talkbyte_device_allows(j.device_id, 'generate', j.model)
           AND ($6::text IS NULL OR (j.owner_instance = $6 AND j.lease_until > clock_timestamp()))
         RETURNING j.id, j.sequence, j.dispatch_expires_at
       ), audit AS (
@@ -233,7 +236,20 @@ export class AgentSessions {
       )
       SELECT dispatch_expires_at FROM issued JOIN audit ON issued.id = audit.session_id
     `, [id, device, operation, model, hashToken(token), this.instance]);
-    if (!grant) return;
+    if (!grant) {
+      // Negada pela política (dispositivo pausado, operação ou modelo fora da lista, IA desligada no workspace): a tarefa pendente
+      // termina como negada e o texto sai da memória; nada é enviado ao modelo.
+      const { rows: [refused] } = await this.db.query<{ session_id: string }>(`
+        WITH changed AS (
+          UPDATE agent_job SET state = 'denied', sequence = sequence + 1, end_reason = 'policy_denied', finished_at = now()
+          WHERE id = $1 AND device_id = $2 AND state = 'pending' AND NOT talkbyte_device_allows(device_id, 'generate', model)
+          RETURNING id, sequence, state, end_reason
+        )
+        INSERT INTO agent_job_event (session_id, sequence, state, kind, reason) SELECT id, sequence, state, 'state', end_reason FROM changed RETURNING session_id
+      `, [id, device]);
+      if (refused) this.clearPrompt(id);
+      return;
+    }
     this.clearPrompt(id);
     return { token, expiresAt: grant.dispatch_expires_at.getTime() };
   }
@@ -246,7 +262,7 @@ export class AgentSessions {
       UPDATE agent_job j SET dispatch_hash = NULL, dispatched_at = clock_timestamp()
       FROM permitted d WHERE j.id = $1 AND j.device_id = d.id AND j.operation = $3 AND j.model = $4
         AND j.state = 'running' AND j.dispatch_hash = $5 AND j.dispatched_at IS NULL
-        AND j.dispatch_expires_at > clock_timestamp() AND j.expires_at > clock_timestamp()
+        AND j.dispatch_expires_at > clock_timestamp() AND j.expires_at > clock_timestamp() AND talkbyte_device_allows(j.device_id, 'generate', j.model)
         AND ($6::text IS NULL OR (j.owner_instance = $6 AND j.lease_until > clock_timestamp()))
     `, [id, device, operation, model, hashToken(token), this.instance]);
     return result.affectedRows === 1;
