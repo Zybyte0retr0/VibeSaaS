@@ -82,7 +82,7 @@ async function seed() {
   process.env.TALKBYTE_FEED_COMMENTS_PER_HOUR = '1000';
   process.env.TALKBYTE_SKILLS_PER_HOUR = '200';
   process.env.TALKBYTE_COMMUNITY_MESSAGES_PER_MINUTE = '120';
-  for (const name of Object.keys(accounts)) await db.query('INSERT INTO session (token_hash, account_id) VALUES ($1, $2)', [hashToken(tokens[name]), accounts[name]]);
+  for (const name of Object.keys(accounts)) await db.query("INSERT INTO session (token_hash, account_id, auth_method) VALUES ($1, $2, 'totp')", [hashToken(tokens[name]), accounts[name]]);
   const targetSkill = await createSkill(db, accounts.target, tokens.target, { ...skillInput('skill-alheia'), visibility: 'public' });
   return { a: accounts, t: tokens, ws: workspace.id, channel: channel.id, parent: parent.id, directActor, directOwner, community: community.id,
     room: room.id, communityMessage: communityMessage.id, post: post.id, targetSkill, ownSkill: '' };
@@ -92,7 +92,7 @@ async function seed() {
 async function baseline(role: 'member' | 'administrator', prepare?: () => Promise<void>) {
   const { a, t } = f;
   for (const name of Object.keys(a)) {
-    await db.query('INSERT INTO session (token_hash, account_id) VALUES ($1, $2) ON CONFLICT (token_hash) DO UPDATE SET expires_at = now() + interval \'1 day\'', [hashToken(t[name]), a[name]]);
+    await db.query("INSERT INTO session (token_hash, account_id, auth_method) VALUES ($1, $2, 'totp') ON CONFLICT (token_hash) DO UPDATE SET expires_at = now() + interval '1 day'", [hashToken(t[name]), a[name]]);
   }
   for (const [name, memberRole] of [['actor', role], ['peer', 'member'], ['target', 'member'], ['guest', 'guest']] as const) {
     await db.query(`INSERT INTO membership (workspace_id, account_id, role) VALUES ($1, $2, $3)
