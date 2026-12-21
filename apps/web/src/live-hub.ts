@@ -27,7 +27,14 @@ export type WorkspaceConn = Base & {
   // `rootSince` (thread): mesma ideia para a mensagem raiz, que mora em outra tabela.
   since?: string; sinceId?: string; rootSince?: string;
 };
-export type Change = { id: string; body: string; edited: boolean; deleted: boolean; changed_at: string; root?: boolean };
+// `reactions`: texto JSON com [{code, count}] (só contagens, nunca quem reagiu); vazio quando a mensagem foi apagada.
+export function parseCounts(text: string | undefined) {
+  try {
+    const list: unknown = JSON.parse(text ?? '[]');
+    return Array.isArray(list) ? list.slice(0, 12) : [];
+  } catch { return []; }
+}
+export type Change = { id: string; body: string; edited: boolean; deleted: boolean; changed_at: string; root?: boolean; reactions: string };
 export type CommunityConn = Base & {
   kind: 'community'; account: string; community: string; room: string; version: string;
   after: string; cursor: string; since: string; sinceId: string;
@@ -353,7 +360,7 @@ export class LiveHub {
       if (!open(conn.res)) continue;
       if (!current.has(conn)) { this.revoke(conn); continue; }
       for (const change of list) {
-        if (!this.write(conn, `event: updated\ndata: ${JSON.stringify({ id: change.id, body: change.body, edited: change.edited, deleted: change.deleted, root: change.root })}\n\n`)) break;
+        if (!this.write(conn, `event: updated\ndata: ${JSON.stringify({ id: change.id, body: change.body, edited: change.edited, deleted: change.deleted, root: change.root, reactions: parseCounts(change.reactions) })}\n\n`)) break;
         if (change.root) conn.rootSince = change.changed_at;
         else { conn.since = change.changed_at; conn.sinceId = change.id; }
         this.stats.deliveries++;
@@ -374,6 +381,7 @@ export class LiveHub {
     const sql = {
       channel: `
         SELECT g.target::text AS target, r.id::text AS id, r.body, r.edited_at IS NOT NULL AS edited, r.deleted_at IS NOT NULL AS deleted,
+          CASE WHEN r.deleted_at IS NULL THEN (SELECT COALESCE(json_agg(json_build_object('code', x.code, 'count', x.n) ORDER BY x.code), '[]'::json)::text FROM (SELECT code, count(*)::int AS n FROM channel_reaction WHERE message_id = r.id GROUP BY code) x) ELSE '[]' END AS reactions,
           to_char(r.changed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS changed_at
         FROM unnest($1::uuid[], $2::timestamptz[], $3::bigint[], $4::bigint[]) AS g(target, since, since_id, cursor)
         CROSS JOIN LATERAL (
@@ -383,6 +391,7 @@ export class LiveHub {
         ) r ORDER BY g.target, r.changed_at, r.id`,
       thread: `
         SELECT g.target::text AS target, r.id::text AS id, r.body, r.edited_at IS NOT NULL AS edited, r.deleted_at IS NOT NULL AS deleted,
+          CASE WHEN r.deleted_at IS NULL THEN (SELECT COALESCE(json_agg(json_build_object('code', x.code, 'count', x.n) ORDER BY x.code), '[]'::json)::text FROM (SELECT code, count(*)::int AS n FROM thread_reaction WHERE reply_id = r.id GROUP BY code) x) ELSE '[]' END AS reactions,
           to_char(r.changed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS changed_at
         FROM unnest($1::bigint[], $2::timestamptz[], $3::bigint[], $4::bigint[]) AS g(target, since, since_id, cursor)
         CROSS JOIN LATERAL (
@@ -392,6 +401,7 @@ export class LiveHub {
         ) r ORDER BY g.target, r.changed_at, r.id`,
       direct: `
         SELECT g.target::text AS target, r.id::text AS id, r.body, r.edited_at IS NOT NULL AS edited, r.deleted_at IS NOT NULL AS deleted,
+          CASE WHEN r.deleted_at IS NULL THEN (SELECT COALESCE(json_agg(json_build_object('code', x.code, 'count', x.n) ORDER BY x.code), '[]'::json)::text FROM (SELECT code, count(*)::int AS n FROM direct_reaction WHERE message_id = r.id GROUP BY code) x) ELSE '[]' END AS reactions,
           to_char(r.changed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS changed_at
         FROM unnest($1::uuid[], $2::timestamptz[], $3::bigint[], $4::bigint[]) AS g(target, since, since_id, cursor)
         CROSS JOIN LATERAL (
@@ -422,6 +432,7 @@ export class LiveHub {
       const rows = await this.query<Change & { n: number }>(`
         SELECT t.n::int AS n, m.id::text AS id, CASE WHEN m.deleted_at IS NULL THEN m.body ELSE '' END AS body,
           m.edited_at IS NOT NULL AS edited, m.deleted_at IS NOT NULL AS deleted,
+          CASE WHEN m.deleted_at IS NULL THEN (SELECT COALESCE(json_agg(json_build_object('code', x.code, 'count', x.n) ORDER BY x.code), '[]'::json)::text FROM (SELECT code, count(*)::int AS n FROM channel_reaction WHERE message_id = m.id GROUP BY code) x) ELSE '[]' END AS reactions,
           to_char(m.changed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS changed_at
         FROM unnest($1::bigint[], $2::timestamptz[]) WITH ORDINALITY AS t(parent, since, n)
         JOIN message m ON m.id = t.parent AND m.changed_at IS NOT NULL AND m.changed_at > t.since`,

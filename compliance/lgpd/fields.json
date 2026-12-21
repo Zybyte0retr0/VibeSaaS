@@ -153,6 +153,14 @@
       "Prazo e descarte a validar"
     ],
     [
+      "channel_reaction",
+      "message_id, account_id, code, created_at",
+      "Mensagens",
+      "Comunicação e leitura (reação à mensagem)",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ],
+    [
       "channel_read",
       "account_id, channel_id, last_id, updated_at",
       "Mensagens",
@@ -285,6 +293,14 @@
       "id, conversation_id, author_id, body, created_at, edited_at, deleted_at, changed_at",
       "Mensagens",
       "Comunicação e leitura",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "direct_reaction",
+      "message_id, account_id, code, created_at",
+      "Mensagens",
+      "Comunicação e leitura (reação à mensagem)",
       "Restrito, potencialmente pessoal",
       "Prazo e descarte a validar"
     ],
@@ -574,6 +590,14 @@
       "Operação",
       "Controle de esquema e expurgo",
       "Técnico",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "thread_reaction",
+      "reply_id, account_id, code, created_at",
+      "Mensagens",
+      "Comunicação e leitura (reação à mensagem)",
+      "Restrito, potencialmente pessoal",
       "Prazo e descarte a validar"
     ],
     [

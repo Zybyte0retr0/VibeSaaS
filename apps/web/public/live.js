@@ -81,6 +81,7 @@ function applyUpdate(history, change) {
     text.textContent = 'Mensagem apagada.';
     message.querySelector('.edited')?.remove();
     message.querySelector('.msg-tools')?.remove();
+    message.querySelector('.reactions')?.remove();
     return;
   }
   const tools = message.querySelector('.msg-tools');
@@ -91,6 +92,106 @@ function applyUpdate(history, change) {
     text.after(mark);
   }
   renderText(text, change.body);
+  if (Array.isArray(change.reactions)) renderReactions(history, article, change.reactions);
+}
+
+// Reações: a mesma lista fechada do servidor (apps/web/src/reaction-codes.ts; um teste confere os dois lados).
+// Tudo por nós de texto e formulários nativos; o servidor decide e confere de novo.
+const reactionCatalog = [
+  ['up', '\u{1F44D}', 'Curtir'], ['heart', '\u2764\uFE0F', 'Amei'], ['laugh', '\u{1F602}', 'Engraçado'],
+  ['party', '\u{1F389}', 'Comemorar'], ['eyes', '\u{1F440}', 'Estou vendo'], ['done', '\u2705', 'Feito']
+];
+
+function reactionContext(history, article) {
+  const stream = new URL(history.dataset.events, location.href);
+  const kind = article.hasAttribute('data-root') ? 'channel' : { '/direct/events': 'direct', '/threads/events': 'thread' }[stream.pathname] ?? 'channel';
+  const query = '?workspace=' + encodeURIComponent(stream.searchParams.get('workspace') ?? '') + '&v=' + encodeURIComponent(stream.searchParams.get('v') ?? '');
+  return { kind, query, root: article.hasAttribute('data-root'), id: article.dataset.id };
+}
+
+function reactionForm(context, code, glyph, label, pressed, count) {
+  const form = document.createElement('form');
+  form.method = 'post';
+  form.action = '/messages/react' + context.query;
+  form.className = 'react-form';
+  form.dataset.code = code;
+  for (const [name, value] of [['kind', context.kind], ['id', context.id], ...(context.root ? [['from', 'thread']] : []), ['code', code]]) {
+    const input = document.createElement('input');
+    input.type = 'hidden';
+    input.name = name;
+    input.value = value;
+    form.append(input);
+  }
+  const button = document.createElement('button');
+  button.className = 'reaction';
+  button.title = label;
+  if (count === undefined) button.setAttribute('aria-label', label);
+  else {
+    button.setAttribute('aria-pressed', String(pressed));
+    button.setAttribute('aria-label', label + ', ' + count + (count === 1 ? ' pessoa' : ' pessoas'));
+  }
+  const face = element('span', glyph);
+  face.setAttribute('aria-hidden', 'true');
+  button.append(face);
+  if (count !== undefined) button.append(element('span', String(count), 'count'));
+  form.append(button);
+  return form;
+}
+
+// Refaz a barra de reações do artigo. `list`: [{code, count, mine?}]. Sem `mine` (evento de outra pessoa), mantém as marcas desta conta.
+function renderReactions(history, article, list, closeMenu = false) {
+  if (!history.hasAttribute('data-react') || article.hasAttribute('data-deleted')) return;
+  const old = article.querySelector('.reactions');
+  const pressed = new Set([...(old?.querySelectorAll('.reaction[aria-pressed="true"]') ?? [])].map(button => button.closest('form').dataset.code));
+  const open = !closeMenu && old?.querySelector('details')?.open === true;
+  const context = reactionContext(history, article);
+  const bar = element('div', '', 'reactions');
+  bar.setAttribute('role', 'group');
+  bar.setAttribute('aria-label', 'Reações');
+  const known = new Map(reactionCatalog.map(item => [item[0], item]));
+  const sorted = list.filter(item => known.has(item.code) && Number(item.count) > 0)
+    .sort((a, b) => reactionCatalog.findIndex(x => x[0] === a.code) - reactionCatalog.findIndex(x => x[0] === b.code));
+  for (const item of sorted) {
+    const [code, glyph, label] = known.get(item.code);
+    bar.append(reactionForm(context, code, glyph, label, item.mine ?? pressed.has(code), Number(item.count)));
+  }
+  const menu = element('details', '', 'react-add');
+  menu.open = open;
+  const summary = element('summary', '+');
+  summary.setAttribute('aria-label', 'Adicionar reação');
+  summary.title = 'Reagir';
+  const choices = element('div', '', 'react-menu');
+  for (const [code, glyph, label] of reactionCatalog) choices.append(reactionForm(context, code, glyph, label));
+  menu.append(summary, choices);
+  bar.append(menu);
+  if (old) old.replaceWith(bar);
+  else (article.querySelector('.edited') ?? article.querySelector('.message p')).after(bar);
+}
+
+// Alternar sem recarregar: o servidor devolve as reações com as marcas desta conta. Sem script, o formulário navega e volta à mensagem.
+function setupReactions(history, status) {
+  history.addEventListener('submit', async event => {
+    const form = event.target.closest?.('.react-form');
+    if (!form) return;
+    event.preventDefault();
+    const article = form.closest('article');
+    const buttons = article.querySelectorAll('.reactions button');
+    buttons.forEach(button => { button.disabled = true; });
+    try {
+      const response = await fetch(form.action, {
+        method: 'POST', credentials: 'same-origin', redirect: 'error', signal: AbortSignal.timeout(8000),
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' }, body: new URLSearchParams(new FormData(form))
+      });
+      if (response.status === 429) throw new Error('Muitas reações em pouco tempo. Aguarde um minuto.');
+      if (!response.ok) throw new Error('Não foi possível reagir a esta mensagem.');
+      const data = await response.json();
+      status.textContent = '';
+      renderReactions(history, article, Array.isArray(data.reactions) ? data.reactions : [], true);
+    } catch (error) {
+      status.textContent = error instanceof Error && error.message.startsWith('Muitas') ? error.message : 'Não foi possível reagir a esta mensagem.';
+      buttons.forEach(button => { button.disabled = false; });
+    }
+  });
 }
 
 // "Opções" (editar e apagar) de uma mensagem própria recebida ao vivo, igual à da página: formulários nativos, texto só por nós de texto.
@@ -264,6 +365,7 @@ function listen() {
   });
   stream.addEventListener('revoked', revoke);
   setupPresence(stream, history);
+  setupReactions(history, status);
   function revoke() {
     if (stopped) return;
     stopped = true;
@@ -310,6 +412,7 @@ function listen() {
     }
     if (message.mine && !message.deleted) body.append(ownTools(history.dataset.events, event.lastEventId, message.body));
     article.append(avatar, body);
+    renderReactions(history, article, []);
     history.querySelector('.empty')?.remove();
     history.append(article);
     if (replyCount) {

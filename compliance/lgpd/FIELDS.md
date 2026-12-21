@@ -25,6 +25,7 @@ Origem e destino padrão das tabelas abaixo são os serviços internos do TalkBy
 | audit_event | id, at, correlation_id, actor_id, action, target_kind, target_ref, result, ip_prefix, workspace_id, chain_seq, prev_hash, row_hash | Privacidade | Direitos, decisões e rastreabilidade | Restrito, potencialmente pessoal | Prazo e descarte a validar |
 | bridge_request | id, device_id, operation, state, created_at, expires_at, resolved_at | Bridge | Vínculos, aprovação e estado de execução | Restrito, inclui material de autenticação ou metadados | Prazo e descarte a validar |
 | channel | id, workspace_id, name | Organização | Acesso, projetos e colaboração | Restrito, potencialmente pessoal | Prazo e descarte a validar |
+| channel_reaction | message_id, account_id, code, created_at | Mensagens | Comunicação e leitura (reação à mensagem) | Restrito, potencialmente pessoal | Prazo e descarte a validar |
 | channel_read | account_id, channel_id, last_id, updated_at | Mensagens | Comunicação e leitura | Restrito, potencialmente pessoal | Prazo e descarte a validar |
 | channel_reply | id, parent_id, author_id, body, created_at, edited_at, deleted_at, changed_at | Mensagens | Comunicação e leitura | Restrito, potencialmente pessoal | Política do workspace → remoção do conteúdo |
 | community | id, slug, name, description, topic, language, locale, visibility, owner_id, created_at | Organização | Acesso, projetos e colaboração | Restrito, potencialmente pessoal | Prazo e descarte a validar |
@@ -42,6 +43,7 @@ Origem e destino padrão das tabelas abaixo são os serviços internos do TalkBy
 | device_pairing | token_hash, workspace_id, expires_at | Bridge | Vínculos, aprovação e estado de execução | Restrito, inclui material de autenticação ou metadados | Prazo e descarte a validar |
 | direct_conversation | id, workspace_id, first_id, second_id, created_at | Mensagens | Comunicação e leitura | Restrito, potencialmente pessoal | Prazo e descarte a validar |
 | direct_message | id, conversation_id, author_id, body, created_at, edited_at, deleted_at, changed_at | Mensagens | Comunicação e leitura | Restrito, potencialmente pessoal | Prazo e descarte a validar |
+| direct_reaction | message_id, account_id, code, created_at | Mensagens | Comunicação e leitura (reação à mensagem) | Restrito, potencialmente pessoal | Prazo e descarte a validar |
 | direct_read | account_id, conversation_id, last_id, updated_at | Mensagens | Comunicação e leitura | Restrito, potencialmente pessoal | Prazo e descarte a validar |
 | feed_entry | account_id, url, title, imported_at, source_id, favorite | Conteúdo | Publicações, importação e compartilhamento | Restrito, potencialmente pessoal | Prazo e descarte a validar |
 | feed_import | id, account_id, source_id, source_name, added, imported_at | Conteúdo | Publicações, importação e compartilhamento | Restrito, potencialmente pessoal | 180 dias → exclusão |
@@ -78,6 +80,7 @@ Origem e destino padrão das tabelas abaixo são os serviços internos do TalkBy
 | skill_report | id, skill_id, reporter_id, target_id, reason, created_at, state, handled_by, decided_at | Moderação | Relatos e sanções | Restrito, potencialmente pessoal | Prazo e descarte a validar |
 | skill_version | id, skill_id, version, author_id, description, license, targets, sha256, total_bytes, created_at | Conteúdo | Publicações, importação e compartilhamento | Restrito, potencialmente pessoal | Prazo e descarte a validar |
 | talkbyte_migration | version, applied_at | Operação | Controle de esquema e expurgo | Técnico | Prazo e descarte a validar |
+| thread_reaction | reply_id, account_id, code, created_at | Mensagens | Comunicação e leitura (reação à mensagem) | Restrito, potencialmente pessoal | Prazo e descarte a validar |
 | workspace | id, owner_id, name | Organização | Acesso, projetos e colaboração | Restrito, potencialmente pessoal | Prazo e descarte a validar |
 | workspace_policy | workspace_id, message_retention_days, retention_announced_at, retention_effective_at, require_two_factor, updated_at, updated_by | Organização | Acesso, projetos e colaboração | Restrito, potencialmente pessoal | Prazo e descarte a validar |
 | Cookies HTTP | sessão, desafio, dispositivo lembrado | Autenticação | Servidor → navegador → servidor (login.ts e server.ts) | Segredo | Sessão 24 h, desafio 5 min, lembrança conforme login.ts. Expiração ou revogação |
