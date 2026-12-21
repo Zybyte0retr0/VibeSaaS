@@ -117,6 +117,7 @@ def flow(browser, origin, who, viewport, external):
     page.get_by_label("Nome de exibição").fill(who.capitalize())
     page.get_by_label("E-mail").fill(email)
     page.get_by_label("Senha").fill(PASSWORD)
+    page.evaluate("() => document.querySelectorAll('input[name=age]').forEach(box => { box.checked = true; })")
     submit(page, "Criar workspace", "/register", origin)
 
     # 1. Ativar com QR
@@ -141,6 +142,7 @@ def flow(browser, origin, who, viewport, external):
     leave(page, origin)
     page.get_by_label("E-mail").fill(email)
     page.get_by_label("Senha").fill(PASSWORD)
+    page.evaluate("() => document.querySelectorAll('input[name=age]').forEach(box => { box.checked = true; })")
     with page.expect_response(lambda r: r.url == origin + "/login" and r.request.method == "POST"):
         page.get_by_role("button", name="Entrar", exact=True).click()
     page.wait_for_url(origin + "/login/code")
@@ -165,6 +167,7 @@ def flow(browser, origin, who, viewport, external):
     leave(page, origin)
     page.get_by_label("E-mail").fill(email)
     page.get_by_label("Senha").fill(PASSWORD)
+    page.evaluate("() => document.querySelectorAll('input[name=age]').forEach(box => { box.checked = true; })")
     submit(page, "Entrar", "/login", origin)
     expect(page.locator('form[action="/logout"]')).to_have_count(1)
     assert "/login/code" not in page.url
@@ -183,6 +186,7 @@ def flow(browser, origin, who, viewport, external):
     leave(page, origin)
     page.get_by_label("E-mail").fill(email)
     page.get_by_label("Senha").fill(PASSWORD)
+    page.evaluate("() => document.querySelectorAll('input[name=age]').forEach(box => { box.checked = true; })")
     with page.expect_response(lambda r: r.url == origin + "/login" and r.request.method == "POST"):
         page.get_by_role("button", name="Entrar", exact=True).click()
     page.wait_for_url(origin + "/login/code")
@@ -196,6 +200,7 @@ def flow(browser, origin, who, viewport, external):
     leave(page, origin)
     page.get_by_label("E-mail").fill(email)
     page.get_by_label("Senha").fill(PASSWORD)
+    page.evaluate("() => document.querySelectorAll('input[name=age]').forEach(box => { box.checked = true; })")
     with page.expect_response(lambda r: r.url == origin + "/login" and r.request.method == "POST"):
         page.get_by_role("button", name="Entrar", exact=True).click()
     page.get_by_role("link", name="Usar código de recuperação").click()

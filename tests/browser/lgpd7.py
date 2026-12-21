@@ -113,6 +113,7 @@ def register(browser, origin, name, email, width, external):
     page.get_by_label("Nome de exibição").fill(name)
     page.get_by_label("E-mail").fill(email)
     page.get_by_label("Senha").fill(PASSWORD)
+    page.evaluate("() => document.querySelectorAll('input[name=age]').forEach(box => { box.checked = true; })")
     page.get_by_label("Declaro ter pelo menos 18 anos de idade.").check()
     with page.expect_response(lambda r: r.url == origin + "/register" and r.request.method == "POST"):
         page.get_by_role("button", name="Criar workspace", exact=True).click()
@@ -124,6 +125,7 @@ def password_login(page, origin, email, expect_path):
     page.goto(origin + "/login")
     page.get_by_label("E-mail").fill(email)
     page.get_by_label("Senha").fill(PASSWORD)
+    page.evaluate("() => document.querySelectorAll('input[name=age]').forEach(box => { box.checked = true; })")
     with page.expect_response(lambda r: r.url == origin + "/login" and r.request.method == "POST") as event:
         page.get_by_role("button", name="Entrar", exact=True).click()
     assert event.value.headers.get("location") == expect_path, event.value.headers.get("location")

@@ -1,0 +1,135 @@
+{
+  "version": 1,
+  "features": [
+    {
+      "id": "auth",
+      "feature": "Cadastro, login e sessões",
+      "route": "/register",
+      "source": "apps/web/src/auth.ts",
+      "test": "tests/account-security.test.ts",
+      "privacy_by_default": "Coleta mínima (e-mail, apelido, usuário, senha); sem CPF, data de nascimento ou localização. Perfil não visível por padrão.",
+      "risk": "Tomada de conta por senha vazada ou sessão roubada.",
+      "mitigation": "Hash scrypt, cookie protegido, rotação do token com detecção de reutilização, 2FA e passkeys opcionais, alertas ao titular."
+    },
+    {
+      "id": "export",
+      "feature": "Exportação de dados",
+      "route": "/settings/export",
+      "source": "apps/web/src/account-data.ts",
+      "test": "tests/lgpd-lacunas.test.ts",
+      "privacy_by_default": "Arquivo só com dados da própria conta; modo portabilidade limitado ao que a pessoa forneceu; sem segredos nem dados de terceiros.",
+      "risk": "Vazamento do arquivo exportado por sessão comprometida.",
+      "mitigation": "Senha e segundo fator, limite de 3 por hora, alerta ao titular, trilha sem conteúdo."
+    },
+    {
+      "id": "deletion",
+      "feature": "Exclusão da conta",
+      "route": "/settings/deletion/request",
+      "source": "apps/web/src/account-data.ts",
+      "test": "tests/account-data.test.ts",
+      "privacy_by_default": "Carência de 7 dias com cancelamento só com a senha; a tela lista o que permanece e por quê.",
+      "risk": "Exclusão incompleta ou indevida.",
+      "mitigation": "Execução sob trava, reaplicação após restauração de backup, registro sem dados pessoais."
+    },
+    {
+      "id": "privacy_requests",
+      "feature": "Solicitações do titular",
+      "route": "/settings/privacy",
+      "source": "apps/web/src/privacy.ts",
+      "test": "tests/privacy.test.ts",
+      "privacy_by_default": "Canal público não pede documentos; representantes seguem fluxo sem coleta de documentos.",
+      "risk": "Pedido fraudulento por terceiro para obter dados.",
+      "mitigation": "Acesso e exportação só na conta autenticada; prazo de 15 dias com alerta; fila só para responsáveis com 2FA."
+    },
+    {
+      "id": "messages",
+      "feature": "Mensagens de canais, threads e diretas",
+      "route": "/messages",
+      "source": "apps/web/src/messages.ts",
+      "test": "tests/message-search.test.ts",
+      "privacy_by_default": "Texto só para quem tem associação vigente; busca só nos workspaces da pessoa; notificações sem corpo.",
+      "risk": "Leitura indevida por outro participante, tenant ou administrador.",
+      "mitigation": "Autorização no servidor a cada leitura e retomada de SSE, sem acesso administrativo ao conteúdo, retenção opcional."
+    },
+    {
+      "id": "agent",
+      "feature": "Conversas de IA e Remote Control",
+      "route": "/agent/start",
+      "source": "apps/web/src/agent-sessions.ts",
+      "test": "tests/lgpd-lacunas.test.ts",
+      "privacy_by_default": "Texto volátil, aprovação local a cada geração, só modelos locais; credenciais bloqueiam o envio e dados pessoais são mascarados por padrão.",
+      "risk": "Segredo ou dado pessoal enviado a um modelo; uso do dispositivo por outra conta.",
+      "mitigation": "Detecção local de segredos, concessão de uso único, revogação do dispositivo, nenhum acesso a arquivos ou ferramentas."
+    },
+    {
+      "id": "devices",
+      "feature": "Dispositivos do Bridge",
+      "route": "/devices",
+      "source": "apps/web/src/bridge.ts",
+      "test": "tests/bridge-audit.test.ts",
+      "privacy_by_default": "Credencial guardada só como hash; Bridge avisa se roda elevado.",
+      "risk": "Credencial do dispositivo roubada.",
+      "mitigation": "Revogação imediata, auditoria durável, pareamento por código curto."
+    },
+    {
+      "id": "communities",
+      "feature": "Comunidades",
+      "route": "/communities",
+      "source": "apps/web/src/communities.ts",
+      "test": "tests/communities.test.ts",
+      "privacy_by_default": "Isoladas dos workspaces; moderação sem acesso a mensagens diretas.",
+      "risk": "Exposição de membros ou conteúdo a quem não participa.",
+      "mitigation": "Estado de associação revalidado a cada ação; consultas sem tabelas de workspace."
+    },
+    {
+      "id": "profiles",
+      "feature": "Perfil de dev e busca de pessoas",
+      "route": "/profile",
+      "source": "apps/web/src/identity.ts",
+      "test": "tests/identity.test.ts",
+      "privacy_by_default": "Visível só com consentimento explícito (caixa desmarcada); busca exige login e correspondência exata.",
+      "risk": "Enumeração e exposição de pessoas.",
+      "mitigation": "Limite de buscas, bloqueios, denúncia e recurso de moderação."
+    },
+    {
+      "id": "feed",
+      "feature": "Feed e RSS",
+      "route": "/feed",
+      "source": "apps/web/src/feed.ts",
+      "test": "tests/feed-network.test.ts",
+      "privacy_by_default": "Importação manual, sem busca externa; links externos com noopener e noreferrer; Referrer-Policy same-origin.",
+      "risk": "Rastreamento por fontes externas.",
+      "mitigation": "Revisão de rede, sem scripts de terceiros, CSP restritiva."
+    },
+    {
+      "id": "workspace_policy",
+      "feature": "Política e incidentes do workspace",
+      "route": "/workspace-privacy",
+      "source": "apps/web/src/workspace-policy.ts",
+      "test": "tests/workspace-policy.test.ts",
+      "privacy_by_default": "Poderes do dono e da CEZBYTE descritos na tela; incidentes sem conteúdo de mensagens.",
+      "risk": "Acesso do administrador a mensagens privadas.",
+      "mitigation": "Nenhuma rota lê conversa alheia (tests/no-admin-conversation-access.test.ts)."
+    },
+    {
+      "id": "audit",
+      "feature": "Trilha de auditoria",
+      "route": "/settings/privacy/audit",
+      "source": "apps/web/src/audit.ts",
+      "test": "tests/audit.test.ts",
+      "privacy_by_default": "Sem conteúdo, senha, token nem e-mail; IP só como prefixo.",
+      "risk": "Adulteração da trilha ou vazamento por ela.",
+      "mitigation": "Gatilho que recusa UPDATE e DELETE, cadeia de hashes, consulta só por responsável com 2FA."
+    },
+    {
+      "id": "pwa",
+      "feature": "Instalação e modo offline",
+      "route": "/pwa/offline.html",
+      "source": "apps/web/public/pwa-offline.js",
+      "test": "tests/lgpd-lacunas.test.ts",
+      "privacy_by_default": "O cache guarda só a página offline e a folha de estilo públicas; nunca conteúdo autenticado.",
+      "risk": "Conteúdo privado em cache do navegador.",
+      "mitigation": "Service worker sem put em cache e Cache-Control: no-store em toda resposta."
+    }
+  ]
+}

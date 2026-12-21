@@ -22,6 +22,7 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT,
             page.get_by_label("Nome de exibição").fill(name)
             page.get_by_label("E-mail").fill(name + "@example.test")
             page.get_by_label("Senha").fill("synthetic-space-form")
+            page.evaluate("() => document.querySelectorAll('input[name=age]').forEach(box => { box.checked = true; })")
             submit(page, "Criar workspace", "/register", origin)
             expect(page.locator(".connected")).to_be_visible()
             return page

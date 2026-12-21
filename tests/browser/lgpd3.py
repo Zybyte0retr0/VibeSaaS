@@ -54,6 +54,7 @@ def register(browser, origin, name, email, viewport, external):
     page.get_by_label("Nome de exibição").fill(name)
     page.get_by_label("E-mail").fill(email)
     page.get_by_label("Senha").fill("synthetic-lgpd3-form")
+    page.evaluate("() => document.querySelectorAll('input[name=age]').forEach(box => { box.checked = true; })")
     with page.expect_response(lambda r: r.url == origin + "/register" and r.request.method == "POST"):
         page.get_by_role("button", name="Criar workspace", exact=True).click()
     return page

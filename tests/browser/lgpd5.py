@@ -83,6 +83,7 @@ def register(browser, origin, name, email, width, external, shot_form=None):
     page.get_by_label("Nome de exibição").fill(name)
     page.get_by_label("E-mail").fill(email)
     page.get_by_label("Senha").fill(PASSWORD)
+    page.evaluate("() => document.querySelectorAll('input[name=age]').forEach(box => { box.checked = true; })")
     box = page.get_by_label("Declaro ter pelo menos 18 anos de idade.")
     expect(box).to_be_visible()
     if shot_form:
@@ -99,6 +100,7 @@ def login(browser, origin, email, width, external, expect_path="/"):
     page.goto(origin + "/login")
     page.get_by_label("E-mail").fill(email)
     page.get_by_label("Senha").fill(PASSWORD)
+    page.evaluate("() => document.querySelectorAll('input[name=age]').forEach(box => { box.checked = true; })")
     with page.expect_response(lambda r: r.url == origin + "/login" and r.request.method == "POST") as event:
         page.get_by_role("button", name="Entrar", exact=True).click()
     assert event.value.headers.get("location") == expect_path, event.value.headers.get("location")

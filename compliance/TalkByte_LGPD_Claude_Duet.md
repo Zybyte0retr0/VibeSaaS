@@ -42,11 +42,11 @@ Prioridade técnica não equivale automaticamente a obrigação legal. Classifiq
 
 - [ ] Política de Privacidade clara, acessível e coerente com o funcionamento real.
 - [ ] Termos de Uso e política de uso aceitável.
-- [ ] Política de segurança da informação.
+- [ ] Política de segurança da informação. — Situação: PARCIAL; minuta compliance/security/POLITICA_SI.md (controles em vigor, correção por gravidade, responsabilidades; PENDENTE_DE_VALIDACAO); tests/supply-chain.test.ts; pendência: dono aprova a política e designa o responsável de segurança
 - [ ] Política de retenção e exclusão de dados.
 - [ ] Política de cookies e tecnologias similares, quando aplicável.
 - [ ] Política de integrações e compartilhamento com serviços externos.
-- [ ] Termos específicos para Remote Control e agentes de SI, quando úteis.
+- [ ] Termos específicos para Remote Control e agentes de SI, quando úteis. — Situação: PARCIAL; minuta compliance/legal/REMOTE_CONTROL_TERMS.md (aprovação local, sem sessão não assistida, proibição de gravação oculta; PENDENTE_DE_VALIDACAO); tests/supply-chain.test.ts; pendência: jurídico valida e publica pelo mecanismo legal_document
 - [ ] Contrato ou aditivo de tratamento de dados (DPA) para clientes empresariais, conforme o papel das partes. — PENDENTE_DE_VALIDACAO: dependem do papel real e dos clientes Falta: jurídico e comercial
 - [ ] Registro das operações de tratamento (ROPA), com inventário de finalidades e bases legais.
 - [ ] Identificação de controlador, operadores e suboperadores por operação; a CEZBYTE pode ter papéis distintos em diferentes fluxos. — PENDENTE_DE_VALIDACAO: papéis por fluxo (controlador na conta pessoal; operador em workspace) descritos na central; designação formal pendente Falta: jurídico
@@ -70,11 +70,11 @@ Criar ou evoluir `Configurações > Privacidade e segurança`, respeitando o des
 - [x] Histórico de consentimentos e preferências. — Evidência: tabela consent_record imutável por gatilho; tests/privacy.test.ts (UPDATE e DELETE recusados)
 - [ ] Documentos legais vigentes e histórico relevante. — PENDENTE_DE_VALIDACAO: mecanismo pronto (legal_document); nenhuma versão aprovada; app exibe "Documentos em validação jurídica" Falta: aprovação jurídica e carga da versão
 - [x] Solicitações LGPD: canal gratuito, protocolo, acompanhamento e resposta. — Evidência: privacy_request com protocolo, prazo 15 dias, trilha; tests/privacy.test.ts
-- [ ] Exclusão da conta e dos dados elegíveis, com explicação de exceções legais e tratamento de dados de terceiros.
+- [ ] Exclusão da conta e dos dados elegíveis, com explicação de exceções legais e tratamento de dados de terceiros. — Situação: PARCIAL; PR lgpd-lacunas: a zona de perigo lista o que é apagado, anonimizado e o que permanece, com o motivo (deletion-outcomes.ts; tests/lgpd-lacunas.test.ts); pendência: jurídico valida exceções (art. 16) e prazos
 - [x] Anonimização, bloqueio ou eliminação de dados desnecessários, excessivos ou tratados irregularmente, nas hipóteses legais. — Evidência: bloqueio reversível por responsável de privacidade (apps/web/src/privacy.ts setProcessingBlock, migração 1040); eliminação e anonimização pela exclusão da conta (apps/web/src/account-data.ts); tests/data-block.test.ts; PR claude/lgpd-fase2
-- [ ] Portabilidade conforme regulamentação aplicável e respeito a segredos comerciais e industriais.
+- [ ] Portabilidade conforme regulamentação aplicável e respeito a segredos comerciais e industriais. — Situação: PARCIAL; PR lgpd-lacunas: exportação com modo de portabilidade (só o que a pessoa forneceu), escolha de partes e manifesto de seções incluídas e omitidas (account-data.ts exportPlan; tests/lgpd-lacunas.test.ts); pendência: jurídico confirma o alcance conforme a regulamentação da ANPD e segredos comerciais
 - [ ] Informações sobre compartilhamento, recusa de consentimento e consequências, oposição quando cabível, revisão de decisões exclusivamente automatizadas e demais direitos pertinentes.
-- [ ] Verificação proporcional da identidade e poderes de representantes; evitar coleta excessiva de documentos.
+- [ ] Verificação proporcional da identidade e poderes de representantes; evitar coleta excessiva de documentos. — Situação: PARCIAL; PR lgpd-lacunas: fluxo de representantes sem coleta de documentos na central e no canal público (representatives.ts; tests/lgpd-lacunas.test.ts); pendência: jurídico define como comprovar o vínculo de representação
 - [x] Diferenciar solicitações da conta pessoal e dados processados por instrução de clientes empresariais. Encaminhar ao controlador responsável quando aplicável. — Evidência: campo "Sobre quais dados" em /settings/privacy; scope=workspace liga ao workspace; dono responde (privacy.ts decideRequest); tests/privacy.test.ts
 - [x] Workflow administrativo com prazos, responsável, trilha de auditoria, resposta fundamentada e escalonamento. Para confirmação/acesso, observar resposta simplificada imediata ou declaração completa em até 15 dias conforme art. 19, considerando regras específicas aplicáveis. — Evidência: fila TALKBYTE_PRIVACY_OFFICERS, responsável, prazo, vencimento, escalonamento, resposta fundamentada e privacy_request_event; tests/privacy.test.ts
 - [x] Exportações com reautenticação, links de curta duração, escopo autorizado e proteção dos dados de outras pessoas. — Evidência: POST /settings/export: senha, 2FA se ativa, 3 por hora, no-store; sem link persistente; tests/account-data.test.ts
@@ -116,13 +116,13 @@ Criar ou evoluir `Configurações > Privacidade e segurança`, respeitando o des
 - [x] Permissões por canal, comunidade, organização, usuário e convidado. — Evidência: permits() e checagem por sala; tests/workspace.test.ts, communities.test.ts
 - [ ] Controle de anexos, downloads e links temporários para arquivos privados.
 - [ ] Exclusão e retenção de mensagens conforme finalidade, regras da organização e direitos aplicáveis.
-- [ ] Proteção do conteúdo em notificações, previews, busca, índices, caches e logs.
+- [x] Proteção do conteúdo em notificações, previews, busca, índices, caches e logs. — Evidência: PR lgpd-lacunas: cache do PWA só com página offline e CSS públicos, notificação do navegador com título fixo, Cache-Control no-store em toda resposta (tests/lgpd-lacunas.test.ts); logs sem conteúdo (tests/log-masking.test.ts); busca e índices (tests/message-search.test.ts). Logs da hospedagem real dependem da infraestrutura (LGPD-065)
 - [x] Restringir acesso administrativo às conversas; acesso excepcional justificado, autorizado e auditado. — Evidência: tests/no-admin-conversation-access.test.ts; aviso na central de privacidade (apps/web/src/privacy-views.ts); PR da fase 3 (claude/lgpd-fase3)
 - [ ] Proibir leitura indiscriminada de mensagens pela CEZBYTE.
 - [x] Avaliar criptografia ponta a ponta para modalidades compatíveis; documentar impactos em busca, moderação, recuperação e integrações de SI. Não afirmar E2EE se o servidor ou fornecedor puder ler o conteúdo. — Evidência: compliance/security/E2EE_ESTUDO.md (estudo de impacto em busca, moderação, recuperação, integrações e controlador empresarial; recomenda só DMs opcionais); nenhum texto afirma E2EE. Falta: decisão do dono, protocolo e revisão criptográfica externa, texto jurídico.
 - [ ] Informar claramente os limites de privacidade em ambientes empresariais e quais acessos administradores podem exercer.
-- [ ] Validar permissões também em WebSocket/SSE, notificações, reconexões e sincronização offline.
-- [ ] Analisar links externos, mídia e feeds, incluindo RSS e integrações sociais quando existentes, para evitar rastreamento e vazamento indevido.
+- [x] Validar permissões também em WebSocket/SSE, notificações, reconexões e sincronização offline. — Evidência: SSE revalida acesso (tests/live-hub.test.ts); PR lgpd-lacunas: o modo offline do PWA não guarda conteúdo autenticado (tests/lgpd-lacunas.test.ts)
+- [x] Analisar links externos, mídia e feeds, incluindo RSS e integrações sociais quando existentes, para evitar rastreamento e vazamento indevido. — Evidência: RSS/Atom por importação manual e só http/https sem credenciais na URL (feed.ts); links externos do Feed com rel noreferrer noopener e Referrer-Policy same-origin (tests/lgpd-lacunas.test.ts); sem integrações sociais nem mídia externa
 
 ## 6. Segurança do Remote Control — P0
 
@@ -139,7 +139,7 @@ Tratar esta funcionalidade como superfície de alto risco. A autorização de ac
 - [x] Registro de eventos e operações relevantes, sem capturar conteúdo indiscriminadamente. — Evidência: auditoria durável sem conteúdo (tests/workspace.test.ts "auditoria sobrevive ... sem persistir conteúdo")
 - [x] Modos somente leitura e execução restrita. — Evidência: v2 só gera texto, sem escrita em disco nem execução
 - [ ] Proibir gravação oculta, vigilância clandestina e acesso não autorizado.
-- [ ] Limitar privilégios administrativos; não executar tudo como administrador/root.
+- [x] Limitar privilégios administrativos; não executar tudo como administrador/root. — Evidência: PR lgpd-lacunas: o doctor do Bridge informa privilege (elevated, normal, unknown) e pair e start avisam quando o processo é root ou administrador (apps/bridge/privilege.mjs; tests/supply-chain.test.ts)
 - [ ] Confirmação reforçada para ações destrutivas e elevação de privilégios.
 - [ ] Sessões não assistidas, se existentes, desativadas por padrão até configuração consciente, com política de organização, escopo, revogação e trilha de auditoria.
 - [ ] Verificação de integridade, assinatura e atualização segura do bridge/agente local quando aplicável.
@@ -154,8 +154,8 @@ Aplicar a Claude, Codex, Gemini e outros fornecedores somente quando de fato int
 - [ ] Informar usuários sobre fornecedores externos, categorias de dados compartilhados e retenção.
 - [x] Conexão e desconexão individuais, revogando credenciais e sessões associadas. — Evidência: revogar dispositivo invalida credencial (tests/workspace.test.ts)
 - [ ] Tokens criptografados e chaves protegidas; jamais inserir chaves de serviço no frontend.
-- [ ] Detectar e evitar envio de credenciais, dados pessoais desnecessários e segredos em arquivos ou mensagens.
-- [ ] Minimizar e mascarar dados quando possível, diferenciando pseudonimização de anonimização.
+- [x] Detectar e evitar envio de credenciais, dados pessoais desnecessários e segredos em arquivos ou mensagens. — Evidência: PR lgpd-lacunas: apps/web/src/secret-scan.ts bloqueia no servidor o envio de texto com credenciais (chaves, tokens, senhas, JWT, URL com senha) a um agente em /agent/start; sem leitura de arquivos pelo agente (tests/lgpd-lacunas.test.ts)
+- [x] Minimizar e mascarar dados quando possível, diferenciando pseudonimização de anonimização. — Evidência: PR lgpd-lacunas: CPF, CNPJ, cartão (Luhn), e-mail e telefone são mascarados por padrão antes do envio, com opção explícita de enviar sem máscara; a tela explica que mascarar o trecho não anonimiza o texto inteiro (secret-scan.ts; tests/lgpd-lacunas.test.ts)
 - [ ] Bloquear compartilhamento automático de arquivos confidenciais sem autorização e finalidade adequada.
 - [x] Restringir diretórios, ferramentas e operações de agentes e subagentes; proibir ampliação autônoma de permissões. — Evidência: ferramentas e execução arbitrária desabilitadas (docs/PROVIDER_CAPABILITIES.md)
 - [ ] Proteger contra prompt injection, execução indevida de ferramentas e exfiltração.
@@ -243,11 +243,11 @@ Os períodos técnicos sugeridos não são prazos universais da LGPD. Não trans
 - [ ] Dependency scanning, SAST, DAST e scanning de containers conforme tecnologias existentes.
 - [x] Arquivos `.env` ignorados e gestão centralizada/segura de segredos; exemplos sem valores reais. — Evidência: .gitignore ignora .env, chaves e bancos; docs/PRIVATE_SETUP.md
 - [ ] Proteção de branches, revisão de código, permissões mínimas na CI e tokens de curta duração quando possível.
-- [ ] Inventário de componentes (SBOM) e atualização de dependências.
+- [x] Inventário de componentes (SBOM) e atualização de dependências. — Evidência: PR lgpd-lacunas: SBOM CycloneDX gerado do package-lock com npm sbom (scripts/security/sbom.mjs, passo do CI); .github/dependabot.yml (npm e GitHub Actions); tests/supply-chain.test.ts. A ativação do Dependabot no GitHub não é verificável aqui (LGPD-147)
 - [ ] Defesa contra DDoS e rate limiting.
 - [x] CORS restritivo, proteção CSRF, XSS, SSRF e injeções; validação de entrada e saída. — Evidência: checagem de Origin em POST, CSP estrita, sem CORS, HTML escapado, sem busca de URL no servidor; tests/security-headers.test.ts
 - [ ] Configuração segura de storage, rede, ambientes, cabeçalhos e TLS.
-- [ ] Monitoramento de vulnerabilidades e política de correção por gravidade.
+- [ ] Monitoramento de vulnerabilidades e política de correção por gravidade. — Situação: PARCIAL; minuta de correção por gravidade (crítica 48 horas, alta 7, média 30, baixa 90) em compliance/security/POLITICA_SI.md; CI reprova alta e crítica em npm audit; PR lgpd-lacunas; pendência: dono aprova os prazos
 - [ ] Verificação de dependências e artefatos de distribuição, especialmente agente/bridge local.
 - [ ] Gates de segurança e testes de regressão antes de releases.
 - [x] Scans apenas em ambientes e ativos autorizados, sem envio indevido de código privado ou dados a terceiros. — Evidência: scans locais e no CI do próprio repositório, métricas desligadas (docs/SCANNERS.md)
@@ -300,15 +300,15 @@ Servidores estrangeiros não são proibidos por si só. A adequação depende do
 
 ## 15. Governança da CEZBYTE — P1/P0 conforme aplicabilidade
 
-- [ ] Privacy by Design e Privacy by Default incorporados ao desenvolvimento e às configurações.
+- [ ] Privacy by Design e Privacy by Default incorporados ao desenvolvimento e às configurações. — Situação: PARCIAL; PR lgpd-lacunas: compliance/lgpd/RISCOS.md registra a privacidade por padrão de cada funcionalidade; pendência: rever presença padrão com o dono
 - [ ] Inventário de dados, fluxos e operações de tratamento.
-- [ ] Matriz de riscos de privacidade e modelo de ameaças (especialmente Remote Control e agentes de SI).
+- [x] Matriz de riscos de privacidade e modelo de ameaças (especialmente Remote Control e agentes de SI). — Evidência: PR lgpd-lacunas: compliance/lgpd/RISCOS.md gerado de risks.json por scripts/privacy-risks.mjs (13 funcionalidades com privacidade por padrão, risco e mitigação), conferido contra rotas, arquivos e testes (tests/privacy-risks.test.ts); docs/THREAT_MODEL.md
 - [ ] Relatório de Impacto à Proteção de Dados (RIPD) quando exigido e avaliação de sua elaboração para tratamentos de alto risco. — PENDENTE_DE_VALIDACAO: avaliação de alto risco não feita Falta: jurídico
-- [ ] Procedimentos para solicitações judiciais e da ANPD, com validação de legitimidade e acesso mínimo.
+- [ ] Procedimentos para solicitações judiciais e da ANPD, com validação de legitimidade e acesso mínimo. — Situação: PARCIAL; minuta compliance/security/PEDIDOS_JUDICIAIS_ANPD.md (validação de legitimidade, mínimo necessário, preservação e registro; PENDENTE_DE_VALIDACAO); tests/supply-chain.test.ts; pendência: jurídico valida; dono define o canal oficial
 - [ ] Treinamento de colaboradores e acordos de confidencialidade.
 - [ ] Revisões de segurança e privacidade periódicas.
-- [ ] Política de divulgação responsável e canal de reporte de vulnerabilidades.
-- [ ] Definir responsabilidades entre engenharia, administração, suporte, fornecedores e responsável de privacidade.
+- [ ] Política de divulgação responsável e canal de reporte de vulnerabilidades. — Situação: PARCIAL; SECURITY.md ganhou a seção de divulgação responsável (prazos e regras); PR lgpd-lacunas; pendência: definir o contato oficial (dono)
+- [ ] Definir responsabilidades entre engenharia, administração, suporte, fornecedores e responsável de privacidade. — Situação: PARCIAL; tabela de responsabilidades em compliance/security/POLITICA_SI.md (PENDENTE_DE_VALIDACAO); PR lgpd-lacunas; pendência: dono aprova e designa
 - [ ] Avaliar enquadramento de pequeno porte e limites das flexibilizações; não presumir dispensa automática de encarregado nem de segurança. — PENDENTE_DE_VALIDACAO: enquadramento depende dos dados da CEZBYTE Falta: jurídico
 - [ ] Avaliar dados de crianças/adolescentes, melhor interesse, regras do art. 14 da LGPD e aplicabilidade do ECA Digital. Se houver restrição etária, definir e testar medidas proporcionais; não presumir que uma declaração de idade resolve todos os riscos. — Evidência parcial: cadastro exige declaração de idade mínima (TALKBYTE_MIN_AGE, padrão 18), sem data de nascimento, registrada em consent_record; contas antigas declaram no próximo login sem bloqueio (age.ts, migração 1046; tests/fase5.test.ts). PENDENTE_DE_VALIDACAO: valor da idade mínima, art. 14 e ECA Digital, conta de menor já existente, verificação proporcional. Falta: dono e jurídico.
 - [ ] Revisão jurídica das políticas, bases legais, contratos, transferências e requisitos aplicáveis antes do lançamento. — PENDENTE_DE_VALIDACAO: sem revisão jurídica registrada Falta: jurídico

@@ -56,6 +56,7 @@ def register(browser, origin, name, email, viewport, external):
     page.get_by_label("Nome de exibição").fill(name)
     page.get_by_label("E-mail").fill(email)
     page.get_by_label("Senha").fill(PASSWORD)
+    page.evaluate("() => document.querySelectorAll('input[name=age]').forEach(box => { box.checked = true; })")
     with page.expect_response(lambda r: r.url == origin + "/register" and r.request.method == "POST"):
         page.get_by_role("button", name="Criar workspace", exact=True).click()
     return page
@@ -115,12 +116,14 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT, s
                 ana.goto(origin + "/login")
                 ana.get_by_label("E-mail").fill("ana@example.test")
                 ana.get_by_label("Senha").fill(PASSWORD)
+                ana.evaluate("() => document.querySelectorAll('input[name=age]').forEach(box => { box.checked = true; })")
                 with ana.expect_response(lambda r: r.url == origin + "/login" and r.request.method == "POST"):
                     ana.get_by_role("button", name="Entrar", exact=True).click()
                 beto = browser.new_context(viewport={"width": width, "height": height}).new_page()
                 beto.goto(origin + "/login")
                 beto.get_by_label("E-mail").fill("beto@example.test")
                 beto.get_by_label("Senha").fill(PASSWORD)
+                beto.evaluate("() => document.querySelectorAll('input[name=age]').forEach(box => { box.checked = true; })")
                 with beto.expect_response(lambda r: r.url == origin + "/login" and r.request.method == "POST"):
                     beto.get_by_role("button", name="Entrar", exact=True).click()
                 workspace = say(app, "WS")
