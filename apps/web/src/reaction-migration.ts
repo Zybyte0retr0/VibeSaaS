@@ -14,7 +14,7 @@ const tables = [
 ] as const;
 
 export const reactionMigration = {
-  version: 1053,
+  version: 1054,
   sql: tables.map(({ table, target, parent }) => `
     CREATE TABLE ${table} (
       ${target} bigint NOT NULL REFERENCES ${parent}(id) ON DELETE CASCADE,

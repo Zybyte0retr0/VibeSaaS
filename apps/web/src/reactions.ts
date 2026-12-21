@@ -6,7 +6,7 @@ import { wakeLive } from './live-wake.ts';
 import { reactionCodes, type Reaction, type ReactionCode } from './reaction-codes.ts';
 import type { ChangeKind, Changed } from './message-edit.ts';
 
-// Reações em mensagem de canal, resposta de thread ou conversa direta (migração 1053).
+// Reações em mensagem de canal, resposta de thread ou conversa direta (migração 1054).
 // Ordem de travas: sessão → taxa (advisory por conta) → associações (FOR SHARE) → sala (canal, mensagem raiz ou conversa, FOR UPDATE)
 // → linha da mensagem. É a ordem de message-edit.ts: a sala é a mesma que serializa o INSERT, então o cursor (changed_at, id) do tempo real
 // nunca é pulado. Reagir move `changed_at` da mensagem; o evento `updated` já existente leva as contagens aos outros leitores.

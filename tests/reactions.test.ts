@@ -7,7 +7,7 @@ import { createTalkByteServer } from '../apps/web/src/server.ts';
 import { eraseDueAccount, exportChunks } from '../apps/web/src/account-data.ts';
 import { reactionCodes } from '../apps/web/src/reaction-codes.ts';
 
-// Reações (migração 1053): canal, resposta de thread e conversa direta, com tempo real. Contas sintéticas, PGlite.
+// Reações (migração 1054): canal, resposta de thread e conversa direta, com tempo real. Contas sintéticas, PGlite.
 async function harness() {
   const db = await openDatabase();
   const server = createTalkByteServer(db);
@@ -224,10 +224,10 @@ test('exportação e exclusão da conta cobrem as reações; a mensagem de outra
   } finally { await h.close(); }
 });
 
-test('migração 1053: três tabelas aditivas, chave composta, códigos fechados e cascata', async () => {
+test('migração 1054: três tabelas aditivas, chave composta, códigos fechados e cascata', async () => {
   const db: Database = await openDatabase();
   try {
-    assert.equal((await db.query('SELECT 1 FROM talkbyte_migration WHERE version=1053')).rows.length, 1);
+    assert.equal((await db.query('SELECT 1 FROM talkbyte_migration WHERE version=1054')).rows.length, 1);
     for (const table of ['channel_reaction', 'thread_reaction', 'direct_reaction']) {
       const { rows } = await db.query<{ column_name: string }>('SELECT column_name FROM information_schema.columns WHERE table_name=$1 ORDER BY ordinal_position', [table]);
       assert.equal(rows.length, 4);
