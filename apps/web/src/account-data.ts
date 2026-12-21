@@ -90,6 +90,11 @@ const sections: Section[] = [
     FROM community_message m JOIN community c ON c.id = m.community_id
     JOIN community_room r ON r.community_id = m.community_id AND r.id = m.room_id
     WHERE m.author_id = $1 AND m.id > $2::bigint ORDER BY m.id LIMIT ${pageSize}` },
+  { name: 'community_replies', start: '0', sql: `
+    SELECT r.id::text AS k, r.id::text AS id, c.name AS community, rm.name AS room, r.message_id::text AS message_id, r.body, r.created_at, r.edited_at, r.removed_at
+    FROM community_reply r JOIN community c ON c.id = r.community_id
+    JOIN community_room rm ON rm.community_id = r.community_id AND rm.id = r.room_id
+    WHERE r.author_id = $1 AND r.id > $2::bigint ORDER BY r.id LIMIT ${pageSize}` },
   { name: 'posts', start: '0', sql: `
     SELECT id::text AS k, id::text AS id, topic, body, code_language, code, created_at, removed_at
     FROM post WHERE author_id = $1 AND id > $2::bigint ORDER BY id LIMIT ${pageSize}` },
@@ -147,13 +152,13 @@ export const exportSections = sections.map(section => section.name);
 
 // LGPD-039: portabilidade (art. 18, V) cobre só o que a pessoa forneceu ou produziu. Registros de segurança, de consentimento, de
 // solicitações, de moderação e as listas feitas por terceiros (seguidores, participação em workspaces) saem do modo "portability".
-export const portableSections: readonly string[] = ['channel_messages', 'thread_replies', 'direct_messages', 'community_messages', 'posts', 'comments',
+export const portableSections: readonly string[] = ['channel_messages', 'thread_replies', 'direct_messages', 'community_messages', 'community_replies', 'posts', 'comments',
   'likes', 'saved_posts', 'following', 'blocked', 'skills', 'feed_sources', 'feed_favorites'];
 export const exportLabels: Record<string, string> = {
   workspaces: 'Workspaces de que participo', devices: 'Dispositivos do Bridge', sessions: 'Sessões', security_alerts: 'Alertas de segurança',
   consent_history: 'Histórico de consentimentos', privacy_requests: 'Solicitações de privacidade', processing_blocks: 'Bloqueios de tratamento',
   legal_acceptances: 'Aceites de documentos', channel_messages: 'Mensagens de canais', thread_replies: 'Respostas em threads',
-  direct_messages: 'Mensagens diretas que escrevi', community_messages: 'Mensagens em comunidades', posts: 'Publicações', comments: 'Comentários',
+  direct_messages: 'Mensagens diretas que escrevi', community_messages: 'Mensagens em comunidades', community_replies: 'Respostas em fios de comunidades', posts: 'Publicações', comments: 'Comentários',
   likes: 'Curtidas', saved_posts: 'Publicações salvas', following: 'Quem eu sigo', followers: 'Quem me segue', blocked: 'Pessoas bloqueadas',
   communities: 'Comunidades', skills: 'Skills', trusted_devices: 'Dispositivos lembrados', passkeys: 'Passkeys (só metadados)',
   feed_sources: 'Fontes do Feed', feed_favorites: 'Favoritos do Feed'
@@ -286,7 +291,8 @@ export function eraseDueAccount(db: Database, account: string, sweepLock = false
     const { rows: [busy] } = await tx.query<{ name: string }>(`
       SELECT c.name FROM community c WHERE c.owner_id = $1 AND (
         EXISTS (SELECT 1 FROM community_member m WHERE m.community_id = c.id AND m.account_id <> $1 AND m.state IN ('active','pending'))
-        OR EXISTS (SELECT 1 FROM community_message x WHERE x.community_id = c.id AND x.author_id <> $1))
+        OR EXISTS (SELECT 1 FROM community_message x WHERE x.community_id = c.id AND x.author_id <> $1)
+        OR EXISTS (SELECT 1 FROM community_reply y WHERE y.community_id = c.id AND y.author_id <> $1))
       ORDER BY c.name LIMIT 1`, [account]);
     if (busy && !force) return await blocked('community', busy.name);
     const { rows: joined } = await tx.query<{ access_version: string }>(
@@ -320,6 +326,7 @@ export function eraseDueAccount(db: Database, account: string, sweepLock = false
       'DELETE FROM skill WHERE owner_id = $1', 'DELETE FROM skill_report WHERE reporter_id = $1',
       'DELETE FROM post_report WHERE reporter_id = $1', 'DELETE FROM profile_report WHERE reporter_id = $1 OR target_id = $1', 'DELETE FROM profile_notice WHERE target_id = $1', 'DELETE FROM community_report WHERE reporter_id = $1',
       'DELETE FROM post_like WHERE account_id = $1', 'DELETE FROM post_save WHERE account_id = $1',
+      'UPDATE message SET pinned_by = NULL WHERE pinned_by = $1', 'UPDATE community_message SET pinned_by = NULL WHERE pinned_by = $1',
       'DELETE FROM channel_reaction WHERE account_id = $1', 'DELETE FROM thread_reaction WHERE account_id = $1', 'DELETE FROM direct_reaction WHERE account_id = $1',
       'DELETE FROM account_follow WHERE follower_id = $1 OR followed_id = $1',
       'DELETE FROM account_block WHERE blocker_id = $1 OR blocked_id = $1',
@@ -341,7 +348,8 @@ export function eraseDueAccount(db: Database, account: string, sweepLock = false
     await tx.query(`UPDATE community_member SET state = 'left', role = 'member', muted_until = NULL, expelled_at = NULL,
       access_version = gen_random_uuid() WHERE account_id = $1`, [account]);
     await tx.query(`DELETE FROM community_member m WHERE m.account_id = $1 AND NOT EXISTS
-      (SELECT 1 FROM community_message x WHERE x.community_id = m.community_id AND x.author_id = m.account_id)`, [account]);
+      (SELECT 1 FROM community_message x WHERE x.community_id = m.community_id AND x.author_id = m.account_id)
+      AND NOT EXISTS (SELECT 1 FROM community_reply y WHERE y.community_id = m.community_id AND y.author_id = m.account_id)`, [account]);
 
     // Contador de senhas erradas do e-mail que a conta tinha (login-limit.ts): some junto.
     const { rows: [mail] } = await tx.query<{ email: string }>('SELECT email FROM account WHERE id = $1', [account]);

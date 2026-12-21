@@ -202,9 +202,17 @@
     ],
     [
       "community_message",
-      "id, community_id, room_id, author_id, body, created_at, removed_at, removed_by",
+      "id, community_id, room_id, author_id, body, created_at, removed_at, removed_by, pinned_at, pinned_by, pin_changed_at",
       "Mensagens",
       "Comunicação e leitura",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "community_reply",
+      "id, community_id, room_id, message_id, author_id, body, created_at, edited_at, removed_at, removed_by, changed_at",
+      "Mensagens",
+      "Comunicação e leitura (resposta em fio de sala)",
       "Restrito, potencialmente pessoal",
       "Prazo e descarte a validar"
     ],
@@ -418,7 +426,7 @@
     ],
     [
       "message",
-      "id, channel_id, author_id, body, created_at, edited_at, deleted_at, changed_at",
+      "id, channel_id, author_id, body, created_at, edited_at, deleted_at, changed_at, pinned_at, pinned_by",
       "Mensagens",
       "Comunicação e leitura",
       "Restrito, potencialmente pessoal",

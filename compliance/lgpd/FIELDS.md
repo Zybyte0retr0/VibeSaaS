@@ -31,7 +31,8 @@ Origem e destino padrão das tabelas abaixo são os serviços internos do TalkBy
 | community | id, slug, name, description, topic, language, locale, visibility, owner_id, created_at | Organização | Acesso, projetos e colaboração | Restrito, potencialmente pessoal | Prazo e descarte a validar |
 | community_action | id, community_id, actor_id, target_id, action, detail, created_at | Moderação | Relatos e sanções | Restrito, potencialmente pessoal | Prazo e descarte a validar |
 | community_member | community_id, account_id, state, role, joined_at, muted_until, expelled_at, access_version | Organização | Acesso, projetos e colaboração | Restrito, potencialmente pessoal | Prazo e descarte a validar |
-| community_message | id, community_id, room_id, author_id, body, created_at, removed_at, removed_by | Mensagens | Comunicação e leitura | Restrito, potencialmente pessoal | Prazo e descarte a validar |
+| community_message | id, community_id, room_id, author_id, body, created_at, removed_at, removed_by, pinned_at, pinned_by, pin_changed_at | Mensagens | Comunicação e leitura | Restrito, potencialmente pessoal | Prazo e descarte a validar |
+| community_reply | id, community_id, room_id, message_id, author_id, body, created_at, edited_at, removed_at, removed_by, changed_at | Mensagens | Comunicação e leitura (resposta em fio de sala) | Restrito, potencialmente pessoal | Prazo e descarte a validar |
 | community_report | id, community_id, reporter_id, message_id, target_id, reason, created_at, state, handled_by, decision, decided_at | Moderação | Relatos e sanções | Restrito, potencialmente pessoal | Prazo e descarte a validar |
 | community_room | id, community_id, name, position | Organização | Acesso, projetos e colaboração | Restrito, potencialmente pessoal | Prazo e descarte a validar |
 | consent_record | id, account_id, purpose, version, granted, source, recorded_at | Privacidade | Direitos, decisões e rastreabilidade | Restrito, potencialmente pessoal | Prazo e descarte a validar |
@@ -58,7 +59,7 @@ Origem e destino padrão das tabelas abaixo são os serviços internos do TalkBy
 | login_miss | id, key_hash, at | Segurança | Limite de senhas erradas por conta, sem IP, e-mail nem senha | Restrito, derivado do e-mail (hash) | Apagado 1 dia após o registro (janela de 15 min), na exclusão da conta e quando o login dá certo |
 | membership | workspace_id, account_id, role, access_version, expires_at | Organização | Acesso, projetos e colaboração | Restrito, potencialmente pessoal | Prazo e descarte a validar |
 | mention | id, account_id, workspace_id, channel_id, message_id, author_id, created_at | Mensagens | Comunicação e leitura | Restrito, potencialmente pessoal | Prazo e descarte a validar |
-| message | id, channel_id, author_id, body, created_at, edited_at, deleted_at, changed_at | Mensagens | Comunicação e leitura | Restrito, potencialmente pessoal | Política do workspace → remoção do conteúdo |
+| message | id, channel_id, author_id, body, created_at, edited_at, deleted_at, changed_at, pinned_at, pinned_by | Mensagens | Comunicação e leitura | Restrito, potencialmente pessoal | Política do workspace → remoção do conteúdo |
 | organization | workspace_id | Organização | Acesso, projetos e colaboração | Restrito, potencialmente pessoal | Prazo e descarte a validar |
 | post | id, author_id, topic, body, code_language, code, created_at, removed_at, removed_by | Conteúdo | Publicações, importação e compartilhamento | Restrito, potencialmente pessoal | Prazo e descarte a validar |
 | post_action | id, actor_id, target_id, post_id, action, detail, created_at | Moderação | Relatos e sanções | Restrito, potencialmente pessoal | Prazo e descarte a validar |

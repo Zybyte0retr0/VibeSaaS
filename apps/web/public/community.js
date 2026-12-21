@@ -1,7 +1,7 @@
 // Community room: text only. Never fetch previews, never turn text into links.
 const history = document.querySelector('.community-history');
 const status = document.querySelector('.community-status');
-const dateFormat = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+const dateFormat = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' });
 const reasons = [['spam', 'Spam'], ['abuse', 'Abuso'], ['harassment', 'Assédio'], ['illegal', 'Conteúdo ilegal'], ['other', 'Outro']];
 
 function node(tag, text = '', className = '') {
@@ -25,8 +25,27 @@ function postForm(action, fields, label, confirm) {
   for (const [name, value] of fields) form.append(hidden(name, value));
   return form;
 }
+const roomId = () => history?.dataset.communityEvents?.match(/\/rooms\/([0-9a-f-]{36})\//)?.[1] ?? '';
+function replyLabel(total) { return total ? total + (total === 1 ? ' resposta' : ' respostas') : 'Responder'; }
+function threadLink(base, id, total) {
+  const link = node('a', replyLabel(total), 'thread-link');
+  link.href = `${base}/rooms/${roomId()}/threads/${id}`;
+  link.dataset.thread = id;
+  link.dataset.total = String(total);
+  return link;
+}
+function pinForm(base, id, pinned) {
+  const form = postForm(`${base}/rooms/${roomId()}/pins`, [['message', id], ['pin', pinned ? '0' : '1']]);
+  form.className = 'pin-form';
+  const button = node('button', pinned ? 'Desafixar' : 'Fixar', 'secondary');
+  button.setAttribute('aria-pressed', String(pinned));
+  form.append(button);
+  return form;
+}
 function tools(message, base, viewer, role) {
   const box = node('div', '', 'message-tools');
+  box.append(threadLink(base, message.id, 0));
+  if (role !== 'member') box.append(pinForm(base, message.id, false));
   const own = message.author_id === viewer;
   if (own || role !== 'member') {
     const form = postForm(`${base}/messages/${message.id}/remove`, [], '', 'Remover esta mensagem para todos?');
@@ -122,6 +141,7 @@ if (history?.dataset.communityEvents) {
     history.querySelector('.empty')?.remove();
     const follow = history.scrollHeight - history.clientHeight - history.scrollTop < 48;
     const article = node('article');
+    article.id = 'm-' + message.id;
     article.dataset.id = message.id;
     article.dataset.group = message.group;
     const avatar = node('span', Array.from(message.author)[0]?.toUpperCase() ?? '', 'avatar');
@@ -141,15 +161,60 @@ if (history?.dataset.communityEvents) {
     history.append(article);
     if (follow) history.scrollTop = history.scrollHeight;
   });
+  // Contagem de respostas ao vivo: só o número; o texto do fio mora na página do fio.
+  stream.addEventListener('replies', event => {
+    const { id, total } = JSON.parse(event.data);
+    const link = history.querySelector(`.thread-link[data-thread="${CSS.escape(String(id))}"]`);
+    if (!link || !Number.isInteger(total)) return;
+    link.dataset.total = String(total);
+    link.textContent = replyLabel(total);
+  });
+  // Fixadas: a lista atual inteira (até 5). O servidor decide; aqui só se redesenha o painel e os botões Fixar/Desafixar.
+  stream.addEventListener('pins', event => {
+    const panel = document.querySelector('[data-pins]');
+    const { pins } = JSON.parse(event.data);
+    if (!panel || !Array.isArray(pins)) return;
+    const list = panel.querySelector('ul');
+    const ids = new Set(pins.map(pin => String(pin.id)));
+    list.replaceChildren(...pins.slice(0, 5).map(pin => {
+      const entry = node('li');
+      entry.dataset.pinId = pin.id;
+      entry.append(node('strong', pin.author), node('p', pin.body));
+      const actions = node('span', '', 'pin-actions');
+      if (history.querySelector(`article[data-id="${CSS.escape(String(pin.id))}"]`)) {
+        const link = node('a', 'Ver na conversa');
+        link.href = '#m-' + pin.id;
+        actions.append(link);
+      }
+      if (role !== 'member') {
+        const form = pinForm(base, pin.id, true);
+        form.classList.remove('pin-form');
+        actions.append(form);
+      }
+      entry.append(actions);
+      return entry;
+    }));
+    panel.hidden = !pins.length;
+    for (const article of history.querySelectorAll('article[data-id]')) {
+      const pinned = ids.has(article.dataset.id);
+      article.toggleAttribute('data-pinned', pinned);
+      const old = article.querySelector('.pin-form');
+      if (old) old.replaceWith(pinForm(base, article.dataset.id, pinned));
+    }
+  });
   stream.addEventListener('removed', event => {
     const { id } = JSON.parse(event.data);
+    const pin = document.querySelector(`[data-pins] li[data-pin-id="${CSS.escape(String(id))}"]`);
+    if (pin) { pin.remove(); const panel = document.querySelector('[data-pins]'); panel.hidden = !panel.querySelector('li'); }
     const article = history.querySelector(`article[data-id="${CSS.escape(String(id))}"]`);
     if (!article) return;
+    const link = article.querySelector('.thread-link');
     article.querySelector('.message-tools')?.remove();
     const text = article.querySelector('.message p');
     const removed = node('p', '', 'removed');
     removed.append(node('em', 'Mensagem removida.'));
     text?.replaceWith(removed);
+    if (link && Number(link.dataset.total) > 0) article.querySelector('.message')?.append(link);
   });
   const revoke = () => {
     if (stopped) return;

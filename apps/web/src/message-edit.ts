@@ -23,7 +23,7 @@ const statements = {
   channel: {
     current: 'SELECT body FROM message WHERE id = $1::bigint AND author_id = $2 AND deleted_at IS NULL AND channel_id = $3::uuid FOR UPDATE',
     edit: `UPDATE message SET body = $4, edited_at = clock_timestamp(), changed_at = clock_timestamp() WHERE id = $1::bigint AND author_id = $2 AND deleted_at IS NULL AND ${guard}`,
-    remove: `UPDATE message SET body = $4, deleted_at = clock_timestamp(), changed_at = clock_timestamp() WHERE id = $1::bigint AND author_id = $2 AND deleted_at IS NULL AND ${guard}`
+    remove: `UPDATE message SET body = $4, deleted_at = clock_timestamp(), changed_at = clock_timestamp(), pinned_at = NULL, pinned_by = NULL WHERE id = $1::bigint AND author_id = $2 AND deleted_at IS NULL AND ${guard}`
   },
   thread: {
     current: 'SELECT body FROM channel_reply WHERE id = $1::bigint AND author_id = $2 AND deleted_at IS NULL AND parent_id = $3::bigint FOR UPDATE',
