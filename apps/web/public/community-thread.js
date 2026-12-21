@@ -24,6 +24,7 @@ function postForm(action, fields, confirm) {
   for (const [name, value] of fields) form.append(hidden(name, value));
   return form;
 }
+const reasons = [['spam', 'Spam'], ['abuse', 'Abuso'], ['harassment', 'Assédio'], ['illegal', 'Conteúdo ilegal'], ['other', 'Outro']];
 function tools(reply, base, viewer, role, open) {
   const box = node('div', '', 'message-tools');
   const own = reply.author_id === viewer;
@@ -49,6 +50,21 @@ function tools(reply, base, viewer, role, open) {
     box.append(form);
   }
   if (!own) {
+    const details = node('details');
+    details.append(node('summary', 'Denunciar'));
+    const report = postForm(`${base}/reports`, [['reply', reply.id]]);
+    const label = node('label', 'Motivo');
+    const select = node('select');
+    select.name = 'reason';
+    for (const [value, text] of reasons) {
+      const option = node('option', text);
+      option.value = value;
+      select.append(option);
+    }
+    label.append(select);
+    report.append(label, node('button', 'Enviar denúncia', 'secondary'));
+    details.append(report);
+    box.append(details);
     const block = postForm('/community-blocks', [['account', reply.author_id], ['action', 'block'], ['back', base]],
       `Bloquear ${reply.author}? Você deixará de ver as mensagens dessa pessoa.`);
     block.append(node('button', 'Bloquear', 'secondary'));
@@ -160,6 +176,9 @@ if (history?.dataset.threadEvents) {
       author_id: article.dataset.authorId ?? '', author: article.querySelector('.message strong')?.textContent ?? '',
       created_at: article.querySelector('time')?.dateTime };
     fill(article, reply, base, viewer, role, open);
+  });
+  stream.addEventListener('reactions', event => {
+    try { history.dispatchEvent(new CustomEvent('community-reactions', { detail: JSON.parse(event.data) })); } catch { /* quadro inválido é ignorado */ }
   });
   const revoke = () => {
     if (stopped) return;

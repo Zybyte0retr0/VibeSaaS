@@ -1,4 +1,5 @@
 import type { Queryable } from '../database.ts';
+import { attachCommunityReactions } from './reactions.ts';
 import type { Community, CommunityMessage, CommunityRole, Membership, MemberState, Room } from './shared.ts';
 
 export type CatalogFilter = { q: string; topic: string; language: string; locale: string; page: number };
@@ -63,6 +64,7 @@ export async function history(db: Queryable, account: string, community: string,
   if (!await readable(db, account, community, room)) return;
   const { rows } = await db.query<CommunityMessage>(`SELECT * FROM (${visibleMessages} ORDER BY msg.id DESC LIMIT 50) recent ORDER BY id::bigint`,
     [room, account]);
+  await attachCommunityReactions(db, 'message', rows, account);
   return rows;
 }
 

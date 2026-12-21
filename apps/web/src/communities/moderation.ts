@@ -1,7 +1,9 @@
 import { accessLockError } from '../access-lock.ts';
+import { hashToken } from '../auth.ts';
 import type { Database, Queryable } from '../database.ts';
 import { invalidate } from '../workspace-events.ts';
 import { removeLocked } from './rooms.ts';
+import { lockRoom, removeReplyLocked } from './threads.ts';
 import { CommunityError, audit, auditBudget, lockMembers, outranks, retire, roleOf, run, session, unavailable } from './shared.ts';
 import type { CommunityRole, MemberState } from './shared.ts';
 
@@ -83,9 +85,10 @@ export async function moderate(db: Database, actor: string, token: string, commu
 export const reportReasons = { spam: 'Spam', abuse: 'Abuso', harassment: 'Assédio', illegal: 'Conteúdo ilegal', other: 'Outro' } as const;
 
 export async function reportCommunity(db: Database, reporter: string, token: string, community: string,
-  target: { message?: string; account?: string }, reason: string) {
+  target: { message?: string; account?: string; reply?: string }, reason: string) {
   if (!(reason in reportReasons)) throw new CommunityError(400, 'Motivo inválido.');
   if (target.message !== undefined && !/^\d{1,18}$/.test(target.message)) throw unavailable();
+  if (target.reply !== undefined && !/^\d{1,18}$/.test(target.reply)) throw unavailable();
   return run(db, async tx => {
     await session(tx, reporter, token);
     await tx.query("SELECT pg_advisory_xact_lock(hashtext('talkbyte.community.report'), hashtext($1))", [reporter]);
@@ -97,21 +100,26 @@ export async function reportCommunity(db: Database, reporter: string, token: str
       const { rows: [message] } = await tx.query<{ author_id: string }>(`
         SELECT author_id FROM community_message WHERE id=$1 AND community_id=$2 AND removed_at IS NULL`, [target.message, community]);
       subject = message?.author_id;
+    } else if (target.reply) {
+      // Resposta de fio: a mesma fila, a mesma decisão. Resposta removida não é denunciável.
+      const { rows: [found] } = await tx.query<{ author_id: string }>(`
+        SELECT author_id FROM community_reply WHERE id=$1 AND community_id=$2 AND removed_at IS NULL`, [target.reply, community]);
+      subject = found?.author_id;
     }
     if (!subject) throw unavailable();
     const rows = await lockMembers(tx, community, [reporter, subject]);
     if (!roleOf(rows.get(reporter)) || !rows.get(subject) || reporter === subject) throw unavailable();
     const { rows: inserted } = await tx.query(`
-      INSERT INTO community_report (community_id, reporter_id, message_id, target_id, reason)
-      VALUES ($1,$2,$3,$4,$5)
-      ON CONFLICT (reporter_id, target_id, coalesce(message_id, 0)) WHERE state='open' DO NOTHING RETURNING id`,
-    [community, reporter, target.message ?? null, subject, reason]);
+      INSERT INTO community_report (community_id, reporter_id, message_id, reply_id, target_id, reason)
+      VALUES ($1,$2,$3,$4,$5,$6)
+      ON CONFLICT (reporter_id, target_id, coalesce(message_id, 0), coalesce(reply_id, 0)) WHERE state='open' DO NOTHING RETURNING id`,
+    [community, reporter, target.message ?? null, target.reply ?? null, subject, reason]);
     return inserted.length ? 'created' : 'duplicate';
   });
 }
 
 export type QueueReport = { id: string; reason: keyof typeof reportReasons; target: string; target_id: string; excerpt: string | null;
-  message_id: string | null; created_at: Date };
+  message_id: string | null; reply_id: string | null; created_at: Date };
 
 // The queue never carries the reporter. Cases against the viewer or against someone they cannot judge are hidden.
 export async function moderationQueue(db: Queryable, actor: string, community: string) {
@@ -125,11 +133,12 @@ export async function moderationQueue(db: Queryable, actor: string, community: s
       SELECT m.account_id, a.name, m.access_version, m.joined_at FROM community_member m JOIN account a ON a.id=m.account_id
       WHERE m.community_id=$1 AND m.state='pending' ORDER BY m.joined_at, m.account_id LIMIT 100`, [community]),
     db.query<QueueReport>(`
-      SELECT r.id, r.reason, a.name AS target, r.target_id, msg.body AS excerpt, r.message_id::text, r.created_at
+      SELECT r.id, r.reason, a.name AS target, r.target_id, coalesce(msg.body, rep.body) AS excerpt, r.message_id::text, r.reply_id::text, r.created_at
       FROM community_report r JOIN account a ON a.id=r.target_id
       JOIN community c ON c.id=r.community_id
       JOIN community_member t ON t.community_id=r.community_id AND t.account_id=r.target_id
       LEFT JOIN community_message msg ON msg.id=r.message_id
+      LEFT JOIN community_reply rep ON rep.id=r.reply_id
       WHERE r.community_id=$1 AND r.state='open' AND r.target_id<>$2 AND c.owner_id<>r.target_id
         AND ($3='owner' OR NOT (t.state='active' AND t.role='moderator'))
       ORDER BY r.created_at, r.id LIMIT 100`, [community, actor, me.role]),
@@ -155,8 +164,8 @@ export async function decideReport(db: Database, actor: string, token: string, c
   return run(db, async tx => {
     await session(tx, actor, token);
     await auditBudget(tx, actor);
-    const { rows: [found] } = await tx.query<{ target_id: string; message_id: string | null }>(`
-      SELECT target_id, message_id::text FROM community_report WHERE id=$1 AND community_id=$2 AND state='open' FOR UPDATE`,
+    const { rows: [found] } = await tx.query<{ target_id: string; message_id: string | null; reply_id: string | null }>(`
+      SELECT target_id, message_id::text, reply_id::text FROM community_report WHERE id=$1 AND community_id=$2 AND state='open' FOR UPDATE`,
     [report, community]).catch(accessLockError);
     if (!found) throw new CommunityError(409, 'Esta denúncia já foi decidida.');
     if (found.target_id === actor) throw new CommunityError(403, 'Ninguém decide o próprio caso.');
@@ -167,8 +176,18 @@ export async function decideReport(db: Database, actor: string, token: string, c
       const subjectRole = subject?.owner ? 'owner' : subject?.state === 'active' ? subject.role : 'none';
       if (!me || me === 'member' || !outranks(me, subjectRole)) throw new CommunityError(403, 'Sem permissão para decidir.');
       if (decision === 'delete-message') {
-        if (!found.message_id) throw new CommunityError(400, 'A denúncia não aponta uma mensagem.');
-        await removeLocked(tx, community, actor, found.message_id, found.target_id);
+        if (found.reply_id) {
+          // Mesma ordem de travas de removeReply: sessão, taxa, associações (acima), sala, linha da resposta.
+          const { rows: [home] } = await tx.query<{ room_id: string }>('SELECT room_id::text FROM community_reply WHERE id=$1 AND community_id=$2', [found.reply_id, community]);
+          if (!home) throw new CommunityError(409, 'A resposta já foi removida.');
+          await lockRoom(tx, community, home.room_id);
+          const { rows: [live] } = await tx.query('SELECT id FROM community_reply WHERE id=$1 AND community_id=$2 AND removed_at IS NULL FOR UPDATE',
+            [found.reply_id, community]).catch(accessLockError);
+          if (live) await removeReplyLocked(tx, community, actor, hashToken(token), found.reply_id, found.target_id, home.room_id);
+        } else {
+          if (!found.message_id) throw new CommunityError(400, 'A denúncia não aponta uma mensagem.');
+          await removeLocked(tx, community, actor, found.message_id, found.target_id);
+        }
       } else {
         await audit(tx, community, actor, found.target_id, 'dismiss');
       }

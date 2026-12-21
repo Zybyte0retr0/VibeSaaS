@@ -38,7 +38,7 @@ import { isTheme, saveTheme, themes } from './themes.ts';
 import {
   CommunityError, createCommunity, createRoom, decideReport, getCommunity, history, joinCommunity, leaveCommunity, listBlocks,
   createReply, editReply, listCommunityPins, setCommunityPin, listCommunities, listMembers, listReplies, listRooms, moderate, removeReply, replyCounts, threadRoot, moderationActions, moderationQueue, myReports, readable, removeMessage,
-  reportCommunity, reportDecisions, sendCommunityMessage, setBlock, setVisibility, type ModerationAction, type ReportDecision
+  reportCommunity, reportDecisions, sendCommunityMessage, setBlock, setVisibility, toggleCommunityReaction, type ModerationAction, type ReportDecision
 } from './communities.ts';
 import {
   PostError, addComment, createPost, decideReport as decidePostReport, getPost, isModerator, listFollowing, listPosts, moderationQueue as postQueue,
@@ -129,6 +129,7 @@ const assets = new Map([
   ['/remote.js', ['remote.js', 'text/javascript']],
   ['/community.js', ['community.js', 'text/javascript']],
   ['/community-thread.js', ['community-thread.js', 'text/javascript']],
+  ['/community-reactions.js', ['community-reactions.js', 'text/javascript']],
   ['/passkey.js', ['passkey.js', 'text/javascript']]
 ]);
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -1662,10 +1663,11 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           if (rest === 'reports') {
             const message = fields.get('message') ?? undefined;
             const account = fields.get('account') ?? undefined;
-            if ((message === undefined) === (account === undefined) || (account !== undefined && !uuid.test(account))) {
+            const replyTarget = fields.get('reply') ?? undefined;
+            if ([message, account, replyTarget].filter(item => item !== undefined).length !== 1 || (account !== undefined && !uuid.test(account))) {
               throw new HttpError(400, 'Denúncia inválida.');
             }
-            await reportCommunity(db, viewer.id, token, id, { message, account }, fields.get('reason') ?? '').catch(fail);
+            await reportCommunity(db, viewer.id, token, id, { message, account, reply: replyTarget }, fields.get('reason') ?? '').catch(fail);
             return redirect(res, base + '?reported=1');
           }
           const decision = rest.match(/^reports\/([0-9a-f-]{36})\/decision$/);
@@ -1674,6 +1676,21 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             if (!uuid.test(decision[1]) || !(reportDecisions as readonly string[]).includes(choice)) throw new HttpError(400, 'Decisão inválida.');
             await decideReport(db, viewer.id, token, id, decision[1], choice as ReportDecision, Number(fields.get('minutes') ?? 0)).catch(fail);
             return redirect(res, `${base}/moderation`);
+          }
+          if (rest === 'reactions') {
+            // Reagir exige ser membro ativo e não silenciado (conferido no banco). A resposta é a mesma para "não existe", "removida",
+            // "pessoa bloqueada" e "sem acesso". O limite por conta é em memória; o banco ainda serializa por conta.
+            const kind = fields.get('kind');
+            const target = fields.get('id') ?? '';
+            const code = fields.get('code');
+            if ((kind !== 'message' && kind !== 'reply') || !/^\d{1,18}$/.test(target) || !isReactionCode(code)) throw new HttpError(404, 'Mensagem indisponível.');
+            if (!reactLimit.take(viewer.id)) throw new HttpError(429, 'Muitas reações em pouco tempo. Aguarde um minuto.', 60);
+            const result = await toggleCommunityReaction(db, viewer.id, token, id, kind, target, code).catch(fail);
+            if ((req.headers.accept ?? '').includes('application/json')) {
+              res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }).end(JSON.stringify({ reactions: result.reactions }));
+              return;
+            }
+            return redirect(res, kind === 'message' ? `${base}/rooms/${result.room}#m-${target}` : `${base}/rooms/${result.room}/threads/${result.message}#r-${target}`);
           }
           const removal = rest.match(/^messages\/(\d{1,18})\/remove$/);
           if (removal) {

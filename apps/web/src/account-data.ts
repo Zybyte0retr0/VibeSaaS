@@ -119,6 +119,16 @@ const sections: Section[] = [
     SELECT to_char(message_id, 'FM00000000000000000000') || ':' || code AS k, message_id::text AS message_id, code, created_at
     FROM direct_reaction WHERE account_id = $1 AND to_char(message_id, 'FM00000000000000000000') || ':' || code > $2::text COLLATE "C"
     ORDER BY message_id, code COLLATE "C" LIMIT ${pageSize}` },
+  { name: 'community_reactions', start: '', sql: `
+    SELECT to_char(x.message_id, 'FM00000000000000000000') || ':' || x.code AS k, c.name AS community, x.message_id::text AS message_id, x.code, x.created_at
+    FROM community_reaction x JOIN community c ON c.id = x.community_id
+    WHERE x.account_id = $1 AND to_char(x.message_id, 'FM00000000000000000000') || ':' || x.code > $2::text COLLATE "C"
+    ORDER BY x.message_id, x.code COLLATE "C" LIMIT ${pageSize}` },
+  { name: 'community_reply_reactions', start: '', sql: `
+    SELECT to_char(x.reply_id, 'FM00000000000000000000') || ':' || x.code AS k, c.name AS community, x.reply_id::text AS reply_id, x.code, x.created_at
+    FROM community_reply_reaction x JOIN community c ON c.id = x.community_id
+    WHERE x.account_id = $1 AND to_char(x.reply_id, 'FM00000000000000000000') || ':' || x.code > $2::text COLLATE "C"
+    ORDER BY x.reply_id, x.code COLLATE "C" LIMIT ${pageSize}` },
   { name: 'following', start: nil, sql: `
     SELECT f.followed_id::text AS k, a.username, a.name, f.created_at FROM account_follow f JOIN account a ON a.id = f.followed_id
     WHERE f.follower_id = $1 AND f.followed_id > $2::uuid ORDER BY f.followed_id LIMIT ${pageSize}` },
@@ -328,6 +338,7 @@ export function eraseDueAccount(db: Database, account: string, sweepLock = false
       'DELETE FROM post_like WHERE account_id = $1', 'DELETE FROM post_save WHERE account_id = $1',
       'UPDATE message SET pinned_by = NULL WHERE pinned_by = $1', 'UPDATE community_message SET pinned_by = NULL WHERE pinned_by = $1',
       'DELETE FROM channel_reaction WHERE account_id = $1', 'DELETE FROM thread_reaction WHERE account_id = $1', 'DELETE FROM direct_reaction WHERE account_id = $1',
+      'DELETE FROM community_reaction WHERE account_id = $1', 'DELETE FROM community_reply_reaction WHERE account_id = $1',
       'DELETE FROM account_follow WHERE follower_id = $1 OR followed_id = $1',
       'DELETE FROM account_block WHERE blocker_id = $1 OR blocked_id = $1',
       'DELETE FROM dev_profile WHERE account_id = $1', 'DELETE FROM dashboard_visit WHERE account_id = $1',
