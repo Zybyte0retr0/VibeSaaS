@@ -1,10 +1,17 @@
 import { createHash } from 'node:crypto';
-import { readdirSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { app, BrowserWindow, dialog } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, screen, shell } from 'electron';
 import { launchBackend, bounded, StartupFailure } from './dist/apps/web/src/desktop-host.js';
 import { testProfile } from './dist/apps/web/src/desktop-profile.js';
+import { externalTarget, findOpener, gpuFailure, gpuMode, softwareFlag, useSoftware } from './linux-support.mjs';
+
+// `TalkByte --diagnostico` imprime o relatório do Linux e sai, sem janela e sem abrir o banco.
+if (process.argv.includes('--diagnostico') || process.argv.includes('--diagnostic')) {
+  const { main } = await import('./diagnostico.mjs');
+  process.exit(await main(process.argv.slice(1)));
+}
 
 app.setName('TalkByte');
 // Só para testes automatizados (--talkbyte-test-profile=<dir> ou TALKBYTE_TEST_PROFILE): diretório vazio dentro do
@@ -22,6 +29,26 @@ try {
   console.error(error.message);
   app.exit(2);
 }
+// Linux: nada depende de chaveiro (libsecret/kwallet), D-Bus nem notificações do sistema; o Chromium degrada sem erro.
+// Servidor gráfico (X11/Wayland) e sandbox são resolvidos antes, pelo lançador (talkbyte-launcher.sh).
+let gpuFallback = false;
+if (process.platform === 'linux') {
+  app.commandLine.appendSwitch('password-store', 'basic');
+  app.commandLine.appendSwitch('disable-features', 'MediaSessionService');
+  const marker = join(app.getPath('userData'), 'gpu-software');
+  const marked = existsSync(marker);
+  if (useSoftware({ env: process.env, argv: process.argv, marked })) {
+    app.disableHardwareAcceleration();
+  } else if (gpuMode(process.env) === 'auto') {
+    // GPU que falha (VM, driver ausente): grava um marcador no perfil e reabre uma vez em software, sem pedir flag.
+    app.on('child-process-gone', (_event, details) => {
+      if (gpuFallback || !gpuFailure(details)) return;
+      gpuFallback = true;
+      try { mkdirSync(app.getPath('userData'), { recursive: true }); writeFileSync(marker, ''); } catch { /* perfil só leitura: vale só o argumento */ }
+      void shutdown(true, [softwareFlag]);
+    });
+  }
+}
 const title = 'TalkByte · ' + app.getVersion();
 const advice = {
   busy: 'Este perfil já está aberto. Feche a outra instância antes de tentar novamente.',
@@ -35,7 +62,7 @@ let window;
 let quitting = false;
 let recovering = false;
 
-async function shutdown(restart = false) {
+async function shutdown(restart = false, extraArgs = []) {
   if (quitting) return;
   quitting = true;
   if (window && !window.isDestroyed()) window.hide();
@@ -59,7 +86,7 @@ async function shutdown(restart = false) {
       }
     }
   }
-  if (restart) app.relaunch();
+  if (restart) app.relaunch({ args: [...process.argv.slice(1), ...extraArgs.filter(item => !process.argv.includes(item))] });
   app.exit();
 }
 
@@ -75,9 +102,38 @@ async function recover(code) {
   await shutdown(result.response === 1);
 }
 
+// Link externo: nunca abre sozinho. Pede confirmação e, sem abridor (xdg-open) ou se ele falhar, mostra o endereço.
+let asking = false;
+async function external(raw) {
+  const target = externalTarget(raw);
+  if (!target || asking || quitting || recovering) return;
+  asking = true;
+  try {
+    const opener = process.platform === 'linux' ? findOpener(process.env) : 'sistema';
+    const show = async detail => {
+      try { clipboard.writeText(target); } catch { /* sem área de transferência */ }
+      await dialog.showMessageBox(window, {
+        type: 'info', title, message: 'Abra este endereço no seu navegador.',
+        detail: detail + '\n\n' + target + '\n\n(O endereço foi copiado quando o sistema permite.)', buttons: ['Fechar'], defaultId: 0
+      });
+    };
+    if (!opener) return await show('Este sistema não tem um abridor de links (xdg-open).');
+    const choice = await dialog.showMessageBox(window, {
+      type: 'question', title, message: 'Abrir este link no navegador?', detail: target,
+      buttons: ['Cancelar', 'Abrir no navegador'], defaultId: 0, cancelId: 0
+    });
+    if (choice.response !== 1) return;
+    try { await shell.openExternal(target); } catch { await show('Não foi possível chamar o navegador do sistema.'); }
+  } finally {
+    asking = false;
+  }
+}
+
 async function start() {
+  // Telas pequenas (ex.: 1024x768): a janela nunca passa da área útil.
+  const area = screen.getPrimaryDisplay().workAreaSize;
   window = new BrowserWindow({
-    title, width: 1180, height: 800, minWidth: 400, minHeight: 500,
+    title, width: Math.min(1180, area.width), height: Math.min(800, area.height), minWidth: 400, minHeight: 500,
     backgroundColor: '#09090B', autoHideMenuBar: true,
     webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true,
       webSecurity: true, webviewTag: false, devTools: false, partition: 'talkbyte-preview' }
@@ -85,8 +141,8 @@ async function start() {
   const contents = window.webContents;
   let connection;
   const local = url => connection && url.startsWith(connection.origin + '/');
-  contents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  contents.on('will-navigate', (event, url) => { if (!local(url)) event.preventDefault(); });
+  contents.setWindowOpenHandler(({ url }) => { void external(url); return { action: 'deny' }; });
+  contents.on('will-navigate', (event, url) => { if (!local(url)) { event.preventDefault(); void external(url); } });
   contents.on('render-process-gone', () => void recover('screen'));
   window.on('page-title-updated', (event, name) => {
     event.preventDefault();

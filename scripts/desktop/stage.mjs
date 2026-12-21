@@ -9,7 +9,7 @@ for (const source of ['dist/apps/web/src', 'apps/web/public', 'node_modules/@ele
   await cp(source, join(app, source), { recursive: true });
 }
 await prunePglite(join(app, 'node_modules/@electric-sql/pglite'));
-await cp('scripts/desktop/main.mjs', join(app, 'main.mjs'));
+for (const file of ['main.mjs', 'linux-support.mjs', 'diagnostico.mjs']) await cp(join('scripts/desktop', file), join(app, file));
 await writeFile(join(app, 'package.json'), JSON.stringify({
   name: 'talkbyte', productName: 'TalkByte', version: '0.1.0-preview.7', type: 'module', main: 'main.mjs'
 }));

@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 name=TalkByte-0.1.0-preview.7
-mkdir -p deb/{DEBIAN,opt,usr/share/applications,usr/share/icons/hicolor/512x512/apps}
+mkdir -p deb/{DEBIAN,opt,usr/bin,usr/share/applications,usr/share/icons/hicolor/512x512/apps}
 mv bundle/talkbyte bundle/TalkByte
+# Lançador (escolhe X11/Wayland, confere a sandbox, --diagnostico) e .tar.gz portátil; Debian e AppImage usam o mesmo lançador.
+cp scripts/desktop/talkbyte-launcher.sh bundle/talkbyte-launcher
+chmod 755 bundle/talkbyte-launcher
+mkdir -p packages
+bash scripts/desktop/tarball.sh bundle packages 0.1.0-preview.7
 cat >deb/DEBIAN/control <<'CONTROL'
 Package: talkbyte-preview
 Version: 0.1.0~preview.7
@@ -15,7 +20,7 @@ cat >deb/usr/share/applications/talkbyte.desktop <<'DESKTOP'
 [Desktop Entry]
 Type=Application
 Name=TalkByte
-Exec=/opt/talkbyte-preview/TalkByte
+Exec=/opt/talkbyte-preview/talkbyte-launcher
 Icon=talkbyte
 Categories=Network;Chat;
 Terminal=false
@@ -23,11 +28,12 @@ DESKTOP
 cp apps/web/public/pwa/icon-512.png deb/usr/share/icons/hicolor/512x512/apps/talkbyte.png
 cp -a bundle deb/opt/talkbyte-preview
 chmod 4755 deb/opt/talkbyte-preview/chrome-sandbox
+ln -s /opt/talkbyte-preview/talkbyte-launcher deb/usr/bin/talkbyte
 dpkg-deb --root-owner-group -Zxz -z2 --build deb "packages/$name-linux-amd64.deb"
 dpkg-deb --info "packages/$name-linux-amd64.deb"
-sed 's|^Exec=.*|Exec=TalkByte|' deb/usr/share/applications/talkbyte.desktop >bundle/talkbyte.desktop
+sed 's|^Exec=.*|Exec=talkbyte-launcher|' deb/usr/share/applications/talkbyte.desktop >bundle/talkbyte.desktop
 cp apps/web/public/pwa/icon-512.png bundle/talkbyte.png
-ln -s TalkByte bundle/AppRun
+ln -s talkbyte-launcher bundle/AppRun
 curl -fsSL --retry 2 https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage -o tool
 echo 'e8c1169c4af66c3184d7ee110713d4be04befe671fa358e2c1591ee840553b03  tool' | sha256sum -c -
 chmod +x tool

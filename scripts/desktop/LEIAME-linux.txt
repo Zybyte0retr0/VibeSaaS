@@ -1,0 +1,22 @@
+TalkByte para Linux x86_64 (pacote portátil)
+
+Rodar (conta comum, nunca como root):
+  ./talkbyte                    abre o aplicativo
+  ./talkbyte --diagnostico      relatório sem abrir janela: bibliotecas, glibc, X11/Wayland, sandbox, perfil e porta local
+
+O que o sistema precisa
+  - Linux x86_64 com glibc (Arch, Debian, Ubuntu, Fedora...). Alpine/musl não serve para o Electron oficial.
+  - X11 ou Wayland. Sem tela (teste): xvfb-run -a ./talkbyte
+  - Bibliotecas: nss, gtk3, at-spi, cups, libdrm/gbm (mesa), alsa-lib, libxkbcommon, libX11 e familiares, libxss, libxtst.
+      Arch:   sudo pacman -S --needed nss gtk3 alsa-lib libx11 libxss libxtst libxkbcommon at-spi2-core libcups libdrm mesa ttf-dejavu
+      Debian: sudo apt install libnss3 libgtk-3-0 libgbm1 libasound2 libx11-xcb1 libxss1 libxtst6 libxkbcommon0 libatspi2.0-0 libcups2 fonts-dejavu-core
+  - Sandbox do Chromium (sempre ligada): user namespaces habilitados OU chrome-sandbox com SUID root:
+      sudo chown root:root chrome-sandbox && sudo chmod 4755 chrome-sandbox
+  - NÃO precisam: systemd, D-Bus, chaveiro (libsecret/kwallet), notificações do sistema, GPU, xdg-open.
+
+Variáveis (opcionais)
+  TALKBYTE_OZONE=auto|x11|wayland|headless   servidor gráfico (padrão auto; Wayland sem compositor cai para X11)
+  TALKBYTE_GPU=auto|software|hardware        auto troca para software sozinho se a GPU falhar e lembra no perfil
+
+Dados: ~/.config/TalkByte (ou $XDG_CONFIG_HOME/TalkByte). Nada é enviado para fora da máquina.
+Sem assinatura: confira o SHA-256 informado na publicação antes de extrair.

@@ -1,0 +1,38 @@
+# Arch Linux: empacota o .tar.gz portátil JÁ CONSTRUÍDO do TalkByte (nada é baixado aqui).
+# Não rode makepkg direto: use scripts/desktop/arch/empacotar.sh, que confere o SHA-256 do arquivo local e o grava
+# em sha256sums. Com o marcador abaixo, o makepkg recusa o pacote (a conferência de integridade falha de propósito).
+pkgname=talkbyte-preview
+pkgver=0.1.0_preview.7
+pkgrel=1
+pkgdesc='TalkByte desktop preview (Electron oficial, sem assinatura)'
+arch=('x86_64')
+url='https://github.com/Zybyte0retr0/VibeSaaS'
+license=('custom:proprietary')
+depends=('glibc' 'nss' 'gtk3' 'alsa-lib' 'libx11' 'libxcb' 'libxss' 'libxtst' 'libxkbcommon' 'at-spi2-core'
+         'libcups' 'libdrm' 'mesa' 'ttf-dejavu')
+options=('!strip' '!debug')
+_dir="TalkByte-${pkgver//_/-}-linux-x64"
+source=("$_dir.tar.gz")
+sha256sums=('SUBSTITUIDO_POR_EMPACOTAR_SH')
+
+package() {
+  cd "$srcdir/$_dir"
+  install -d "$pkgdir/opt/talkbyte-preview" "$pkgdir/usr/bin" "$pkgdir/usr/share/applications" \
+    "$pkgdir/usr/share/icons/hicolor/512x512/apps" "$pkgdir/usr/share/licenses/$pkgname"
+  cp -a . "$pkgdir/opt/talkbyte-preview/"
+  rm -f "$pkgdir/opt/talkbyte-preview/talkbyte" # o link relativo do tarball vira /usr/bin/talkbyte
+  # A sandbox do Chromium continua ligada: SUID root vale em kernels sem user namespaces (o pacman aplica o modo).
+  chmod 4755 "$pkgdir/opt/talkbyte-preview/chrome-sandbox"
+  ln -s /opt/talkbyte-preview/talkbyte-launcher "$pkgdir/usr/bin/talkbyte"
+  install -Dm644 talkbyte.png "$pkgdir/usr/share/icons/hicolor/512x512/apps/talkbyte.png"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE.electron"
+  cat >"$pkgdir/usr/share/applications/talkbyte.desktop" <<'DESKTOP'
+[Desktop Entry]
+Type=Application
+Name=TalkByte
+Exec=talkbyte
+Icon=talkbyte
+Categories=Network;Chat;
+Terminal=false
+DESKTOP
+}

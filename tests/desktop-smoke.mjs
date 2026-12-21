@@ -4,10 +4,13 @@
 // Cria um perfil temporário vazio dentro de os.tmpdir() e o entrega ao app por --talkbyte-test-profile (aceito só
 // nesse caso); o perfil do usuário nunca é tocado e o diretório é apagado ao fim. No Linux use xvfb-run ou um
 // namespace sem rede. Dados fictícios, nada é enviado à rede.
+// Opcionais (Linux): TALKBYTE_SMOKE_DISPLAY=1 usa o servidor gráfico real (DISPLAY/WAYLAND_DISPLAY) em vez do ozone headless;
+// TALKBYTE_SMOKE_SHOTS=<dir> grava um PNG da página em cada etapa; TALKBYTE_SMOKE_VERBOSE=1 mostra o stderr do app.
+// TALKBYTE_OZONE e TALKBYTE_GPU passam ao app (lançador talkbyte-launcher.sh aceito como executável).
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -23,12 +26,15 @@ const email = `fumaca-${suffix}@example.test`;
 const password = 'fumaca-' + randomBytes(9).toString('hex');
 // Como root (contêiner de CI) o Chromium exige --no-sandbox; em conta comum a sandbox permanece ligada.
 const root = !windows && process.getuid() === 0;
-const args = ['--remote-debugging-pipe', '--talkbyte-test-profile=' + profile, ...(windows ? [] : ['--ozone-platform=headless']), ...(root ? ['--no-sandbox'] : [])];
+const display = !windows && process.env.TALKBYTE_SMOKE_DISPLAY === '1';
+const shots = process.env.TALKBYTE_SMOKE_SHOTS;
+const args = ['--remote-debugging-pipe', '--talkbyte-test-profile=' + profile, ...(windows || display ? [] : ['--ozone-platform=headless']), ...(root ? ['--no-sandbox'] : [])];
 const env = windows ? { ...process.env } : {
   HOME: home, XDG_CONFIG_HOME: join(home, 'config'), PATH: process.env.PATH, LANG: 'C.UTF-8',
-  ...(process.env.DISPLAY ? { DISPLAY: process.env.DISPLAY } : {})
+  ...Object.fromEntries(['DISPLAY', 'WAYLAND_DISPLAY', 'XDG_RUNTIME_DIR', 'TALKBYTE_OZONE', 'TALKBYTE_GPU', 'LD_LIBRARY_PATH']
+    .filter(name => process.env[name]).map(name => [name, process.env[name]]))
 };
-const app = spawn(executable, args, { cwd: home ?? process.cwd(), env, stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
+const app = spawn(executable, args, { cwd: home ?? process.cwd(), env, stdio: ['ignore', 'ignore', process.env.TALKBYTE_SMOKE_VERBOSE === '1' ? 'inherit' : 'ignore', 'pipe', 'pipe'] });
 const exited = once(app, 'exit');
 app.stdio[3].on('error', () => {});
 
@@ -85,6 +91,11 @@ async function step(name, action) {
   await call('Runtime.evaluate', { expression: '0' }).catch(() => {}); // drena eventos pendentes
   const found = problems.slice(before);
   steps.push({ name, found });
+  if (shots && name !== 'Fechar janela') {
+    await mkdir(shots, { recursive: true });
+    const image = await call('Page.captureScreenshot', { format: 'png' }).catch(() => undefined);
+    if (image) await writeFile(join(shots, String(steps.length).padStart(2, '0') + '-' + name.replaceAll(/\W+/g, '-') + '.png'), Buffer.from(image.data, 'base64'));
+  }
   console.log((found.length ? 'FALHOU ' : 'ok     ') + name + found.map(item => '\n         ' + item).join(''));
 }
 const arrive = (path, heading) => until(`${path} (${heading})`, () => evaluate(
