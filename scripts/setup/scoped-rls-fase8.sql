@@ -1,5 +1,5 @@
 -- Fase 8 da LGPD (LGPD-060): amplia scoped-rls.sql. Execute uma vez como dono, DEPOIS de scoped-rls.sql (que cria o papel talkbyte_chat)
--- e com as migrações 1061 e 1062 já aplicadas (o servidor as aplica ao abrir o banco). Quem já instalou scoped-rls.sql roda só este arquivo.
+-- e com as migrações 1056, 1061 e 1062 já aplicadas (o servidor as aplica ao abrir o banco). Quem já instalou scoped-rls.sql roda só este arquivo.
 --   1. talkbyte_chat passa a editar e apagar (UPDATE de texto e marcas de tempo) as PRÓPRIAS mensagens de canal, respostas de thread e
 --      mensagens diretas, e a apagar as menções delas. Não ganha escrita em deletion_ledger nem nas tabelas de reação: os gatilhos dessas
 --      tabelas rodam como o dono da função (migração 1062).
@@ -16,6 +16,8 @@ END $$;
 
 -- Edição e exclusão de mensagens ---------------------------------------------------------------------------------------------------
 GRANT UPDATE (body, edited_at, deleted_at, changed_at) ON message, channel_reply, direct_message TO talkbyte_chat;
+-- Apagar uma mensagem de canal também limpa a fixação (migração 1056).
+GRANT UPDATE (pinned_at, pinned_by) ON message TO talkbyte_chat;
 CREATE POLICY channel_edit ON message FOR UPDATE TO talkbyte_chat
   USING (author_id=nullif(current_setting('talkbyte.actor',true),'')::uuid
     AND channel_id IN (SELECT c.id FROM channel c JOIN talkbyte_scope USING (workspace_id) WHERE role<>'guest'))
