@@ -29,6 +29,10 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
+      - name: PostgreSQL row security on a disposable cluster
+        run: |
+          docker pull postgres:17.6-bookworm
+          bash scripts/test-holder-rls.sh
       - run: npm audit --audit-level=high
       - run: node scripts/security/sbom.mjs
       - run: bash scripts/security/gitleaks.sh git

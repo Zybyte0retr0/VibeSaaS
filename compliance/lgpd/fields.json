@@ -1,0 +1,654 @@
+{
+  "tables": [
+    [
+      "account",
+      "id, email, name, password, username, public_code, discoverable, preferred_workspace, theme, registered_at, home_page, read_baseline, removed_at, deletion_requested_at, deletion_due_at, deletion_retry_at, deletion_block_kind, deletion_block_name, presence_hidden, processing_blocked_at",
+      "Conta",
+      "Identificação, perfil e preferências",
+      "Restrito, inclui material de autenticação ou metadados",
+      "Exclusão efetiva → anonimização"
+    ],
+    [
+      "account_block",
+      "blocker_id, blocked_id, created_at",
+      "Conta",
+      "Identificação, perfil e preferências",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "account_code_miss",
+      "id, account_id, kind, at",
+      "Segurança",
+      "Autenticação, recuperação e prevenção de abuso",
+      "Restrito, inclui material de autenticação ou metadados",
+      "7 dias → exclusão"
+    ],
+    [
+      "account_feed_suspension",
+      "account_id, until, reason, created_by, created_at",
+      "Moderação",
+      "Relatos e sanções",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "account_follow",
+      "follower_id, followed_id, created_at",
+      "Conta",
+      "Identificação, perfil e preferências",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "account_login_challenge",
+      "token_hash, account_id, created_at, expires_at, attempts",
+      "Segurança",
+      "Autenticação, recuperação e prevenção de abuso",
+      "Restrito, inclui material de autenticação ou metadados",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "account_passkey",
+      "id, account_id, credential_id, public_key, alg, sign_count, label, backed_up, created_at, last_used_at",
+      "Segurança",
+      "Autenticação, recuperação e prevenção de abuso",
+      "Restrito, inclui material de autenticação ou metadados",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "account_passkey_challenge",
+      "token_hash, purpose, account_id, session_hash, expires_at",
+      "Segurança",
+      "Autenticação, recuperação e prevenção de abuso",
+      "Restrito, inclui material de autenticação ou metadados",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "account_recovery_code",
+      "account_id, salt, hash, used_at",
+      "Segurança",
+      "Autenticação, recuperação e prevenção de abuso",
+      "Restrito, inclui material de autenticação ou metadados",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "account_seen_device",
+      "account_id, fingerprint, first_seen_at, last_seen_at",
+      "Segurança",
+      "Autenticação, recuperação e prevenção de abuso",
+      "Restrito, inclui material de autenticação ou metadados",
+      "180 dias de inatividade → exclusão"
+    ],
+    [
+      "account_stepup_grant",
+      "account_id, family, purpose, expires_at",
+      "Segurança",
+      "Autenticação, recuperação e prevenção de abuso",
+      "Restrito, inclui material de autenticação ou metadados",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "account_totp",
+      "account_id, secret, created_at, enabled_at, last_step",
+      "Segurança",
+      "Autenticação, recuperação e prevenção de abuso",
+      "Restrito, inclui material de autenticação ou metadados",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "account_trusted_device",
+      "id, account_id, token_hash, label, created_at, last_used_at, expires_at",
+      "Segurança",
+      "Autenticação, recuperação e prevenção de abuso",
+      "Restrito, inclui material de autenticação ou metadados",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "account_username_guard",
+      "visual_key, holders",
+      "Conta",
+      "Identificação, perfil e preferências",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "agent_job",
+      "id, owner_id, workspace_id, device_id, adapter, operation, model, state, sequence, output_bytes, created_at, expires_at, finished_at, end_reason, dispatch_hash, dispatch_expires_at, dispatched_at, owner_instance, lease_until, epoch",
+      "Bridge",
+      "Vínculos, aprovação e estado de execução",
+      "Restrito, inclui material de autenticação ou metadados",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "agent_job_event",
+      "session_id, sequence, state, kind, reason, created_at",
+      "Bridge",
+      "Vínculos, aprovação e estado de execução",
+      "Restrito, inclui material de autenticação ou metadados",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "audit_event",
+      "id, at, correlation_id, actor_id, action, target_kind, target_ref, result, ip_prefix, workspace_id, chain_seq, prev_hash, row_hash",
+      "Privacidade",
+      "Direitos, decisões e rastreabilidade",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "bridge_request",
+      "id, device_id, operation, state, created_at, expires_at, resolved_at",
+      "Bridge",
+      "Vínculos, aprovação e estado de execução",
+      "Restrito, inclui material de autenticação ou metadados",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "channel",
+      "id, workspace_id, name",
+      "Organização",
+      "Acesso, projetos e colaboração",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "channel_read",
+      "account_id, channel_id, last_id, updated_at",
+      "Mensagens",
+      "Comunicação e leitura",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "channel_reply",
+      "id, parent_id, author_id, body, created_at, edited_at, deleted_at, changed_at",
+      "Mensagens",
+      "Comunicação e leitura",
+      "Restrito, potencialmente pessoal",
+      "Política do workspace → remoção do conteúdo"
+    ],
+    [
+      "community",
+      "id, slug, name, description, topic, language, locale, visibility, owner_id, created_at",
+      "Organização",
+      "Acesso, projetos e colaboração",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "community_action",
+      "id, community_id, actor_id, target_id, action, detail, created_at",
+      "Moderação",
+      "Relatos e sanções",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "community_member",
+      "community_id, account_id, state, role, joined_at, muted_until, expelled_at, access_version",
+      "Organização",
+      "Acesso, projetos e colaboração",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "community_message",
+      "id, community_id, room_id, author_id, body, created_at, removed_at, removed_by",
+      "Mensagens",
+      "Comunicação e leitura",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "community_report",
+      "id, community_id, reporter_id, message_id, target_id, reason, created_at, state, handled_by, decision, decided_at",
+      "Moderação",
+      "Relatos e sanções",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "community_room",
+      "id, community_id, name, position",
+      "Organização",
+      "Acesso, projetos e colaboração",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "consent_record",
+      "id, account_id, purpose, version, granted, source, recorded_at",
+      "Privacidade",
+      "Direitos, decisões e rastreabilidade",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "dashboard_visit",
+      "account_id, last_visit, since",
+      "Conta",
+      "Identificação, perfil e preferências",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "data_block",
+      "id, account_id, request_id, blocked_by, blocked_at, released_by, released_at",
+      "Privacidade",
+      "Direitos, decisões e rastreabilidade",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "deletion_ledger",
+      "id, kind, ref, recorded_at, applied_at",
+      "Privacidade",
+      "Direitos, decisões e rastreabilidade",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "dev_profile",
+      "account_id, headline, bio, languages, updated_at",
+      "Conta",
+      "Identificação, perfil e preferências",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "device",
+      "id, workspace_id, name, token_hash, last_seen_at, revoked_at",
+      "Bridge",
+      "Vínculos, aprovação e estado de execução",
+      "Restrito, inclui material de autenticação ou metadados",
+      "Revogação invalida vínculo e preserva registro"
+    ],
+    [
+      "device_pairing",
+      "token_hash, workspace_id, expires_at",
+      "Bridge",
+      "Vínculos, aprovação e estado de execução",
+      "Restrito, inclui material de autenticação ou metadados",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "direct_conversation",
+      "id, workspace_id, first_id, second_id, created_at",
+      "Mensagens",
+      "Comunicação e leitura",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "direct_message",
+      "id, conversation_id, author_id, body, created_at, edited_at, deleted_at, changed_at",
+      "Mensagens",
+      "Comunicação e leitura",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "direct_read",
+      "account_id, conversation_id, last_id, updated_at",
+      "Mensagens",
+      "Comunicação e leitura",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "feed_entry",
+      "account_id, url, title, imported_at, source_id, favorite",
+      "Conteúdo",
+      "Publicações, importação e compartilhamento",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "feed_import",
+      "id, account_id, source_id, source_name, added, imported_at",
+      "Conteúdo",
+      "Publicações, importação e compartilhamento",
+      "Restrito, potencialmente pessoal",
+      "180 dias → exclusão"
+    ],
+    [
+      "feed_source",
+      "id, account_id, name, category",
+      "Conteúdo",
+      "Publicações, importação e compartilhamento",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "incident",
+      "id, code, title, summary, category, severity, status, detected_at, occurred_at, opened_at, opened_by, data_categories, holders_count, holders_basis, crit_sensitive, crit_vulnerable, crit_financial, crit_authentication, crit_confidentiality, crit_large_scale, risk_relevant, risk_assessed_at, risk_assessed_by, containment, anpd_decision, anpd_reason, anpd_decided_at, anpd_communicated_at, anpd_reference, anpd_due_at, holders_decision, holders_reason, holders_decided_at, holders_communicated_at, holders_reference, holders_due_at, lessons, closed_at, closed_by, workspace_id",
+      "Privacidade",
+      "Direitos, decisões e rastreabilidade",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "incident_event",
+      "id, incident_id, actor_id, action, value, detail, at",
+      "Privacidade",
+      "Direitos, decisões e rastreabilidade",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "incident_workspace",
+      "incident_id, workspace_id, flagged_by, flagged_at, message, ack_due_at, acknowledged_at, acknowledged_by",
+      "Privacidade",
+      "Direitos, decisões e rastreabilidade",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "invitation",
+      "id, workspace_id, creator_id, token_hash, role, created_at, expires_at, revoked_at, used_at, guest_days",
+      "Organização",
+      "Acesso, projetos e colaboração",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "legal_acceptance",
+      "id, account_id, document_id, source, accepted_at",
+      "Privacidade",
+      "Direitos, decisões e rastreabilidade",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "legal_document",
+      "id, kind, version, title, body, state, approval_ref, effective_from, created_at",
+      "Privacidade",
+      "Direitos, decisões e rastreabilidade",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "membership",
+      "workspace_id, account_id, role, access_version, expires_at",
+      "Organização",
+      "Acesso, projetos e colaboração",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "mention",
+      "id, account_id, workspace_id, channel_id, message_id, author_id, created_at",
+      "Mensagens",
+      "Comunicação e leitura",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "message",
+      "id, channel_id, author_id, body, created_at, edited_at, deleted_at, changed_at",
+      "Mensagens",
+      "Comunicação e leitura",
+      "Restrito, potencialmente pessoal",
+      "Política do workspace → remoção do conteúdo"
+    ],
+    [
+      "organization",
+      "workspace_id",
+      "Organização",
+      "Acesso, projetos e colaboração",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "post",
+      "id, author_id, topic, body, code_language, code, created_at, removed_at, removed_by",
+      "Conteúdo",
+      "Publicações, importação e compartilhamento",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "post_action",
+      "id, actor_id, target_id, post_id, action, detail, created_at",
+      "Moderação",
+      "Relatos e sanções",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "post_comment",
+      "id, post_id, parent_id, author_id, body, created_at, removed_at, removed_by",
+      "Conteúdo",
+      "Publicações, importação e compartilhamento",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "post_like",
+      "post_id, account_id, created_at",
+      "Conteúdo",
+      "Publicações, importação e compartilhamento",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "post_report",
+      "id, post_id, reporter_id, target_id, reason, created_at, state, handled_by, decision, decided_at",
+      "Moderação",
+      "Relatos e sanções",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "post_save",
+      "post_id, account_id, created_at",
+      "Conteúdo",
+      "Publicações, importação e compartilhamento",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "privacy_request",
+      "id, protocol, account_id, channel, kind, scope, workspace_id, status, detail, contact, tracking_hash, response, responded_at, responded_by, assigned_to, escalated_at, received_at, due_at, closed_at, tracking_expired_at",
+      "Privacidade",
+      "Direitos, decisões e rastreabilidade",
+      "Restrito, potencialmente pessoal",
+      "Código de acompanhamento 90 dias após fechamento, expurgo de texto desativado por padrão"
+    ],
+    [
+      "privacy_request_event",
+      "id, request_id, actor_id, actor_role, action, status, at",
+      "Privacidade",
+      "Direitos, decisões e rastreabilidade",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "profile_notice",
+      "id, target_id, decision, reason, suspended_until, headline_before, bio_before, languages_before, created_at, appeal_state, appeal_text, appealed_at, appeal_handled_by, appeal_decided_at",
+      "Conta",
+      "Identificação, perfil e preferências",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "profile_report",
+      "id, reporter_id, target_id, reason, headline_seen, bio_seen, created_at, state, handled_by, decision, decided_at",
+      "Moderação",
+      "Relatos e sanções",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "project",
+      "id, workspace_id, title, created_at",
+      "Organização",
+      "Acesso, projetos e colaboração",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "project_task",
+      "id, project_id, title, created_at, completed_at",
+      "Organização",
+      "Acesso, projetos e colaboração",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "remote_session",
+      "id, device_id, operation, state, sequence, created_at, expires_at",
+      "Bridge",
+      "Vínculos, aprovação e estado de execução",
+      "Restrito, inclui material de autenticação ou metadados",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "remote_session_event",
+      "session_id, sequence, state, created_at",
+      "Bridge",
+      "Vínculos, aprovação e estado de execução",
+      "Restrito, inclui material de autenticação ou metadados",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "retention_run",
+      "id, job, removed, at",
+      "Operação",
+      "Controle de esquema e expurgo",
+      "Técnico",
+      "400 dias → exclusão"
+    ],
+    [
+      "security_alert",
+      "id, account_id, kind, detail, created_at, seen_at, seen_how",
+      "Segurança",
+      "Autenticação, recuperação e prevenção de abuso",
+      "Restrito, inclui material de autenticação ou metadados",
+      "90 dias → exclusão"
+    ],
+    [
+      "session",
+      "token_hash, account_id, expires_at, active_workspace, scope_version, public_id, created_at, last_seen_at, device_label, family, issued_at, rotated_to, rotated_at",
+      "Segurança",
+      "Autenticação, recuperação e prevenção de abuso",
+      "Restrito, inclui material de autenticação ou metadados",
+      "Validade de 24 h, exclusão por encerramento"
+    ],
+    [
+      "skill",
+      "id, owner_id, slug, description, license, targets, visibility, latest_version, created_at, updated_at, removed_at, removed_by",
+      "Conteúdo",
+      "Publicações, importação e compartilhamento",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "skill_file",
+      "version_id, path, content, size, sha256",
+      "Conteúdo",
+      "Publicações, importação e compartilhamento",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "skill_report",
+      "id, skill_id, reporter_id, target_id, reason, created_at, state, handled_by, decided_at",
+      "Moderação",
+      "Relatos e sanções",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "skill_version",
+      "id, skill_id, version, author_id, description, license, targets, sha256, total_bytes, created_at",
+      "Conteúdo",
+      "Publicações, importação e compartilhamento",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "talkbyte_migration",
+      "version, applied_at",
+      "Operação",
+      "Controle de esquema e expurgo",
+      "Técnico",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "workspace",
+      "id, owner_id, name",
+      "Organização",
+      "Acesso, projetos e colaboração",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ],
+    [
+      "workspace_policy",
+      "workspace_id, message_retention_days, retention_announced_at, retention_effective_at, require_two_factor, updated_at, updated_by",
+      "Organização",
+      "Acesso, projetos e colaboração",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ]
+  ],
+  "other": [
+    [
+      "Cookies HTTP",
+      "sessão, desafio, dispositivo lembrado",
+      "Autenticação",
+      "Servidor → navegador → servidor (login.ts e server.ts)",
+      "Segredo",
+      "Sessão 24 h, desafio 5 min, lembrança conforme login.ts. Expiração ou revogação"
+    ],
+    [
+      "localStorage",
+      "aparência, painéis abertos",
+      "Preferências",
+      "Navegador local (appearance.js e panels.js)",
+      "Preferência local",
+      "Até reset ou limpeza do armazenamento"
+    ],
+    [
+      "Arquivos do perfil",
+      "banco, material de proteção",
+      "Persistência",
+      "Servidor → disco local (database.ts e secrets-migration.ts)",
+      "Confidencial",
+      "Guarda e descarte do perfil e backups pendentes de política operacional"
+    ],
+    [
+      "Memória do agente",
+      "entrada e resposta",
+      "Bridge",
+      "Solicitante → agente autorizado → solicitante (agent-sessions.ts)",
+      "Conteúdo privado",
+      "Volátil, sem persistência na trilha de execução"
+    ],
+    [
+      "Fila de conexões",
+      "operações aguardando vaga",
+      "PostgreSQL",
+      "Aplicação → pool local (postgres.ts)",
+      "Potencialmente pessoal",
+      "Aquisição, timeout ou encerramento do processo"
+    ],
+    [
+      "Cache em memória",
+      "tentativas por IP",
+      "Segurança",
+      "Requisição → limitador (server.ts)",
+      "Identificador de rede",
+      "Janela do limitador ou término do processo"
+    ],
+    [
+      "Logs operacionais",
+      "falhas e diagnósticos",
+      "Operação",
+      "Servidor → saída de processo (main.ts)",
+      "Potencialmente pessoal",
+      "Retenção pelo operador a validar"
+    ]
+  ]
+}

@@ -43,7 +43,7 @@ export type Access = { workspace_id: string; workspace_name: string; role: Role;
 // Avisos que aparecem em todas as páginas de todas as sessões da conta (exclusão agendada, 2FA recém-ativada).
 export type SecurityAlertNotice = { id: string; kind: string; detail: string | null; at: Date };
 export type AccountNotice = {
-  alerts?: { total: number; items: SecurityAlertNotice[] }; deletionDue?: Date; blockKind?: 'workspace' | 'community'; blockName?: string; twoFactorSince?: Date;
+  remote?: Access[]; alerts?: { total: number; items: SecurityAlertNotice[] }; deletionDue?: Date; blockKind?: 'workspace' | 'community'; blockName?: string; twoFactorSince?: Date;
 };
 export type Viewer = { rotateDue?: boolean; id: string; name: string; access: Access[]; active: Access | undefined; scope: string; theme: Theme; notice?: AccountNotice };
 
@@ -96,6 +96,16 @@ export async function getViewer(db: Database, token: string, rotateAfter = rotat
   }));
   const active = first.active_workspace === null ? access[0] : access.find(item => item.workspace_id === first.active_workspace);
   const notice: AccountNotice = {};
+  const owned = access.filter(item => item.role === 'owner');
+  if (owned.length) {
+    const activeDevices = await db.query<{ workspace_id: string }>(`
+      SELECT DISTINCT d.workspace_id FROM device d WHERE d.workspace_id = ANY($1::uuid[]) AND d.revoked_at IS NULL
+        AND (EXISTS (SELECT 1 FROM remote_session r WHERE r.device_id=d.id AND r.state='running' AND r.expires_at>now())
+          OR EXISTS (SELECT 1 FROM agent_job j WHERE j.device_id=d.id AND j.state IN ('running','cancelling') AND j.expires_at>now()))`,
+    [owned.map(item => item.workspace_id)]);
+    const ids = new Set(activeDevices.rows.map(row => row.workspace_id));
+    notice.remote = owned.filter(item => ids.has(item.workspace_id));
+  }
   if (first.deletion_due_at) {
     notice.deletionDue = first.deletion_due_at;
     if (first.deletion_block_kind && first.deletion_block_name) { notice.blockKind = first.deletion_block_kind; notice.blockName = first.deletion_block_name; }

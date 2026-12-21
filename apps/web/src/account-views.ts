@@ -1,4 +1,4 @@
-import type { AccountNotice } from './auth.ts';
+import type { Access, AccountNotice } from './auth.ts';
 import { graceDays, groupSecret, type TwoFactorState } from './two-factor.ts';
 import { deletionGraceDays } from './account-data.ts';
 import { deletionOutcomeLabels, deletionOutcomes, type OutcomeKind } from './deletion-outcomes.ts';
@@ -38,14 +38,26 @@ const err = (flash: SecurityFlash, area: NonNullable<SecurityFlash['error']>['ar
 const describe = (flash: SecurityFlash, area: NonNullable<SecurityFlash['error']>['area']) =>
   flash.error?.area === area ? ` aria-describedby="${area}-error"` : '';
 
+export function deviceLinks(access: Access[]) {
+  const links = access.filter(item => item.role === 'owner').map(item =>
+    `<li><a href="/devices?workspace=${item.workspace_id}">${esc(item.workspace_name)}</a></li>`);
+  return links.length ? `<section><h2>Agentes e dispositivos</h2><p>Confira os vínculos do Bridge e revogue acessos por workspace.</p><ul>${links.join('')}</ul></section>` : '';
+}
+
 // Avisos no topo de TODAS as páginas (inseridos pelo servidor em cada resposta HTML de sessão).
 export function accountBanners(notice: AccountNotice | undefined) {
   if (!notice) return '';
-  let out = '';
+  let out = notice.remote ? `<div data-remote-activity aria-live="polite">${notice.remote.map(item => `<div class="account-banner account-banner-warning" role="status">
+    Controle remoto ativo · ${esc(item.workspace_name)}
+    <a href="/devices?workspace=${item.workspace_id}">Ver detalhes e revogar acesso</a></div>`).join('')}</div>` : '';
+  // A faixa de sete dias continua mesmo depois de o alerta ser marcado como visto.
+  const since = notice.twoFactorSince;
+  const activation = since && `Verificação em duas etapas ativada em ${time(since)}. Não foi você? <a href="/settings#security">Desative</a> e <a href="/settings#password">troque a senha</a>.`;
+  const current = since && notice.alerts?.items.find(item => item.kind === 'twofactor_enable' && item.at >= since);
   if (notice.alerts) {
     const { total, items } = notice.alerts;
     out += `<div class="account-banner account-banner-danger" role="region" aria-label="Alertas de segurança da conta">
-      <p><strong>${total === 1 ? '1 alerta de segurança não visto' : `${total} alertas de segurança não vistos`}.</strong> ${items.map(item => `${esc(alertTitles[item.kind as AlertKind] ?? 'Alerta de segurança')}${item.detail ? `: ${esc(item.detail)}` : ''} (${time(item.at)})`).join('; ')}${total > items.length ? '; e outros' : ''}.
+      <p><strong>${total === 1 ? '1 alerta de segurança não visto' : `${total} alertas de segurança não vistos`}.</strong> ${items.map(item => item === current ? activation : `${esc(alertTitles[item.kind as AlertKind] ?? 'Alerta de segurança')}${item.detail ? `: ${esc(item.detail)}` : ''} (${time(item.at)}).`).join(' ')}${total > items.length ? ' E outros.' : ''}
         <a href="/settings/alerts">Ver e responder</a></p>
       <form method="post" action="/settings/alerts/seen"><input type="hidden" name="id" value="all"><button class="secondary">Marcar como visto</button></form>
       <form method="post" action="/settings/alerts/not-me"><input type="hidden" name="id" value="all"><button class="secondary">Não fui eu</button></form>
@@ -57,9 +69,9 @@ export function accountBanners(notice: AccountNotice | undefined) {
     ? ` <span>A exclusão não foi executada: você ainda é dono ${notice.blockKind === 'workspace' ? 'do workspace' : 'da comunidade'} <q>${esc(notice.blockName ?? '')}</q> com outras pessoas. Resolva isso ou cancele.</span>` : ''}</p>
     </div>`;
   }
-  if (notice.twoFactorSince) {
-    out += `<div class="account-banner account-banner-warning" role="region" aria-label="Verificação em duas etapas ativada">
-      <p>Verificação em duas etapas ativada em ${time(notice.twoFactorSince)}. Não foi você? <a href="/settings#security">Desative</a> e <a href="/settings#password">troque a senha</a>.</p>
+  if (activation && !current) {
+    out += `<div class="account-banner account-banner-warning" role="region" aria-label="Segurança da conta">
+      <p>${activation}</p>
     </div>`;
   }
   return out;

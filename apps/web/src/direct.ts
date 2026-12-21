@@ -1,3 +1,4 @@
+import { restrictRows, scopedRead } from './row-security.ts';
 import { lockSession, accessLockError, denyConflict } from './access-lock.ts';
 import { wakeLive } from './live-wake.ts';
 import type { ServerResponse } from 'node:http';
@@ -19,16 +20,18 @@ export async function listDirect(db: Database, workspace: string, account: strin
       AND ($3 = '' OR strpos(lower(peer.name), lower($3)) > 0)
     ORDER BY peer.name, peer.id LIMIT 100
   `, [workspace, account, filter]);
-  const { rows: conversations } = await db.query<DirectContact>(`
-    SELECT access.id, peer.name,
-      (SELECT m.id::text FROM direct_message m WHERE m.conversation_id = access.id ORDER BY m.id DESC LIMIT 1) AS latest
-    FROM direct_read_access access
-    JOIN direct_conversation c ON c.id = access.id
-    JOIN account peer ON peer.id = access.peer_id
-    WHERE access.workspace_id = $1 AND access.account_id = $2
-    ORDER BY c.created_at DESC, c.id LIMIT 100
-  `, [workspace, account]);
-  return { contacts, conversations };
+  return scopedRead(db, 'chat', account, workspace, async tx => {
+    const { rows: conversations } = await tx.query<DirectContact>(`
+      SELECT access.id, peer.name,
+        (SELECT m.id::text FROM direct_message m WHERE m.conversation_id = access.id ORDER BY m.id DESC LIMIT 1) AS latest
+      FROM direct_read_access access
+      JOIN direct_conversation c ON c.id = access.id
+      JOIN account peer ON peer.id = access.peer_id
+      WHERE access.workspace_id = $1 AND access.account_id = $2
+      ORDER BY c.created_at DESC, c.id LIMIT 100
+    `, [workspace, account]);
+    return { contacts, conversations };
+  });
 }
 
 function lockParticipants(tx: Queryable, workspace: string, account: string, peer: string) {
@@ -63,24 +66,26 @@ export async function startDirect(db: Database, workspace: string, account: stri
 }
 
 export async function readDirect(db: Database, workspace: string, account: string, conversation: string, before: string | null) {
-  const { rows } = await db.query<{ peer: string; removed: boolean; id: string | null; author: string; author_id: string; body: string; created_at: Date; edited: boolean; deleted: boolean }>(`
-    SELECT account.name AS peer, account.removed_at IS NOT NULL AS removed, recent.id, recent.author, recent.author_id, recent.body, recent.created_at,
-      recent.edited, recent.deleted
-    FROM direct_read_access access JOIN account ON account.id = access.peer_id
-    LEFT JOIN LATERAL (
-      SELECT m.id::text AS id, author.name AS author, m.author_id, CASE WHEN m.deleted_at IS NULL THEN m.body ELSE '' END AS body, m.created_at, m.id AS order_id,
-        m.edited_at IS NOT NULL AS edited, m.deleted_at IS NOT NULL AS deleted
-      FROM direct_message m JOIN account author ON author.id = m.author_id
-      WHERE m.conversation_id = access.id AND ($4::bigint IS NULL OR m.id < $4)
-      ORDER BY m.id DESC LIMIT 51
-    ) recent ON true
-    WHERE access.workspace_id = $1 AND access.account_id = $2 AND access.id = $3
-    ORDER BY recent.order_id DESC
-  `, [workspace, account, conversation, before]);
-  if (!rows.length) return;
-  const messages = rows.slice(0, 50).flatMap(({ id, author, author_id, body, created_at, edited, deleted }) =>
-    id ? [{ id, author, author_id, body, created_at, edited, deleted }] : []);
-  return { peer: rows[0].peer, removed: rows[0].removed, older: rows.length > 50 ? messages.at(-1)?.id : undefined, messages: messages.reverse() };
+  return scopedRead(db, 'chat', account, workspace, async tx => {
+    const { rows } = await tx.query<{ peer: string; removed: boolean; id: string | null; author: string; author_id: string; body: string; created_at: Date; edited: boolean; deleted: boolean }>(`
+      SELECT account.name AS peer, account.removed_at IS NOT NULL AS removed, recent.id, recent.author, recent.author_id, recent.body, recent.created_at,
+        recent.edited, recent.deleted
+      FROM direct_read_access access JOIN account ON account.id = access.peer_id
+      LEFT JOIN LATERAL (
+        SELECT m.id::text AS id, author.name AS author, m.author_id, CASE WHEN m.deleted_at IS NULL THEN m.body ELSE '' END AS body, m.created_at, m.id AS order_id,
+          m.edited_at IS NOT NULL AS edited, m.deleted_at IS NOT NULL AS deleted
+        FROM direct_message m JOIN account author ON author.id = m.author_id
+        WHERE m.conversation_id = access.id AND ($4::bigint IS NULL OR m.id < $4)
+        ORDER BY m.id DESC LIMIT 51
+      ) recent ON true
+      WHERE access.workspace_id = $1 AND access.account_id = $2 AND access.id = $3
+      ORDER BY recent.order_id DESC
+    `, [workspace, account, conversation, before]);
+    if (!rows.length) return;
+    const messages = rows.slice(0, 50).flatMap(({ id, author, author_id, body, created_at, edited, deleted }) =>
+      id ? [{ id, author, author_id, body, created_at, edited, deleted }] : []);
+    return { peer: rows[0].peer, removed: rows[0].removed, older: rows.length > 50 ? messages.at(-1)?.id : undefined, messages: messages.reverse() };
+  });
 }
 
 export async function sendDirect(db: Database, workspace: string, account: string, token: string, conversation: string, body: string) {
@@ -98,6 +103,7 @@ export async function sendDirect(db: Database, workspace: string, account: strin
       WHERE c.workspace_id = $1 AND access.account_id = $2 AND c.id = $3 FOR UPDATE OF c
     `, [workspace, account, conversation]);
     if (!locked) return false;
+    await restrictRows(db, tx, 'chat', account, workspace, tokenHash);
     const result = await tx.query(`
       INSERT INTO direct_message (conversation_id, author_id, body)
       SELECT id, $2, $4 FROM direct_access WHERE workspace_id = $1 AND account_id = $2 AND id = $3
@@ -111,8 +117,7 @@ export async function sendDirect(db: Database, workspace: string, account: strin
 export function streamDirect(
   db: Database, response: ServerResponse, token: string, workspace: string, conversation: string, cursor: string, account?: string, since?: string | null
 ) {
-  return streamMessages(db, response, cursor, { kind: 'direct', workspace, target: conversation, parent: null, tokenHash: hashToken(token), account, since }, async after => {
-    const result = await db.query<Message | { id: null }>(`
+  return streamMessages(db, response, cursor, { kind: 'direct', workspace, target: conversation, parent: null, tokenHash: hashToken(token), account, since }, (tx, after) => tx.query<Message | { id: null }>(`
     WITH allowed AS (
       SELECT access.id FROM session
       JOIN direct_access access ON access.account_id = session.account_id
@@ -125,9 +130,8 @@ export function streamDirect(
       FROM direct_message m JOIN account ON account.id = m.author_id
       WHERE m.conversation_id = allowed.id AND m.id > $4::bigint ORDER BY m.id LIMIT 100
     ) next ON true
-  `, [hashToken(token), workspace, conversation, after]);
-    if (account) markDelivered(db, workspace, account, token, 'direct', conversation, result.rows);
-    return result;
+  `, [hashToken(token), workspace, conversation, after]), rows => {
+    if (account) markDelivered(db, workspace, account, token, 'direct', conversation, rows);
   });
 }
 

@@ -99,7 +99,7 @@ Criar ou evoluir `Configurações > Privacidade e segurança`, respeitando o des
 - [ ] Criptografia em repouso e TLS em trânsito.
 - [ ] Criptografia adicional para campos confidenciais conforme modelo de ameaças.
 - [ ] Isolamento multitenant, inclusive em banco, cache, storage, filas, busca, eventos e jobs.
-- [ ] Row-Level Security (RLS) quando apropriado, sem substituir autorização de aplicação.
+- [ ] Row-Level Security (RLS) quando apropriado, sem substituir autorização de aplicação. — Evidência parcial (não marcado): scripts/setup/scoped-rls.sql, apps/web/src/row-security.ts e tests/holder-rls.test.ts (5 testes passaram em PostgreSQL 16 descartável); RLS opcional e desligada por padrão; falta validar em PostgreSQL de produção e cobrir escritas de edição e exclusão. Ver docs/LGPD_FASE8.md
 - [x] RBAC e princípio do menor privilégio, com validação no servidor. — Evidência: auth.ts permits(); papéis owner/administrator/member/guest; tests/workspace.test.ts
 - [x] Proteção contra SQL Injection e outras injeções. — Evidência: SQL parametrizado; regra talkbyte-no-interpolated-sql (security/scanners/semgrep.yml) no CI
 - [ ] Backups criptografados, testes reais de restauração e controle de acesso.

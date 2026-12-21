@@ -249,6 +249,22 @@ Limitação: sem exclusão de publicações do Feed não há teto de linhas em `
 ## Central de privacidade · `claude/lgpd-fase1` (migração 1039)
 
 Rotas novas: `GET /privacidade`, `POST /privacidade/solicitar` (público, 5 por hora por IP, 200 por dia no total, código de acompanhamento só em hash), `GET /privacidade/acompanhar` (limitado por IP), `GET /privacidade/documentos/:id` (só versões aprovadas) e `/settings/privacy*` (sessão; fila só para `TALKBYTE_PRIVACY_OFFICERS` ou dono do workspace do pedido; os demais recebem 404). Testes negativos: outra conta não vê pedidos, preferências, sessões nem aceites alheios (`tests/privacy.test.ts`, matriz de rotas). A trilha `privacy_request_event` não guarda texto. Limitação: limites de taxa em memória (processo único).
+## LGPD fase 8 · integração revisada dos rascunhos #112–#115 (`claude/codex-integracao`, sem migrações)
+
+Revisão de todo o diff contra a `main` (44 arquivos). Nenhuma rota pública nova; `GET /settings/remote-status` exige sessão, devolve só os workspaces do próprio dono e está na matriz de rotas.
+
+| Risco | Controle | Teste |
+|---|---|---|
+| RLS aplicada fora da transação ou antes das travas | `restrictRows` só roda dentro de `db.transaction`, depois de sessão, taxa e associações (`FOR SHARE`/`FOR UPDATE`); falha fechada se o papel, `row_security_active` ou a tabela não conferem | `tests/holder-rls.test.ts` (5 testes, PostgreSQL descartável com dono sem superusuário) |
+| SQL dinâmico no módulo de RLS | Papel e tabelas vão como parâmetros; nenhum nome interpolado. Semgrep 1.188.0 com `security/scanners/semgrep.yml`: 0 achados | CI e execução local |
+| Vazamento entre contas e workspaces no SSE | Sem conta e com RLS o stream recusa; lotes do LiveHub por conta e workspace só após validar a sessão; convidado vencido recusado; edições revalidadas antes de escrever | `tests/holder-rls.test.ts`, `tests/workspace.test.ts` |
+| Revogação em lote por não dono | Filtro por `owner_id` no SQL, trava do workspace, pareamentos pendentes apagados, auditoria por dispositivo, 404 para quem não é dono | `tests/workspace.test.ts` (individual e todos) |
+| XSS na faixa e na lista de dispositivos | `esc`/`escapeHtml` no servidor e `textContent` em `panels.js`; sem script em linha, CSP intacta | Chromium 1280 e 390 px com `csp_guard.py` |
+| Dado pessoal no inventário versionado | `fields.json` guarda só nomes de tabela e coluna, finalidade, classificação e prazo | `tests/data-dictionary.test.ts` contra o banco migrado |
+| Automação indevida | Removidos o teste do instalador no Windows da CI, o job que criava rascunho de prévia e a troca de versão do desktop | `desktop.yml` idêntico ao da `main` |
+
+Limites aceitos: a RLS é opcional e depende de o dono do banco ser distinto dos papéis restritos (sem `FORCE`, porque o dono assume o papel por transação); `getViewer` faz uma consulta a mais por requisição de dono (medir); o custo do LiveHub cresce com os pares conta/workspace quando a RLS está ligada. LGPD-060 permanece parcial.
+
 ## LGPD fase 7 · `claude/lgpd-fase7` (migrações 1050 a 1052)
 
 Rotas novas (matriz de rotas): sessão `POST /settings/stepup/{options,verify}` (JSON, 20 por minuto por conta), `GET /settings/alerts`, `POST /settings/alerts/{seen,not-me}`. Nenhuma rota pública nova.

@@ -1,3 +1,4 @@
+import { restrictRows, scopedRead } from './row-security.ts';
 import { createHash, randomBytes } from 'node:crypto';
 import { hashToken } from './auth.ts';
 import { denyConflict, lockSession } from './access-lock.ts';
@@ -207,10 +208,11 @@ export function openRequest(db: Database, account: string, token: string, input:
     if (scope === 'workspace') {
       if (!input.workspace || !isId(input.workspace)) throw new PrivacyError(400, 'Escolha o workspace.');
       const { rows: [mine] } = await tx.query(`SELECT 1 FROM workspace w WHERE w.id = $1 AND (w.owner_id = $2 OR EXISTS
-        (SELECT 1 FROM membership m WHERE m.workspace_id = w.id AND m.account_id = $2))`, [input.workspace, account]);
+        (SELECT 1 FROM membership m WHERE m.workspace_id = w.id AND m.account_id = $2 AND (m.role <> 'guest' OR m.expires_at IS NULL OR m.expires_at > clock_timestamp())))`, [input.workspace, account]);
       if (!mine) throw new PrivacyError(404, 'Workspace indisponível.');
       workspace = input.workspace;
     }
+    await restrictRows(db, tx, 'request', account, workspace);
     const { rows: [load] } = await tx.query<{ open: number; today: number }>(`SELECT
       count(*) FILTER (WHERE closed_at IS NULL)::int AS open, count(*) FILTER (WHERE received_at > clock_timestamp() - interval '1 day')::int AS today
       FROM privacy_request WHERE account_id = $1`, [account]);
@@ -255,15 +257,24 @@ export type RequestView = {
 const viewColumns = `r.id::text, r.protocol, r.kind, r.scope, (SELECT w.name FROM workspace w WHERE w.id = r.workspace_id) AS workspace, r.status,
   r.detail, r.response, r.received_at AS received, r.due_at AS due, r.responded_at AS responded, r.closed_at AS closed, r.escalated_at AS escalated`;
 
-export async function listMine(db: Queryable, account: string) {
-  const { rows } = await db.query<RequestView>(`SELECT ${viewColumns} FROM privacy_request r WHERE r.account_id = $1 ORDER BY r.received_at DESC LIMIT 50`, [account]);
-  return rows;
+// Somente o servidor fornece a identidade autenticada. Nunca reutilizar esta role em fluxos administrativos.
+export function holderRead<T>(db: Database, account: string, read: (tx: Queryable) => Promise<T>): Promise<T> {
+  return scopedRead(db, 'holder', account, undefined, read);
 }
-export async function getMine(db: Queryable, account: string, protocol: string) {
-  const { rows: [row] } = await db.query<RequestView>(`SELECT ${viewColumns} FROM privacy_request r WHERE r.account_id = $1 AND r.protocol = $2`, [account, protocol]);
-  if (!row) return undefined;
-  const { rows: events } = await db.query<EventView>(eventSql, [row.id]);
-  return { request: row, events };
+
+export function listMine(db: Database, account: string) {
+  return holderRead(db, account, async tx => {
+    const { rows } = await tx.query<RequestView>(`SELECT ${viewColumns} FROM privacy_request r WHERE r.account_id = $1 ORDER BY r.received_at DESC LIMIT 50`, [account]);
+    return rows;
+  });
+}
+export function getMine(db: Database, account: string, protocol: string) {
+  return holderRead(db, account, async tx => {
+    const { rows: [row] } = await tx.query<RequestView>(`SELECT ${viewColumns} FROM privacy_request r WHERE r.account_id = $1 AND r.protocol = $2`, [account, protocol]);
+    if (!row) return undefined;
+    const { rows: events } = await tx.query<EventView>(eventSql, [row.id]);
+    return { request: row, events };
+  });
 }
 export async function trackPublic(db: Queryable, protocol: string, code: string) {
   if (!/^LGPD-[0-9]{4}-[A-Z0-9]{8}$/.test(protocol) || !/^[\w-]{20}$/.test(code)) return undefined;
@@ -279,6 +290,7 @@ const eventSql = 'SELECT actor_role AS role, action, status, at FROM privacy_req
 export function withdrawRequest(db: Database, account: string, token: string, protocol: string) {
   return db.transaction(async tx => {
     if (!await lockSession(tx, account, hashToken(token))) return false;
+    await restrictRows(db, tx, 'request', account);
     const { rows: [row] } = await tx.query<{ id: string }>(`UPDATE privacy_request SET status = 'withdrawn', closed_at = clock_timestamp(), contact = NULL
       WHERE account_id = $1 AND protocol = $2 AND closed_at IS NULL RETURNING id::text`, [account, protocol]);
     if (!row) return false;

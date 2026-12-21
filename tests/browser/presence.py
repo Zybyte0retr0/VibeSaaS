@@ -35,6 +35,7 @@ def register(browser, origin, name, email, viewport, external):
     page.get_by_label("Nome de exibição").fill(name)
     page.get_by_label("E-mail").fill(email)
     page.get_by_label("Senha").fill("synthetic-presence-form")
+    page.evaluate("() => document.querySelectorAll('input[name=age]').forEach(box => { box.checked = true; })")
     submit(page, "Criar workspace", "/register", origin)
     return page
 

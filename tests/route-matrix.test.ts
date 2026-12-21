@@ -111,6 +111,7 @@ export const ROUTES: Entry[] = [
   get('/settings/privacy/emergency', ['/settings/privacy/emergency']),
   post('/settings/stepup/options', ['/settings/stepup/options']),
   post('/settings/stepup/verify', ['/settings/stepup/verify'], { body: () => ({ payload: '{}' }) }),
+  get('/settings/remote-status', ['/settings/remote-status']),
   get('/settings/alerts', ['/settings/alerts']),
   post('/settings/alerts/seen', ['/settings/alerts/seen'], { body: () => ({ id: 'all' }) }),
   post('/settings/alerts/not-me', ['/settings/alerts/not-me'], { body: () => ({ id: '999999999' }) }),
