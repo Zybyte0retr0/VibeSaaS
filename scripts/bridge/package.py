@@ -16,6 +16,7 @@ FIXED_FILES = {
     "apps/bridge/bridge.mjs",
     "apps/bridge/desktop.mjs",
     "apps/bridge/private-device.mjs",
+    "apps/bridge/privilege.mjs",
     "apps/bridge/providers.mjs",
     "docs/BRIDGE_INSTALLATION.md",
     "docs/BRIDGE_LOCAL_TESTING.md",

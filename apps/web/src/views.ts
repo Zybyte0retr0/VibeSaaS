@@ -1,4 +1,5 @@
 import { ageStatement, minAge } from './age.ts';
+import { exportLabels, exportSections, portableSections } from './account-data.ts';
 import { themes, type Theme } from './themes.ts';
 import { authorGroup, pageSince } from './live.ts';
 import type { FeedFilter, listFeed } from './feed.ts';
@@ -707,7 +708,7 @@ const agentStateLabels: Record<string, string> = {
 
 export function agentPage(location: string, devices: { id: string; name: string; model: string }[],
   history: { id: string; device_id: string; model: string; state: string; created_at: Date }[],
-  alerts: import('./agent-notices.ts').Notice[], selected: string | null, revision: string, session?: string) {
+  alerts: import('./agent-notices.ts').Notice[], selected: string | null, revision: string, session?: string, masked = 0, blocked = false) {
   const scope = location.slice('/agent'.length);
   const rooms = new Map<string, string>();
   for (const job of history) rooms.set(job.device_id + '|' + job.model, job.model + ' · ' + job.device_id.slice(0, 8));
@@ -735,8 +736,12 @@ export function agentPage(location: string, devices: { id: string; name: string;
     ${online ? `<p>Ollama local · aprovação no computador a cada mensagem</p>
       <form action="/agent/start${scope}" method="post">
       <input type="hidden" name="selection" value="${escapeHtml(active!)}">
-      <label>Nova mensagem<textarea name="prompt" maxlength="4096" rows="4" required></textarea></label>
+      <label>Nova mensagem<textarea name="prompt" maxlength="4096" rows="4" required aria-describedby="prompt-guard"></textarea></label>
+      <p id="prompt-guard"><small>Antes de enviar, o TalkByte confere o texto. Credenciais (senhas, tokens, chaves) bloqueiam o envio. CPF, CNPJ, cartão, e-mail e telefone são trocados por um marcador, a menos que você marque a opção abaixo. A máscara reduz o risco, mas o resto do texto ainda pode identificar alguém.</small></p>
+      <label class="discovery"><input type="checkbox" name="unmasked" value="1"> Enviar sem mascarar dados pessoais</label>
       <button>Solicitar aprovação</button></form>` : '<p>IA offline. Inicie o Bridge com um modelo local autorizado.</p>'}
+    ${blocked ? '<p role="alert" class="error">O texto parecia conter credenciais (senha, token ou chave). Nada foi enviado nem guardado. Remova o trecho e tente de novo.</p>' : ''}
+    ${masked ? `<p role="status">${masked} trecho${masked > 1 ? 's' : ''} com dado pessoal ${masked > 1 ? 'foram mascarados' : 'foi mascarado'} antes do envio.</p>` : ''}
     ${session ? `<section data-agent-events="/agent/events${scope}&amp;v=${revision}&amp;session=${session}">
       <h3>Resposta</h3><p role="status"></p><pre class="agent-output"></pre>
       <form action="/agent/cancel${scope}" method="post">
@@ -859,6 +864,14 @@ export function settingsPage(selected: Theme, saved: boolean, logo = false, opti
       <h2 id="export-title">Seus dados</h2>
       <p>Baixe um arquivo JSON com o que é da sua conta: perfil, mensagens que você escreveu, publicações, comentários, seguidores, preferências, dispositivos e datas das sessões. Não inclui senhas, tokens nem dados de outras pessoas, só o nome público de quem aparece nas suas conversas. Até 3 downloads por hora.</p>
       <form method="post" action="/settings/export">
+        <fieldset><legend>Tipo de arquivo</legend>
+          <label><input type="radio" name="mode" value="access" checked> Acesso completo (art. 18, II): tudo o que a conta tem, inclusive registros de segurança e de privacidade</label>
+          <label><input type="radio" name="mode" value="portability"> Portabilidade (art. 18, V): só o que você forneceu ou produziu, para levar a outro serviço</label>
+        </fieldset>
+        <details><summary>Escolher partes (sem marcar nada, entram todas)</summary>
+          <fieldset><legend>Partes do arquivo</legend>${exportSections.map(name => `
+            <label><input type="checkbox" name="section" value="${name}"> ${escapeHtml(exportLabels[name] ?? name)}${portableSections.includes(name) ? '' : ' <small>(só no acesso completo)</small>'}</label>`).join('')}
+          </fieldset></details>
         <label>Senha atual<input type="password" name="password" autocomplete="current-password" required maxlength="128"${options.exportError ? ' aria-describedby="export-error"' : ''}></label>
         ${options.exportCode ? `<label>Código do aplicativo ou de recuperação<input name="code" autocomplete="one-time-code" required maxlength="16" spellcheck="false"></label>
         ${options.exportStepUp ?? ''}` : ''}

@@ -212,6 +212,7 @@ def new_user(browser, origin, theme, width, n, errors):
     fill(page, page.get_by_label("Nome de exibição"), f"Teclado {n}")
     fill(page, page.get_by_label("E-mail"), f"kb{n}-{theme}-{width}@example.test")
     fill(page, page.get_by_label("Senha"), "synthetic-keyboard-form")
+    page.locator("input[name=age]").check()
     press(page, page.get_by_role("button", name="Criar workspace", exact=True))
     assert page.url.rstrip("/") == origin, page.url
     return page, tag

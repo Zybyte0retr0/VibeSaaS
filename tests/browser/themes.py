@@ -14,6 +14,7 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT,
         page.get_by_label("Nome de exibição").fill("Sol")
         page.get_by_label("E-mail").fill("theme@example.test")
         page.get_by_label("Senha").fill("synthetic-theme-form")
+        page.evaluate("() => document.querySelectorAll('input[name=age]').forEach(box => { box.checked = true; })")
         submit(page, "Criar workspace", "/register", origin)
         page.get_by_role("link", name="Configurações", exact=True).click()
         page.set_viewport_size({"width": 360, "height": 720})

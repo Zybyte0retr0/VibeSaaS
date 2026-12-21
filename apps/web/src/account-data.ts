@@ -144,8 +144,32 @@ const sections: Section[] = [
 ];
 export const exportSections = sections.map(section => section.name);
 
+// LGPD-039: portabilidade (art. 18, V) cobre só o que a pessoa forneceu ou produziu. Registros de segurança, de consentimento, de
+// solicitações, de moderação e as listas feitas por terceiros (seguidores, participação em workspaces) saem do modo "portability".
+export const portableSections: readonly string[] = ['channel_messages', 'thread_replies', 'direct_messages', 'community_messages', 'posts', 'comments',
+  'likes', 'saved_posts', 'following', 'blocked', 'skills', 'feed_sources', 'feed_favorites'];
+export const exportLabels: Record<string, string> = {
+  workspaces: 'Workspaces de que participo', devices: 'Dispositivos do Bridge', sessions: 'Sessões', security_alerts: 'Alertas de segurança',
+  consent_history: 'Histórico de consentimentos', privacy_requests: 'Solicitações de privacidade', processing_blocks: 'Bloqueios de tratamento',
+  legal_acceptances: 'Aceites de documentos', channel_messages: 'Mensagens de canais', thread_replies: 'Respostas em threads',
+  direct_messages: 'Mensagens diretas que escrevi', community_messages: 'Mensagens em comunidades', posts: 'Publicações', comments: 'Comentários',
+  likes: 'Curtidas', saved_posts: 'Publicações salvas', following: 'Quem eu sigo', followers: 'Quem me segue', blocked: 'Pessoas bloqueadas',
+  communities: 'Comunidades', skills: 'Skills', trusted_devices: 'Dispositivos lembrados', passkeys: 'Passkeys (só metadados)',
+  feed_sources: 'Fontes do Feed', feed_favorites: 'Favoritos do Feed'
+};
+export type ExportMode = 'access' | 'portability';
+export type ExportOptions = { mode?: ExportMode; only?: readonly string[] };
+// Normaliza o pedido: modo desconhecido vira acesso completo; seções inválidas são ignoradas; lista vazia significa tudo.
+export function exportPlan(options: ExportOptions = {}) {
+  const mode: ExportMode = options.mode === 'portability' ? 'portability' : 'access';
+  const wanted = new Set((options.only ?? []).filter(name => exportSections.includes(name)));
+  const names = exportSections.filter(name => (!wanted.size || wanted.has(name)) && (mode === 'access' || portableSections.includes(name)));
+  return { mode, names, omitted: exportSections.filter(name => !names.includes(name)) };
+}
+
 // Gera o JSON aos pedaços (nunca monta o arquivo inteiro na memória). O chamador aplica contrapressão.
-export async function* exportChunks(db: Queryable, account: string): AsyncGenerator<string> {
+export async function* exportChunks(db: Queryable, account: string, options: ExportOptions = {}): AsyncGenerator<string> {
+  const plan = exportPlan(options);
   const { rows: [profile] } = await db.query(`
     SELECT id, email, name, username, public_code, discoverable, theme, home_page, registered_at, preferred_workspace
     FROM account WHERE id = $1`, [account]);
@@ -156,8 +180,11 @@ export async function* exportChunks(db: Queryable, account: string): AsyncGenera
   yield '{"format":"talkbyte-export-1","generated_at":' + JSON.stringify(new Date().toISOString()) +
     ',"scope":' + JSON.stringify('Somente dados desta conta. Fora do arquivo: senha e hashes, tokens e chaves (inclusive os dos dispositivos lembrados), credenciais de dispositivos, ' +
       'prompts e respostas de IA (voláteis, não são guardados) e dados de outras pessoas além do nome público.') +
-    ',"account":' + JSON.stringify(profile ?? null) + ',"dev_profile":' + JSON.stringify(dev ?? null) + ',"profile_notices":' + JSON.stringify(notices);
+    ',"mode":' + JSON.stringify(plan.mode) + ',"sections_included":' + JSON.stringify(plan.names) + ',"sections_omitted":' + JSON.stringify(plan.omitted) +
+    ',"account":' + JSON.stringify(profile ?? null) + ',"dev_profile":' + JSON.stringify(dev ?? null) +
+    (plan.mode === 'access' ? ',"profile_notices":' + JSON.stringify(notices) : '');
   for (const section of sections) {
+    if (!plan.names.includes(section.name)) continue;
     yield `,${JSON.stringify(section.name)}:[`;
     let cursor = section.start;
     let first = true;

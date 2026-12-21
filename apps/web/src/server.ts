@@ -1,6 +1,7 @@
 import { scopedRead } from './row-security.ts';
 import { cleanMessage } from './message-text.ts';
-import { cancelDeletion, exportChunks, Limiter, requestDeletion } from './account-data.ts';
+import { hasSecret, labelsOf, maskPersonal, scanText } from './secret-scan.ts';
+import { cancelDeletion, exportChunks, type ExportOptions, Limiter, requestDeletion } from './account-data.ts';
 import { accountBanners, deviceLinks, dangerSection, dateText, securitySection, stepUpControl, type SecurityFlash } from './account-views.ts';
 import { SecretKeyError, SecretUnavailable } from './secret-box.ts';
 import { challengeCookieName, challengeLive, challengeMaxAge, completeChallenge, listTrustedDevices, loginCookie, readCookie, removeTrustedDevices, startChallenge, trustedCookieName, trustedMaxAge, twoFactorActive, useTrustedDevice } from './login.ts';
@@ -747,12 +748,13 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         if (factor !== 'ok') await log({ action: 'data.export_failure', actor: viewer.id, targetKind: 'account', targetRef: viewer.id, result: 'denied' });
         if (factor !== 'ok') return await renderSettings({ exportError: codeMessage(factor === 'limited' ? 'limited' : 'code') }, factor === 'limited' ? 429 : 403);
         if (!exportLimit.take(viewer.id)) throw new HttpError(429, 'Limite de 3 exportações por hora. Tente mais tarde.', 3600);
+        const exportOptions: ExportOptions = { mode: fields.get('mode') === 'portability' ? 'portability' : 'access', only: fields.getAll('section') };
         await log({ action: 'data.export', actor: viewer.id, targetKind: 'account', targetRef: viewer.id });
         await alertTo(viewer.id, 'data_export');
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8',
           'Content-Disposition': 'attachment; filename="talkbyte-meus-dados.json"' });
         try {
-          for await (const chunk of exportChunks(db, viewer.id)) {
+          for await (const chunk of exportChunks(db, viewer.id, exportOptions)) {
             if (res.destroyed) return;
             if (!res.write(chunk)) await Promise.race([once(res, 'drain'), once(res, 'close')]);
           }
@@ -1739,7 +1741,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           });
           const job = await agents.forOwner(url.searchParams.get('session') ?? '', accountId, workspaceId);
           const selected = job ? job.device + '|' + job.model : url.searchParams.get('room');
-          return html(agentPage(location, devices, await agents.history(accountId, workspaceId), alerts, selected, revision, job?.id));
+          return html(agentPage(location, devices, await agents.history(accountId, workspaceId), alerts, selected, revision, job?.id, /^\d{1,3}$/.test(url.searchParams.get('masked') ?? '') ? Number(url.searchParams.get('masked')) : 0, url.searchParams.has('blocked')));
         }
         if (method === 'POST' && path === '/agent/start') {
           const fields = await form(req);
@@ -1750,9 +1752,17 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
               !(await listDevices(db, workspaceId, accountId)).some(device => device.id === id && !device.revoked_at)) {
             throw new HttpError(400, 'Dispositivo, modelo ou solicitação indisponível.');
           }
-          const job = await agents.create(accountId, workspaceId, id, model, prompt);
+          // LGPD-102/103: credenciais bloqueiam o envio; dados pessoais são mascarados por padrão (só "enviar sem mascarar" deixa passar).
+          const findings = scanText(prompt);
+          if (hasSecret(findings)) {
+            // Volta ao chat com o aviso (sem eco do texto) em vez de uma página de erro solta.
+            return redirect(res, `${location}&room=${encodeURIComponent(id + '|' + model)}&blocked=${labelsOf(findings, 'secret').length}`);
+          }
+          const personal = findings.filter(item => item.class === 'personal');
+          const masked = personal.length > 0 && fields.get('unmasked') !== '1';
+          const job = await agents.create(accountId, workspaceId, id, model, masked ? maskPersonal(prompt, findings) : prompt);
           if (!job) throw new HttpError(409, 'Limite de sessões atingido ou dispositivo indisponível.');
-          return redirect(res, `${location}&session=${job}`);
+          return redirect(res, `${location}&session=${job}${masked ? `&masked=${personal.length}` : ''}`);
         }
         if (method === 'POST' && path === '/agent/cancel') {
           const id = (await form(req)).get('id') ?? '';

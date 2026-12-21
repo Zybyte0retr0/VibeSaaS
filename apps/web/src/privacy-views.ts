@@ -1,4 +1,5 @@
 import { browserStorage, cookieInventory } from './cookies.ts';
+import { representativeSteps } from './representatives.ts';
 import { dateText } from './account-views.ts';
 import type { NoticeSummary } from './incident-notices.ts';
 import { brand, escapeHtml as esc, page } from './views.ts';
@@ -40,6 +41,10 @@ export type Center = {
   workspaces: { id: string; name: string }[]; legal: { current: LegalRow[]; history: LegalRow[] }; ownerRequests: QueueRow[];
   officer?: { overdue: number; soon: number; open: number }; incidents?: { open: number; overdue: number; soon: number }; incidentNotices?: NoticeSummary[]; age?: { needed: boolean; minAge: number }; notice?: string; error?: string; opened?: string;
 };
+
+function representativeBlock() {
+  return `<details><summary>Estou pedindo por outra pessoa (representante)</summary><ol>${representativeSteps.map(step => `<li>${esc(step)}</li>`).join('')}</ol></details>`;
+}
 
 export function privacyCenterPage(data: Center) {
   const { overview } = data;
@@ -127,6 +132,7 @@ export function privacyCenterPage(data: Center) {
     <section class="privacy-zone" id="requests" aria-labelledby="req-title">
       <h2 id="req-title">Solicitações LGPD</h2>
       <p>Canal gratuito para exercer seus direitos (art. 18). Cada pedido recebe um protocolo; a resposta é registrada em até ${requestDays} dias. Não envie documentos: sua conta já identifica você.</p>
+      ${representativeBlock()}
       ${data.opened ? `<p role="status" class="notice">Solicitação registrada. Protocolo: <code>${esc(data.opened)}</code></p>` : ''}
       <form method="post" action="/settings/privacy/requests">
         <label>O que você quer pedir<select name="kind" required>${kindOptions}</select></label>
@@ -185,6 +191,7 @@ export function publicPrivacyPage(legal: { current: LegalRow[]; history: LegalRo
     <section class="privacy-zone" aria-labelledby="legal-title">${legalSection(legal, signedIn, 'h2', 'legal-title')}</section>
     <section class="privacy-zone" aria-labelledby="public-title"><h2 id="public-title">Solicitação sem login</h2>
       <p>Gratuito. Use se não consegue entrar na conta. <strong>Não envie documentos, senhas nem dados sensíveis.</strong> Por segurança, pedidos de acesso ou exportação de dados são atendidos com a conta; este canal registra e orienta. Para dados de um workspace corporativo, fale com a organização.</p>
+      ${representativeBlock()}
       ${flash.created ? `<div class="recovery" role="status"><p>Solicitação registrada. Protocolo: <code>${esc(flash.created.protocol)}</code></p>
         <p>Código de acompanhamento (<strong>aparece só esta vez</strong>, guarde-o): <code>${esc(flash.created.code)}</code></p></div>` : ''}
       ${flash.error ? `<p role="alert" class="error">${esc(flash.error)}</p>` : ''}

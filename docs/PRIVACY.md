@@ -32,6 +32,18 @@ Um agendador só (`apps/web/src/retention.ts`) roda a cada `TALKBYTE_RETENTION_I
 
 O TalkByte não guarda registros de acesso a aplicação nem conteúdo de conversas por obrigação legal; qualquer prazo do Marco Civil, fiscal ou de incidentes (mínimo de 5 anos) fica PENDENTE_DE_VALIDACAO e, por isso, as tarefas que poderiam tocar nesses registros nascem desligadas. Mensagens e posts apagados pelo titular ou na exclusão da conta entram no registro de exclusões (`deletion_ledger`, só tipo e identificador) para não voltarem numa restauração; o registro não tem prazo de expiração, porque expirá-lo reabriria a janela de ressurgimento enquanto existir backup antigo.
 
+## Lacunas: segredos em prompts, portabilidade, exclusão e representantes (sem migração)
+
+**Prompts de IA.** `/agent/start` confere o texto no servidor (`secret-scan.ts`). Credenciais (chave privada, tokens da AWS, GitHub, Slack e de API, JWT, cabeçalho Bearer, URL com senha, atribuição de senha ou token) bloqueiam o envio (volta ao chat com aviso; o texto não é guardado nem devolvido). CPF e CNPJ (com dígitos verificadores), cartão (Luhn), e-mail e telefone são trocados por `[mascarado: tipo]`, salvo a caixa "Enviar sem mascarar". Mascarar um trecho é anonimização só dele: o restante do texto pode ainda identificar alguém; o texto original não vira anônimo. Chaves e dados pessoais nunca entram no log nem na trilha.
+
+**Portabilidade.** `POST /settings/export` aceita `mode` (`access` ou `portability`) e `section` repetido. Portabilidade traz só o que a pessoa forneceu (mensagens, publicações, comentários, curtidas, salvos, quem segue, bloqueios, skills e Feed) e omite sessões, alertas, consentimentos, solicitações, passkeys, seguidores e participação em workspaces. O arquivo informa `mode`, `sections_included` e `sections_omitted`. Senha, segundo fator, limite de 3 por hora e alerta ao titular não mudam.
+
+**Exclusão.** A zona de perigo mostra o que é apagado, o que é anonimizado e o que permanece (mensagens como Conta removida, trilha sem conteúdo, registro da exclusão, backups até o vencimento). O enquadramento no art. 16 está PENDENTE_DE_VALIDACAO.
+
+**Representantes.** Nenhum documento é coletado. O pedido parte da conta do titular; sem conta, o canal público aceita só pedidos que não expõem dados e o responsável contata o titular por meio já conhecido.
+
+**Conteúdo fora do banco.** O service worker guarda apenas a página offline e o CSS público. A notificação do navegador tem título fixo. Todo link externo do Feed usa `rel="noreferrer noopener"`.
+
 ## Fase 7: rotação do token, alertas de segurança, passkey nas ações sensíveis e cookies (migrações 1050 a 1052)
 
 **Token de sessão.** Trocado a cada 6 horas de uso e depois de trocar a senha ou ligar ou desligar a 2FA, sem ampliar as 24 horas da sessão. O token antigo vale 30 segundos (requisições em voo e conexões ao vivo). Se reaparecer depois disso, o servidor entende que o cookie foi copiado, encerra as sessões daquele navegador, grava `session.reuse_detected` na trilha e avisa a conta. Dado novo: uma família (identificador aleatório), a data de emissão e, nas linhas trocadas, o hash do sucessor e a data, por até 2 dias depois do vencimento.
