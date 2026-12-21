@@ -19,6 +19,7 @@ export async function requestBridgeStatus(db: Database, workspace: string, owner
     const { rows: [target] } = await tx.query<{ id: string }>(`
       SELECT device.id FROM device JOIN workspace ON workspace.id = device.workspace_id
       WHERE workspace.id = $1 AND workspace.owner_id = $2 AND device.id = $3 AND device.revoked_at IS NULL
+        AND talkbyte_device_allows(device.id, 'diagnostic', NULL)
       FOR UPDATE OF device
     `, [workspace, owner, device]);
     if (!target) return false;
@@ -77,6 +78,7 @@ export async function decideBridgeRequest(db: Database, token: string, id: strin
     FROM device
     WHERE bridge_request.device_id = device.id AND device.token_hash = $1 AND bridge_request.id = $2
       AND device.revoked_at IS NULL AND state = 'pending' AND expires_at > now()
+      AND ($3::text <> 'approved' OR talkbyte_device_allows(device.id, 'diagnostic', NULL))
   `, [hashToken(token), id, decision]);
   return Boolean(result.affectedRows);
 }

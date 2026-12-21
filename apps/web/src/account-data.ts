@@ -5,6 +5,7 @@ import { boxOf, checkFactorOrStepUp } from './two-factor.ts';
 import type { Database, Queryable } from './database.ts';
 import { invalidate } from './workspace-events.ts';
 import { normalizeUsername } from './identity.ts';
+import { loginKey } from './login-limit.ts';
 
 // Dados da conta (LGPD): exportação em JSON por páginas e exclusão por anonimização, agendada com 7 dias de carência (ver "Exclusão agendada").
 // A linha de `account` NÃO some: é esvaziada (e-mail, nome, usuário, código e senha trocados por valores aleatórios
@@ -341,6 +342,10 @@ export function eraseDueAccount(db: Database, account: string, sweepLock = false
       access_version = gen_random_uuid() WHERE account_id = $1`, [account]);
     await tx.query(`DELETE FROM community_member m WHERE m.account_id = $1 AND NOT EXISTS
       (SELECT 1 FROM community_message x WHERE x.community_id = m.community_id AND x.author_id = m.account_id)`, [account]);
+
+    // Contador de senhas erradas do e-mail que a conta tinha (login-limit.ts): some junto.
+    const { rows: [mail] } = await tx.query<{ email: string }>('SELECT email FROM account WHERE id = $1', [account]);
+    if (mail) await tx.query('DELETE FROM login_miss WHERE key_hash = $1', [loginKey(mail.email)]);
 
     // Anonimização da conta: o nome de usuário fica livre na hora (sem quarentena; ver PROJECT_STATE).
     const unusable = `${randomBytes(16).toString('hex')}:${randomBytes(64).toString('hex')}`;

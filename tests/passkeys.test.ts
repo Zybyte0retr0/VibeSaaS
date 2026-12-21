@@ -220,6 +220,21 @@ test('contador 0 e 0: autenticadores que não contam continuam entrando', { time
   } finally { await close(); }
 });
 
+test('limite de senhas por conta (1060): a espera não atinge a passkey, que entra mesmo com a conta em espera', { timeout: 90000 }, async () => {
+  const { db, post, register, addPasskey, challengeFor, assertion, jar, close } = await setup();
+  try {
+    const ana = await register('Ana');
+    const device = new VirtualAuthenticator(rpId);
+    assert.equal((await addPasskey(ana, device, 'a')).status, 200);
+    for (let i = 0; i < 10; i++) assert.equal((await post('/login', { email: ana.email, password: 'senha-errada-1234' })).status, 401);
+    assert.equal((await post('/login', { email: ana.email, password: passphrase })).status, 401, 'senha certa em espera: resposta genérica');
+    const entered = await post('/login/passkey/verify', assertion(device, await challengeFor('/login/passkey/options')));
+    assert.equal(entered.status, 200, 'a passkey não passa pelo contador de senhas');
+    assert.match(jar(entered), /tb_session=|__Host-tb_session=/);
+    assert.equal((await db.query('SELECT 1 FROM login_miss')).rows.length, 10, 'a passkey não grava nem apaga erros de senha');
+  } finally { await close(); }
+});
+
 test('segundo passo: depois da senha, a passkey troca o login pendente por sessão; sem o cookie ou com outra conta, não', { timeout: 60000 }, async () => {
   const { db, post, get, register, enable2fa, fresh, addPasskey, challengeFor, assertion, jar, close } = await setup();
   try {

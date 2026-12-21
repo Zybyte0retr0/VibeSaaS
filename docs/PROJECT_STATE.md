@@ -1,6 +1,8 @@
 # Estado do projeto
 
 
+LGPD fase 8 (migrações 1060–1062, `claude/lgpd-fase8`): limite de senhas por conta no banco (`login-limit.ts`; 10 erros em 15 min, espera de 30 s dobrando até 15 min só para aparelhos sem dispositivo lembrado nem passkey; alerta `login_limit`), painel `/settings/integrations` e política de IA em `/workspace-privacy#ai` (`integrations.ts`, regra `talkbyte_device_allows` aplicada no despacho; sem subagente no Bridge) e RLS opcional nas escritas de edição e exclusão (`scoped-rls-fase8.sql`, papel `talkbyte_integration`). Migrações reservadas a outra tarefa: 1055–1059.
+
 Reações em mensagens (migração 1054, `claude/reacoes`): seis reações fixas (curtir, amei, engraçado, comemorar, estou vendo, feito) em mensagens de canal, respostas de thread e conversas diretas, com contagem ao vivo pelo evento `updated`, `POST /messages/react` (só quem escreve; 60 por minuto por conta; mesma negativa para inexistente, apagada e sem acesso), exclusão junto com a mensagem (gatilho) e com a conta, exportação e inventário de dados. Comunidades ficam de fora. O teto de 120 edições por hora passou a contar `edited_at` e `deleted_at` (reações movem `changed_at`).
 ## Integração revisada dos rascunhos #112–#115
 

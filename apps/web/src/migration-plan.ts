@@ -37,6 +37,9 @@ import { securityAlertMigration } from './security-alert-migration.ts';
 import { sessionStrengthMigration } from './session-strength-migration.ts';
 import { stepupMigration } from './stepup-migration.ts';
 import { reactionMigration } from './reaction-migration.ts';
+import { loginLimitMigration } from './login-limit-migration.ts';
+import { integrationMigration } from './integration-migration.ts';
+import { rlsWriteMigration } from './rls-write-migration.ts';
 
 // Keep the same migration order in PGlite and the PostgreSQL schema check.
 // Installed versions are a set: v70-core can already have 1005 without 1003/1004.
@@ -101,7 +104,10 @@ export const orderedMigrations = [
   securityAlertMigration,
   stepupMigration,
   sessionStrengthMigration,
-  reactionMigration
+  reactionMigration,
+  loginLimitMigration,
+  integrationMigration,
+  rlsWriteMigration
 ];
 if (new Set(orderedMigrations.map(item => item.version)).size !== orderedMigrations.length) {
   throw new Error('Identificadores de migração duplicados.');

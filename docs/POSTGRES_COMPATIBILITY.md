@@ -133,3 +133,7 @@ Registro de exclusões fora do banco: aponte `TALKBYTE_DELETION_LEDGER_FILE` par
 ## Migração 1054 · reações
 
 Três tabelas (`channel_reaction`, `thread_reaction`, `direct_reaction`) com chave `(mensagem, conta, código)`, `CHECK` de código em lista fechada, chaves estrangeiras em cascata e um gatilho `AFTER UPDATE OF deleted_at` por mensagem que apaga as reações. Aditiva. `toggleReaction` segue sessão, taxa (advisory), associações `FOR SHARE`, sala `FOR UPDATE`, linha `FOR UPDATE`, sob `READ COMMITTED`; consultas sem interpolação (`ANY($1::bigint[])`). Ensaio: `tests/reactions-hub.test.ts` com `TALKBYTE_TEST_SOCKET`.
+
+## Migrações 1060, 1061 e 1062 · limite de login, integrações e RLS de escrita
+
+1060: `login_miss` (chave SHA-256 do e-mail, hora; índices por chave e por idade) e recriação de `security_alert_kind_check` com `login_limit`. `recordMiss` toma `pg_advisory_xact_lock(hashtext('talkbyte.login.rate'), hashtext(chave))`; o login não tem sessão. A retenção usa a trava 27. 1061: `device_permission`, `workspace_ai_policy` e a função `talkbyte_device_allows` (SQL, STABLE). Escritas: sessão (`FOR SHARE`), taxa advisory (`integration.edit` por conta, `workspace.ai` por workspace), dispositivo ou workspace `FOR SHARE`, depois a linha; `READ COMMITTED`. 1062: `ALTER FUNCTION ... SECURITY DEFINER SET search_path` nos gatilhos `talkbyte_ledger_record` e `*_reaction_purge`. Todas aditivas. Ensaio: `tests/login-limit.test.ts` (dois servidores no mesmo banco), `tests/holder-rls.test.ts` e o ensaio de esquema duas vezes.

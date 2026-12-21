@@ -15,7 +15,7 @@ import { cleanupSessions, underPressure } from './session-cleanup.ts';
 export type RetentionConfig = {
   loginChallengeHours: number; trustedDeviceGraceDays: number; codeMissDays: number; trackingCodeDays: number;
   requestTextDays: number; auditDays: number; auditTrailDays: number; feedImportDays: number; feedEntryDays: number; runLogDays: number; intervalMinutes: number;
-  securityAlertDays: number; seenDeviceDays: number;
+  securityAlertDays: number; seenDeviceDays: number; loginMissDays: number;
 };
 
 // Valor ausente ou inválido volta ao padrão. 0 = desligado (onde permitido). Abaixo do piso vira o piso (nunca apaga mais cedo que o seguro).
@@ -42,7 +42,8 @@ export function retentionConfig(env: NodeJS.ProcessEnv = process.env): Retention
     runLogDays: amount(env, 'TALKBYTE_RETENTION_RUN_LOG_DAYS', 400, 90, false),
     intervalMinutes: amount(env, 'TALKBYTE_RETENTION_INTERVAL_MINUTES', 10, 1, false),
     securityAlertDays: amount(env, 'TALKBYTE_RETENTION_SECURITY_ALERT_DAYS', 90, 30, false),
-    seenDeviceDays: amount(env, 'TALKBYTE_RETENTION_SEEN_DEVICE_DAYS', 180, 30, false)
+    seenDeviceDays: amount(env, 'TALKBYTE_RETENTION_SEEN_DEVICE_DAYS', 180, 30, false),
+    loginMissDays: amount(env, 'TALKBYTE_RETENTION_LOGIN_MISS_DAYS', 1, 1, false)
   };
 }
 
@@ -110,6 +111,9 @@ function jobs(config: RetentionConfig): Job[] {
     { name: 'seen_device', lock: 25, params: [config.seenDeviceDays], sql: `DELETE FROM account_seen_device WHERE (account_id, fingerprint) IN (
       SELECT account_id, fingerprint FROM account_seen_device WHERE last_seen_at < clock_timestamp() - make_interval(days => $1::int)
       ORDER BY last_seen_at${limit} FOR UPDATE SKIP LOCKED)` },
+    // Contadores de senha errada por conta (migração 1060): a janela do limite é de 15 minutos; o resto é só margem.
+    { name: 'login_miss', lock: 27, params: [config.loginMissDays], sql: `DELETE FROM login_miss WHERE id IN (
+      SELECT id FROM login_miss WHERE at < clock_timestamp() - make_interval(days => $1::int) ORDER BY at${limit} FOR UPDATE SKIP LOCKED)` },
     { name: 'stepup_grant', lock: 26, params: [1], sql: `DELETE FROM account_stepup_grant WHERE (family, purpose) IN (
       SELECT family, purpose FROM account_stepup_grant WHERE expires_at < clock_timestamp() - make_interval(days => $1::int)
       ORDER BY expires_at${limit} FOR UPDATE SKIP LOCKED)` },

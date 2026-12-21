@@ -113,6 +113,11 @@ export const ROUTES: Entry[] = [
   post('/settings/stepup/verify', ['/settings/stepup/verify'], { body: () => ({ payload: '{}' }) }),
   get('/settings/remote-status', ['/settings/remote-status']),
   get('/settings/alerts', ['/settings/alerts']),
+  // Fase 8: painel de integrações (permissões por dispositivo, pausa, revogação)
+  get('/settings/integrations', ['/settings/integrations', '^/settings/integrations/']),
+  post('/settings/integrations/permissions', ['/settings/integrations/permissions'], { body: f => ({ id: f.fake, generate: '1' }) }),
+  post('/settings/integrations/pause', ['/settings/integrations/pause'], { body: f => ({ id: f.fake, mode: 'pause' }) }),
+  post('/settings/integrations/revoke', ['/settings/integrations/revoke'], { body: f => ({ id: f.fake }) }),
   post('/settings/alerts/seen', ['/settings/alerts/seen'], { body: () => ({ id: 'all' }) }),
   post('/settings/alerts/not-me', ['/settings/alerts/not-me'], { body: () => ({ id: '999999999' }) }),
   post('/settings/privacy/emergency', [], { alsoGet: true, body: () => ({ phrase: 'REVOGAR TODAS', password: 'senha-errada-123', code: '000000' }) }),
@@ -136,9 +141,10 @@ export const ROUTES: Entry[] = [
   post('/access/revoke-member', ['/access/revoke-member'], { need: 'members', workspace: true, cross: true, body: f => ({ id: f.bId }) }),
   // Painel do controlador do workspace (LGPD fase 4): só o dono (manage); administrador, membro e convidado recebem 404
   get('/workspace-privacy', ['/workspace-privacy', '^/workspace-privacy/'], { need: 'manage', workspace: true }),
-  { ...post('', ['re:/^\\/workspace-privacy\\/(retention|two-factor|export)$/']), path: () => '/workspace-privacy/retention', need: 'manage', workspace: true,
+  { ...post('', ['re:/^\\/workspace-privacy\\/(retention|two-factor|export|ai)$/']), path: () => '/workspace-privacy/retention', need: 'manage', workspace: true,
     body: () => ({ password: 'senha-errada-123', days: '90' }) },
   { ...post('', []), path: () => '/workspace-privacy/two-factor', need: 'manage', workspace: true, body: () => ({ password: 'senha-errada-123', mode: 'on' }) },
+  { ...post('', []), path: () => '/workspace-privacy/ai', need: 'manage', workspace: true, body: () => ({ password: 'senha-errada-123', enabled: '0' }) },
   { ...post('', []), path: () => '/workspace-privacy/export', need: 'manage', workspace: true, body: () => ({ password: 'senha-errada-123' }) },
   // Fase 5: incidentes do workspace e avisos ao controlador (só o dono), relatório, validade de convidados e declaração de idade
   get('/workspace-privacy/report', ['/workspace-privacy/report'], { need: 'manage', workspace: true }),
@@ -278,7 +284,7 @@ test('todo literal de rota do server.ts está classificado na matriz (e a matriz
   const gone = [...declared].filter(token => !scanned.has(token) && !token.startsWith('^'));
   assert.deepEqual(gone, [], 'Matriz cita rota que não existe mais no server.ts');
   const prefixes = [...scanned].filter(token => token.startsWith('^')).map(token => token.slice(1)).sort();
-  assert.deepEqual(prefixes, ['/access/', '/agent/', '/communities/', '/devices/', '/direct/', '/feed/', '/posts/', '/privacidade/', '/remote/', '/settings/privacy/', '/skills/', '/threads/', '/workspace-privacy/'],
+  assert.deepEqual(prefixes, ['/access/', '/agent/', '/communities/', '/devices/', '/direct/', '/feed/', '/posts/', '/privacidade/', '/remote/', '/settings/integrations/', '/settings/privacy/', '/skills/', '/threads/', '/workspace-privacy/'],
     'Prefixo novo no server.ts: classifique o bloco');
   for (const token of [...declared].filter(token => token.startsWith('^'))) assert.ok(scanned.has(token), token);
 });

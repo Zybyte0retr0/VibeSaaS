@@ -281,6 +281,14 @@
       "Prazo e descarte a validar"
     ],
     [
+      "device_permission",
+      "device_id, allow_diagnostic, allow_generate, models, paused_at, updated_at",
+      "Integrações",
+      "Permissões por dispositivo do Bridge: operações, modelos e pausa",
+      "Restrito, configuração da conta",
+      "Apagado junto com o dispositivo (cascata) e com a conta"
+    ],
+    [
       "direct_conversation",
       "id, workspace_id, first_id, second_id, created_at",
       "Mensagens",
@@ -383,6 +391,14 @@
       "Direitos, decisões e rastreabilidade",
       "Restrito, potencialmente pessoal",
       "Prazo e descarte a validar"
+    ],
+    [
+      "login_miss",
+      "id, key_hash, at",
+      "Segurança",
+      "Limite de senhas erradas por conta, sem IP, e-mail nem senha",
+      "Restrito, derivado do e-mail (hash)",
+      "Apagado 1 dia após o registro (janela de 15 min), na exclusão da conta e quando o login dá certo"
     ],
     [
       "membership",
@@ -607,6 +623,14 @@
       "Acesso, projetos e colaboração",
       "Restrito, potencialmente pessoal",
       "Prazo e descarte a validar"
+    ],
+    [
+      "workspace_ai_policy",
+      "workspace_id, ai_enabled, providers, models, updated_at",
+      "Integrações",
+      "Política de IA permitida do workspace, definida pelo dono",
+      "Interno, configuração do workspace",
+      "Apagado junto com o workspace (cascata)"
     ],
     [
       "workspace_policy",
