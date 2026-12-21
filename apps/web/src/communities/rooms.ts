@@ -81,7 +81,7 @@ export async function removeMessage(db: Database, actor: string, token: string, 
 }
 
 export async function removeLocked(tx: Queryable, community: string, actor: string, message: string, author: string) {
-  await tx.query(`UPDATE community_message SET body=NULL, removed_at=clock_timestamp(), removed_by=$3
+  await tx.query(`UPDATE community_message SET body=NULL, removed_at=clock_timestamp(), removed_by=$3, pinned_at=NULL, pinned_by=NULL
     WHERE id=$1 AND community_id=$2 AND removed_at IS NULL`, [message, community, actor]);
   await wakeLive(tx, 'community', community);
   await audit(tx, community, actor, author, 'delete-message', message);

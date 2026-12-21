@@ -48,7 +48,7 @@ test('fio da sala pela tela: responder, escapar, editar, remover e ouvir ao vivo
     const room = roomHtml.match(/data-community-events="([^"?]+)\/events/)![1];
     assert.equal((await post(room + '/messages', { body: 'Raiz do fio' }, owner)).status, 303);
     const list = await (await get(room, owner)).text();
-    const message = list.match(/<article data-id="(\d+)"/)![1];
+    const message = list.match(/<article id="m-(\d+)" data-id/)![1];
     assert.match(list, new RegExp(`href="${room}/threads/${message}"[^>]*>Responder<`));
     const thread = `${room}/threads/${message}`;
     // Fora da comunidade: indistinguível de ausência.

@@ -3,7 +3,7 @@ import { avatar, brand, closeMenu, escapeHtml, icon, jump, menu, page, sidebarFo
 import { authorGroup } from './live.ts';
 import {
   reportReasons, type CatalogFilter, type Community, type CommunityMessage, type CommunityReply, type CommunityRole, type Membership,
-  type moderationQueue, type Room, type ThreadRoot
+  type CommunityPin, type moderationQueue, type Room, type ThreadRoot
 } from './communities.ts';
 
 const roleLabels: Record<CommunityRole, string> = { owner: 'Dono', moderator: 'Moderador', member: 'Membro' };
@@ -99,16 +99,33 @@ function threadLink(base: string, room: string, message: string, total: number) 
   return `<a class="thread-link" href="${base}/rooms/${room}/threads/${message}" data-thread="${message}" data-total="${total}">${replyLabel(total)}</a>`;
 }
 
-function messageArticle(message: CommunityMessage, base: string, viewer: string, role: CommunityRole, room: string, replies: number) {
+// Só dono e moderadores fixam (o servidor confere de novo). Formulário nativo, funciona sem script.
+function pinForm(base: string, room: string, message: string, pinned: boolean) {
+  return `<form class="pin-form" method="post" action="${base}/rooms/${room}/pins"><input type="hidden" name="message" value="${message}"><input type="hidden" name="pin" value="${pinned ? '0' : '1'}"><button class="secondary" aria-pressed="${pinned}">${pinned ? 'Desafixar' : 'Fixar'}</button></form>`;
+}
+
+function pinPanel(base: string, room: string, pins: CommunityPin[], shown: CommunityMessage[], role: CommunityRole) {
+  const here = new Set(shown.map(item => item.id));
+  return `<section class="pins" aria-label="Mensagens fixadas" data-pins${pins.length ? '' : ' hidden'}>
+    <h2>Fixadas</h2>
+    <ul>${pins.map(pin => `<li data-pin-id="${pin.id}"><strong>${e(pin.author)}</strong>
+      <p>${e(pin.body)}</p>
+      <span class="pin-actions">${here.has(pin.id) ? `<a href="#m-${pin.id}">Ver na conversa</a>` : ''}
+      ${role !== 'member' ? `<form method="post" action="${base}/rooms/${room}/pins"><input type="hidden" name="message" value="${pin.id}"><input type="hidden" name="pin" value="0"><button class="secondary">Desafixar</button></form>` : ''}</span></li>`).join('')}</ul>
+  </section>`;
+}
+
+function messageArticle(message: CommunityMessage, base: string, viewer: string, role: CommunityRole, room: string, replies: number, pinned: boolean) {
   const own = message.author_id === viewer;
   const reasons = Object.entries(reportReasons).map(([value, label]) => `<option value="${value}">${label}</option>`).join('');
-  return `<article data-id="${message.id}" data-group="${authorGroup(message.author_id)}">
+  return `<article id="m-${message.id}" data-id="${message.id}"${pinned ? ' data-pinned' : ''} data-group="${authorGroup(message.author_id)}">
     ${avatar(message.author)}
     <div class="message"><strong>${e(message.author)}</strong>
       <time datetime="${message.created_at.toISOString()}">${dateFormatter.format(message.created_at)}</time>
       ${message.removed ? `<p class="removed"><em>Mensagem removida.</em></p>${replies ? threadLink(base, room, message.id, replies) : ''}` : `<p>${e(message.body ?? '')}</p>
       <div class="message-tools">
         ${threadLink(base, room, message.id, replies)}
+        ${role !== 'member' ? pinForm(base, room, message.id, pinned) : ''}
         ${own || role !== 'member' ? `<form method="post" action="${base}/messages/${message.id}/remove" data-confirm="Remover esta mensagem para todos?"><button class="secondary danger">Remover</button></form>` : ''}
         ${own ? '' : `<details><summary>Denunciar</summary>
           <form method="post" action="${base}/reports"><input type="hidden" name="message" value="${message.id}">
@@ -157,10 +174,11 @@ function sidebar(viewer: Viewer, community: Community, membership: Membership, r
 }
 
 export function roomPage(viewer: Viewer, community: Community, membership: Membership, rooms: Room[], room: Room,
-  messages: CommunityMessage[], counts: Map<string, number>, reports: { reason: keyof typeof reportReasons; state: string; created_at: Date }[], message = '', error = false) {
+  messages: CommunityMessage[], counts: Map<string, number>, pins: CommunityPin[], reports: { reason: keyof typeof reportReasons; state: string; created_at: Date }[], message = '', error = false) {
   const role = membership.role!;
   const base = `/communities/${community.id}`;
   const roomBase = `${base}/rooms/${room.id}`;
+  const pinIds = new Set(pins.map(pin => pin.id));
   const muted = membership.muted_until && membership.muted_until > new Date() ? membership.muted_until : null;
   return page(`${community.name} · #${room.name}`, `<div class="community-space">
     ${sidebar(viewer, community, membership, rooms, room, reports)}
@@ -169,9 +187,10 @@ export function roomPage(viewer: Viewer, community: Community, membership: Membe
       ${status(message, error)}
       <div class="live-status community-status" role="status" aria-live="polite"></div>
       <div class="presence-line" data-presence hidden><span class="presence-online"></span><span class="presence-typing" role="status" aria-live="polite"></span></div>
+      ${pinPanel(base, room.id, pins, messages, role)}
       <section tabindex="0" class="community-history" aria-label="Mensagens da sala" aria-live="polite"
         data-community-events="${roomBase}/events?after=${messages.at(-1)?.id ?? '0'}" data-typing="${muted ? '' : `${roomBase}/typing`}" data-base="${base}" data-viewer="${viewer.id}" data-role="${role}">
-        ${messages.length ? messages.map(item => messageArticle(item, base, viewer.id, role, room.id, counts.get(item.id) ?? 0)).join('')
+        ${messages.length ? messages.map(item => messageArticle(item, base, viewer.id, role, room.id, counts.get(item.id) ?? 0, pinIds.has(item.id))).join('')
           : '<div class="empty"><span aria-hidden="true">#</span><h2>Comece a conversa</h2><p>Envie a primeira mensagem nesta sala.</p></div>'}
       </section>
       ${muted ? `<p class="read-only" role="status">Você está silenciado até ${dateFormatter.format(muted)}. A leitura continua liberada.</p>` : `

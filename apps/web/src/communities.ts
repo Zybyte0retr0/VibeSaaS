@@ -13,3 +13,5 @@ export {
 export type { ModerationAction, QueueReport, ReportDecision } from './communities/moderation.ts';
 export { createReply, editReply, listReplies, maxRepliesPerThread, removeReply, replyCounts, threadRoot, validId } from './communities/threads.ts';
 export type { ReplyHome, ThreadRoot } from './communities/threads.ts';
+export { listCommunityPins, setCommunityPin } from './communities/pins.ts';
+export type { CommunityPin } from './communities/pins.ts';

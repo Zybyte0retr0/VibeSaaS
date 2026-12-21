@@ -45,7 +45,7 @@ export function communityEvents(db: Database) {
     if (res.destroyed) return true;
     const conn: CommunityConn | CommunityThreadConn = parent
       ? { kind: 'cthread', name: profile.name, hidden: profile.hidden, res, tokenHash, account, community, room, parent, version, after: cursor, cursor, since, sinceId: '0', validatedAt: Date.now() }
-      : { kind: 'community', name: profile.name, hidden: profile.hidden, res, tokenHash, account, community, room, version, after: cursor, cursor, since, sinceId: '0', rsince: since, rsinceId: '0', validatedAt: Date.now() };
+      : { kind: 'community', name: profile.name, hidden: profile.hidden, res, tokenHash, account, community, room, version, after: cursor, cursor, since, sinceId: '0', rsince: since, rsinceId: '0', psince: since, psinceId: '0', validatedAt: Date.now() };
     const hub = liveHub(db);
     try {
       await hub.deliverNow(conn);

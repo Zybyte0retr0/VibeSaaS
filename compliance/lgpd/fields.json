@@ -202,7 +202,7 @@
     ],
     [
       "community_message",
-      "id, community_id, room_id, author_id, body, created_at, removed_at, removed_by",
+      "id, community_id, room_id, author_id, body, created_at, removed_at, removed_by, pinned_at, pinned_by, pin_changed_at",
       "Mensagens",
       "Comunicação e leitura",
       "Restrito, potencialmente pessoal",
@@ -410,7 +410,7 @@
     ],
     [
       "message",
-      "id, channel_id, author_id, body, created_at, edited_at, deleted_at, changed_at",
+      "id, channel_id, author_id, body, created_at, edited_at, deleted_at, changed_at, pinned_at, pinned_by",
       "Mensagens",
       "Comunicação e leitura",
       "Restrito, potencialmente pessoal",

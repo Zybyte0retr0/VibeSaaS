@@ -34,7 +34,7 @@ export function parseCounts(text: string | undefined) {
     return Array.isArray(list) ? list.slice(0, 12) : [];
   } catch { return []; }
 }
-export type Change = { id: string; body: string; edited: boolean; deleted: boolean; changed_at: string; root?: boolean; reactions: string };
+export type Change = { id: string; body: string; edited: boolean; deleted: boolean; changed_at: string; root?: boolean; reactions: string; pinned?: boolean; author?: string };
 export type CommunityConn = Base & {
   kind: 'community'; account: string; community: string; room: string; version: string;
   after: string; cursor: string; since: string; sinceId: string;
@@ -42,6 +42,8 @@ export type CommunityConn = Base & {
   name?: string; hidden?: boolean; hides?: Set<string>;
   // Cursor composto (changed_at, id) das respostas de thread da sala, só para contagens (evento `replies`).
   rsince?: string; rsinceId?: string;
+  // Cursor composto (pin_changed_at, id) das fixações da sala (evento `pins` com a lista atual).
+  psince?: string; psinceId?: string;
 };
 // Fio de uma mensagem da sala: respostas novas por id e alterações (edição, remoção) pelo cursor composto (changed_at, id).
 export type CommunityThreadConn = Base & {
@@ -368,7 +370,7 @@ export class LiveHub {
       if (!open(conn.res)) continue;
       if (!current.has(conn)) { this.revoke(conn); continue; }
       for (const change of list) {
-        if (!this.write(conn, `event: updated\ndata: ${JSON.stringify({ id: change.id, body: change.body, edited: change.edited, deleted: change.deleted, root: change.root, reactions: parseCounts(change.reactions) })}\n\n`)) break;
+        if (!this.write(conn, `event: updated\ndata: ${JSON.stringify({ id: change.id, body: change.body, edited: change.edited, deleted: change.deleted, root: change.root, reactions: parseCounts(change.reactions), pinned: change.pinned, author: change.pinned ? change.author : undefined })}\n\n`)) break;
         if (change.root) conn.rootSince = change.changed_at;
         else { conn.since = change.changed_at; conn.sinceId = change.id; }
         this.stats.deliveries++;
@@ -389,11 +391,12 @@ export class LiveHub {
     const sql = {
       channel: `
         SELECT g.target::text AS target, r.id::text AS id, r.body, r.edited_at IS NOT NULL AS edited, r.deleted_at IS NOT NULL AS deleted,
+          r.pinned_at IS NOT NULL AS pinned, (SELECT name FROM account WHERE id = r.author_id) AS author,
           CASE WHEN r.deleted_at IS NULL THEN (SELECT COALESCE(json_agg(json_build_object('code', x.code, 'count', x.n) ORDER BY x.code), '[]'::json)::text FROM (SELECT code, count(*)::int AS n FROM channel_reaction WHERE message_id = r.id GROUP BY code) x) ELSE '[]' END AS reactions,
           to_char(r.changed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS changed_at
         FROM unnest($1::uuid[], $2::timestamptz[], $3::bigint[], $4::bigint[]) AS g(target, since, since_id, cursor)
         CROSS JOIN LATERAL (
-          SELECT id, CASE WHEN deleted_at IS NULL THEN body ELSE '' END AS body, edited_at, deleted_at, changed_at FROM message
+          SELECT id, author_id, pinned_at, CASE WHEN deleted_at IS NULL THEN body ELSE '' END AS body, edited_at, deleted_at, changed_at FROM message
           WHERE channel_id = g.target AND changed_at IS NOT NULL AND (changed_at, id) > (g.since, g.since_id) AND id <= g.cursor
           ORDER BY changed_at, id LIMIT 100
         ) r ORDER BY g.target, r.changed_at, r.id`,
@@ -606,6 +609,7 @@ export class LiveHub {
       }
     }
     const counts = await this.replyChanges(alive);
+    const pins = await this.pinChanges(alive);
     for (const conn of alive) {
       if (!open(conn.res)) continue;
       conn.validatedAt = Date.now();
@@ -635,9 +639,65 @@ export class LiveHub {
         conn.rsince = row.changed_at;
         conn.rsinceId = row.reply;
       }
+      // Fixadas: quando há mudança desde o cursor da conexão, a lista atual inteira (no máximo 5, sem as pessoas que ela bloqueou).
+      const pinned = pins.changes.get(conn.room) ?? [];
+      let moved = false;
+      for (const row of pinned) {
+        if (!after(row.changed_at, row.id, conn.psince ?? conn.since, conn.psinceId ?? '0')) continue;
+        conn.psince = row.changed_at;
+        conn.psinceId = row.id;
+        moved = true;
+      }
+      if (moved) {
+        const list = (pins.lists.get(conn.room) ?? []).filter(item => !hidden?.has(item.author_id));
+        this.write(conn, `event: pins\ndata: ${JSON.stringify({ pins: list.map(item => ({ id: item.id, author: item.author, body: item.body, created_at: item.created_at, pinned_at: item.pinned_at, group: authorGroup(item.author_id) })) })}\n\n`);
+      }
       for (const [id, total] of totals) this.write(conn, `event: replies\ndata: ${JSON.stringify({ id, total })}\n\n`);
       this.write(conn, ': heartbeat\n\n');
     }
+  }
+
+  // Fixações: mudanças desde o menor cursor de cada sala e, para as salas que mudaram, a lista atual de fixadas.
+  private async pinChanges(conns: CommunityConn[]) {
+    const rooms = new Map<string, { since: string; sinceId: string }>();
+    for (const conn of conns) {
+      const since = conn.psince ?? conn.since;
+      const sinceId = conn.psinceId ?? '0';
+      const current = rooms.get(conn.room);
+      if (!current || !after(since, sinceId, current.since, current.sinceId)) rooms.set(conn.room, { since, sinceId });
+    }
+    const changes = new Map<string, { id: string; changed_at: string }[]>();
+    const lists = new Map<string, { room: string; id: string; author: string; author_id: string; body: string; created_at: Date; pinned_at: Date }[]>();
+    const ids = [...rooms.keys()];
+    for (const part of chunks(ids, targetsPerQuery)) {
+      const rows = await this.query<{ room: string; id: string; changed_at: string }>(`
+        SELECT g.room::text AS room, p.id::text AS id, to_char(p.pin_changed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS changed_at
+        FROM unnest($1::uuid[], $2::timestamptz[], $3::bigint[]) AS g(room, since, since_id)
+        CROSS JOIN LATERAL (
+          SELECT id, pin_changed_at FROM community_message
+          WHERE room_id = g.room AND pin_changed_at IS NOT NULL AND (pin_changed_at, id) > (g.since, g.since_id)
+          ORDER BY pin_changed_at, id LIMIT 100
+        ) p ORDER BY g.room, p.pin_changed_at, p.id`,
+      [part, part.map(room => rooms.get(room)!.since), part.map(room => rooms.get(room)!.sinceId)]);
+      for (const row of rows) {
+        const list = changes.get(row.room) ?? [];
+        list.push(row);
+        changes.set(row.room, list);
+      }
+      const changed = [...new Set(rows.map(row => row.room))];
+      if (!changed.length) continue;
+      const found = await this.query<{ room: string; id: string; author: string; author_id: string; body: string; created_at: Date; pinned_at: Date }>(`
+        SELECT msg.room_id::text AS room, msg.id::text AS id, a.name AS author, msg.author_id, msg.body, msg.created_at, msg.pinned_at
+        FROM community_message msg JOIN account a ON a.id = msg.author_id
+        WHERE msg.room_id = ANY($1::uuid[]) AND msg.pinned_at IS NOT NULL AND msg.removed_at IS NULL
+        ORDER BY msg.room_id, msg.pinned_at DESC, msg.id DESC`, [changed]);
+      for (const row of found) {
+        const list = lists.get(row.room) ?? [];
+        if (list.length < 5) list.push(row);
+        lists.set(row.room, list);
+      }
+    }
+    return { changes, lists };
   }
 
   // Alterações de respostas (criação, edição, remoção) de cada sala aberta, a partir do menor cursor composto de cada sala.

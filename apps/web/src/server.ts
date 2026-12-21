@@ -34,7 +34,7 @@ import { clientAddress, type TrustedProxies } from './client-ip.ts';
 import { isTheme, saveTheme, themes } from './themes.ts';
 import {
   CommunityError, createCommunity, createRoom, decideReport, getCommunity, history, joinCommunity, leaveCommunity, listBlocks,
-  createReply, editReply, listCommunities, listMembers, listReplies, listRooms, moderate, removeReply, replyCounts, threadRoot, moderationActions, moderationQueue, myReports, readable, removeMessage,
+  createReply, editReply, listCommunityPins, setCommunityPin, listCommunities, listMembers, listReplies, listRooms, moderate, removeReply, replyCounts, threadRoot, moderationActions, moderationQueue, myReports, readable, removeMessage,
   reportCommunity, reportDecisions, sendCommunityMessage, setBlock, setVisibility, type ModerationAction, type ReportDecision
 } from './communities.ts';
 import {
@@ -48,6 +48,7 @@ import { cleanTerm, parseCursor, searchMessages, SearchTimeout, type SearchScope
 import { searchPage } from './message-search-views.ts';
 import { changeMessage } from './message-edit.ts';
 import { attachReactions, toggleReaction } from './reactions.ts';
+import { listChannelPins, setChannelPin, type Pin } from './pins.ts';
 import { isReactionCode } from './reaction-codes.ts';
 import { devProfilePage, editDevProfilePage } from './devprofile-views.ts';
 import { feedPage as postsPage, peoplePage, postModerationPage, postPage } from './post-views.ts';
@@ -1622,6 +1623,24 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             res.writeHead(204, { 'Cache-Control': 'no-store' }).end();
             return;
           }
+          const pinning = rest.match(/^rooms\/([0-9a-f-]{36})\/pins$/);
+          if (pinning) {
+            const message = fields.get('message') ?? '';
+            const pin = fields.get('pin');
+            if (pin !== '0' && pin !== '1') throw new HttpError(400, 'Ação inválida.');
+            try {
+              await setCommunityPin(db, viewer.id, token, id, pinning[1], message, pin === '1');
+            } catch (error) {
+              if (!(error instanceof CommunityError) || error.status === 404) return fail(error);
+              const messages = await history(db, viewer.id, id, pinning[1]);
+              const rooms = await listRooms(db, id);
+              const room = rooms.find(item => item.id === pinning[1]);
+              if (!messages || !room) return fail(error);
+              return html(roomPage(viewer, community, membership, rooms, room, messages, await replyCounts(db, messages.map(item => item.id)),
+                await listCommunityPins(db, room.id, viewer.id), await myReports(db, viewer.id, id), error.message, true), error.status);
+            }
+            return redirect(res, `${base}/rooms/${pinning[1]}#m-${message}`);
+          }
           const threadTyping = rest.match(/^rooms\/([0-9a-f-]{36})\/threads\/(\d{1,18})\/typing$/);
           if (threadTyping) {
             const wait = liveHub(db).presence.budget(viewer.id);
@@ -1665,7 +1684,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
               const room = (await listRooms(db, id)).find(item => item.id === send[1]);
               if (!messages || !room) return fail(error);
               if (error.retryAfter) res.setHeader('Retry-After', String(error.retryAfter));
-              return html(roomPage(viewer, community, membership, await listRooms(db, id), room, messages, await replyCounts(db, messages.map(item => item.id)),
+              return html(roomPage(viewer, community, membership, await listRooms(db, id), room, messages, await replyCounts(db, messages.map(item => item.id)), await listCommunityPins(db, send[1], viewer.id),
                 await myReports(db, viewer.id, id), error.message, true), error.status);
             }
           }
@@ -1715,7 +1734,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         const rooms = await listRooms(db, id);
         const room = rooms.find(item => item.id === roomId)!;
         const messages = (await history(db, viewer.id, id, roomId))!;
-        return html(roomPage(viewer, community, membership, rooms, room, messages, await replyCounts(db, messages.map(item => item.id)), await myReports(db, viewer.id, id),
+        return html(roomPage(viewer, community, membership, rooms, room, messages, await replyCounts(db, messages.map(item => item.id)), await listCommunityPins(db, roomId, viewer.id), await myReports(db, viewer.id, id),
           url.searchParams.has('reported') ? 'Denúncia registrada. Quem denunciou não é exibido.' : ''));
       }
 
@@ -2135,7 +2154,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
 
       const signedInViewer = viewer;
       async function renderWorkspace(selected: string | null, error = '', status = 200) {
-        const { channels, active, messages } = await scopedRead(db, 'chat', accountId, workspaceId, async tx => {
+        const { channels, active, messages, pins } = await scopedRead(db, 'chat', accountId, workspaceId, async tx => {
           const { rows: channels } = await tx.query<Channel>(
             `SELECT channel.id, channel.name,
               (SELECT m.id::text FROM message m WHERE m.channel_id = channel.id ORDER BY m.id DESC LIMIT 1) AS latest
@@ -2148,18 +2167,20 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           if (!active) throw new HttpError(404, 'Canal indisponível.');
           const { rows: messages } = await tx.query<Message>(`
             SELECT recent.id::text AS id, account.name AS author, recent.author_id, CASE WHEN recent.deleted_at IS NULL THEN recent.body ELSE '' END AS body,
-              recent.created_at, recent.edited_at IS NOT NULL AS edited, recent.deleted_at IS NOT NULL AS deleted
+              recent.created_at, recent.edited_at IS NOT NULL AS edited, recent.deleted_at IS NOT NULL AS deleted,
+              recent.pinned_at IS NOT NULL AND recent.deleted_at IS NULL AS pinned
             FROM (SELECT message.* FROM message JOIN channel ON channel.id = message.channel_id
               JOIN workspace_access ON workspace_access.workspace_id = channel.workspace_id
               WHERE channel_id = $1 AND account_id = $2 ORDER BY message.id DESC LIMIT 100) AS recent
             JOIN account ON account.id = recent.author_id ORDER BY recent.id
           `, [active.id, accountId]);
-          return { channels, active, messages };
+          const pins: Pin[] = await listChannelPins(tx, active.id);
+          return { channels, active, messages, pins };
         });
         // Abrir o canal marca as mensagens exibidas como lidas (o cursor só avança).
         if (messages.length) await markRead(db, workspaceId, accountId, token, 'channel', active.id, messages[messages.length - 1].id);
         await attachReactions(db, 'channel', messages, accountId);
-        html(workspacePage(signedInViewer, access!, channels, active, messages, error, revision), status);
+        html(workspacePage(signedInViewer, access!, channels, active, messages, error, revision, pins), status);
       }
 
       if (method === 'GET' && path === '/search') {
@@ -2346,6 +2367,27 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         if (where.conversation) return redirect(res, `/direct?workspace=${workspaceId}&conversation=${where.conversation}#composer`);
         if (where.parent) return redirect(res, `/threads?workspace=${workspaceId}&channel=${where.channel}&message=${where.parent}`);
         return redirect(res, `/?channel=${where.channel}${workspaceQuery}#composer`);
+      }
+      if (method === 'POST' && path === '/messages/pin') {
+        // Só dono e administrador. Resposta idêntica para "não existe", "apagada" e "sem acesso". Fixadas: no máximo 5 por canal.
+        if (!permits(access.role, 'channels')) throw new HttpError(403, 'Só o dono e os administradores fixam mensagens.');
+        const fields = await form(req, 1024);
+        const id = fields.get('id') ?? '';
+        const pin = fields.get('pin');
+        if (!validCursor(id) || (pin !== '0' && pin !== '1')) throw new HttpError(404, 'Mensagem indisponível.');
+        try {
+          const result = await setChannelPin(db, workspaceId, accountId, token, id, pin === '1');
+          if (!result) throw new HttpError(404, 'Mensagem indisponível.');
+          if (result.changed) await log({ action: pin === '1' ? 'message.pin' : 'message.unpin', actor: accountId, targetKind: 'message', targetRef: id, workspace: workspaceId });
+          return redirect(res, `/?channel=${result.channel}${workspaceQuery}#m-channel-${id}`);
+        } catch (error) {
+          if (error instanceof ResourceLimit) {
+            const { rows: [home] } = await db.query<{ channel: string }>(
+              'SELECT m.channel_id::text AS channel FROM message m JOIN channel c ON c.id = m.channel_id WHERE m.id = $1::bigint AND c.workspace_id = $2', [id, workspaceId]);
+            return await renderWorkspace(home?.channel ?? null, error.message, error.status);
+          }
+          throw error;
+        }
       }
       if (method === 'POST' && path === '/messages/react') {
         // Reagir exige poder escrever. Resposta idêntica para "não existe", "apagada" e "sem acesso". O limite é por conta, em memória.
