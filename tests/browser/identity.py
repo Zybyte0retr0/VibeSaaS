@@ -25,6 +25,7 @@ def verify():
                 page.get_by_label("Usuário (opcional)").fill(username)
                 page.get_by_label("E-mail").fill(username + "@example.test")
                 page.get_by_label("Senha").fill("synthetic-form-only")
+                page.evaluate("() => document.querySelectorAll('input[name=age]').forEach(box => { box.checked = true; })")
                 submit(page, "Criar workspace", "/register", origin)
                 return page
 

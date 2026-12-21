@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { elevatedWarning, privilegeState } from './privilege.mjs';
 import { arch, freemem, platform } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline/promises';
@@ -82,12 +83,13 @@ async function main([command, ...args]) {
     const pairing = await pairingStatus();
     const report = {
       platform: platform(), architecture: arch(), node: process.versions.node,
-      availableMemoryMiB: Math.floor(freemem() / (1024 * 1024)), pairing,
+      availableMemoryMiB: Math.floor(freemem() / (1024 * 1024)), privilege: privilegeState(), pairing,
       connectivity: args.length && pairing === 'configured' ? await health() : 'not-checked',
       agents: await agents()
     };
     return console.log(JSON.stringify(report, null, 2));
   }
+  if (['pair', 'start'].includes(command) && privilegeState() === 'elevated') console.error(elevatedWarning);
   if (command === 'pair' && args.length === 2) process.exitCode = await bridge([command, ...args]);
   else if (command === 'start' && args.length <= 1) {
     const [model] = args;

@@ -181,6 +181,7 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT, s
                 other.get_by_label("Nome de exibição").fill("Vazio %s %s" % (theme, width))
                 other.get_by_label("E-mail").fill(f"vazio-{theme}-{width}@example.test")
                 other.get_by_label("Senha").fill("synthetic-dashboard-1")
+                other.evaluate("() => document.querySelectorAll('input[name=age]').forEach(box => { box.checked = true; })")
                 other.get_by_role("button", name="Criar workspace", exact=True).click()
                 other.wait_for_url(origin + "/")
                 other.goto("/dashboard")

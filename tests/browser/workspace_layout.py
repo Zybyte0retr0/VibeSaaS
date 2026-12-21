@@ -42,6 +42,7 @@ with (
         )
         p.get_by_label("E-mail").fill("test@example.test")
         p.get_by_label("Senha").fill("synthetic-auth-form")
+        p.evaluate("() => document.querySelectorAll('input[name=age]').forEach(box => { box.checked = true; })")
         submit(p, "Criar workspace", "/register", origin)
         channel = p.locator("[name=channel]").input_value()
 
@@ -299,6 +300,7 @@ with (
             p.goto(origin + "/login")
             p.get_by_label("E-mail").fill("test@example.test")
             p.get_by_label("Senha").fill("synthetic-auth-form")
+            p.evaluate("() => document.querySelectorAll('input[name=age]').forEach(box => { box.checked = true; })")
             submit(p, "Entrar", "/login", origin)
             p.locator(".composer").wait_for()
             assert p.evaluate("devicePixelRatio") == factor
