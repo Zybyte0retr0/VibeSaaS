@@ -30,5 +30,6 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm audit --audit-level=high
+      - run: node scripts/security/sbom.mjs
       - run: bash scripts/security/gitleaks.sh git
       - run: pipx run --spec semgrep==1.188.0 semgrep scan --metrics=off --disable-version-check --error --config security/scanners/semgrep.yml apps

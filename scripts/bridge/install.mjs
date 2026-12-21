@@ -25,7 +25,7 @@ async function activeInstallation() {
 async function bridgeSources() {
   const sourceDirectory = join(checkout, 'apps', 'bridge');
   const adapters = await readdir(join(sourceDirectory, 'adapters'), { withFileTypes: true });
-  const files = ['bridge.mjs', 'desktop.mjs', 'private-device.mjs',
+  const files = ['bridge.mjs', 'desktop.mjs', 'private-device.mjs', 'privilege.mjs',
     ...adapters.filter(item => item.isFile() && /^[\w-]+\.mjs$/.test(item.name)).map(item => 'adapters/' + item.name)];
   const optionalModule = join(sourceDirectory, 'providers.mjs');
   try { if ((await lstat(optionalModule)).isFile()) files.push('providers.mjs'); }
