@@ -46,7 +46,7 @@ const pub = (path: string, covers: string[] = [path]): Entry => get(path, covers
 
 const assetPaths = ['/style.css', '/manifest.webmanifest', '/system-theme.js', '/appearance.js', '/settings-device.js', '/pwa-client.js',
   '/pwa-offline.js', '/pwa/offline.html', '/pwa/offline.css', '/pwa/icon-180.png', '/pwa/icon-192.png', '/pwa/icon-512.png', '/panels.js',
-  '/live.js', '/limits.js', '/agent.js', '/remote.js', '/community.js', '/passkey.js'];
+  '/live.js', '/limits.js', '/agent.js', '/remote.js', '/community.js', '/community-thread.js', '/passkey.js'];
 const bridgePaths = ['/api/bridge/v1/pair', '/api/bridge/v1/heartbeat', '/api/bridge/v1/requests/next', '/api/bridge/v1/requests/decide',
   '/api/bridge/v1/sessions/next', '/api/bridge/v1/sessions/transition', '/api/bridge/v1/agent/limit', '/api/bridge/v1/agent/next',
   '/api/bridge/v1/agent/state', '/api/bridge/v1/agent/event', '/api/bridge/v1/agent/grant', '/api/bridge/v1/agent/dispatch'];
@@ -153,6 +153,7 @@ export const ROUTES: Entry[] = [
   { ...post('/messages', ['/messages']), need: 'write', workspace: true, cross: true, body: f => ({ channel: f.channel, body: 'olá' }) },
   { ...post('/messages/edit', ['/messages/edit']), need: 'write', workspace: true, cross: true, body: f => ({ kind: 'channel', id: f.message, body: 'editada' }) },
   { ...post('/messages/react', ['/messages/react']), need: 'write', workspace: true, cross: true, body: f => ({ kind: 'channel', id: f.message, code: 'up' }) },
+  { ...post('/messages/pin', ['/messages/pin']), need: 'channels', workspace: true, cross: true, body: f => ({ id: f.message, pin: '1' }) },
   { ...post('/messages/delete', ['/messages/delete']), need: 'write', workspace: true, cross: true, body: f => ({ kind: 'channel', id: f.message }) },
   { ...get('/threads', ['/threads', '^/threads/']), path: f => `/threads?channel=${f.channel}&message=${f.message}`, cross: true, workspace: true },
   { ...post('/threads/reply', ['/threads/reply']), path: f => `/threads/reply?channel=${f.channel}&message=${f.message}`, need: 'write', cross: true,
@@ -237,6 +238,14 @@ export const ROUTES: Entry[] = [
     body: () => ({ decision: 'dismiss' }) },
   { ...post('', ['re:/^messages\\/(\\d{1,18})\\/remove$/']), path: f => `/communities/${f.community}/messages/1/remove`, cross: true },
   { ...post('', ['re:/^rooms\\/([0-9a-f-]{36})\\/typing$/']), path: f => `/communities/${f.community}/rooms/${f.room}/typing`, cross: true },
+  { ...get('', ['re:/^rooms\\/([0-9a-f-]{36})\\/threads\\/(\\d{1,18})(\\/events)?$/']), path: f => `/communities/${f.community}/rooms/${f.room}/threads/1`, cross: true },
+  { ...post('', ['re:/^rooms\\/([0-9a-f-]{36})\\/pins$/']), path: f => `/communities/${f.community}/rooms/${f.room}/pins`, cross: true, body: () => ({ message: '1', pin: '1' }) },
+  { ...get('', []), path: f => `/communities/${f.community}/rooms/${f.room}/threads/1/events`, cross: true, sse: true },
+  { ...post('', ['re:/^rooms\\/([0-9a-f-]{36})\\/threads\\/(\\d{1,18})\\/typing$/']), path: f => `/communities/${f.community}/rooms/${f.room}/threads/1/typing`, cross: true },
+  { ...post('', ['re:/^rooms\\/([0-9a-f-]{36})\\/threads\\/(\\d{1,18})\\/replies$/']), path: f => `/communities/${f.community}/rooms/${f.room}/threads/1/replies`, cross: true,
+    body: () => ({ body: 'oi' }) },
+  { ...post('', ['re:/^replies\\/(\\d{1,18})\\/(edit|remove)$/']), path: f => `/communities/${f.community}/replies/1/edit`, cross: true, body: () => ({ body: 'oi' }) },
+  { ...post('', []), path: f => `/communities/${f.community}/replies/1/remove`, cross: true },
   { ...post('', ['re:/^rooms\\/([0-9a-f-]{36})\\/messages$/']), path: f => `/communities/${f.community}/rooms/${f.room}/messages`, cross: true,
     body: () => ({ body: 'oi' }) }
 ];

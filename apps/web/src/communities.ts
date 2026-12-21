@@ -1,6 +1,6 @@
 // Barril: a API pública de comunidades vive em ./communities/*.ts (sem mudança de comportamento).
 export { CommunityError } from './communities/shared.ts';
-export type { Community, CommunityMessage, CommunityRole, Membership, MemberState, Room, Visibility } from './communities/shared.ts';
+export type { Community, CommunityMessage, CommunityReply, CommunityRole, Membership, MemberState, Room, Visibility } from './communities/shared.ts';
 export { containsLink, countLinks, messageLimit, normalizeText, slugify, validateInput } from './communities/rules.ts';
 export type { CommunityInput } from './communities/rules.ts';
 export { communityNews, getCommunity, history, listBlocks, listCommunities, listMembers, listRooms, messagesAfter, readable } from './communities/queries.ts';
@@ -11,3 +11,7 @@ export {
   decideReport, moderate, moderationActions, moderationQueue, myReports, reportCommunity, reportDecisions, reportReasons, setBlock
 } from './communities/moderation.ts';
 export type { ModerationAction, QueueReport, ReportDecision } from './communities/moderation.ts';
+export { createReply, editReply, listReplies, maxRepliesPerThread, removeReply, replyCounts, threadRoot, validId } from './communities/threads.ts';
+export type { ReplyHome, ThreadRoot } from './communities/threads.ts';
+export { listCommunityPins, setCommunityPin } from './communities/pins.ts';
+export type { CommunityPin } from './communities/pins.ts';

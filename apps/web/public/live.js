@@ -69,8 +69,55 @@ function renderText(text, source) {
   text.replaceChildren(content);
 }
 
+// Fixadas: formulário nativo (Fixar/Desafixar) que o servidor confere de novo; só existe para quem administra o canal (data-pin).
+function pinForm(history, id, pinned) {
+  const form = element('form', '', 'pin-form');
+  form.method = 'post';
+  form.action = history.dataset.pin;
+  const field = (name, value) => { const input = document.createElement('input'); input.type = 'hidden'; input.name = name; input.value = value; return input; };
+  const button = element('button', pinned ? 'Desafixar' : 'Fixar', 'secondary');
+  button.setAttribute('aria-pressed', String(pinned));
+  form.append(field('id', id), field('pin', pinned ? '0' : '1'), button);
+  return form;
+}
+
+// Lista do topo do canal ao vivo, a partir do evento `updated` (campos `pinned` e `author`). No máximo 5, a mais nova em cima.
+function syncPin(history, change) {
+  const panel = document.querySelector('[data-pins]');
+  if (!panel || change.root) return;
+  const list = panel.querySelector('ul');
+  const id = String(change.id);
+  const item = [...list.children].find(entry => entry.dataset.pinId === id);
+  const article = history.querySelector('article[data-id="' + CSS.escape(id) + '"]:not([data-root])');
+  const pinned = change.pinned === true && !change.deleted;
+  if (article) {
+    article.toggleAttribute('data-pinned', pinned);
+    const old = article.querySelector('.pin-form');
+    if (old && history.dataset.pin) old.replaceWith(pinForm(history, id, pinned));
+  }
+  if (!pinned) {
+    item?.remove();
+  } else {
+    const entry = item ?? document.createElement('li');
+    entry.dataset.pinId = id;
+    entry.replaceChildren(element('strong', change.author ?? article?.querySelector('.message strong')?.textContent ?? ''), element('p', change.body));
+    const actions = element('span', '', 'pin-actions');
+    if (article) { const link = element('a', 'Ver na conversa'); link.href = '#m-channel-' + id; actions.append(link); }
+    if (history.dataset.pin) {
+      const form = pinForm(history, id, true);
+      form.classList.remove('pin-form');
+      actions.append(form);
+    }
+    entry.append(actions);
+    if (!item) list.prepend(entry);
+    while (list.children.length > 5) list.lastElementChild.remove();
+  }
+  panel.hidden = list.children.length === 0;
+}
+
 // Edição e exclusão ao vivo: troca só o texto e os sinais do artigo já na tela (sem recriar nem mover o artigo).
 function applyUpdate(history, change) {
+  if (typeof change.pinned === 'boolean') syncPin(history, change);
   const article = history.querySelector('article[data-id="' + CSS.escape(String(change.id)) + '"]' + (change.root ? '[data-root]' : ':not([data-root])'));
   if (!article) return;
   const message = article.querySelector('.message');
@@ -410,6 +457,7 @@ function listen() {
       thread.href = threadUrl.href;
       body.append(thread);
     }
+    if (history.dataset.pin && !message.deleted) body.append(pinForm(history, event.lastEventId, false));
     if (message.mine && !message.deleted) body.append(ownTools(history.dataset.events, event.lastEventId, message.body));
     article.append(avatar, body);
     renderReactions(history, article, []);

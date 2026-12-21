@@ -133,3 +133,7 @@ Registro de exclusões fora do banco: aponte `TALKBYTE_DELETION_LEDGER_FILE` par
 ## Migração 1054 · reações
 
 Três tabelas (`channel_reaction`, `thread_reaction`, `direct_reaction`) com chave `(mensagem, conta, código)`, `CHECK` de código em lista fechada, chaves estrangeiras em cascata e um gatilho `AFTER UPDATE OF deleted_at` por mensagem que apaga as reações. Aditiva. `toggleReaction` segue sessão, taxa (advisory), associações `FOR SHARE`, sala `FOR UPDATE`, linha `FOR UPDATE`, sob `READ COMMITTED`; consultas sem interpolação (`ANY($1::bigint[])`). Ensaio: `tests/reactions-hub.test.ts` com `TALKBYTE_TEST_SOCKET`.
+
+## Migrações 1055 e 1056 · threads em comunidades e fixadas
+
+1055: `community_reply` (chaves compostas para a mensagem, a sala e o vínculo do autor, `CHECK` de texto e remoção, `changed_at` do cursor) e o índice único `community_message(room_id, id)`. 1056: colunas anuláveis `pinned_at`, `pinned_by` (e `pin_changed_at` nas salas) em `message` e `community_message`, com índices parciais. Ambas aditivas. Respostas: sessão, taxa (advisory por conta, junto da cota de mensagens), associação, sala `FOR UPDATE`, mensagem-mãe `FOR SHARE`. Fixar: sessão, taxa, associação, canal ou sala `FOR UPDATE`, mensagem `FOR UPDATE`, sob `READ COMMITTED`; o papel `talkbyte_chat` só lê (a coluna nova entra no `SELECT` já concedido). Ensaio: `tests/community-threads.test.ts` com `TALKBYTE_TEST_SOCKET`.

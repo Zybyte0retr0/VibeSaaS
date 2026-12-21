@@ -89,7 +89,7 @@ test('canal: só o autor edita e apaga, o texto antigo some do banco e o outro l
     assert.equal((await h.db.query('SELECT 1 FROM mention WHERE message_id=$1', [id])).rows.length, 1);
     const edited = await r.edit(r.ana, 'channel', id, 'segunda versão <script>alert(1)</script>');
     assert.equal(edited.status, 303);
-    assert(await stream.until(/event: updated\ndata: \{"id":"\d+","body":"segunda versão <script>alert\(1\)<\/script>","edited":true,"deleted":false,"reactions":\[\]\}/), stream.text);
+    assert(await stream.until(/event: updated\ndata: \{"id":"\d+","body":"segunda versão <script>alert\(1\)<\/script>","edited":true,"deleted":false,"reactions":\[\],"pinned":false\}/), stream.text);
     assert.equal((await h.db.query('SELECT 1 FROM mention WHERE message_id=$1', [id])).rows.length, 0);
     const page = await r.channelPage(r.beto);
     assert.match(page, /segunda versão &lt;script&gt;alert\(1\)&lt;\/script&gt;/);
@@ -106,7 +106,7 @@ test('canal: só o autor edita e apaga, o texto antigo some do banco e o outro l
     // Apagar: o texto sai do banco, a tela mostra o aviso e o fluxo recebe a exclusão sem corpo.
     const before = await h.db.query<{ n: number }>('SELECT count(*)::int AS n FROM message');
     assert.equal((await r.remove(r.ana, 'channel', id)).status, 303);
-    assert(await stream.until(/event: updated\ndata: \{"id":"\d+","body":"","edited":true,"deleted":true,"reactions":\[\]\}/), stream.text);
+    assert(await stream.until(/event: updated\ndata: \{"id":"\d+","body":"","edited":true,"deleted":true,"reactions":\[\],"pinned":false\}/), stream.text);
     const { rows: [row] } = await h.db.query<{ body: string; deleted: boolean }>('SELECT body, deleted_at IS NOT NULL AS deleted FROM message WHERE id=$1', [id]);
     assert.deepEqual(row, { body: '.', deleted: true });
     assert.equal((await h.db.query<{ n: number }>('SELECT count(*)::int AS n FROM message')).rows[0].n, before.rows[0].n, 'a linha fica (threads e cursores dependem dela)');

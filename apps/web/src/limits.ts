@@ -29,3 +29,4 @@ export async function enforceStartLimit(tx: Queryable, key: string, owner: strin
     throw new ResourceLimit(`Limite de ${maxBridgeStartsPerHour} ${label} por hora. Aguarde para tentar de novo.`, 429, 3600);
   }
 }
+export const maxPinsPerRoom = 5;

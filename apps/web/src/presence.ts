@@ -22,9 +22,10 @@ const freshMs = 5000; // só recebe aviso de digitação quem foi revalidado há
 const maxNames = 12;
 const budgetWindowMs = 10_000;
 const budgetMax = 30; // pedidos de digitação por conta a cada 10 s (o cliente envia 1 a cada 3 s); o excesso recebe 429 antes de tocar o banco
-const tracked = new Set(['channel', 'thread', 'direct', 'community']);
-export const scopeOf = (conn: PresenceConn) => conn.kind === 'community' ? 'c:' + conn.community : conn.workspace!;
-const targetOf = (conn: PresenceConn) => conn.kind === 'community' ? conn.room : conn.target;
+const tracked = new Set(['channel', 'thread', 'direct', 'community', 'cthread']);
+const inCommunity = (kind: string) => kind === 'community' || kind === 'cthread';
+export const scopeOf = (conn: PresenceConn) => inCommunity(conn.kind) ? 'c:' + conn.community : conn.workspace!;
+const targetOf = (conn: PresenceConn) => inCommunity(conn.kind) ? conn.room : conn.target;
 const apart = (a: PresenceConn, b: PresenceConn) => !!(a.hides?.has(b.account!) || b.hides?.has(a.account!));
 const open = (res: ServerResponse) => !res.destroyed && !res.writableEnded;
 
@@ -123,7 +124,7 @@ export class Presence {
     const frame = `event: typing\ndata: ${JSON.stringify({ name })}\n\n`;
     let sent = 0;
     for (const conn of all) {
-      if (conn.kind !== kind || targetOf(conn) !== target || (kind === 'thread' && conn.parent !== parent)) continue;
+      if (conn.kind !== kind || targetOf(conn) !== target || ((kind === 'thread' || kind === 'cthread') && conn.parent !== parent)) continue;
       if (conn.account === account || conn.hidden || now - conn.validatedAt > freshMs) continue;
       if (mine.some(self => apart(self, conn))) continue;
       conn.res.write(frame);
@@ -182,4 +183,16 @@ export async function setPresenceHidden(db: Database, account: string, token: st
     if (saved.affectedRows && before && before.hidden !== hidden) await recordConsent(tx, account, 'presence', !hidden, 'settings');
     return !!saved.affectedRows;
   }).catch(denyConflict(false));
+}
+
+// Fio de sala de comunidade: o mesmo que a sala, mais a mensagem-mãe na sala indicada.
+export async function canTypeInThread(db: Database, account: string, token: string, community: string, room: string, message: string) {
+  const { rows } = await db.query(`
+    SELECT 1 FROM session s
+    JOIN community_member m ON m.account_id = s.account_id AND m.community_id = $3 AND m.state = 'active'
+      AND (m.muted_until IS NULL OR m.muted_until <= clock_timestamp())
+    JOIN community_message msg ON msg.community_id = m.community_id AND msg.room_id = $4 AND msg.id = $5::bigint AND msg.removed_at IS NULL
+    WHERE s.account_id = $1 AND s.token_hash = $2 AND s.expires_at > clock_timestamp()`,
+  [account, hashToken(token), community, room, message]);
+  return rows.length > 0;
 }

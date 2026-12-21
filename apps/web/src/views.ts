@@ -12,10 +12,11 @@ import { hashToken, permits, type Access, type Role, type Viewer } from './auth.
 import type { Invite, Member } from './collaboration.ts';
 import type { Profile } from './identity.ts';
 import { reactionCodes, type Reaction } from './reaction-codes.ts';
+import type { Pin } from './pins.ts';
 import { maxTermLength, minTermLength, type SearchScope } from './message-search.ts';
 
 export type Channel = { id: string; name: string; latest?: string };
-export type Message = { id: string; author: string; author_id?: string; body: string; created_at: Date; edited?: boolean; deleted?: boolean; reactions?: Reaction[] };
+export type Message = { id: string; author: string; author_id?: string; body: string; created_at: Date; edited?: boolean; deleted?: boolean; reactions?: Reaction[]; pinned?: boolean };
 
 const entities: Record<string, string> = {
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -270,7 +271,7 @@ export function retentionBanner(access: Pick<Access, 'retention'>) {
   return `<p class="retention-notice" role="note"><strong>Retenção de mensagens:</strong> este workspace apaga mensagens de canais e respostas de threads com mais de ${retention.days} dias, ${future ? 'a partir de' : 'desde'} <time datetime="${retention.from.toISOString()}">${escapeHtml(dateFormatter.format(retention.from))}</time>, por decisão do dono. O que for apagado não volta; copie antes o que precisar guardar. Mensagens diretas não são afetadas. <a href="/settings/privacy#powers">Poderes e limites</a></p>`;
 }
 
-export function workspacePage(viewer: Viewer, access: Access, channels: Channel[], active: Channel, messages: Message[], error = '', scope = '') {
+export function workspacePage(viewer: Viewer, access: Access, channels: Channel[], active: Channel, messages: Message[], error = '', scope = '', pins: Pin[] = []) {
   const actionQuery = `?workspace=${access.workspace_id}&amp;v=${scope}`;
   const channelQuery = `&amp;workspace=${access.workspace_id}`;
   const threadBase = `/threads?workspace=${access.workspace_id}&amp;channel=${active.id}`;
@@ -309,10 +310,11 @@ export function workspacePage(viewer: Viewer, access: Access, channels: Channel[
       ${retentionBanner(access)}
       <div class="live-status" role="status"></div>
       <div class="presence-line" data-presence hidden><span class="presence-online"></span><span class="presence-typing" role="status" aria-live="polite"></span></div>
-      <section tabindex="0" class="history" aria-label="Últimas mensagens" aria-live="polite"${permits(access.role, 'write') ? ' data-react' : ''}
+      ${pinPanel(pins, messages, permits(access.role, 'channels') ? `/messages/pin${actionQuery}` : '')}
+      <section tabindex="0" class="history" aria-label="Últimas mensagens" aria-live="polite"${permits(access.role, 'write') ? ' data-react' : ''}${permits(access.role, 'channels') ? ` data-pin="/messages/pin${actionQuery}"` : ''}
         data-events="/events?channel=${active.id}${channelQuery}&amp;v=${scope}&amp;after=${messages.at(-1)?.id ?? '0'}&amp;since=${pageSince()}"
         data-thread-base="${threadBase}">
-        ${messages.length ? messages.map(message => messageArticle(message, { threadLink: `${threadBase}&amp;message=${message.id}`, viewer: viewer.id, kind: 'channel', action: actionQuery, react: permits(access.role, 'write') })).join('') : '<div class="empty"><span aria-hidden="true">#</span><h2>Comece a conversa</h2><p>Envie a primeira mensagem neste canal.</p></div>'}
+        ${messages.length ? messages.map(message => messageArticle(message, { threadLink: `${threadBase}&amp;message=${message.id}`, viewer: viewer.id, kind: 'channel', action: actionQuery, react: permits(access.role, 'write'), pin: permits(access.role, 'channels') })).join('') : '<div class="empty"><span aria-hidden="true">#</span><h2>Comece a conversa</h2><p>Envie a primeira mensagem neste canal.</p></div>'}
       </section>
       ${permits(access.role, 'write') ? `<form class="composer" id="composer" method="post" action="/messages${actionQuery}">
         <input type="hidden" name="channel" value="${active.id}">
@@ -324,7 +326,7 @@ export function workspacePage(viewer: Viewer, access: Access, channels: Channel[
   </div>`);
 }
 
-type ArticleOptions = { threadLink?: string; viewer?: string; kind: 'channel' | 'thread' | 'direct'; action: string; root?: boolean; edit?: boolean; react?: boolean };
+type ArticleOptions = { threadLink?: string; viewer?: string; kind: 'channel' | 'thread' | 'direct'; action: string; root?: boolean; edit?: boolean; react?: boolean; pin?: boolean };
 // `root`: a mensagem raiz vista na página da thread; editar ou apagar volta para a própria thread.
 
 // Só o autor vê "Opções" (editar e apagar); o servidor confere de novo. Funciona sem script: são formulários nativos.
@@ -337,6 +339,25 @@ function messageTools(message: Message, options: ArticleOptions) {
         <button class="secondary">Salvar edição</button></form>`}
       <form method="post" action="/messages/delete${options.action}" data-confirm="Apagar esta mensagem para todos? Não dá para desfazer.">${hidden}<button class="secondary danger">Apagar mensagem</button></form>
     </details>`;
+}
+
+// Fixadas no topo do canal: texto por escape, "Ver na conversa" só quando a mensagem está na página. Quem administra o canal desafixa.
+// A seção fica oculta quando vazia; o public/live.js a mantém ao vivo pelo evento `updated` (campo `pinned`).
+function pinPanel(pins: Pin[], shown: Message[], action: string) {
+  const here = new Set(shown.map(message => message.id));
+  return `<section class="pins" aria-label="Mensagens fixadas" data-pins${pins.length ? '' : ' hidden'}>
+    <h2>Fixadas</h2>
+    <ul>${pins.map(pin => `<li data-pin-id="${pin.id}"><strong>${escapeHtml(pin.author)}</strong>
+      <p>${escapeHtml(pin.body)}</p>
+      <span class="pin-actions">${here.has(pin.id) ? `<a href="#m-channel-${pin.id}">Ver na conversa</a>` : ''}
+      ${action ? `<form method="post" action="${action}"><input type="hidden" name="id" value="${pin.id}"><input type="hidden" name="pin" value="0"><button class="secondary">Desafixar</button></form>` : ''}</span></li>`).join('')}</ul>
+  </section>`;
+}
+
+// Só dono e administrador fixam (o servidor confere de novo). Formulário nativo, funciona sem script.
+function pinTool(message: Message, options: ArticleOptions) {
+  if (!options.pin || message.deleted || options.kind !== 'channel' || options.root) return '';
+  return `<form class="pin-form" method="post" action="/messages/pin${options.action}"><input type="hidden" name="id" value="${message.id}"><input type="hidden" name="pin" value="${message.pinned ? '0' : '1'}"><button class="secondary" aria-pressed="${message.pinned ? 'true' : 'false'}">${message.pinned ? 'Desafixar' : 'Fixar'}</button></form>`;
 }
 
 // Reações: botões nativos em formulários (funcionam sem script; public/live.js troca por fetch). Só quem escreve reage;
@@ -363,13 +384,14 @@ function reactionBar(message: Message, options: ArticleOptions) {
 }
 
 function messageArticle(message: Message, options: ArticleOptions) {
-  return `<article id="m-${options.kind}-${message.id}" data-id="${message.id}" data-group="${authorGroup(message.author_id)}"${options.root ? ' data-root' : ''}${message.deleted ? ' data-deleted' : ''}>
+  return `<article id="m-${options.kind}-${message.id}" data-id="${message.id}"${message.pinned ? ' data-pinned' : ''} data-group="${authorGroup(message.author_id)}"${options.root ? ' data-root' : ''}${message.deleted ? ' data-deleted' : ''}>
     ${avatar(message.author)}
     <div class="message"><strong>${escapeHtml(message.author)}</strong>
       <time datetime="${message.created_at.toISOString()}">${dateFormatter.format(message.created_at)}</time>
       <p${message.deleted ? ' class="deleted"' : ''}>${message.deleted ? 'Mensagem apagada.' : escapeHtml(message.body)}</p>${message.edited && !message.deleted ? '<small class="edited">(editado)</small>' : ''}
       ${reactionBar(message, options)}
       ${options.threadLink ? `<a href="${options.threadLink}">Abrir thread</a>` : ''}
+      ${pinTool(message, options)}
       ${messageTools(message, options)}
     </div>
   </article>`;
