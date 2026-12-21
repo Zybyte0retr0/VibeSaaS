@@ -1,14 +1,12 @@
 # Handoff do TalkByte
 
-## Próximo Passo Exato
+## Integração revisada dos rascunhos #112–#115 (fase 8)
 
-Atualizado em 18/12/2026 (UTC). A prévia 11 em `codex/lgpd-streams` parte do PR #114, último SHA remoto conferido `5d38b49bc224da98e4201255840d5d6e96c44e48`. Consulte o PR da entrega com `gh pr view codex/lgpd-streams` e compare o SHA com `git rev-parse HEAD`.
+Atualizado em 21/12/2026. Branch `claude/codex-integracao`, a partir de `codex/lgpd-streams` (topo da pilha #112–#115), sobre a `main` em `d53d9e0`. Os rascunhos ficam intactos. Revisão em `docs/SECURITY_AUDIT.md`. Sem migrações novas (a última é a 1052).
 
-A alteração está em `apps/web/src/live.ts`, `live-hub.ts`, `direct.ts`, `threads.ts`, `workspace-events.ts` e `row-security.ts`. O chat aplica RLS opcional à abertura, à reconexão e às leituras em lote dos eventos de canal, thread e conversa direta. O LiveHub revalida a sessão e o vínculo antes de enviar alterações. LGPD-060 permanece parcial. Veja a [cobertura e os limites](docs/LGPD_FASE8.md).
+Aproveitado: RLS opcional por papel (`row-security.ts`, `scripts/setup/*.sql`, `TALKBYTE_SCOPED_RLS=1`, desligada por padrão), leitura SSE com RLS, indicador de controle remoto e revogação em lote, dicionário de 543 campos (metadados do esquema), ordem das skills no PostgreSQL. Removido por decisão do dono: teste do instalador no Windows da CI, criação de rascunhos das prévias 8 a 11 e troca de versão do desktop (`desktop.yml` e `scripts/desktop` iguais à `main`).
 
-Passaram build, lint, tipos, auditoria npm, Gitleaks e Semgrep. Passaram 18 testes locais de regressão e os cinco testes com políticas em `tests/holder-rls.test.ts`, inclusive remoção de membro e expiração após a leitura de uma edição. O roteiro Chromium de edição não preenchia a declaração de idade obrigatória. A correção afeta apenas as contas sintéticas do teste. O roteiro passou em 1280 e 390 px com CSP. Em execução concorrente com a suíte local, houve falhas no limite de 300 ms após reconexão e no teste de ordem de edições. Os dois cenários passaram na repetição isolada, mantendo os limites originais. Repita os testes de latência sob carga antes de ativar em escala. A suíte completa e o empacotamento no SHA final devem ser conferidos na CI do PR.
-
-Repita `bash scripts/test-holder-rls.sh` em PostgreSQL descartável. A entrega depende da pilha #112–#114. Confira os SHAs da CI e dos rascunhos antes de integrar. O próximo passo de LGPD-060 é separar o acesso de manutenção, proteger as escritas de edição e exclusão com registro de exclusões e repetir a restauração. Execute `npm test` e os ensaios de `tests/lifecycle-postgres.test.ts` com pg_dump e pg_restore em um cluster descartável. Exija recusa de alteração por terceiros, registro da remoção, ausência de conteúdo excluído após restaurar o backup e preservação do histórico permitido após anonimização. Meça a latência do LiveHub com várias contas e workspaces antes de habilitar RLS em escala. Publicação somente com aprovação explícita do dono para versão e SHA conferidos.
+Pendências: validar a RLS em PostgreSQL de produção antes de ativar (LGPD-060 segue parcial; escritas de edição e exclusão, comunidades e retenção ficam fora); medir a latência do LiveHub com RLS ligada; quem integrar as migrações 1053+ precisa atualizar `compliance/lgpd/fields.json` (`node scripts/data-dictionary.mjs`); teste manual no Windows pelo roteiro do PR. Nenhuma prévia ou release sem o sim explícito do dono.
 
 ## Histórico da base
 
@@ -115,7 +113,7 @@ Conferência item a item do que está registrado na `main` (`39b2f15`) contra o 
 
 Teste real no Windows (instalação, remoção, SmartScreen, touchpad) e no celular; ensaio Ollama real de cancelamento e revogação (CRITICAL-09/13); leitor de tela real (NVDA, VoiceOver); links clicáveis do Feed e quem é dono do servidor para moderação do Feed; quem revisa denúncias contra o dono de uma comunidade; conciliar #51–#54, fechar PRs antigos, 1017/1023 e Previews 5–7; avisos de limite (partes 6–8); rotas de Projects e acesso a pastas (CRITICAL-08). A tabela completa dos 55 itens está na descrição do PR.
 
-## 5. Proposta histórica após a fase 7
+## 5. Próximo Passo Exato
 
 LGPD fase 8 (proposta; a fase 7 entrou em `claude/lgpd-fase7`): o que resta é principalmente do dono e do jurídico (dados reais da CEZBYTE, minutas e bases, fornecedores, DPA, prazos e critérios da Res. CD/ANPD nº 15/2024, valor da idade mínima e ECA Digital, prazo de guarda dos backups). No código: inventário e matriz de retenção por dado (seção 10), controle de anexos (seção 5), alerta por e-mail de acesso suspeito (depende de provedor), RLS e isolamento de cache e fila (seção 4), permissões de agentes no painel (seção 9) e a decisão do dono sobre E2EE só para mensagens diretas (estudo na fase 5). Lista completa no fim de `compliance/LGPD_MATRIZ.md`.
 

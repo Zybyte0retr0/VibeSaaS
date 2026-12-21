@@ -1,20 +1,8 @@
 # Alterações
 
-## Prévia 11 · Fase 8
+## Integração revisada dos rascunhos #112–#115
 
-A prévia 11 em `codex/lgpd-streams` parte do PR #114 (`5d38b49`). O chat aplica RLS opcional à abertura, à reconexão e às leituras em lote dos eventos de canal, thread e conversa direta. O LiveHub revalida a sessão e o vínculo antes de enviar alterações. LGPD-060 permanece parcial. Veja a [cobertura e os limites](docs/LGPD_FASE8.md).
-
-## Prévia 10 · Fase 8
-
-A branch codex/lgpd-isolamento parte de 98bca6f (PR #113, dependente do #112). A prévia 10 inclui [isolamento opcional por transação](docs/LGPD_FASE8.md) e uma chave de desinstalação própria no Windows. RLS segue parcial e não foi aplicada em produção.
-
-## Ordem dos arquivos de skills
-
-A branch codex/skills-ordem-postgres depende do PR #112. O PostgreSQL 17.6 ordenava SKILL.md depois dos nomes minúsculos. A leitura de versões agora usa o mesmo comparador da montagem e do hash. Nenhuma alteração nos arquivos armazenados ou no formato dos hashes. Confira o teste de versões de tests/skills.test.ts com PGlite e TALKBYTE_TEST_SOCKET em PostgreSQL descartável.
-
-## Fase 8 em desenvolvimento · PR #112
-
-[Escopo e validação](docs/LGPD_FASE8.md) de 2FA, revogação de dispositivos, inventário e leitura do titular com RLS opcional. A integração à main e a publicação seguem pendentes.
+Revisão de segurança dos rascunhos da fase 8 (2FA e dispositivos, ordem das skills no PostgreSQL, RLS opcional por papel e leitura SSE com RLS) e aproveitamento do que passou. Mantidos: [isolamento opcional por papel](docs/LGPD_FASE8.md), indicador de controle remoto e revogação em lote, dicionário de 543 campos (somente metadados do esquema), ordem das skills, ajuste do teste Chromium. Removidos: teste do instalador no Windows da CI, criação de rascunhos das prévias 8 a 11 e troca de versão do desktop. Sem migrações novas (a última continua 1052). LGPD-060 segue parcial e a RLS segue desligada por padrão.
 
 ## Ainda sem versão · LGPD fase 7: rotação do token, alertas de segurança, passkey nas ações sensíveis e cópia da ponta da trilha (16/12/2026, migrações 1050 a 1052)
 
