@@ -14,7 +14,6 @@ import type { CommunityReply, MemberState } from './shared.ts';
 // Ordem de travas: sessão → taxa (advisory) → associações (FOR SHARE ou FOR UPDATE, por id de conta) → sala (FOR UPDATE) → mensagem/resposta.
 // A sala é a mesma que serializa o INSERT das mensagens: o cursor (changed_at, id) do tempo real nunca é pulado.
 export const maxRepliesPerThread = 1000;
-const guard = 'EXISTS (SELECT 1 FROM session WHERE account_id=$2 AND token_hash=$3 AND expires_at > clock_timestamp())';
 
 const idPattern = /^\d{1,18}$/;
 export const validId = (value: string) => idPattern.test(value);
@@ -103,7 +102,7 @@ export async function editReply(db: Database, account: string, token: string, co
       .catch(accessLockError);
     if (!current) throw unavailable();
     const saved = await tx.query(`UPDATE community_reply SET body=$4, edited_at=clock_timestamp(), changed_at=clock_timestamp()
-      WHERE id=$1 AND removed_at IS NULL AND ${guard}`, [reply, account, hashToken(token), body]);
+      WHERE id=$1 AND removed_at IS NULL AND EXISTS (SELECT 1 FROM session WHERE account_id=$2 AND token_hash=$3 AND expires_at > clock_timestamp())`, [reply, account, hashToken(token), body]);
     if (!saved.affectedRows) throw new CommunityError(403, 'Sessão inválida.');
     await wakeLive(tx, 'community', home.room);
     return { room: home.room, message: home.message };
@@ -128,7 +127,7 @@ export async function removeReply(db: Database, actor: string, token: string, co
       'SELECT id FROM community_reply WHERE id=$1 AND community_id=$2 AND removed_at IS NULL FOR UPDATE', [reply, community]).catch(accessLockError);
     if (!current) throw unavailable();
     const saved = await tx.query(`UPDATE community_reply SET body=NULL, removed_at=clock_timestamp(), removed_by=$2, changed_at=clock_timestamp()
-      WHERE id=$1 AND removed_at IS NULL AND ${guard}`, [reply, actor, hashToken(token)]);
+      WHERE id=$1 AND removed_at IS NULL AND EXISTS (SELECT 1 FROM session WHERE account_id=$2 AND token_hash=$3 AND expires_at > clock_timestamp())`, [reply, actor, hashToken(token)]);
     if (!saved.affectedRows) throw new CommunityError(403, 'Sessão inválida.');
     if (first.author_id !== actor) await audit(tx, community, actor, first.author_id, 'delete-reply', reply);
     await wakeLive(tx, 'community', first.room);

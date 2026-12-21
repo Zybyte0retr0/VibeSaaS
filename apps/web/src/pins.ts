@@ -9,7 +9,6 @@ import { wakeLive } from './live-wake.ts';
 // Fixar move `changed_at` da mensagem; o evento `updated` já existente leva `pinned` e o autor aos outros leitores.
 // Mensagem apagada não é fixada (apagar limpa a fixação). A ação vai para a trilha de auditoria pela rota (audit_event, sem conteúdo).
 const managers = ['owner', 'administrator'];
-const guard = 'EXISTS (SELECT 1 FROM session WHERE account_id = $2 AND token_hash = $3 AND expires_at > clock_timestamp())';
 
 export type Pin = { id: string; author: string; body: string; created_at: Date; pinned_at: Date };
 
@@ -38,8 +37,8 @@ export async function setChannelPin(
       if (Number(count.total) >= maxPinsPerRoom) throw new ResourceLimit(`Este canal já tem ${maxPinsPerRoom} mensagens fixadas. Desafixe uma antes.`, 409);
     }
     const saved = pinned
-      ? await tx.query(`UPDATE message SET pinned_at = clock_timestamp(), pinned_by = $2, changed_at = clock_timestamp() WHERE id = $1::bigint AND deleted_at IS NULL AND ${guard}`, [id, account, tokenHash])
-      : await tx.query(`UPDATE message SET pinned_at = NULL, pinned_by = NULL, changed_at = clock_timestamp() WHERE id = $1::bigint AND deleted_at IS NULL AND ${guard}`, [id, account, tokenHash]);
+      ? await tx.query(`UPDATE message SET pinned_at = clock_timestamp(), pinned_by = $2, changed_at = clock_timestamp() WHERE id = $1::bigint AND deleted_at IS NULL AND EXISTS (SELECT 1 FROM session WHERE account_id = $2 AND token_hash = $3 AND expires_at > clock_timestamp())`, [id, account, tokenHash])
+      : await tx.query(`UPDATE message SET pinned_at = NULL, pinned_by = NULL, changed_at = clock_timestamp() WHERE id = $1::bigint AND deleted_at IS NULL AND EXISTS (SELECT 1 FROM session WHERE account_id = $2 AND token_hash = $3 AND expires_at > clock_timestamp())`, [id, account, tokenHash]);
     if (!saved.affectedRows) return undefined;
     await wakeLive(tx, 'channel', room.id);
     return { channel: room.id, changed: true };
