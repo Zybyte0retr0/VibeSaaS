@@ -32,6 +32,10 @@ Um agendador só (`apps/web/src/retention.ts`) roda a cada `TALKBYTE_RETENTION_I
 
 O TalkByte não guarda registros de acesso a aplicação nem conteúdo de conversas por obrigação legal; qualquer prazo do Marco Civil, fiscal ou de incidentes (mínimo de 5 anos) fica PENDENTE_DE_VALIDACAO e, por isso, as tarefas que poderiam tocar nesses registros nascem desligadas. Mensagens e posts apagados pelo titular ou na exclusão da conta entram no registro de exclusões (`deletion_ledger`, só tipo e identificador) para não voltarem numa restauração; o registro não tem prazo de expiração, porque expirá-lo reabriria a janela de ressurgimento enquanto existir backup antigo.
 
+## Passkey como fator forte dos acessos privilegiados (migração 1053)
+
+Responsáveis de privacidade e moderadores do Feed precisam de um segundo fator forte: a verificação em duas etapas ativa OU ao menos uma passkey (a passkey sempre exige PIN ou biometria do aparelho). A sessão em uso também precisa ter sido aberta com um desses fatores; sessão só de senha ou de dispositivo lembrado não dá acesso. Dado novo: `session.auth_method`, um rótulo de como a sessão foi aberta (password, trusted, totp ou passkey), apagado com a sessão. Nenhum dado biométrico ou chave privada é guardado. A troca do token a cada 6 horas continua (decisão do dono).
+
 ## Fase 7: rotação do token, alertas de segurança, passkey nas ações sensíveis e cookies (migrações 1050 a 1052)
 
 **Token de sessão.** Trocado a cada 6 horas de uso e depois de trocar a senha ou ligar ou desligar a 2FA, sem ampliar as 24 horas da sessão. O token antigo vale 30 segundos (requisições em voo e conexões ao vivo). Se reaparecer depois disso, o servidor entende que o cookie foi copiado, encerra as sessões daquele navegador, grava `session.reuse_detected` na trilha e avisa a conta. Dado novo: uma família (identificador aleatório), a data de emissão e, nas linhas trocadas, o hash do sucessor e a data, por até 2 dias depois do vencimento.

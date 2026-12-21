@@ -106,7 +106,7 @@ export function completeChallenge(db: Database, token: string, code: string, rem
       return { ok: false, reason: 'bad', left: challengeAttempts - used };
     }
     await drop(); // uso único
-    const session = await createSession(tx, challenge.account_id);
+    const session = await createSession(tx, challenge.account_id, 'totp');
     if (!remember) return { ok: true, session };
     return { ok: true, session, trusted: { token: await addTrustedDevice(tx, challenge.account_id, userAgent), account: challenge.account_id } };
   }).catch(denyConflict<ChallengeResult>({ ok: false, reason: 'expired' }));

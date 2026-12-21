@@ -34,6 +34,7 @@ import { auditChainMigration } from './audit-chain-migration.ts';
 import { emergencyMigration } from './emergency-migration.ts';
 import { sessionRotationMigration } from './session-rotation-migration.ts';
 import { securityAlertMigration } from './security-alert-migration.ts';
+import { sessionStrengthMigration } from './session-strength-migration.ts';
 import { stepupMigration } from './stepup-migration.ts';
 
 // Keep the same migration order in PGlite and the PostgreSQL schema check.
@@ -97,7 +98,8 @@ export const orderedMigrations = [
   emergencyMigration,
   sessionRotationMigration,
   securityAlertMigration,
-  stepupMigration
+  stepupMigration,
+  sessionStrengthMigration
 ];
 if (new Set(orderedMigrations.map(item => item.version)).size !== orderedMigrations.length) {
   throw new Error('Identificadores de migração duplicados.');

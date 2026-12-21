@@ -22,13 +22,16 @@ export async function verifyPassword(password: string, encoded: string) {
   return timingSafeEqual(expected, actual);
 }
 
-export async function createSession(db: Queryable, accountId: string) {
+// Como a sessão foi aberta (privileged.ts). Só 'totp' e 'passkey' valem para acesso privilegiado; o padrão é o mais fraco.
+export type AuthMethod = 'password' | 'trusted' | 'totp' | 'passkey';
+
+export async function createSession(db: Queryable, accountId: string, method: AuthMethod = 'password') {
   const token = randomBytes(32).toString('base64url');
-  await db.query(`INSERT INTO session (token_hash, account_id, issued_at, active_workspace)
-    SELECT $1, id, clock_timestamp(), COALESCE(preferred_workspace,
+  await db.query(`INSERT INTO session (token_hash, account_id, issued_at, auth_method, active_workspace)
+    SELECT $1, id, clock_timestamp(), $3, COALESCE(preferred_workspace,
       (SELECT w.id FROM workspace w WHERE w.owner_id=account.id ORDER BY w.name,w.id LIMIT 1))
     FROM account WHERE id=$2`, [
-    hashToken(token), accountId
+    hashToken(token), accountId, method
   ]);
   return token;
 }

@@ -23,8 +23,17 @@ export function verifyPage(report: ChainReport | undefined, error = '', head?: H
     <p><a href="/settings/privacy/audit">Voltar à trilha</a></p></main>`);
 }
 
-export function emergencyPage(state: { error?: string; done?: EmergencyCounts; scope?: string; incident?: string } = {}, form: { account?: string } = {}) {
+export type EmergencyFactors = { totp: boolean; passkey: boolean };
+
+export function emergencyPage(state: { error?: string; done?: EmergencyCounts; scope?: string; incident?: string } = {}, form: { account?: string } = {}, factors: EmergencyFactors = { totp: true, passkey: false }) {
   const phraseAll = expectedPhrase();
+  // Código do aplicativo e/ou passkey (finalidade 'emergency' do /settings/stepup, passkey.js). Só passkey: sem campo de código nem envio comum.
+  const codeField = factors.totp
+    ? `<label>Código da sua verificação em duas etapas${factors.passkey ? ' (deixe em branco para usar a passkey)' : ''}<input name="code" ${factors.passkey ? '' : 'required '}maxlength="16" autocomplete="one-time-code" spellcheck="false"></label>`
+    : factors.passkey ? '<p>Sua conta confirma esta ação com a passkey: o PIN, a biometria ou a chave de segurança do aparelho.</p>' : '';
+  const passkeyButton = factors.passkey
+    ? `<button type="button" class="${factors.totp ? 'secondary' : ''}" data-passkey="stepup" data-purpose="emergency" hidden>Revogar agora com passkey</button>
+      <p role="status" data-passkey-status></p>` : '';
   return page('Revogação emergencial', `<main id="main-content" class="access-panel settings privacy" tabindex="-1">
     <header>${brand}${nav}</header>
     <h1>Revogação emergencial</h1>
@@ -42,11 +51,12 @@ export function emergencyPage(state: { error?: string; done?: EmergencyCounts; s
         <p>Digite a frase exata: <code>REVOGAR</code> e os 8 primeiros caracteres do id da conta, ou <code>${esc(phraseAll)}</code> para todas as contas.</p>
         <label>Frase de confirmação<input name="phrase" required maxlength="40" autocomplete="off" spellcheck="false"></label>
         <label>Sua senha atual<input type="password" name="password" required maxlength="128" autocomplete="current-password"></label>
-        <label>Código da sua verificação em duas etapas<input name="code" required maxlength="16" autocomplete="one-time-code" spellcheck="false"></label>
+        ${codeField}
       </fieldset>
-      <button>Revogar agora</button>
+      ${factors.totp || !factors.passkey ? '<button>Revogar agora</button>' : ''}
+      ${passkeyButton}
     </form></section>
     <h2>Sem acesso ao aplicativo</h2>
     <p>No servidor, com o aplicativo parado, rode <code>node scripts/emergency-revoke.mjs</code> com <code>--account ID</code> ou <code>--all</code>, mais <code>--confirm</code> e a frase de confirmação. O roteiro completo está no arquivo <code>compliance/security/<wbr>INCIDENT_RESPONSE.md</code>.</p>
-    <p class="hint">Gerado em ${esc(dateText(new Date()))}.</p></main>`);
+    <p class="hint">Gerado em ${esc(dateText(new Date()))}.</p></main>`, factors.passkey ? '/passkey.js' : '');
 }

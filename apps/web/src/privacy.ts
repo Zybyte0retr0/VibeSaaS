@@ -300,9 +300,9 @@ const queueColumns = `${viewColumns}, r.channel, a.name AS requester, a.username
 
 function needOfficer(actor: string) { if (!isOfficer(actor)) throw new PrivacyError(404, 'Página indisponível.'); }
 
-export async function queue(db: Queryable, actor: string, filter: 'open' | 'all' = 'open') {
+export async function queue(db: Queryable, actor: string, token: string, filter: 'open' | 'all' = 'open') {
   needOfficer(actor);
-  await requireActiveFactor(db, actor, 'officer');
+  await requireActiveFactor(db, actor, 'officer', token);
   const { rows } = await db.query<QueueRow>(`SELECT ${queueColumns} FROM privacy_request r LEFT JOIN account a ON a.id = r.account_id
     WHERE ($1 = 'all' OR r.closed_at IS NULL) ORDER BY (r.closed_at IS NOT NULL), r.due_at LIMIT 200`, [filter]);
   const now = Date.now();
@@ -316,9 +316,9 @@ export async function officerCounts(db: Queryable, actor: string) {
     FROM privacy_request WHERE closed_at IS NULL`);
   return row;
 }
-export async function queueItem(db: Queryable, actor: string, protocol: string) {
+export async function queueItem(db: Queryable, actor: string, token: string, protocol: string) {
   needOfficer(actor);
-  await requireActiveFactor(db, actor, 'officer');
+  await requireActiveFactor(db, actor, 'officer', token);
   const { rows: [row] } = await db.query<QueueRow>(`SELECT ${queueColumns} FROM privacy_request r LEFT JOIN account a ON a.id = r.account_id WHERE r.protocol = $1`, [protocol]);
   if (!row) return undefined;
   const { rows: events } = await db.query<EventView>(eventSql, [row.id]);
@@ -327,13 +327,13 @@ export async function queueItem(db: Queryable, actor: string, protocol: string) 
 
 type Handler = { account: string; role: 'officer' | 'controller' };
 // Autoriza quem cuida do pedido: responsável de privacidade (qualquer pedido) ou dono do workspace (só pedidos de dados desse workspace).
-async function handlerFor(tx: Queryable, actor: string, protocol: string): Promise<{ id: string; handler: Handler; status: RequestStatus; channel: string } | undefined> {
+async function handlerFor(tx: Queryable, actor: string, token: string, protocol: string): Promise<{ id: string; handler: Handler; status: RequestStatus; channel: string } | undefined> {
   const { rows: [row] } = await tx.query<{ id: string; status: RequestStatus; channel: string; scope: string; owner: string | null }>(`
     SELECT r.id::text, r.status, r.channel, r.scope, (SELECT w.owner_id::text FROM workspace w WHERE w.id = r.workspace_id) AS owner
     FROM privacy_request r WHERE r.protocol = $1 FOR UPDATE`, [protocol]);
   if (!row) return undefined;
   if (isOfficer(actor)) {
-    await requireActiveFactor(tx, actor, 'officer');
+    await requireActiveFactor(tx, actor, 'officer', token);
     return { id: row.id, handler: { account: actor, role: 'officer' }, status: row.status, channel: row.channel };
   }
   if (row.scope === 'workspace' && row.owner === actor) return { id: row.id, handler: { account: actor, role: 'controller' }, status: row.status, channel: row.channel };
@@ -344,7 +344,7 @@ export type Decision = 'in_review' | 'answered' | 'rejected' | 'forwarded';
 export function decideRequest(db: Database, actor: string, token: string, protocol: string, decision: string, response: string) {
   return db.transaction(async tx => {
     if (!await lockSession(tx, actor, hashToken(token))) throw new PrivacyError(403, 'Sessão inválida.');
-    const found = await handlerFor(tx, actor, protocol);
+    const found = await handlerFor(tx, actor, token, protocol);
     if (!found) throw new PrivacyError(404, 'Solicitação indisponível.');
     if (closing.has(found.status)) throw new PrivacyError(409, 'A solicitação já foi encerrada.');
     if (!['in_review', 'answered', 'rejected', 'forwarded'].includes(decision)) throw new PrivacyError(400, 'Decisão inválida.');
@@ -366,7 +366,7 @@ export function decideRequest(db: Database, actor: string, token: string, protoc
 export function escalateRequest(db: Database, actor: string, token: string, protocol: string) {
   return db.transaction(async tx => {
     if (!await lockSession(tx, actor, hashToken(token))) throw new PrivacyError(403, 'Sessão inválida.');
-    const found = await handlerFor(tx, actor, protocol);
+    const found = await handlerFor(tx, actor, token, protocol);
     if (!found || found.handler.role !== 'officer') throw new PrivacyError(404, 'Solicitação indisponível.');
     if (closing.has(found.status)) throw new PrivacyError(409, 'A solicitação já foi encerrada.');
     await tx.query('UPDATE privacy_request SET escalated_at = COALESCE(escalated_at, clock_timestamp()) WHERE id = $1', [found.id]);
@@ -403,7 +403,7 @@ export function setProcessingBlock(db: Database, actor: string, token: string, p
   return db.transaction(async (tx): Promise<BlockResult> => {
     if (!await lockSession(tx, actor, hashToken(token))) throw new PrivacyError(403, 'Sessão inválida.');
     needOfficer(actor);
-    await requireActiveFactor(tx, actor, 'officer');
+    await requireActiveFactor(tx, actor, 'officer', token);
     const { rows: [peek] } = await tx.query<{ account_id: string | null }>('SELECT account_id::text FROM privacy_request WHERE protocol = $1', [protocol]);
     if (!peek?.account_id) throw new PrivacyError(404, 'Solicitação indisponível.');
     await tx.query("SELECT pg_advisory_xact_lock(hashtext('talkbyte.post.suspension'), hashtext($1))", [peek.account_id]);

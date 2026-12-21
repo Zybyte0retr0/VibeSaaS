@@ -150,6 +150,8 @@ test('rota: só responsável com 2FA; mostra a ponta, aponta a quebra, registra 
     await send('POST', '/settings/2fa/start', { password: passphrase }, dan.cookie);
     const secret = db.secrets!.open((await db.query<{ secret: string }>('SELECT secret FROM account_totp WHERE account_id=$1', [dan.id])).rows[0].secret, `totp:${dan.id}`);
     await send('POST', '/settings/2fa/confirm', { code: totpCode(secret) }, dan.cookie);
+    // Equivale a entrar de novo com o código: a sessão passa a valer como aberta com fator forte (privileged.ts).
+    await db.query("UPDATE session SET auth_method = 'totp' WHERE account_id = $1", [dan.id]);
     const page = await (await send('GET', '/settings/privacy/audit/verify', {}, dan.cookie)).text();
     assert.match(page, /Verificar a cadeia agora/);
     const ok = await (await send('POST', '/settings/privacy/audit/verify', {}, dan.cookie)).text();

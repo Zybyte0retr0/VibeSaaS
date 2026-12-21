@@ -251,12 +251,21 @@ export function queueItemPage(view: { request: QueueRow; events: EventView[] }, 
 }
 
 // Acesso privilegiado sem 2FA ativa (privileged.ts): explica o motivo e leva direto à ativação.
-export function factorRequiredPage(role: 'officer' | 'moderator') {
+export function factorRequiredPage(role: 'officer' | 'moderator', gap: 'account' | 'session' = 'account') {
   const what = role === 'officer' ? 'à fila e às decisões de privacidade (LGPD)' : 'à moderação do Feed, de perfis e de skills';
+  if (gap === 'session') {
+    return page('Entre de novo com a verificação em duas etapas', `<main id="main-content" class="access-panel settings privacy" tabindex="-1">
+    <header>${brand}<nav aria-label="Navegação"><a href="/settings">Configurações</a></nav></header>
+    <h1>Entre de novo com um segundo fator</h1>
+    <p role="alert" class="error">Sua conta tem acesso ${esc(what)}, mas esta sessão foi aberta só com a senha (ou em um dispositivo lembrado). Esse acesso exige uma sessão aberta com o código do aplicativo ou com uma passkey.</p>
+    <p>Saia e entre de novo: informe o código da verificação em duas etapas ou use a passkey. Em um dispositivo lembrado, remova-o em Configurações antes de sair.</p>
+    <form method="post" action="/logout"><button>Sair e entrar de novo</button></form></main>`);
+  }
   return page('Verificação em duas etapas necessária', `<main id="main-content" class="access-panel settings privacy" tabindex="-1">
     <header>${brand}<nav aria-label="Navegação"><a href="/settings">Configurações</a></nav></header>
     <h1>Ative a verificação em duas etapas</h1>
-    <p role="alert" class="error">Sua conta tem acesso a ${esc(what)}, que exige a verificação em duas etapas ativa. Sem ela, esse acesso fica bloqueado.</p>
-    <p>Leva cerca de um minuto, com um aplicativo autenticador. Depois de ativar, volte a esta página.</p>
-    <p><a class="button" href="/settings#security">Ativar a verificação em duas etapas</a></p></main>`);
+    <p role="alert" class="error">Sua conta tem acesso ${esc(what)}, que exige um segundo fator forte. Para continuar, ative a verificação em duas etapas ou cadastre uma passkey; sem isso, esse acesso fica bloqueado.</p>
+    <p>Leva cerca de um minuto, com um aplicativo autenticador ou com o PIN ou a biometria do aparelho. Depois de ativar, saia e entre de novo com o segundo fator, e volte a esta página.</p>
+    <p><a class="button" href="/settings#security">Ativar a verificação em duas etapas</a></p>
+    <p><a class="button secondary" href="/settings#passkeys">Cadastrar uma passkey</a></p></main>`);
 }

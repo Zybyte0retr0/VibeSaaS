@@ -284,7 +284,7 @@ export async function removePost(db: Database, actor: string, token: string, pos
       'SELECT author_id FROM post WHERE id=$1::bigint AND removed_at IS NULL FOR UPDATE', [post]).catch(accessLockError);
     if (!row) throw unavailable();
     if (row.author_id !== actor && !isModerator(actor)) throw unavailable();
-    if (row.author_id !== actor) await requireActiveFactor(tx, actor, 'moderator');
+    if (row.author_id !== actor) await requireActiveFactor(tx, actor, 'moderator', token);
     await tx.query(takeDown, [post, actor]);
     await tx.query(`UPDATE post_report SET state='actioned', decision='remove', decided_at=clock_timestamp(), handled_by=$2
       WHERE post_id=$1::bigint AND state='open'`, [post, actor]);
@@ -300,7 +300,7 @@ export async function removeComment(db: Database, actor: string, token: string, 
     const { rows: [row] } = await tx.query<{ author_id: string; post_id: string }>(
       'SELECT author_id, post_id::text FROM post_comment WHERE id=$1::bigint AND removed_at IS NULL FOR UPDATE', [comment]).catch(accessLockError);
     if (!row || (row.author_id !== actor && !isModerator(actor))) throw new PostError(404, 'Comentário indisponível.');
-    if (row.author_id !== actor) await requireActiveFactor(tx, actor, 'moderator');
+    if (row.author_id !== actor) await requireActiveFactor(tx, actor, 'moderator', token);
     await tx.query('UPDATE post_comment SET body=NULL, removed_at=clock_timestamp(), removed_by=$2 WHERE id=$1::bigint', [comment, actor]);
     await audit(tx, actor, row.author_id, row.post_id, row.author_id === actor ? 'remove-comment-own' : 'remove-comment');
     return row.post_id;
@@ -324,9 +324,9 @@ export async function reportPost(db: Database, reporter: string, token: string, 
 }
 
 // A fila nunca inclui quem denunciou, nem casos contra o próprio moderador.
-export async function moderationQueue(db: Queryable, viewer: string) {
+export async function moderationQueue(db: Queryable, viewer: string, token: string) {
   if (!isModerator(viewer)) return;
-  await requireActiveFactor(db, viewer, 'moderator');
+  await requireActiveFactor(db, viewer, 'moderator', token);
   const { rows: reports } = await db.query<{ id: string; post_id: string; reason: keyof typeof reportReasons; target: string; target_id: string; excerpt: string | null; created_at: Date }>(`
     SELECT r.id, r.post_id::text, r.reason, a.name AS target, r.target_id, left(p.body, 280) AS excerpt, r.created_at
     FROM post_report r JOIN account a ON a.id=r.target_id JOIN post p ON p.id=r.post_id
@@ -339,13 +339,13 @@ export async function moderationQueue(db: Queryable, viewer: string) {
 
 export async function decideReport(db: Database, actor: string, token: string, report: string, decision: string, hours: number) {
   if (!isModerator(actor)) throw new PostError(403, 'Apenas a moderação decide denúncias.');
-  await requireActiveFactor(db, actor, 'moderator');
   if (!(reportDecisions as readonly string[]).includes(decision) || !idPattern.test(report) ||
       (decision === 'suspend' && !(Number.isInteger(hours) && hours >= 1 && hours <= 8760))) {
     throw new PostError(400, 'Decisão inválida.');
   }
   return run(db, async tx => {
     await session(tx, actor, token);
+    await requireActiveFactor(tx, actor, 'moderator', token);
     const { rows: [row] } = await tx.query<{ post_id: string; target_id: string }>(
       "SELECT post_id::text, target_id FROM post_report WHERE id=$1 AND state='open' AND target_id<>$2 FOR UPDATE", [report, actor]).catch(accessLockError);
     if (!row) throw new PostError(409, 'Denúncia inexistente ou já decidida.');

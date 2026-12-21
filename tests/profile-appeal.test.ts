@@ -35,7 +35,7 @@ async function person(db: Database, name: string, discoverable = true) {
   const { rows: [row] } = await db.query<{ id: string; username: string }>(
     `INSERT INTO account (name, email, password, discoverable) VALUES ($1,$2,'fixture',$3) RETURNING id, username`,
     [name, `${name.toLowerCase()}-${randomBytes(3).toString('hex')}@example.test`, discoverable]);
-  return { id: row.id, username: row.username, token: await createSession(db, row.id) };
+  return { id: row.id, username: row.username, token: await createSession(db, row.id, 'totp') };
 }
 type Person = Awaited<ReturnType<typeof person>>;
 async function rejects(promise: Promise<unknown>, status: number) {
@@ -118,9 +118,9 @@ function suite(label: string, open: () => Promise<Opened>, skip = false) {
     // Sem recurso aberto não há o que decidir; só moderação decide.
     await rejects(decideAppeal(db, mod.id, mod.token, notice.id, 'accept'), 409);
     await appealNotice(db, alvo.id, alvo.token, notice.id, 'Isso foi um engano da denúncia.');
-    assert.equal(await appealQueue(db, ana.id), undefined);
-    assert.equal(await appealQueue(db, alvo.id), undefined);
-    const queue = (await appealQueue(db, mod.id))!;
+    assert.equal(await appealQueue(db, ana.id, ana.token), undefined);
+    assert.equal(await appealQueue(db, alvo.id, alvo.token), undefined);
+    const queue = (await appealQueue(db, mod.id, mod.token))!;
     assert.equal(queue.length, 1);
     assert.equal(queue[0].username, alvo.username);
     assert.equal(JSON.stringify(queue).includes('Ana'), false);
@@ -170,7 +170,7 @@ function suite(label: string, open: () => Promise<Opened>, skip = false) {
     await decide(db, mod, outra, ana, 'clear');
     const [notice] = await listNotices(db, outra.id);
     await appealNotice(db, outra.id, outra.token, notice.id, 'Recurso da própria moderadora.');
-    assert.equal((await appealQueue(db, outra.id))!.length, 0);
+    assert.equal((await appealQueue(db, outra.id, outra.token))!.length, 0);
     await rejects(decideAppeal(db, outra.id, outra.token, notice.id, 'accept'), 409);
     const alvo = await person(db, 'Alvo');
     await profile(db, alvo);

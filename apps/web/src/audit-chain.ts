@@ -52,9 +52,9 @@ export async function verifyChain(db: Queryable): Promise<ChainReport> {
   return { ok: true, checked, before, last: previous ? Number(previous.seq) : null, head: previous?.row_hash ?? null };
 }
 
-export async function verifyForOfficer(db: Queryable, actor: string) {
+export async function verifyForOfficer(db: Queryable, actor: string, token: string) {
   if (!isOfficer(actor)) throw new PrivacyError(404, 'Página indisponível.');
-  await requireActiveFactor(db, actor, 'officer');
+  await requireActiveFactor(db, actor, 'officer', token);
   return verifyChain(db);
 }
 

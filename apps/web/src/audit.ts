@@ -67,9 +67,9 @@ export function decodeCursor(value: string | undefined) {
 }
 
 // A consulta usa a view audit_trail. Ordem estável (at, source, source_id) em ordem decrescente; o cursor é a última linha vista.
-export async function queryTrail(db: Queryable, actor: string, filter: TrailFilter) {
+export async function queryTrail(db: Queryable, actor: string, token: string, filter: TrailFilter) {
   if (!isOfficer(actor)) throw new PrivacyError(404, 'Página indisponível.');
-  await requireActiveFactor(db, actor, 'officer');
+  await requireActiveFactor(db, actor, 'officer', token);
   // Incidentes do próprio workspace são registro do controlador (o dono): não aparecem na trilha da plataforma.
   const where: string[] = ["NOT (source = 'incident_event' AND workspace_id IS NOT NULL)"];
   const params: unknown[] = [];

@@ -3,7 +3,7 @@ import { cancelDeletion, exportChunks, Limiter, requestDeletion } from './accoun
 import { accountBanners, dangerSection, dateText, securitySection, stepUpControl, type SecurityFlash } from './account-views.ts';
 import { SecretKeyError, SecretUnavailable } from './secret-box.ts';
 import { challengeCookieName, challengeLive, challengeMaxAge, completeChallenge, listTrustedDevices, loginCookie, readCookie, removeTrustedDevices, startChallenge, trustedCookieName, trustedMaxAge, twoFactorActive, useTrustedDevice } from './login.ts';
-import { changePassword, checkPassword, confirmTwoFactor, disableTwoFactor, maxPasswordLength, minPasswordLength, isRecoveryShape, requireFactor, startTwoFactor, twoFactorState } from './two-factor.ts';
+import { changePassword, checkPassword, confirmTwoFactor, disableTwoFactor, maxPasswordLength, minPasswordLength, isRecoveryShape, requireFactor, requireStrongFactor, startTwoFactor, twoFactorState } from './two-factor.ts';
 import { lockSession } from './access-lock.ts';
 import {
   completeWithPasskey, listPasskeys, loginOptions, loginWithPasskey, passkeySupport, pendingHasPasskey, registerPasskey, registrationOptions,
@@ -63,7 +63,7 @@ import {
   listMine, listSessions, officerCounts, openPublicRequest, openRequest, overview as privacyOverview, preferences as privacyPreferences, queue as privacyQueue,
   queueItem, revokeSession, setPreference, setProcessingBlock, touchSession, trackPublic, withdrawRequest, workspaceItem, workspaceRequests
 } from './privacy.ts';
-import { FactorRequired, hasActiveFactor } from './privileged.ts';
+import { FactorRequired, factorKinds, requireActiveFactor } from './privileged.ts';
 import { factorRequiredPage, legalDocumentPage, privacyCenterPage, publicPrivacyPage, queueItemPage, queuePage, requestPage, trackPage } from './privacy-views.ts';
 import { loadDashboard, touchVisit } from './dashboard.ts';
 import { dashboardPage } from './dashboard-views.ts';
@@ -82,8 +82,8 @@ import { directPeerRemoved, listDirect, readDirect, sendDirect, startDirect, str
 import { directPage, threadPage } from './views.ts';
 import { readChannelThread, sendChannelReply, streamChannelThread } from './threads.ts';
 import { createChannel, sendChannelMessage } from './messages.ts';
-import { createSession, getViewer, hashPassword, hashToken, rotateSeconds, verifyPassword, permits, roles, type InviteRole } from './auth.ts';
-import type { Database } from './database.ts';
+import { createSession, getViewer, hashPassword, hashToken, rotateSeconds, verifyPassword, permits, roles, type AuthMethod, type InviteRole } from './auth.ts';
+import type { Database, Queryable } from './database.ts';
 import { AgentSessions, renewMs, streamAgentSession, validLocalModel } from './agent-sessions.ts';
 import { getBridgeIdentity, heartbeat, listDevices, newPairing, pairDevice, revokeDevice } from './bridge.ts';
 import { openStream, validCursor } from './live.ts';
@@ -128,6 +128,12 @@ class HttpError extends Error {
   status: number;
   retryAfter?: number;
   constructor(status: number, message: string, retryAfter?: number) { super(message); this.status = status; this.retryAfter = retryAfter; }
+}
+
+/** Como a tela da revogação emergencial pede o segundo fator: código do aplicativo e/ou passkey (só se este endereço aceita passkeys). */
+async function emergencyFactors(db: Queryable, account: string, support: { available: boolean }) {
+  const kinds = await factorKinds(db, account);
+  return { totp: kinds.totp, passkey: kinds.passkey && support.available };
 }
 
 function redirect(res: ServerResponse, location: string) {
@@ -569,6 +575,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             accountId = account.id;
           }
           // Conta com verificação em duas etapas: sem sessão até o segundo fator. Um dispositivo lembrado (cookie por conta) dispensa o código.
+          let method: AuthMethod = 'password';
           if (mode === 'login' && await twoFactorActive(db, accountId)) {
             const name = trustedCookieName(accountId, secure);
             const remembered = readCookie(req.headers.cookie, name);
@@ -578,8 +585,9 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
               res.setHeader('Set-Cookie', cookies);
               return redirect(res, '/login/code');
             }
+            method = 'trusted'; // o código foi dispensado: sessão sem fator forte para acesso privilegiado (privileged.ts)
           }
-          const newToken = await createSession(db, accountId);
+          const newToken = await createSession(db, accountId, method);
           if (mode === 'login') await log({ action: 'login.success', actor: accountId, targetKind: 'account', targetRef: accountId });
           await noteDevice(accountId);
           res.setHeader('Set-Cookie', sessionCookie(newToken, 86_400, secure));
@@ -1002,7 +1010,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           const filter = Object.fromEntries(['action', 'actor', 'result', 'from', 'to', 'correlation', 'cursor']
             .map(key => [key, (url.searchParams.get(key) ?? '').trim().slice(0, 200)] as const).filter(([, value]) => value));
           try {
-            const trail = await queryTrail(db, viewer.id, filter);
+            const trail = await queryTrail(db, viewer.id, token, filter);
             if (!filter.cursor) await log({ action: 'audit.view', actor: viewer.id });
             return html(auditPage(trail, filter));
           } catch (error) {
@@ -1015,14 +1023,14 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           const emergency = path === '/settings/privacy/emergency';
           if (!isOfficer(viewer.id)) throw new HttpError(404, 'Página indisponível.');
           if (method === 'GET') {
-            if (!await hasActiveFactor(db, viewer.id)) throw new FactorRequired('officer');
-            return html(emergency ? emergencyPage() : verifyPage(undefined));
+            await requireActiveFactor(db, viewer.id, 'officer', token);
+            return html(emergency ? emergencyPage({}, {}, await emergencyFactors(db, viewer.id, passkey)) : verifyPage(undefined));
           }
           if (method !== 'POST') throw new HttpError(405, 'Método não permitido.');
           if (!emergency) {
             if (!verifyLimit.take(viewer.id)) throw new HttpError(429, 'Aguarde um minuto para verificar de novo.', 60);
             try {
-              const report = await verifyForOfficer(db, viewer.id);
+              const report = await verifyForOfficer(db, viewer.id, token);
               await log({ action: 'audit.verify', actor: viewer.id, result: report.ok ? 'ok' : 'failed' });
               const head = await checkHeadFile(db, process.env.TALKBYTE_AUDIT_HEAD_FILE).catch(() => ({ state: 'unreadable' as const, lines: 0, fileSeq: null, dbSeq: null }));
               return html(verifyPage(report, '', head));
@@ -1033,18 +1041,21 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           const input = { account: target, passkeys: fields.has('passkeys'), incident: fields.get('incident') ?? '', phrase: fields.get('phrase') ?? '' };
           const refuse = async (message: string, status: number) => {
             await log({ action: 'emergency.revoke_failure', actor: viewer.id, targetKind: target ? 'account' : 'platform', targetRef: /^[0-9a-f-]{36}$/.test(target) ? target : undefined, result: 'denied' });
-            return html(emergencyPage({ error: message }, { account: target }), status);
+            return html(emergencyPage({ error: message }, { account: target }, await emergencyFactors(db, viewer.id, passkey)), status);
           };
+          // Conta e sessão com fator forte antes de gastar a senha, o código ou a concessão da passkey.
+          await requireActiveFactor(db, viewer.id, 'officer', token);
           // A frase vem antes da senha e do código: um erro de digitação não gasta o código da 2FA.
           if (input.phrase.trim() !== expectedPhrase(target || undefined)) return await refuse(`Digite a frase de confirmação exatamente: ${expectedPhrase(target || undefined)}`, 400);
           const password = fields.get('password') ?? '';
           if (!password || password.length > 128 || !await confirmPassword(password)) return await refuse('Senha incorreta.', 403);
-          const factor = await requireFactor(db, viewer.id, token, fields.get('code') ?? '');
+          // Código do aplicativo OU, com o campo vazio, a passkey (concessão de uso único da finalidade 'emergency', /settings/stepup).
+          const factor = await requireStrongFactor(db, viewer.id, token, fields.get('code') ?? '', Date.now(), 'emergency');
           if (factor === 'session') throw new HttpError(403, 'Sessão inválida.');
           if (factor !== 'ok') return await refuse(codeMessage(factor === 'limited' ? 'limited' : 'code'), factor === 'limited' ? 429 : 403);
           try {
             const done = await emergencyRevoke(db, viewer.id, token, input);
-            return html(emergencyPage({ done, scope: target ? 'uma conta' : 'todas as contas', incident: input.incident.trim().toUpperCase() || undefined }));
+            return html(emergencyPage({ done, scope: target ? 'uma conta' : 'todas as contas', incident: input.incident.trim().toUpperCase() || undefined }, {}, await emergencyFactors(db, viewer.id, passkey)));
           } catch (error) {
             if (error instanceof PrivacyError && error.status !== 403 && error.status !== 404 || (error instanceof PrivacyError && error.status === 404 && target)) return await refuse(error.message, error.status);
             return asPrivacy(error);
@@ -1056,14 +1067,14 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           const [, code, verb] = incidentRoute;
           const all = url.searchParams.has('all');
           const showIncident = async (error = '', status = 200) => {
-            const found = await getIncident(db, viewer.id, code);
+            const found = await getIncident(db, viewer.id, token, code);
             if (!found) throw new HttpError(404, 'Incidente indisponível.');
             return html(incidentPage(found, error, url.searchParams.has('ok') && !error ? 'Alteração registrada na linha do tempo.' : '', platformScope, await listFlagged(db, code)), status);
           };
           try {
             if (!code) {
               if (method === 'GET') {
-                const rows = await listIncidents(db, viewer.id, all ? 'all' : 'open');
+                const rows = await listIncidents(db, viewer.id, token, all ? 'all' : 'open');
                 await log({ action: 'incident.view', actor: viewer.id, targetKind: 'incident_list' });
                 return html(incidentListPage(rows, all));
               }
@@ -1102,7 +1113,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             return redirect(res, `/settings/privacy/incidents/${code}?ok=1`);
           } catch (error) {
             if (error instanceof PrivacyError && (error.status === 400 || error.status === 409)) {
-              if (!code) return html(incidentListPage(await listIncidents(db, viewer.id, 'open'), false, error.message), error.status);
+              if (!code) return html(incidentListPage(await listIncidents(db, viewer.id, token, 'open'), false, error.message), error.status);
               return await showIncident(error.message, error.status);
             }
             return asPrivacy(error);
@@ -1111,14 +1122,14 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         // Fila administrativa. Responsável de privacidade vê tudo; dono de workspace só os pedidos dos próprios workspaces.
         if (path === '/settings/privacy/queue' && method === 'GET') {
           if (!isOfficer(viewer.id)) throw new HttpError(404, 'Página indisponível.');
-          return html(queuePage(await privacyQueue(db, viewer.id, url.searchParams.has('all') ? 'all' : 'open'), url.searchParams.has('all')));
+          return html(queuePage(await privacyQueue(db, viewer.id, token, url.searchParams.has('all') ? 'all' : 'open'), url.searchParams.has('all')));
         }
         const queueRoute = path.match(/^\/settings\/privacy\/queue\/(LGPD-[0-9]{4}-[A-Z0-9]{8})(?:\/(decide|escalate|block|release))?$/);
         if (queueRoute) {
           const protocol = queueRoute[1];
           const role = isOfficer(viewer.id) ? 'officer' as const : 'controller' as const;
           const show = async (error = '', status = 200) => {
-            const found = role === 'officer' ? await queueItem(db, viewer.id, protocol) : await workspaceItem(db, viewer.id, protocol);
+            const found = role === 'officer' ? await queueItem(db, viewer.id, token, protocol) : await workspaceItem(db, viewer.id, protocol);
             if (!found) throw new HttpError(404, 'Solicitação indisponível.');
             return html(queueItemPage(found, role, error), status);
           };
@@ -1314,9 +1325,9 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         }
         if (path === '/posts/people' && method === 'GET') return html(peoplePage(moderator, await listFollowing(db, viewer.id)));
         if (path === '/posts/moderation' && method === 'GET') {
-          const queue = await postQueue(db, viewer.id);
+          const queue = await postQueue(db, viewer.id, token);
           if (!queue) throw new HttpError(404, 'Página indisponível.');
-          return html(postModerationPage(queue, url.searchParams.has('decided') ? 'Decisão registrada.' : '', false, await profileQueue(db, viewer.id) ?? [], await appealQueue(db, viewer.id) ?? []));
+          return html(postModerationPage(queue, url.searchParams.has('decided') ? 'Decisão registrada.' : '', false, await profileQueue(db, viewer.id, token) ?? [], await appealQueue(db, viewer.id, token) ?? []));
         }
         if (method === 'POST') {
           const fields = await form(req, 131_072);
@@ -1427,7 +1438,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           }
         }
         if (path === '/skills/moderation' && method === 'GET') {
-          const reports = await skillReports(db, viewer.id);
+          const reports = await skillReports(db, viewer.id, token);
           if (!reports) throw new HttpError(404, 'Página indisponível.');
           return html(skillModerationPage(reports, url.searchParams.has('decided') ? 'Decisão registrada.' : ''));
         }
@@ -1924,7 +1935,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             throw error;
           });
           const [policy, counts, requests, ownerHasTwoFactor] = await Promise.all([getPolicy(db, workspaceId), panelCounts(db, workspaceId),
-            workspaceRequests(db, accountId, workspaceId), hasActiveFactor(db, accountId)]);
+            workspaceRequests(db, accountId, workspaceId), twoFactorActive(db, accountId)]);
           const [notices, wsIncidents, report] = await Promise.all([listWorkspaceNotices(db, accountId, workspaceId), incidentCounts(db, accountId, { workspace: workspaceId }), panelReport(db, accountId, workspaceId)]);
           if (!report) throw new HttpError(404, 'Página indisponível.');
           if (method === 'GET' && !cursor) await log({ action: 'workspace.trail_view', actor: accountId, targetKind: 'workspace', targetRef: workspaceId, workspace: workspaceId });
@@ -1956,13 +1967,13 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           const all = url.searchParams.has('all');
           const asPrivacyError = (error: unknown): never => { if (error instanceof PrivacyError) throw new HttpError(error.status, error.message); throw error; };
           const showIncident = async (error = '', status = 200) => {
-            const found = await getIncident(db, accountId, code, incidentScope);
+            const found = await getIncident(db, accountId, token, code, incidentScope);
             if (!found) throw new HttpError(404, 'Incidente indisponível.');
             return html(incidentPage(found, error, url.searchParams.has('ok') && !error ? 'Alteração registrada na linha do tempo.' : '', viewScope), status);
           };
           try {
             if (!code) {
-              if (method === 'GET') return html(incidentListPage(await listIncidents(db, accountId, all ? 'all' : 'open', incidentScope), all, '', viewScope));
+              if (method === 'GET') return html(incidentListPage(await listIncidents(db, accountId, token, all ? 'all' : 'open', incidentScope), all, '', viewScope));
               if (method !== 'POST') throw new HttpError(405, 'Método não permitido.');
               const fields = await form(req);
               const created = await openIncident(db, accountId, token, { title: fields.get('title') ?? '', summary: fields.get('summary') ?? '', category: fields.get('category') ?? '',
@@ -1993,7 +2004,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             return redirect(res, `/workspace-privacy/incidents/${code}${panelQuery}&ok=1`);
           } catch (error) {
             if (error instanceof PrivacyError && (error.status === 400 || error.status === 409)) {
-              if (!code) return html(incidentListPage(await listIncidents(db, accountId, 'open', incidentScope), false, error.message, viewScope), error.status);
+              if (!code) return html(incidentListPage(await listIncidents(db, accountId, token, 'open', incidentScope), false, error.message, viewScope), error.status);
               return await showIncident(error.message, error.status);
             }
             return asPrivacyError(error);
@@ -2281,7 +2292,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         return;
       }
       if (error instanceof FactorRequired) {
-        res.writeHead(403, { 'Content-Type': 'text/html; charset=utf-8' }).end(factorRequiredPage(error.role)('classic'));
+        res.writeHead(403, { 'Content-Type': 'text/html; charset=utf-8' }).end(factorRequiredPage(error.role, error.gap)('classic'));
         return;
       }
       const known = error instanceof HttpError || error instanceof ResourceLimit;

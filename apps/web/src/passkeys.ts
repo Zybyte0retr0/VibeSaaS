@@ -217,7 +217,7 @@ export async function loginWithPasskey(db: Database, payload: AssertionPayload, 
   if (!checked.ok) return { ok: false, reason: checked.reason, account: 'account' in checked ? checked.account : undefined };
   return db.transaction(async (tx): Promise<LoginResult> => {
     if (!await advance(tx, checked.row, checked.signCount)) return { ok: false, reason: 'clone', account: checked.row.account_id };
-    return { ok: true, session: await createSession(tx, checked.row.account_id), account: checked.row.account_id, passkey: checked.row.id };
+    return { ok: true, session: await createSession(tx, checked.row.account_id, 'passkey'), account: checked.row.account_id, passkey: checked.row.id };
   });
 }
 
@@ -244,7 +244,7 @@ export async function completeWithPasskey(db: Database, pendingToken: string, pa
     if (!live) return { ok: false, reason: 'expired' };
     if (!await advance(tx, checked.row, checked.signCount)) return { ok: false, reason: 'clone', account: checked.row.account_id };
     await tx.query('DELETE FROM account_login_challenge WHERE token_hash = $1', [pendingHash]);
-    return { ok: true, session: await createSession(tx, checked.row.account_id), account: checked.row.account_id, passkey: checked.row.id };
+    return { ok: true, session: await createSession(tx, checked.row.account_id, 'passkey'), account: checked.row.account_id, passkey: checked.row.id };
   }).catch(denyConflict<LoginResult>({ ok: false, reason: 'expired' }));
 }
 

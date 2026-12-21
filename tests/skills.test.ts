@@ -35,7 +35,7 @@ async function postgres(): Promise<Opened> {
 async function person(db: Database, name: string) {
   const { rows: [row] } = await db.query<{ id: string }>(
     "INSERT INTO account (name, email, password) VALUES ($1,$2,'fixture') RETURNING id", [name, `${name.toLowerCase()}-${randomBytes(3).toString('hex')}@example.test`]);
-  return { id: row.id, token: await createSession(db, row.id) };
+  return { id: row.id, token: await createSession(db, row.id, 'totp') };
 }
 
 const skillMd = (name = 'revisor', body = 'Revise o código.') => `---\nname: ${name}\ndescription: "Revisa código com cuidado"\n---\n# ${name}\n${body}\n`;
@@ -236,9 +236,9 @@ function suite(label: string, open: () => Promise<Opened>, skip = false) {
       await reportSkill(db, beto.id, beto.token, open.id, 'spam');
       await reportSkill(db, beto.id, beto.token, open.id, 'spam');
       assert.equal((await db.query<{ n: number }>('SELECT count(*)::int AS n FROM skill_report')).rows[0].n, 1);
-      assert.equal(await skillReports(db, beto.id), undefined);
+      assert.equal(await skillReports(db, beto.id, beto.token), undefined);
       await rejects(decideSkillReport(db, beto.id, beto.token, 'x', 'remove'), 403);
-      const queue = (await skillReports(db, mod.id))!;
+      const queue = (await skillReports(db, mod.id, mod.token))!;
       assert.equal(queue.length, 1);
       assert.ok(!JSON.stringify(queue).includes(beto.id));
       await rejects(decideSkillReport(db, mod.id, mod.token, queue[0].id, 'banir'), 400);

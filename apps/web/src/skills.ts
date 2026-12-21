@@ -258,7 +258,7 @@ export async function removeSkill(db: Database, actor: string, token: string, sk
     const { rows: [row] } = await tx.query<{ owner_id: string }>(
       'SELECT owner_id FROM skill WHERE id=$1 AND removed_at IS NULL FOR UPDATE', [skill]).catch(accessLockError);
     if (!row || (row.owner_id !== actor && !isModerator(actor))) throw unavailable();
-    if (row.owner_id !== actor) await requireActiveFactor(tx, actor, 'moderator');
+    if (row.owner_id !== actor) await requireActiveFactor(tx, actor, 'moderator', token);
     await tx.query('UPDATE skill SET removed_at=clock_timestamp(), removed_by=$2 WHERE id=$1', [skill, actor]);
     await tx.query("UPDATE skill_report SET state='actioned', handled_by=$2, decided_at=clock_timestamp() WHERE skill_id=$1 AND state='open'", [skill, actor]);
     return true;
@@ -387,9 +387,9 @@ export async function reportSkill(db: Database, reporter: string, token: string,
 }
 
 // A fila nunca mostra quem denunciou nem casos contra o próprio moderador.
-export async function skillReports(db: Queryable, viewer: string) {
+export async function skillReports(db: Queryable, viewer: string, token: string) {
   if (!isModerator(viewer)) return;
-  await requireActiveFactor(db, viewer, 'moderator');
+  await requireActiveFactor(db, viewer, 'moderator', token);
   const { rows } = await db.query<{ id: string; skill_id: string; slug: string; owner: string; reason: keyof typeof reportReasons; created_at: Date }>(`
     SELECT r.id, r.skill_id, s.slug, a.name AS owner, r.reason, r.created_at FROM skill_report r
     JOIN skill s ON s.id=r.skill_id JOIN account a ON a.id=r.target_id
@@ -399,10 +399,10 @@ export async function skillReports(db: Queryable, viewer: string) {
 
 export async function decideSkillReport(db: Database, actor: string, token: string, report: string, decision: string) {
   if (!isModerator(actor)) throw new SkillError(403, 'Apenas a moderação decide denúncias.');
-  await requireActiveFactor(db, actor, 'moderator');
   if ((decision !== 'dismiss' && decision !== 'remove') || !uuidPattern.test(report)) throw new SkillError(400, 'Decisão inválida.');
   return run(db, async tx => {
     await session(tx, actor, token);
+    await requireActiveFactor(tx, actor, 'moderator', token);
     const { rows: [row] } = await tx.query<{ skill_id: string }>(
       "SELECT skill_id FROM skill_report WHERE id=$1 AND state='open' AND target_id<>$2 FOR UPDATE", [report, actor]).catch(accessLockError);
     if (!row) throw new SkillError(409, 'Denúncia inexistente ou já decidida.');

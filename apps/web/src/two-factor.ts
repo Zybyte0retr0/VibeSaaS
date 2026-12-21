@@ -254,6 +254,17 @@ export function requireFactor(db: Database, account: string, token: string, code
   }).catch(denyConflict('session' as const));
 }
 
+/** Acesso privilegiado (revogação emergencial): o código do aplicativo OU, com o campo vazio, a concessão de passkey da mesma sessão e finalidade.
+ *  Diferente de requireFactor, conta sem 2FA NÃO passa: precisa da passkey (o código nunca é dispensado). */
+export function requireStrongFactor(db: Database, account: string, token: string, code: string, nowMs: number, purpose: StepUpPurpose): Promise<'ok' | 'bad' | 'limited' | 'session'> {
+  const box = boxOf(db);
+  return db.transaction(async tx => {
+    if (!await lockSession(tx, account, hashToken(token))) return 'session' as const;
+    const factor = await checkFactorOrStepUp(box, tx, account, hashToken(token), code, purpose, nowMs);
+    return factor === 'off' ? 'bad' as const : factor;
+  }).catch(denyConflict('session' as const));
+}
+
 export const minPasswordLength = 12;
 export const maxPasswordLength = 128;
 export type ChangeResult = { ok: true; revoked: number; deletionDue: Date | null } | { ok: false; reason: 'session' | 'code' | 'limited' };

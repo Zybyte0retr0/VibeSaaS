@@ -13,6 +13,8 @@ import { raiseAlert } from './security-alerts.ts';
 // (padrão 30 s). Nesse intervalo o token antigo continua valendo em tudo (requisições em voo, SSE), porque para o resto do sistema ele
 // é só uma sessão ainda não vencida. Depois, a linha antiga vence e fica como marca (rotated_to preenchido).
 //
+// O sucessor herda também auth_method (como a sessão foi aberta, privileged.ts): a rotação nunca enfraquece nem fortalece o acesso.
+//
 // Reutilização: um token antigo apresentado DEPOIS da janela, enquanto a família ainda tem uma sessão viva, indica cópia do cookie. A
 // família inteira é encerrada, a trilha recebe session.reuse_detected e a conta recebe um alerta persistente.
 //
@@ -26,7 +28,7 @@ export const graceSeconds = (env: NodeJS.ProcessEnv = process.env) => {
 };
 
 type Row = { account_id: string; expires_at: Date; active_workspace: string | null; scope_version: string; public_id: string; created_at: Date | null;
-  last_seen_at: Date | null; device_label: string | null; family: string };
+  last_seen_at: Date | null; device_label: string | null; family: string; auth_method: string | null };
 
 /** Troca o token. Devolve o novo token (para o cookie) ou nada se ninguém precisava trocar (já trocado por outra requisição, vencido, fora do prazo). */
 export function rotateSession(db: Database, account: string, token: string, options: { force?: boolean; rotateAfter?: number; grace?: number } = {}): Promise<string | undefined> {
@@ -34,16 +36,16 @@ export function rotateSession(db: Database, account: string, token: string, opti
   const next = randomBytes(32).toString('base64url');
   return db.transaction(async tx => {
     const { rows: [row] } = await tx.query<Row>(`SELECT account_id::text, expires_at, active_workspace::text, scope_version::text, public_id::text, created_at, last_seen_at,
-        device_label, family::text FROM session
+        device_label, family::text, auth_method FROM session
       WHERE token_hash = $1 AND account_id = $2 AND rotated_to IS NULL AND expires_at > clock_timestamp()
         AND ($3::boolean OR COALESCE(issued_at, created_at, '-infinity'::timestamptz) <= clock_timestamp() - make_interval(secs => $4::int))
       FOR UPDATE`, [oldHash, account, Boolean(options.force), options.rotateAfter ?? 0]);
     if (!row) return undefined;
     await tx.query(`UPDATE session SET rotated_to = $2, rotated_at = clock_timestamp(), public_id = gen_random_uuid(),
       expires_at = LEAST(expires_at, clock_timestamp() + make_interval(secs => $3::int)) WHERE token_hash = $1`, [oldHash, hashToken(next), options.grace ?? graceSecondsDefault]);
-    await tx.query(`INSERT INTO session (token_hash, account_id, expires_at, active_workspace, scope_version, public_id, created_at, last_seen_at, device_label, family, issued_at)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, clock_timestamp())`,
-    [hashToken(next), row.account_id, row.expires_at, row.active_workspace, row.scope_version, row.public_id, row.created_at, row.last_seen_at, row.device_label, row.family]);
+    await tx.query(`INSERT INTO session (token_hash, account_id, expires_at, active_workspace, scope_version, public_id, created_at, last_seen_at, device_label, family, issued_at, auth_method)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, clock_timestamp(), $11)`,
+    [hashToken(next), row.account_id, row.expires_at, row.active_workspace, row.scope_version, row.public_id, row.created_at, row.last_seen_at, row.device_label, row.family, row.auth_method]);
     return next;
   });
 }

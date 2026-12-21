@@ -46,9 +46,9 @@ export type ProfileReportItem = {
 };
 
 // Só moderação. Nunca inclui quem denunciou, nem casos contra o próprio moderador.
-export async function profileQueue(db: Queryable, viewer: string) {
+export async function profileQueue(db: Queryable, viewer: string, token: string) {
   if (!isModerator(viewer)) return;
-  await requireActiveFactor(db, viewer, 'moderator');
+  await requireActiveFactor(db, viewer, 'moderator', token);
   const { rows } = await db.query<ProfileReportItem & { id: string }>(`
     SELECT r.id, r.reason, a.name AS target, a.username, r.headline_seen, r.bio_seen, r.created_at
     FROM profile_report r JOIN account a ON a.id=r.target_id
@@ -58,13 +58,13 @@ export async function profileQueue(db: Queryable, viewer: string) {
 
 export async function decideProfileReport(db: Database, actor: string, token: string, report: string, decision: string, hours: number) {
   if (!isModerator(actor)) throw new PostError(403, 'Apenas a moderação decide denúncias.');
-  await requireActiveFactor(db, actor, 'moderator');
   if (!(profileDecisions as readonly string[]).includes(decision) || !idPattern.test(report) ||
       (decision === 'suspend' && !(Number.isInteger(hours) && hours >= 1 && hours <= 8760))) {
     throw new PostError(400, 'Decisão inválida.');
   }
   return run(db, async tx => {
     await session(tx, actor, token);
+    await requireActiveFactor(tx, actor, 'moderator', token);
     const { rows: [row] } = await tx.query<{ target_id: string }>(
       "SELECT target_id FROM profile_report WHERE id=$1 AND state='open' AND target_id<>$2 FOR UPDATE", [report, actor]).catch(accessLockError);
     if (!row) throw new PostError(409, 'Denúncia inexistente ou já decidida.');
