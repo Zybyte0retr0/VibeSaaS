@@ -1,6 +1,7 @@
 import type { AccountNotice } from './auth.ts';
 import { graceDays, groupSecret, type TwoFactorState } from './two-factor.ts';
 import { deletionGraceDays } from './account-data.ts';
+import { deletionOutcomeLabels, deletionOutcomes, type OutcomeKind } from './deletion-outcomes.ts';
 import { trustedDays, type TrustedDevice } from './login.ts';
 import { qrSvg } from './qr.ts';
 import type { Passkey } from './passkeys.ts';
@@ -175,6 +176,14 @@ export function securitySection(view: SecurityView, flash: SecurityFlash = {}) {
     </section>`;
 }
 
+function deletionDetails() {
+  const kinds: OutcomeKind[] = ['deleted', 'anonymized', 'kept'];
+  return `<details><summary>O que é apagado e o que permanece, e por quê</summary>${kinds.map(kind => `
+        <h3>${deletionOutcomeLabels[kind]}</h3><ul>${deletionOutcomes.filter(item => item.kind === kind).map(item =>
+    `<li>${esc(item.what)}. <em>${esc(item.why)}</em></li>`).join('')}</ul>`).join('')}
+        <p>O enquadramento legal de cada exceção (LGPD, art. 16) ainda está em validação jurídica. Pedidos sobre o que permanece podem ser feitos na <a href="/settings/privacy">central de privacidade</a>.</p></details>`;
+}
+
 export function dangerSection(view: SecurityView, flash: SecurityFlash = {}) {
   const on = view.twoFactor.status === 'on';
   if (view.deletion) {
@@ -191,6 +200,7 @@ export function dangerSection(view: SecurityView, flash: SecurityFlash = {}) {
   return `<section class="danger-zone" id="delete" aria-labelledby="delete-title">
       <h2 id="delete-title">Zona de perigo: excluir a conta</h2>
       <p>Pedir a exclusão <strong>não apaga nada na hora</strong>: a conta fica agendada por ${deletionGraceDays} dias, todas as suas sessões mostram um aviso vermelho e você pode cancelar só com a senha. Passado o prazo, a exclusão é definitiva. Sessões, dispositivos do Bridge, perfil de dev, seguidores, bloqueios, skills e Feed pessoal são apagados; publicações e comentários perdem o texto. As mensagens que você enviou em canais, threads, comunidades e conversas diretas permanecem para as outras pessoas como <strong>Conta removida</strong>, sem seu nome, e-mail ou usuário. Seu nome de usuário fica livre e o e-mail pode ser usado em um novo cadastro. Se você é dono de um workspace ou comunidade com outras pessoas, remova-as antes: nesse caso a exclusão não é executada e segue agendada.</p>
+      ${deletionDetails()}
       ${on ? '<p>A verificação em duas etapas está ativa: o pedido exige também um código.</p>'
     : '<p class="warn"><strong>Recomendado:</strong> ative a verificação em duas etapas em Segurança. Sem ela, quem souber sua senha consegue agendar a exclusão (você ainda poderá cancelar durante o prazo).</p>'}
       <form method="post" action="/settings/deletion/request">
