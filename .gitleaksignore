@@ -7,7 +7,7 @@ f757447b7347b927ebd6d380c05f55cca3ce691c:tests/login-two-factor.test.ts:generic-
 f757447b7347b927ebd6d380c05f55cca3ce691c:tests/login-two-factor.test.ts:generic-api-key:328
 # Constante sintética de teste (varredura de conteúdo sensível), já renomeada; permanece no histórico do commit WIP
 43b82cb335983bd51d1ed182a78d4cb079adc9fe:tests/audit.test.ts:generic-api-key:16
-# Falso positivo revisado: chave e JWT sintéticos de tests/lgpd-lacunas.test.ts (valores inventados, não são credenciais); os commits seguintes montam o texto em partes.
+# Fixture sintética de teste do detector de segredos (falso positivo revisado): chave e JWT inventados em tests/lgpd-lacunas.test.ts (valores inventados, não são credenciais); os commits seguintes montam o texto em partes.
 fa3b4a4f84c7c737720f38a677b60095e5fa6ca1:tests/lgpd-lacunas.test.ts:aws-access-token:84
 d5342d0ba9f8baee71b2e5481276373b9d98dade:tests/lgpd-lacunas.test.ts:aws-access-token:17
 d5342d0ba9f8baee71b2e5481276373b9d98dade:tests/lgpd-lacunas.test.ts:aws-access-token:77
