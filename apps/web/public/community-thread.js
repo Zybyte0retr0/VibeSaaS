@@ -1,7 +1,7 @@
 // Fio de uma mensagem da sala: só texto. Nunca busca prévias, nunca transforma texto em link.
 const history = document.querySelector('.community-replies');
 const status = document.querySelector('.community-status');
-const dateFormat = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+const dateFormat = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' });
 
 function node(tag, text = '', className = '') {
   const element = document.createElement(tag);

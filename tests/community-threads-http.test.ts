@@ -57,6 +57,13 @@ test('fio da sala pela tela: responder, escapar, editar, remover e ouvir ao vivo
     // O membro abre o fio ao vivo, o dono responde e a resposta chega com o texto escapado.
     const stream = await get(thread + '/events?after=0', member);
     assert.equal(stream.status, 200);
+    const typingFrames = frames(await get(thread + '/events?after=0', member), text => text.includes('event: typing'));
+    const ownerStream = await get(thread + '/events?after=0', owner);
+    assert.equal(ownerStream.status, 200);
+    await new Promise(done => setTimeout(done, 1500));
+    assert.equal((await post(thread + '/typing', {}, owner)).status, 204);
+    assert.match(await typingFrames, /event: typing\ndata: \{"name":"Dona"\}/);
+    assert.equal((await post(thread + '/typing', {}, stranger)).status, 404);
     const listening = frames(stream, text => text.includes('<img src=x onerror=alert(1)>'));
     assert.equal((await post(thread + '/replies', { body: '<img src=x onerror=alert(1)>' }, owner)).status, 303);
     assert.match(await listening, /event: message[\s\S]*<img src=x onerror=alert\(1\)>/);
@@ -80,6 +87,7 @@ test('fio da sala pela tela: responder, escapar, editar, remover e ouvir ao vivo
     assert.equal((await post(thread + '/replies', { body: '  ' }, owner)).status, 400);
     assert.equal((await post(thread + '/replies', { body: 'x'.repeat(2001) }, owner)).status, 400);
   } finally {
+    server.closeAllConnections();
     server.close();
     await db.close();
   }

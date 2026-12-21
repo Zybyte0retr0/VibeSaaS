@@ -1,7 +1,7 @@
 // Community room: text only. Never fetch previews, never turn text into links.
 const history = document.querySelector('.community-history');
 const status = document.querySelector('.community-status');
-const dateFormat = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+const dateFormat = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' });
 const reasons = [['spam', 'Spam'], ['abuse', 'Abuso'], ['harassment', 'Assédio'], ['illegal', 'Conteúdo ilegal'], ['other', 'Outro']];
 
 function node(tag, text = '', className = '') {
