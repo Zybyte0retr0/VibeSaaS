@@ -259,6 +259,22 @@ Nenhuma rota pública nova; a revogação emergencial passa a aceitar a concess�
 
 Limite: ligar a 2FA ou cadastrar a passkey na sessão em uso não a fortalece; é preciso entrar de novo com o segundo fator. Não há recuperação por e-mail.
 
+## LGPD fase 8 · integração revisada dos rascunhos #112–#115 (`claude/codex-integracao`, sem migrações)
+
+Revisão de todo o diff contra a `main` (44 arquivos). Nenhuma rota pública nova; `GET /settings/remote-status` exige sessão, devolve só os workspaces do próprio dono e está na matriz de rotas.
+
+| Risco | Controle | Teste |
+|---|---|---|
+| RLS aplicada fora da transação ou antes das travas | `restrictRows` só roda dentro de `db.transaction`, depois de sessão, taxa e associações (`FOR SHARE`/`FOR UPDATE`); falha fechada se o papel, `row_security_active` ou a tabela não conferem | `tests/holder-rls.test.ts` (5 testes, PostgreSQL descartável com dono sem superusuário) |
+| SQL dinâmico no módulo de RLS | Papel e tabelas vão como parâmetros; nenhum nome interpolado. Semgrep 1.188.0 com `security/scanners/semgrep.yml`: 0 achados | CI e execução local |
+| Vazamento entre contas e workspaces no SSE | Sem conta e com RLS o stream recusa; lotes do LiveHub por conta e workspace só após validar a sessão; convidado vencido recusado; edições revalidadas antes de escrever | `tests/holder-rls.test.ts`, `tests/workspace.test.ts` |
+| Revogação em lote por não dono | Filtro por `owner_id` no SQL, trava do workspace, pareamentos pendentes apagados, auditoria por dispositivo, 404 para quem não é dono | `tests/workspace.test.ts` (individual e todos) |
+| XSS na faixa e na lista de dispositivos | `esc`/`escapeHtml` no servidor e `textContent` em `panels.js`; sem script em linha, CSP intacta | Chromium 1280 e 390 px com `csp_guard.py` |
+| Dado pessoal no inventário versionado | `fields.json` guarda só nomes de tabela e coluna, finalidade, classificação e prazo | `tests/data-dictionary.test.ts` contra o banco migrado |
+| Automação indevida | Removidos o teste do instalador no Windows da CI, o job que criava rascunho de prévia e a troca de versão do desktop | `desktop.yml` idêntico ao da `main` |
+
+Limites aceitos: a RLS é opcional e depende de o dono do banco ser distinto dos papéis restritos (sem `FORCE`, porque o dono assume o papel por transação); `getViewer` faz uma consulta a mais por requisição de dono (medir); o custo do LiveHub cresce com os pares conta/workspace quando a RLS está ligada. LGPD-060 permanece parcial.
+
 ## LGPD fase 7 · `claude/lgpd-fase7` (migrações 1050 a 1052)
 
 Rotas novas (matriz de rotas): sessão `POST /settings/stepup/{options,verify}` (JSON, 20 por minuto por conta), `GET /settings/alerts`, `POST /settings/alerts/{seen,not-me}`. Nenhuma rota pública nova.

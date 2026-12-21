@@ -110,6 +110,7 @@ test('2FA: ativar exige senha e código; mostra chave e URI; 8 códigos de recup
     const ok = await post('/settings/2fa/confirm', { code: await code(ana.id) }, ana.cookie);
     assert.equal(ok.status, 200);
     const page = await ok.text();
+    assert.equal(page.match(/verificação em duas etapas (?:foi )?ativada/gi)?.length, 1);
     const shown = [...page.matchAll(/<code>([A-Z2-7]{5}-[A-Z2-7]{5})<\/code>/g)].map(match => match[1]);
     assert.equal(shown.length, 8);
     assert.equal(new Set(shown).size, 8);
@@ -143,7 +144,13 @@ test('2FA: banner de ativação em outra sessão; desativar só com senha nos 7 
     assert.doesNotMatch(await (await get('/dashboard', second)).text(), /duas etapas ativada/);
     const recovery = await enable(ana);
     const banner = await (await get('/dashboard', second)).text();
+    assert.equal(banner.match(/verificação em duas etapas (?:foi )?ativada/gi)?.length, 1);
+    assert.match(banner, /Não fui eu/);
     assert.match(banner, /Verificação em duas etapas ativada em <time datetime="[^"]+">[^<]+<\/time>\. Não foi você\? <a href="\/settings#security">Desative<\/a> e <a href="\/settings#password">troque a senha<\/a>\./);
+    assert.equal((await post('/settings/alerts/seen', { id: 'all' }, second)).status, 303);
+    const seen = await (await get('/dashboard', second)).text();
+    assert.match(seen, /Verificação em duas etapas ativada em/);
+    assert.doesNotMatch(seen, /Não fui eu/);
     // Primeiros 7 dias: só a senha (senha errada falha).
     assert.equal((await post('/settings/2fa/disable', { password: 'senha-errada-123' }, second)).status, 403);
     const off = await post('/settings/2fa/disable', { password: passphrase }, second);

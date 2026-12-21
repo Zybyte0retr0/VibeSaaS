@@ -1,5 +1,15 @@
 # Handoff do TalkByte
 
+## Integração revisada dos rascunhos #112–#115 (fase 8)
+
+Atualizado em 21/12/2026. Branch `claude/codex-integracao`, a partir de `codex/lgpd-streams` (topo da pilha #112–#115), sobre a `main` em `d53d9e0`. Os rascunhos ficam intactos. Revisão em `docs/SECURITY_AUDIT.md`. Sem migrações novas (a última é a 1052).
+
+Aproveitado: RLS opcional por papel (`row-security.ts`, `scripts/setup/*.sql`, `TALKBYTE_SCOPED_RLS=1`, desligada por padrão), leitura SSE com RLS, indicador de controle remoto e revogação em lote, dicionário de 543 campos (metadados do esquema), ordem das skills no PostgreSQL. Removido por decisão do dono: teste do instalador no Windows da CI, criação de rascunhos das prévias 8 a 11 e troca de versão do desktop (`desktop.yml` e `scripts/desktop` iguais à `main`).
+
+Pendências: validar a RLS em PostgreSQL de produção antes de ativar (LGPD-060 segue parcial; escritas de edição e exclusão, comunidades e retenção ficam fora); medir a latência do LiveHub com RLS ligada; quem integrar as migrações 1053+ precisa atualizar `compliance/lgpd/fields.json` (`node scripts/data-dictionary.mjs`); teste manual no Windows pelo roteiro do PR. Nenhuma prévia ou release sem o sim explícito do dono.
+
+## Histórico da base
+
 O histórico detalhado das rodadas anteriores está no git (`git log -- HANDOFF.md`) e no [CHANGELOG](CHANGELOG.md).
 
 ## 1. Resumo

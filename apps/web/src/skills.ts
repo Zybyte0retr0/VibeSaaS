@@ -91,6 +91,11 @@ function textOf(path: string, content: string | Uint8Array) {
   return value;
 }
 
+// A ordem do manifesto deve coincidir com a do hash em qualquer locale do banco.
+function comparePath(a: { path: string }, b: { path: string }) {
+  return a.path < b.path ? -1 : a.path > b.path ? 1 : 0;
+}
+
 export function checkFiles(inputs: SkillFileInput[]): SkillFile[] {
   if (!Array.isArray(inputs) || inputs.length < 1 || inputs.length > limits.files) reject(`Envie de 1 a ${limits.files} arquivos.`);
   const seen = new Set<string>();
@@ -109,12 +114,12 @@ export function checkFiles(inputs: SkillFileInput[]): SkillFile[] {
   if (total < 1 || total > limits.totalBytes) reject(`O pacote deve ter até ${limits.totalBytes / 1024} KiB no total.`);
   if (!files.some(file => file.path === 'SKILL.md')) reject('O pacote precisa do arquivo SKILL.md na raiz.');
   if (files.some(file => file.path !== 'SKILL.md' && file.path.toLowerCase() === 'skill.md')) reject('Use exatamente SKILL.md.');
-  return files.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+  return files.sort(comparePath);
 }
 
 // Hash do pacote: sha256 do texto "<sha256> <bytes> <caminho>\n" por arquivo, em ordem de caminho.
 export function packageHash(files: { path: string; size: number; sha256: string }[]) {
-  return sha256([...files].sort((a, b) => a.path < b.path ? -1 : 1).map(file => `${file.sha256} ${file.size} ${file.path}\n`).join(''));
+  return sha256([...files].sort(comparePath).map(file => `${file.sha256} ${file.size} ${file.path}\n`).join(''));
 }
 
 // Frontmatter mínimo e estrito, sem biblioteca de YAML. Aceita `name`, `description`, `license` e `compatibility`
@@ -314,7 +319,8 @@ export async function getVersion(db: Queryable, viewer: string, id: string, vers
   const { rows: [row] } = await db.query<{ id: string; description: string; targets: SkillTarget[] }>(
     'SELECT id, description, targets FROM skill_version WHERE skill_id=$1 AND version=$2', [id, summary.version]);
   const { rows: files } = await db.query<SkillFile>(
-    'SELECT path, content, size, sha256 FROM skill_file WHERE version_id=$1 ORDER BY path', [row.id]);
+    'SELECT path, content, size, sha256 FROM skill_file WHERE version_id=$1', [row.id]);
+  files.sort(comparePath);
   return { ...summary, skill: found.skill, description: row.description, targets: row.targets, files };
 }
 

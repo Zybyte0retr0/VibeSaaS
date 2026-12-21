@@ -1,5 +1,9 @@
 # Estado do projeto
 
+## Integração revisada dos rascunhos #112–#115
+
+Revisão de segurança dos rascunhos da fase 8 (2FA e dispositivos, ordem das skills no PostgreSQL, RLS opcional por papel e leitura SSE com RLS) e aproveitamento do que passou. Mantidos: [isolamento opcional por papel](LGPD_FASE8.md), indicador de controle remoto e revogação em lote, dicionário de 543 campos (somente metadados do esquema), ordem das skills, ajuste do teste Chromium. Removidos: teste do instalador no Windows da CI, criação de rascunhos das prévias 8 a 11 e troca de versão do desktop. Sem migrações novas (a última continua 1052). LGPD-060 segue parcial e a RLS segue desligada por padrão.
+
 ## 2026-12-12 · Estado dos instaladores
 
 A Preview 4 é a última publicada. A Preview 5 está em rascunho com [hashes conferidos](https://github.com/Zybyte0retr0/VibeSaaS/pull/45#issuecomment-7660992589). A Preview 6 falhou ao abrir o cadastro durante o carregamento e deve permanecer em rascunho. A Preview 7 corrige a corrida e também exige autorização do dono para publicação. Consulte o [PR #46](https://github.com/Zybyte0retr0/VibeSaaS/pull/46) para os resultados do empacotamento e o [PR #47](https://github.com/Zybyte0retr0/VibeSaaS/pull/47) para recuperação.

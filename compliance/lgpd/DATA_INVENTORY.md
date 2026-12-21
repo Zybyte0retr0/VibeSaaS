@@ -1,5 +1,7 @@
 # Inventário técnico de dados (LGPD, art. 37) · rascunho
 
+Consulte o [dicionário por coluna](FIELDS.md) e as [limitações da fase 8](../../docs/LGPD_FASE8.md).
+
 Fonte: esquema do banco (`apps/web/src/*migration*.ts`) e `docs/PRIVACY.md`. Bases legais, retenção definitiva e papéis: **PENDENTE_DE_VALIDACAO** (jurídico e dono). Sem dados reais.
 
 | Categoria | Tabelas ou origem | Finalidade técnica | Titular | Destinatários | Retenção hoje |

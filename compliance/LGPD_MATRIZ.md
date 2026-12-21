@@ -9,8 +9,8 @@ Não é parecer jurídico nem certificação. Classes: LEGAL_APLICÁVEL, LEGAL_C
 | Status | Itens |
 |---|---|
 | IMPLEMENTADO | 71 |
-| PARCIAL | 88 |
-| AUSENTE | 7 |
+| PARCIAL | 89 |
+| AUSENTE | 6 |
 | NÃO_APLICÁVEL | 10 |
 | NÃO_VERIFICÁVEL | 5 |
 | PENDENTE_DE_VALIDACAO | 21 |
@@ -24,7 +24,7 @@ Não é parecer jurídico nem certificação. Classes: LEGAL_APLICÁVEL, LEGAL_C
 | 1 Documentação | 1 | 8 | 2 | 1 | 0 | 3 | 15 |
 | 2 Central de privacidade | 11 | 5 | 0 | 0 | 0 | 1 | 17 |
 | 3 Contas | 7 | 3 | 1 | 0 | 0 | 0 | 11 |
-| 4 Banco | 5 | 5 | 1 | 0 | 2 | 0 | 13 |
+| 4 Banco | 5 | 6 | 0 | 0 | 2 | 0 | 13 |
 | 5 Mensagens | 4 | 4 | 0 | 1 | 0 | 2 | 11 |
 | 6 Remote Control | 7 | 7 | 0 | 3 | 0 | 0 | 17 |
 | 7 SI | 2 | 8 | 2 | 3 | 0 | 1 | 16 |
@@ -103,7 +103,7 @@ Itens marcados `[x]` no documento de referência: 71.
 | LGPD-057 | 4 Banco | P0 | Criptografia em repouso e TLS em trânsito. | RECOMENDAÇÃO_TÉCNICA: art. 46 | NÃO_VERIFICÁVEL | criptografia em repouso e TLS dependem da hospedagem, não do código; HSTS só com origem https (server.ts) | confirmar com a infraestrutura real |
 | LGPD-058 | 4 Banco | P0 | Criptografia adicional para campos confidenciais conforme modelo de ameaças. | RECOMENDAÇÃO_TÉCNICA: art. 46 | PARCIAL | segredo TOTP cifrado AES-256-GCM (secret-box.ts, tests/secret-box.test.ts); demais campos em claro | modelo de ameaças por campo |
 | LGPD-059 | 4 Banco | P0 | Isolamento multitenant, inclusive em banco, cache, storage, filas, busca, eventos e jobs. | RECOMENDAÇÃO_TÉCNICA: art. 46 | PARCIAL | consultas por workspace e associação, inclusive o índice da busca de mensagens (tests/message-search.test.ts nega outro workspace); tests/workspace.test.ts, live-hub.test.ts, communities.test.ts; caches e filas fora de verificação completa | auditoria dos demais componentes |
-| LGPD-060 | 4 Banco | P0 | Row-Level Security (RLS) quando apropriado, sem substituir autorização de aplicação. | RECOMENDAÇÃO_TÉCNICA: defesa em profundidade | AUSENTE | sem RLS; autorização na aplicação | avaliar RLS no PostgreSQL de produção |
+| LGPD-060 | 4 Banco | P0 | Row-Level Security (RLS) quando apropriado, sem substituir autorização de aplicação. | RECOMENDAÇÃO_TÉCNICA: defesa em profundidade | PARCIAL | scripts/setup/scoped-rls.sql e tests/holder-rls.test.ts cobrem solicitações próprias, incidentes do workspace e caminhos de mensagens, incluindo leitura de conteúdo SSE pelo LiveHub quando habilitado | validar implantação e ampliar escopo conforme docs/LGPD_FASE8.md |
 | LGPD-061 | 4 Banco | P0 | RBAC e princípio do menor privilégio, com validação no servidor. | RECOMENDAÇÃO_TÉCNICA: art. 46 | IMPLEMENTADO | auth.ts permits(); papéis owner/administrator/member/guest; tests/workspace.test.ts | manter |
 | LGPD-062 | 4 Banco | P0 | Proteção contra SQL Injection e outras injeções. | RECOMENDAÇÃO_TÉCNICA: art. 46 | IMPLEMENTADO | SQL parametrizado; regra talkbyte-no-interpolated-sql (security/scanners/semgrep.yml) no CI | manter |
 | LGPD-063 | 4 Banco | P0 | Backups criptografados, testes reais de restauração e controle de acesso. | RECOMENDAÇÃO_TÉCNICA: art. 46 | PARCIAL | scripts/postgres-restore-drill.mjs prova restauração; cifra e acesso dos backups dependem da infraestrutura | rotina de backup real |
@@ -126,7 +126,7 @@ Itens marcados `[x]` no documento de referência: 71.
 | LGPD-080 | 5 Mensagens | P0 | Analisar links externos, mídia e feeds, incluindo RSS e integrações sociais quando existen… | RECOMENDAÇÃO_TÉCNICA: art. 46 | PARCIAL | RSS/Atom por importação manual, busca externa desativada (CLAUDE.md); não verificada a política de links | revisão de rel e referrer |
 | LGPD-081 | 6 Remote Control | P0 | Autorização explícita, informada e vinculada à sessão ou política de acesso definida legit… | RECOMENDAÇÃO_TÉCNICA: art. 46 | IMPLEMENTADO | aprovação local explícita e concessão de uso único (docs/REMOTE_PROTOCOL.md; tests/workspace.test.ts) | manter |
 | LGPD-082 | 6 Remote Control | P0 | Pareamento seguro e identificação de dispositivos e controlador. | RECOMENDAÇÃO_TÉCNICA: art. 46 | IMPLEMENTADO | pareamento de uso único e dispositivo identificado (tests/bridge-audit.test.ts) | manter |
-| LGPD-083 | 6 Remote Control | P0 | Indicador visível de sessão ativa, incluindo sessões não assistidas quando aplicável. | RECOMENDAÇÃO_TÉCNICA: art. 6, VI | PARCIAL | remotePage lista sessões; sem indicador persistente em todas as telas | indicador global |
+| LGPD-083 | 6 Remote Control | P0 | Indicador visível de sessão ativa, incluindo sessões não assistidas quando aplicável. | RECOMENDAÇÃO_TÉCNICA: art. 6, VI | PARCIAL | auth.ts, account-views.ts e panels.js mostram atividade e consultam o servidor a cada 10 s. tests/workspace.test.ts | validar transporte real e sessões não assistidas |
 | LGPD-084 | 6 Remote Control | P0 | Botão de interrupção imediata e revogação efetiva no servidor e agente local. | RECOMENDAÇÃO_TÉCNICA: art. 46 | IMPLEMENTADO | cancelar e revogar no servidor e no Bridge (tests/workspace.test.ts "geração remota ... cancela e revoga") | manter |
 | LGPD-085 | 6 Remote Control | P0 | Permissões granulares para cada agente, subagente e dispositivo. | RECOMENDAÇÃO_TÉCNICA: art. 6, III | PARCIAL | escopo por dispositivo, operação e modelo; sem políticas por subagente | permissões granulares (fase de SI) |
 | LGPD-086 | 6 Remote Control | P0 | Restrições a diretórios, terminal, transferência de arquivos e área de transferência. | RECOMENDAÇÃO_TÉCNICA: art. 6, III e 46 | PARCIAL | o agente só gera texto; acesso a projetos, ferramentas e execução arbitrária desabilitado (CLAUDE.md, docs/PROVIDER_CAPABILITIES.md) | revalidar se surgir ferramenta |
@@ -180,7 +180,7 @@ Itens marcados `[x]` no documento de referência: 71.
 | LGPD-134 | 9 Painel empresarial | P1 | Exportação autorizada de dados da organização, sem acesso a outras organizações ou dados p… | LEGAL_CONDICIONAL: portabilidade da organização | IMPLEMENTADO | exportação em fluxo do workspace só para o dono com senha e 2FA, sem DMs, e-mails nem outros workspaces, limite de 3 por hora (workspaceExportChunks; tests/workspace-policy.test.ts) | manter |
 | LGPD-135 | 9 Painel empresarial | P1 | Identificação de responsáveis e canais de privacidade. | LEGAL_APLICÁVEL: art. 41 | PARCIAL | TALKBYTE_PRIVACY_OFFICERS (ids); contato real pendente | contato oficial (dono) |
 | LGPD-136 | 9 Painel empresarial | P1 | Controle explícito sobre poderes administrativos; não conceder acesso irrestrito às mensag… | RECOMENDAÇÃO_TÉCNICA: art. 6, III | IMPLEMENTADO | painel e central trazem o quadro de poderes por papel; poderes do dono e do administrador separados no backend (permits, workspace-policy.ts confere owner_id no SQL); nenhum poder sobre DMs (tests/workspace-policy.test.ts, tests/no-admin-conversation-access.test.ts) | manter; revisão jurídica da minuta (LGPD-076) |
-| LGPD-137 | 10 Retenção | P0 | Inventário de retenção com base, finalidade, início, expiração, responsável e exceções. | LEGAL_APLICÁVEL: art. 15 e 16 | PARCIAL | tabela em docs/PRIVACY.md (inclui as variáveis de retenção e seus padrões) e DATA_INVENTORY.md; prazos legais sem validação | jurídico valida prazos (PENDENTE_DE_VALIDACAO) |
+| LGPD-137 | 10 Retenção | P0 | Inventário de retenção com base, finalidade, início, expiração, responsável e exceções. | LEGAL_APLICÁVEL: art. 15 e 16 | PARCIAL | tabela em docs/PRIVACY.md (inclui as variáveis de retenção e seus padrões) e lgpd/FIELDS.md com tests/data-dictionary.test.ts. Prazos legais sem validação | jurídico valida prazos (PENDENTE_DE_VALIDACAO) |
 | LGPD-138 | 10 Retenção | P0 | Jobs de expiração e purga idempotentes, monitorados e auditáveis. | RECOMENDAÇÃO_TÉCNICA: art. 16 | IMPLEMENTADO | agendador único com trava consultiva por tarefa, lotes curtos e SKIP LOCKED (retention.ts): sessões, exclusões de conta vencidas, desafios de login, dispositivos lembrados, erros de código, códigos de acompanhamento, texto de solicitações, auditoria, importações do Feed; contagens em retention_run; tests/retention.test.ts e tests/lifecycle-postgres.test.ts (trava e concorrência) | jurídico confirma prazos das tarefas desligadas por padrão |
 | LGPD-139 | 10 Retenção | P0 | Exclusão em banco, objetos, caches, índices, filas, embeddings e réplicas pertinentes. | LEGAL_APLICÁVEL: art. 18, VI | PARCIAL | banco coberto em account-data.ts; sem cache, fila nem embeddings no produto | revalidar |
 | LGPD-140 | 10 Retenção | P0 | Fluxo de exclusão em fornecedores e backups, com regras de isolamento e expiração. | LEGAL_APLICÁVEL: art. 18, VI | PARCIAL | scripts/prune-backups.mjs (backup-prune.ts; tests/backup-prune.test.ts) expurga backups vencidos; reaplicação de exclusões após restore (lifecycle.ts); sem fornecedores; prazo e cópias externas PENDENTE_DE_VALIDACAO | dono e jurídico definem prazo; ligar o expurgo na rotina real |
