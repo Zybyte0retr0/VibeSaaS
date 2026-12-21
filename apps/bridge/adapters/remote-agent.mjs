@@ -12,19 +12,24 @@ export function terminalSafe(value) {
   );
 }
 
-export function describeJob(job, model) {
-  return `TalkByte · Ollama · agent.text.generate · ` +
+const ollamaDescription = { label: 'Ollama', limits: 'Até 256 tokens, contexto 2048 e 60 segundos, somente texto.' };
+
+export function describeJob(job, model, { label, limits } = ollamaDescription) {
+  return `TalkByte · ${terminalSafe(label).slice(1, -1)} · agent.text.generate · ` +
     terminalSafe({ sessão: job.id, dispositivo: job.device, modelo: model, expira: new Date(job.expiresAt).toISOString() }) +
     `\nTexto enviado ao modelo: ${terminalSafe(job.prompt)}\n` +
-    'Até 256 tokens, contexto 2048 e 60 segundos, somente texto. Compartilhar resposta com o solicitante? [s/N] ';
+    `${limits} Compartilhar resposta com o solicitante? [s/N] `;
 }
 
-export async function executeRemoteAgent({ request, adapter, approve, model }) {
-  const next = await request('next', { model });
+// `provider` entra no fio só quando não é o Ollama: servidor e Bridge antigos continuam compatíveis.
+export async function executeRemoteAgent({ request, adapter, approve, model, report }) {
+  const provider = adapter.id ?? 'ollama';
+  const tag = provider === 'ollama' ? {} : { adapter: provider };
+  const next = await request('next', { model, ...tag });
   if (next.status === 204) return 'idle';
   if (next.status !== 200) throw new Error('Consulta ao Bridge recusada.');
   const job = await next.json();
-  if (job.version !== 2 || job.operation !== 'agent.text.generate' || job.model !== model ||
+  if ((job.adapter ?? 'ollama') !== provider || job.version !== 2 || job.operation !== 'agent.text.generate' || job.model !== model ||
       typeof job.device !== 'string' || !/^[\w-]{1,64}$/.test(job.device) || !/^[\da-f-]{36}$/i.test(job.id) ||
       !Number.isFinite(job.expiresAt) || job.expiresAt - Date.now() > maximumLifetime ||
       typeof job.prompt !== 'string' || !job.prompt.trim() || Buffer.byteLength(job.prompt) > 4096) {
@@ -35,7 +40,7 @@ export async function executeRemoteAgent({ request, adapter, approve, model }) {
     return (await event('deny')).status === 204 ? 'denied' : 'unavailable';
   }
   const local = createLocalAgentSession(adapter, { ...job, approved: true });
-  const scope = { id: job.id, operation: job.operation, model };
+  const scope = { id: job.id, operation: job.operation, model, ...tag };
   const issued = await request('grant', scope);
   if (issued.status !== 200) return 'unavailable';
   const grant = await issued.json();
@@ -117,6 +122,8 @@ export async function executeRemoteAgent({ request, adapter, approve, model }) {
     if (!reason && (await event('completed')).status === 204) return 'completed';
     throw new Error('Conclusão recusada.');
   } catch (error) {
+    // Só um código fixo do próprio adaptador chega ao terminal local; nunca texto do provedor nem do prompt.
+    if (typeof error?.code === 'string' && /^[a-z_]{1,20}$/.test(error.code)) report?.(error.code, error.message);
     const aborted = reason === 'cancelling' && error?.name === 'AbortError';
     const state = await check().catch(() => reason);
     if (state === 'cancelling') {

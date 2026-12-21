@@ -92,7 +92,7 @@ import { readChannelThread, sendChannelReply, streamChannelThread } from './thre
 import { createChannel, sendChannelMessage } from './messages.ts';
 import { createSession, getViewer, hashPassword, hashToken, rotateSeconds, verifyPassword, permits, roles, type AuthMethod, type InviteRole } from './auth.ts';
 import type { Database, Queryable } from './database.ts';
-import { AgentSessions, renewMs, streamAgentSession, validLocalModel } from './agent-sessions.ts';
+import { AgentSessions, renewMs, streamAgentSession, validAdapter, validLocalModel } from './agent-sessions.ts';
 import { getBridgeIdentity, heartbeat, listDevices, newPairing, pairDevice, revokeDevices } from './bridge.ts';
 import { openStream, validCursor } from './live.ts';
 import { createGate, liveHub } from './live-hub.ts';
@@ -346,9 +346,10 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         }
         if (path.endsWith('/next')) {
           const model = fields.get('model') ?? '';
-          if (!validLocalModel(model)) throw new HttpError(400, 'Modelo inválido.');
-          if (!agents.advertise(device.id, model, device.owner_id)) throw new HttpError(429, 'Limite de dispositivos atingido.');
-          const job = await agents.next(device.id, model);
+          const adapter = fields.get('adapter') ?? 'ollama';
+          if (!validLocalModel(model) || !validAdapter(adapter)) throw new HttpError(400, 'Modelo inválido.');
+          if (!agents.advertise(device.id, model, device.owner_id, adapter)) throw new HttpError(429, 'Limite de dispositivos atingido.');
+          const job = await agents.next(device.id, model, adapter);
           if (!job) res.writeHead(204).end();
           else res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(job));
           return;
@@ -359,14 +360,15 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         if (path.endsWith('/grant') || path.endsWith('/dispatch')) {
           const operation = fields.get('operation') ?? '';
           const model = fields.get('model') ?? '';
-          if (operation !== 'agent.text.generate' || !validLocalModel(model)) throw new HttpError(400, 'Escopo inválido.');
+          const adapter = fields.get('adapter') ?? 'ollama';
+          if (operation !== 'agent.text.generate' || !validLocalModel(model) || !validAdapter(adapter)) throw new HttpError(400, 'Escopo inválido.');
           if (path.endsWith('/grant')) {
-            const grant = await agents.issueDispatchGrant(id, device.id, operation, model);
+            const grant = await agents.issueDispatchGrant(id, device.id, operation, model, adapter);
             if (!grant) throw new HttpError(409, 'Concessão recusada.');
             res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(grant));
           } else {
             const token = fields.get('token') ?? '';
-            if (!/^[\w-]{43}$/.test(token) || !await agents.consumeDispatchGrant(id, device.id, operation, model, token)) {
+            if (!/^[\w-]{43}$/.test(token) || !await agents.consumeDispatchGrant(id, device.id, operation, model, token, adapter)) {
               throw new HttpError(409, 'Despacho recusado.');
             }
             res.writeHead(204).end();
@@ -1899,7 +1901,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           if (path !== '/agent') throw new HttpError(404, 'Página indisponível.');
           const devices = paired.flatMap(device => {
             const model = agents.model(device.id);
-            return model ? [{ id: device.id, name: device.name, model }] : [];
+            return model ? [{ id: device.id, name: device.name, model, adapter: agents.adapter(device.id) }] : [];
           });
           const job = await agents.forOwner(url.searchParams.get('session') ?? '', accountId, workspaceId);
           const selected = job ? job.device + '|' + job.model : url.searchParams.get('room');
@@ -1914,7 +1916,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
               !(await listDevices(db, workspaceId, accountId)).some(device => device.id === id && !device.revoked_at)) {
             throw new HttpError(400, 'Dispositivo, modelo ou solicitação indisponível.');
           }
-          const denial = await deviceDenial(db, id, 'generate', model);
+          const denial = await deviceDenial(db, id, 'generate', model, agents.adapter(id) ?? 'ollama');
           if (denial) throw new HttpError(403, denial === 'workspace' ? 'A política de IA deste workspace não permite este uso. Fale com o dono do workspace.' : 'Este dispositivo está desativado ou não tem permissão para este modelo. Veja Integrações em Configurações.');
           // LGPD-102/103: credenciais bloqueiam o envio; dados pessoais são mascarados por padrão (só "enviar sem mascarar" deixa passar).
           const findings = scanText(prompt);

@@ -104,3 +104,9 @@ O Bridge escapa como `\uXXXX` os controles C1, bidi e de largura zero do texto r
 ## Permissões por dispositivo (fase 8)
 
 O servidor confere `talkbyte_device_allows(dispositivo, operação, modelo)` antes de abrir a tarefa, de entregar o prompt, de emitir a concessão de despacho e de consumi-la, e antes de aprovar o diagnóstico e o pedido de status. Operações: `diagnostic` (`bridge.probe` e `bridge.status`) e `generate` (`agent.text.generate`). Falha de autorização impede o envio: a tarefa pendente termina em `denied` com motivo `policy_denied`. O protocolo v2 e a concessão de uso único não mudam; o Bridge não precisa ser atualizado. Não há noção de subagente no protocolo.
+
+## Provedor Claude Code (migração 1065)
+
+O protocolo v2 não mudou. O Bridge pode anunciar o provedor `claude-code` com `node apps/bridge/desktop.mjs start-claude [MODELO]` (modelos `default`, `sonnet`, `opus`, `haiku`). Um campo opcional `adapter` entra em `agent/next`, `grant` e `dispatch`, e o envelope da tarefa devolve `adapter` quando não é o Ollama. Sem o campo vale `ollama`, então Bridge e servidor antigos continuam compatíveis. O servidor grava o provedor no job a partir do anúncio do dispositivo (nunca de campo do formulário), entrega o prompt só ao Bridge do mesmo provedor e exige o mesmo `adapter` ao conceder e despachar. A concessão continua de uso único e a falha de autorização impede o envio.
+
+`talkbyte_device_allows(dispositivo, operação, modelo, provedor)` aplica operação, modelos permitidos, pausa e política de IA do workspace (lista de provedores, modelos e liga/desliga) também ao Claude Code. A forma de três argumentos equivale a `ollama`. Prompts e respostas seguem em RAM, fora da auditoria. Para o Claude Code, `cancelled` significa que o processo filho foi encerrado e sua saída observada; `cancelled_unconfirmed` cobre o caso sem confirmação. Nada disso atesta que a geração na conta do fornecedor parou.

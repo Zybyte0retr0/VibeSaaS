@@ -729,15 +729,24 @@ const agentStateLabels: Record<string, string> = {
   failed: 'Falhou', revoked: 'Revogada', expired: 'Expirada', interrupted: 'Resultado desconhecido'
 };
 
-export function agentPage(location: string, devices: { id: string; name: string; model: string }[],
-  history: { id: string; device_id: string; model: string; state: string; created_at: Date }[],
+const adapterNames: Record<string, string> = { ollama: 'Ollama', 'claude-code': 'Claude Code' };
+const adapterNotes: Record<string, string> = {
+  ollama: 'Ollama local · aprovação no computador a cada mensagem',
+  'claude-code': 'Claude Code (CLI logada na sua conta, sem ferramentas nem acesso a arquivos) · aprovação no computador a cada mensagem'
+};
+
+export function agentPage(location: string, devices: { id: string; name: string; model: string; adapter?: string }[],
+  history: { id: string; device_id: string; model: string; state: string; created_at: Date; adapter?: string }[],
   alerts: import('./agent-notices.ts').Notice[], selected: string | null, revision: string, session?: string, masked = 0, blocked = false) {
   const scope = location.slice('/agent'.length);
   const rooms = new Map<string, string>();
   for (const job of history) rooms.set(job.device_id + '|' + job.model, job.model + ' · ' + job.device_id.slice(0, 8));
-  for (const d of devices) rooms.set(d.id + '|' + d.model, d.model + ' · ' + d.name);
+  const claude = (adapter?: string) => adapter === 'claude-code' ? adapterNames['claude-code'] + ' · ' : '';
+  for (const job of history) rooms.set(job.device_id + '|' + job.model, claude(job.adapter) + rooms.get(job.device_id + '|' + job.model));
+  for (const d of devices) rooms.set(d.id + '|' + d.model, claude(d.adapter) + d.model + ' · ' + d.name);
   const active = selected ?? rooms.keys().next().value;
-  const online = devices.some(d => d.id + '|' + d.model === active);
+  const current = devices.find(d => d.id + '|' + d.model === active);
+  const online = current !== undefined;
   const unread = alerts.filter(a => a.unread);
   const recent = history.filter(job => job.device_id + '|' + job.model === active);
   const limits = active === 'limits';
@@ -756,13 +765,13 @@ export function agentPage(location: string, devices: { id: string; name: string;
       <ul>${alerts.map(a => `<li>${escapeHtml(a.provider)} · ${escapeHtml(a.model)} · limite restabelecido · ${dateFormatter.format(new Date(a.at))}
       ${a.unread ? `<form action="/agent/read${scope}" method="post"><input type="hidden" name="id" value="${a.id}"><button>Marcar como lido</button></form>` : 'Lido'}</li>`).join('') || '<li>Nenhum retorno de limite informado.</li>'}</ul>`
     : `<h2>${escapeHtml(rooms.get(active ?? '') ?? 'Conecte uma IA')}</h2>
-    ${online ? `<p>Ollama local · aprovação no computador a cada mensagem</p>
+    ${online ? `<p>${escapeHtml(adapterNotes[current?.adapter ?? 'ollama'] ?? adapterNotes.ollama)}</p>
       <form action="/agent/start${scope}" method="post">
       <input type="hidden" name="selection" value="${escapeHtml(active!)}">
       <label>Nova mensagem<textarea name="prompt" maxlength="4096" rows="4" required aria-describedby="prompt-guard"></textarea></label>
       <p id="prompt-guard"><small>Antes de enviar, o TalkByte confere o texto. Credenciais (senhas, tokens, chaves) bloqueiam o envio. CPF, CNPJ, cartão, e-mail e telefone são trocados por um marcador, a menos que você marque a opção abaixo. A máscara reduz o risco, mas o resto do texto ainda pode identificar alguém.</small></p>
       <label class="discovery"><input type="checkbox" name="unmasked" value="1"> Enviar sem mascarar dados pessoais</label>
-      <button>Solicitar aprovação</button></form>` : '<p>IA offline. Inicie o Bridge com um modelo local autorizado.</p>'}
+      <button>Solicitar aprovação</button></form>` : '<p>IA offline. Inicie o Bridge com um modelo local (start MODELO) ou com o Claude Code (start-claude).</p>'}
     ${blocked ? '<p role="alert" class="error">O texto parecia conter credenciais (senha, token ou chave). Nada foi enviado nem guardado. Remova o trecho e tente de novo.</p>' : ''}
     ${masked ? `<p role="status">${masked} trecho${masked > 1 ? 's' : ''} com dado pessoal ${masked > 1 ? 'foram mascarados' : 'foi mascarado'} antes do envio.</p>` : ''}
     ${session ? `<section data-agent-events="/agent/events${scope}&amp;v=${revision}&amp;session=${session}">

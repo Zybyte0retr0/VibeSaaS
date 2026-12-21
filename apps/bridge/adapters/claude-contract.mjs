@@ -1,5 +1,6 @@
 // Frames from Claude Agent SDK 0.3.337. This decoder does not start the SDK or handle tools.
-export function createClaudeOutputContract(sessionId) {
+export function createClaudeOutputContract(sessionId, { maxFrames = 512 } = {}) {
+  if (!Number.isSafeInteger(maxFrames) || maxFrames < 1 || maxFrames > 8192) throw new Error('Limite inválido.');
   if (typeof sessionId !== 'string' || !/^[\w-]{1,128}$/.test(sessionId)) throw new Error('Sessão inválida.');
   const seen = new Set();
   let sequence = 0;
@@ -11,7 +12,7 @@ export function createClaudeOutputContract(sessionId) {
       if (!frame || frame.session_id !== sessionId || typeof frame.uuid !== 'string' ||
           !/^[\w-]{1,128}$/.test(frame.uuid)) return { status: 'invalid-frame' };
       if (seen.has(frame.uuid)) return { status: 'duplicate' };
-      if (seen.size >= 512) {
+      if (seen.size >= maxFrames) {
         closed = true;
         return { status: 'output-limit' };
       }

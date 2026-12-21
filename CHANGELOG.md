@@ -1,5 +1,12 @@
 # Alterações
 
+## Ainda sem versão · Adaptador Claude Code no Bridge (21/12/2026, migração 1065, `claude/adaptador-claude-code`)
+
+- **O que muda para quem usa**: o Bridge pode responder pelo Claude Code instalado no seu computador, usando a conta em que você já entrou na CLI (sem chave de API nossa e sem custo extra do TalkByte). Rode `start-claude sonnet` (ou `default`, `opus`, `haiku`), escolha "Claude Code" na página Agente e aprove cada mensagem no terminal. A IA responde só texto: sem ferramentas, sem arquivos e sem executar comandos. As permissões por dispositivo (geração, modelos, pausa) e a política de IA do workspace passam a valer por provedor, e o dono do workspace pode liberar ou bloquear o Claude Code. Falta o teste real com a sua CLI no Windows.
+- **Bridge**: `adapters/claude-code.mjs` (`claude -p --output-format stream-json`, sem shell, prompt por stdin, pasta temporária vazia, ambiente mínimo, `--tools ""`, sem MCP, limites de 4 KiB/64 KiB/1 MiB/60 s, kill do grupo de processos, recusa se a CLI anunciar ferramentas), registro e catálogo (`providers.mjs`) só anunciam com `claude --version` válido, `remote-agent.mjs` leva o provedor no fio e mostra falhas por código fixo, `start-claude` em `desktop.mjs`.
+- **Servidor (1065, `claude-code-migration.ts`)**: CHECKs de `agent_job.adapter` e `workspace_ai_policy.providers` aceitam `claude-code`; `talkbyte_device_allows` ganha o 4º argumento (provedor) e a forma de três argumentos vale `ollama`. O job grava o provedor do anúncio do Bridge e `next`, concessão e despacho exigem o mesmo provedor.
+- **Testes**: `claude-code-adapter.test.ts` (17, com `tests/fixtures/claude-sim.mjs`: stream, erros, auth, saída enorme, travamento com kill, cancelamento, ambiente e flags, casos negativos do protocolo), `claude-code-policy.test.ts` (3), roteiro Chromium `tests/browser/claude_code.py` a 1280 e 390 px.
+
 ## Ainda sem versão · Acabamento das comunidades (21/12/2026, migrações 1063 e 1064, `claude/acabamento-comunidades`)
 
 - **O que muda para quem usa**: Reações nas mensagens das salas e nas respostas de fio das comunidades (as mesmas seis do canal), ao vivo, só com contagens; denúncia de respostas de fio (mesma fila de moderação); título do canal inteiro em 390 px; tabelas de privacidade, auditoria e poderes do administrador empilhadas em tela estreita.

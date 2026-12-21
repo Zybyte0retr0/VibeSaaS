@@ -135,9 +135,9 @@ async function localAgent(model) {
   }
 }
 
-async function remoteAgent(model) {
+async function remoteAgent(model, provider = 'ollama') {
   if (!stdin.isTTY) throw new Error('Use um terminal interativo para habilitar o Bridge remoto.');
-  const connection = await createRegistry().connect('ollama', model);
+  const connection = await createRegistry().connect(provider, model);
   const adapter = connection.execution;
   if (!adapter) throw new Error('Execução não autorizada.');
   const { origin, token } = await readDevice();
@@ -152,10 +152,11 @@ async function remoteAgent(model) {
       await connection.reportLimit(submit);
       const result = await executeRemoteAgent({
         request: submit, adapter, model,
+        report: (code, message) => console.error(`Falha (${code}): ${message}`),
         approve: async job => {
           const remaining = job.expiresAt - Date.now();
           if (remaining <= 0) return false;
-          const reply = await terminal.question(describeJob(job, model),
+          const reply = await terminal.question(describeJob(job, model, adapter.describe),
             { signal: AbortSignal.timeout(remaining) }).catch(() => '');
           return reply.trim().toLowerCase() === 's';
         }
@@ -180,7 +181,8 @@ try {
   else if (command === 'agent-detect') console.log(JSON.stringify(await createOllamaAdapter().detect()));
   else if (command === 'agent-local') await localAgent(origin);
   else if (command === 'agent-remote') await remoteAgent(origin);
-  else throw new Error('Use pair, connect, review-status, review-session, agent-detect, agent-local ou agent-remote.');
+  else if (command === 'agent-remote-claude') await remoteAgent(origin || 'default', 'claude-code');
+  else throw new Error('Use pair, connect, review-status, review-session, agent-detect, agent-local, agent-remote ou agent-remote-claude.');
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;

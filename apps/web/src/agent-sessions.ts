@@ -5,6 +5,10 @@ import type { Database } from './database.ts';
 import { enforceStartLimit } from './limits.ts';
 import { liveHub, type AgentConn } from './live-hub.ts';
 
+export type Adapter = 'ollama' | 'claude-code';
+const adapters: readonly string[] = ['ollama', 'claude-code'];
+export const validAdapter = (value: string): value is Adapter => adapters.includes(value);
+
 const active = new Set(['pending', 'running', 'cancelling']);
 
 export function validLocalModel(model: string) {
@@ -49,7 +53,7 @@ export async function interruptAgentJobs(db: Database, instance: string | undefi
 
 export class AgentSessions {
   private payloads = new Map<string, Payload>();
-  private workers = new Map<string, { model: string; until: number; owner?: string }>();
+  private workers = new Map<string, { model: string; until: number; owner?: string; adapter: Adapter }>();
 
   private lastRenew = Date.now();
 
@@ -117,13 +121,13 @@ export class AgentSessions {
   }
 
   // Teto global de 64 anunciantes e, dentro dele, 16 por dono (N3): uma conta não esgota a vaga das outras.
-  advertise(device: string, model: string, owner?: string) {
+  advertise(device: string, model: string, owner?: string, adapter: Adapter = 'ollama') {
     this.pruneMemory();
     if (!this.workers.has(device)) {
       if (this.workers.size >= 64) return false;
       if (owner && [...this.workers.values()].filter(worker => worker.owner === owner).length >= 16) return false;
     }
-    this.workers.set(device, { model, until: Date.now() + 10_000, owner });
+    this.workers.set(device, { model, until: Date.now() + 10_000, owner, adapter });
     return true;
   }
 
@@ -132,8 +136,15 @@ export class AgentSessions {
     return this.workers.get(device)?.model;
   }
 
+  // Provedor que o Bridge anunciou agora para o dispositivo. O adaptador do job vem daqui, nunca de campo do formulário.
+  adapter(device: string): Adapter | undefined {
+    this.pruneMemory();
+    return this.workers.get(device)?.adapter;
+  }
+
   async create(owner: string, workspace: string, device: string, model: string, prompt: string) {
     if (this.model(device) !== model || this.payloads.size >= 128) return;
+    const adapter = this.adapter(device) ?? 'ollama';
     let reserved: string | undefined;
     try {
       return await this.db.transaction(async tx => {
@@ -143,7 +154,7 @@ export class AgentSessions {
           "SELECT count(*)::int AS total FROM agent_job WHERE owner_id=$1 AND created_at > clock_timestamp() - interval '1 hour'",
           'sessões do agente');
         // Permissões do dispositivo e política de IA do workspace (integrations.ts): a regra única do banco, de novo na hora de gravar.
-        const { rows: [rule] } = await tx.query<{ ok: boolean }>("SELECT talkbyte_device_allows($1::uuid, 'generate', $2) AS ok", [device, model]);
+        const { rows: [rule] } = await tx.query<{ ok: boolean }>("SELECT talkbyte_device_allows($1::uuid, 'generate', $2, $3) AS ok", [device, model, adapter]);
         if (!rule?.ok) return;
         const { rows: [job] } = await tx.query<{ session_id: string }>(`
           WITH permitted AS MATERIALIZED (
@@ -151,13 +162,13 @@ export class AgentSessions {
             WHERE device.id = $3 AND workspace.id = $2 AND workspace.owner_id = $1 AND device.revoked_at IS NULL
             FOR UPDATE OF device
           ), new_job AS (
-            INSERT INTO agent_job (owner_id, workspace_id, device_id, model, owner_instance, lease_until)
-            SELECT $1, $2, id, $4, $5::text, CASE WHEN $5::text IS NULL THEN NULL ELSE clock_timestamp() + make_interval(secs => $6::int) END FROM permitted ON CONFLICT DO NOTHING
+            INSERT INTO agent_job (owner_id, workspace_id, device_id, model, adapter, owner_instance, lease_until)
+            SELECT $1, $2, id, $4, $7::text, $5::text, CASE WHEN $5::text IS NULL THEN NULL ELSE clock_timestamp() + make_interval(secs => $6::int) END FROM permitted ON CONFLICT DO NOTHING
             RETURNING id, sequence, state
           )
           INSERT INTO agent_job_event (session_id, sequence, state, kind)
           SELECT id, sequence, state, 'state' FROM new_job RETURNING session_id
-        `, [owner, workspace, device, model, this.instance, leaseMs / 1000]);
+        `, [owner, workspace, device, model, this.instance, leaseMs / 1000, adapter]);
         if (!job) return;
         reserved = job.session_id;
         this.payloads.set(reserved, { prompt, until: Date.now() + 390_000, text: new Map() });
@@ -169,16 +180,16 @@ export class AgentSessions {
     }
   }
 
-  async next(device: string, model: string) {
+  async next(device: string, model: string, adapter: Adapter = 'ollama') {
     const { rows: [job] } = await this.db.query<{ id: string; expires_at: Date }>(`
       SELECT j.id, j.expires_at FROM agent_job j JOIN device d ON d.id = j.device_id
-      WHERE j.device_id = $1 AND j.model = $2 AND j.state = 'pending'
-        AND j.expires_at > now() AND d.revoked_at IS NULL AND talkbyte_device_allows(j.device_id, 'generate', j.model)
-    `, [device, model]);
+      WHERE j.device_id = $1 AND j.model = $2 AND j.adapter = $3 AND j.state = 'pending'
+        AND j.expires_at > now() AND d.revoked_at IS NULL AND talkbyte_device_allows(j.device_id, 'generate', j.model, j.adapter)
+    `, [device, model, adapter]);
     const prompt = job && this.payloads.get(job.id)?.prompt;
     if (job && prompt) return {
       id: job.id, device, model, prompt, expiresAt: job.expires_at.getTime(),
-      operation: 'agent.text.generate', version: 2
+      operation: 'agent.text.generate', version: 2, ...(adapter === 'ollama' ? {} : { adapter })
     };
   }
 
@@ -203,8 +214,8 @@ export class AgentSessions {
   }
 
   async history(owner: string, workspace: string) {
-    const { rows } = await this.db.query<{ id: string; device_id: string; model: string; state: State; created_at: Date }>(`
-      SELECT id, device_id, model, state, created_at FROM agent_job
+    const { rows } = await this.db.query<{ id: string; device_id: string; model: string; adapter: Adapter; state: State; created_at: Date }>(`
+      SELECT id, device_id, model, adapter, state, created_at FROM agent_job
       WHERE owner_id = $1 AND workspace_id = $2
       ORDER BY created_at DESC, id DESC LIMIT 20
     `, [owner, workspace]);
@@ -218,7 +229,7 @@ export class AgentSessions {
     return job?.state;
   }
 
-  async issueDispatchGrant(id: string, device: string, operation: string, model: string) {
+  async issueDispatchGrant(id: string, device: string, operation: string, model: string, adapter: Adapter = 'ollama') {
     const token = randomBytes(32).toString('base64url');
     const { rows: [grant] } = await this.db.query<{ dispatch_expires_at: Date }>(`
       WITH permitted AS MATERIALIZED (
@@ -226,8 +237,8 @@ export class AgentSessions {
       ), issued AS (
         UPDATE agent_job j SET state = 'running', sequence = sequence + 1,
           dispatch_hash = $5, dispatch_expires_at = LEAST(expires_at, clock_timestamp() + interval '5 seconds')
-        FROM permitted d WHERE j.id = $1 AND j.device_id = d.id AND j.operation = $3 AND j.model = $4
-          AND j.state = 'pending' AND j.expires_at > clock_timestamp() AND talkbyte_device_allows(j.device_id, 'generate', j.model)
+        FROM permitted d WHERE j.id = $1 AND j.device_id = d.id AND j.operation = $3 AND j.model = $4 AND j.adapter = $7
+          AND j.state = 'pending' AND j.expires_at > clock_timestamp() AND talkbyte_device_allows(j.device_id, 'generate', j.model, j.adapter)
           AND ($6::text IS NULL OR (j.owner_instance = $6 AND j.lease_until > clock_timestamp()))
         RETURNING j.id, j.sequence, j.dispatch_expires_at
       ), audit AS (
@@ -235,14 +246,14 @@ export class AgentSessions {
         SELECT id, sequence, 'running', 'state' FROM issued RETURNING session_id
       )
       SELECT dispatch_expires_at FROM issued JOIN audit ON issued.id = audit.session_id
-    `, [id, device, operation, model, hashToken(token), this.instance]);
+    `, [id, device, operation, model, hashToken(token), this.instance, adapter]);
     if (!grant) {
       // Negada pela política (dispositivo pausado, operação ou modelo fora da lista, IA desligada no workspace): a tarefa pendente
       // termina como negada e o texto sai da memória; nada é enviado ao modelo.
       const { rows: [refused] } = await this.db.query<{ session_id: string }>(`
         WITH changed AS (
           UPDATE agent_job SET state = 'denied', sequence = sequence + 1, end_reason = 'policy_denied', finished_at = now()
-          WHERE id = $1 AND device_id = $2 AND state = 'pending' AND NOT talkbyte_device_allows(device_id, 'generate', model)
+          WHERE id = $1 AND device_id = $2 AND state = 'pending' AND NOT talkbyte_device_allows(device_id, 'generate', model, adapter)
           RETURNING id, sequence, state, end_reason
         )
         INSERT INTO agent_job_event (session_id, sequence, state, kind, reason) SELECT id, sequence, state, 'state', end_reason FROM changed RETURNING session_id
@@ -254,17 +265,17 @@ export class AgentSessions {
     return { token, expiresAt: grant.dispatch_expires_at.getTime() };
   }
 
-  async consumeDispatchGrant(id: string, device: string, operation: string, model: string, token: string) {
+  async consumeDispatchGrant(id: string, device: string, operation: string, model: string, token: string, adapter: Adapter = 'ollama') {
     const result = await this.db.query(`
       WITH permitted AS MATERIALIZED (
         SELECT id FROM device WHERE id = $2 AND revoked_at IS NULL FOR UPDATE
       )
       UPDATE agent_job j SET dispatch_hash = NULL, dispatched_at = clock_timestamp()
-      FROM permitted d WHERE j.id = $1 AND j.device_id = d.id AND j.operation = $3 AND j.model = $4
+      FROM permitted d WHERE j.id = $1 AND j.device_id = d.id AND j.operation = $3 AND j.model = $4 AND j.adapter = $7
         AND j.state = 'running' AND j.dispatch_hash = $5 AND j.dispatched_at IS NULL
-        AND j.dispatch_expires_at > clock_timestamp() AND j.expires_at > clock_timestamp() AND talkbyte_device_allows(j.device_id, 'generate', j.model)
+        AND j.dispatch_expires_at > clock_timestamp() AND j.expires_at > clock_timestamp() AND talkbyte_device_allows(j.device_id, 'generate', j.model, j.adapter)
         AND ($6::text IS NULL OR (j.owner_instance = $6 AND j.lease_until > clock_timestamp()))
-    `, [id, device, operation, model, hashToken(token), this.instance]);
+    `, [id, device, operation, model, hashToken(token), this.instance, adapter]);
     return result.affectedRows === 1;
   }
 
