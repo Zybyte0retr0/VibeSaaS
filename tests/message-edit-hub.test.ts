@@ -159,7 +159,7 @@ async function scenarios(db: Database, label: string) {
     const f = await fixture(db);
     const ids: string[] = [];
     for (let index = 0; index < 20; index++) ids.push(await f.send(1, `x${index}`));
-    await db.query(`INSERT INTO message (channel_id, author_id, body, changed_at) SELECT $1, $2, 'y', now() FROM generate_series(1, 105)`, [f.channel, f.accounts[1]]);
+    await db.query(`INSERT INTO message (channel_id, author_id, body, edited_at, changed_at) SELECT $1, $2, 'y', now(), now() FROM generate_series(1, 105)`, [f.channel, f.accounts[1]]);
     const outcomes = await limited(ids.map(id => () => changeMessage(db, f.workspace, f.accounts[1], f.tokens[1], 'channel', id, `novo-${id}`)));
     const accepted = outcomes.filter(item => item.status === 'fulfilled' && item.value).length;
     const blocked = outcomes.filter(item => item.status === 'rejected').length;
