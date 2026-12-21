@@ -113,6 +113,17 @@ test('PostgreSQL descartável: RLS do titular, eventos, concorrência e rollback
     });
   });
 
+  await t.test('reações: o papel de chat conta só o que enxerga e nunca lê quem reagiu', async () => {
+    const { rows: [msg] } = await db.query<{ id: string }>("INSERT INTO message(channel_id,author_id,body) VALUES ($1,$2,'alvo de reação') RETURNING id", [first.id, a.id]);
+    const { rows: [other] } = await db.query<{ id: string }>("INSERT INTO message(channel_id,author_id,body) VALUES ($1,$2,'alvo alheio') RETURNING id", [second.id, b.id]);
+    await db.query("INSERT INTO channel_reaction(message_id,account_id,code) VALUES ($1,$2,'up'),($3,$2,'up')", [msg.id, a.id, other.id]);
+    const seen = await scopedRead(db, 'chat', a.id, one.id, async tx => (await tx.query<{ n: number }>('SELECT count(*)::int AS n FROM channel_reaction')).rows[0].n, ta);
+    assert.equal(seen, 1, 'só a reação de mensagem do próprio workspace');
+    await assert.rejects(scopedRead(db, 'chat', a.id, one.id, tx => tx.query('SELECT account_id FROM channel_reaction'), ta), { code: '42501' });
+    await assert.rejects(scopedRead(db, 'chat', a.id, one.id, tx => tx.query("INSERT INTO channel_reaction(message_id,account_id,code) VALUES ($1,$2,'heart')", [msg.id, a.id]), ta), { code: '42501' });
+    await db.query('DELETE FROM message WHERE id = ANY($1::bigint[])', [[msg.id, other.id]]);
+  });
+
   await t.test('mensagens, respostas e conversas respeitam participação e revogação', async t => {
     await db.query("UPDATE account SET username='colega' WHERE id=$1", [c.id]);
     assert(await sendChannelMessage(db, one.id, a.id, ta, first.id, 'mensagem inicial @colega'));

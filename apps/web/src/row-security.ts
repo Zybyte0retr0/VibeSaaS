@@ -4,7 +4,7 @@ const scopes = {
   holder: { role: 'talkbyte_holder', tables: ['privacy_request', 'privacy_request_event'] },
   request: { role: 'talkbyte_request', tables: ['privacy_request', 'privacy_request_event'] },
   controller: { role: 'talkbyte_controller', tables: ['incident', 'incident_event'] },
-  chat: { role: 'talkbyte_chat', tables: ['message', 'channel_reply', 'direct_message', 'mention'] }
+  chat: { role: 'talkbyte_chat', tables: ['message', 'channel_reply', 'direct_message', 'mention', 'channel_reaction', 'thread_reaction', 'direct_reaction'] }
 } as const;
 
 export function scoped(db: Database, kind: keyof typeof scopes) {

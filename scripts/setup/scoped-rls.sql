@@ -107,6 +107,20 @@ CREATE POLICY dm_read ON direct_message FOR SELECT TO talkbyte_chat
 CREATE POLICY dm_send ON direct_message FOR INSERT TO talkbyte_chat
   WITH CHECK (author_id=nullif(current_setting('talkbyte.actor',true),'')::uuid
     AND conversation_id IN (SELECT d.id FROM direct_access d JOIN talkbyte_scope USING (workspace_id,account_id)));
+-- Reações (migração 1054): o papel de chat só lê o código e o alvo (nunca quem reagiu) para contar no evento `updated`, e só de
+-- mensagens que ele já enxerga (as políticas de message, channel_reply e direct_message valem dentro do EXISTS). Escrita segue com o dono.
+ALTER TABLE channel_reaction ENABLE ROW LEVEL SECURITY;
+ALTER TABLE thread_reaction ENABLE ROW LEVEL SECURITY;
+ALTER TABLE direct_reaction ENABLE ROW LEVEL SECURITY;
+GRANT SELECT (message_id,code) ON channel_reaction TO talkbyte_chat;
+GRANT SELECT (reply_id,code) ON thread_reaction TO talkbyte_chat;
+GRANT SELECT (message_id,code) ON direct_reaction TO talkbyte_chat;
+CREATE POLICY channel_reaction_read ON channel_reaction FOR SELECT TO talkbyte_chat
+  USING (EXISTS (SELECT FROM message m WHERE m.id=message_id));
+CREATE POLICY thread_reaction_read ON thread_reaction FOR SELECT TO talkbyte_chat
+  USING (EXISTS (SELECT FROM channel_reply r WHERE r.id=reply_id));
+CREATE POLICY direct_reaction_read ON direct_reaction FOR SELECT TO talkbyte_chat
+  USING (EXISTS (SELECT FROM direct_message d WHERE d.id=message_id));
 CREATE POLICY own_mentions ON mention FOR INSERT TO talkbyte_chat
   WITH CHECK (author_id=nullif(current_setting('talkbyte.actor',true),'')::uuid
     AND workspace_id IN (SELECT workspace_id FROM talkbyte_scope WHERE role<>'guest')
