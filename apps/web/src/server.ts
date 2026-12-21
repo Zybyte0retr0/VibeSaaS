@@ -1,6 +1,7 @@
+import { scopedRead } from './row-security.ts';
 import { cleanMessage } from './message-text.ts';
 import { cancelDeletion, exportChunks, Limiter, requestDeletion } from './account-data.ts';
-import { accountBanners, dangerSection, dateText, securitySection, stepUpControl, type SecurityFlash } from './account-views.ts';
+import { accountBanners, deviceLinks, dangerSection, dateText, securitySection, stepUpControl, type SecurityFlash } from './account-views.ts';
 import { SecretKeyError, SecretUnavailable } from './secret-box.ts';
 import { challengeCookieName, challengeLive, challengeMaxAge, completeChallenge, listTrustedDevices, loginCookie, readCookie, removeTrustedDevices, startChallenge, trustedCookieName, trustedMaxAge, twoFactorActive, useTrustedDevice } from './login.ts';
 import { changePassword, checkPassword, confirmTwoFactor, disableTwoFactor, maxPasswordLength, minPasswordLength, isRecoveryShape, requireFactor, startTwoFactor, twoFactorState } from './two-factor.ts';
@@ -85,7 +86,7 @@ import { createChannel, sendChannelMessage } from './messages.ts';
 import { createSession, getViewer, hashPassword, hashToken, rotateSeconds, verifyPassword, permits, roles, type InviteRole } from './auth.ts';
 import type { Database } from './database.ts';
 import { AgentSessions, renewMs, streamAgentSession, validLocalModel } from './agent-sessions.ts';
-import { getBridgeIdentity, heartbeat, listDevices, newPairing, pairDevice, revokeDevice } from './bridge.ts';
+import { getBridgeIdentity, heartbeat, listDevices, newPairing, pairDevice, revokeDevices } from './bridge.ts';
 import { openStream, validCursor } from './live.ts';
 import { createGate, liveHub } from './live-hub.ts';
 import { canType, canTypeInCommunity, setPresenceHidden } from './presence.ts';
@@ -683,7 +684,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         const flash = extra.flash ?? (url.searchParams.get('passkey') === 'added' ? { notice: 'Passkey criada. Na próxima vez você pode entrar sem senha.' } : {});
         return html(settingsPage(viewer!.theme, url.searchParams.get('saved') === viewer!.theme, logo,
           { home: prefs?.home_page ?? 'workspace', homeSaved: url.searchParams.has('home'), presenceHidden: prefs?.presence_hidden ?? false, presenceSaved: url.searchParams.has('presence'), exportError: extra.exportError, exportCode: view.twoFactor.status === 'on', exportStepUp: stepUpControl('export', view),
-            security: securitySection(view, flash), passkeyScript: passkey.available, danger: dangerSection(view, flash) }), status);
+            security: securitySection(view, flash) + deviceLinks(viewer!.access), passkeyScript: passkey.available, danger: dangerSection(view, flash) }), status);
       }
       // Reautenticação por senha, com limite de 5 erros em 15 min por conta guardado no banco (vale entre processos).
       async function confirmPassword(password: string) {
@@ -709,6 +710,9 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         await log({ action: result.ok ? 'stepup.passkey' : 'stepup.passkey_failure', actor: viewer.id, targetKind: 'account', targetRef: viewer.id, result: result.ok ? 'ok' : 'denied' });
         if (!result.ok) return jsonReply(res, result.reason === 'session' ? 403 : 401, { error: result.reason === 'clone' ? 'Esta passkey foi recusada por segurança.' : 'Passkey não reconhecida ou recusada. Tente de novo.' });
         return jsonReply(res, 200, { ok: true });
+      }
+      if (method === 'GET' && path === '/settings/remote-status') {
+        return jsonReply(res, 200, (viewer.notice?.remote ?? []).map(item => ({ id: item.workspace_id, name: item.workspace_name })));
       }
       // Alertas de segurança da conta (security-alerts.ts).
       if (path === '/settings/alerts' && method === 'GET') {
@@ -1851,14 +1855,16 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           return redirect(res, `/devices?workspace=${workspaceId}`);
         }
         if (method === 'POST' && path === '/devices/revoke') {
-          const id = (await form(req)).get('id') ?? '';
-          const revokedJobs = uuid.test(id) && await revokeDevice(db, workspaceId, accountId, id);
-          if (!revokedJobs) {
-            throw new HttpError(404, 'Dispositivo indisponível.');
+          const fields = await form(req);
+          const target = fields.get('all') === 'workspace' ? null : fields.get('id') ?? '';
+          if (target !== null && !uuid.test(target)) throw new HttpError(404, 'Dispositivo indisponível.');
+          const revoked = await revokeDevices(db, workspaceId, accountId, target);
+          if (target && !revoked.length) throw new HttpError(404, 'Dispositivo indisponível.');
+          for (const { id, jobs } of revoked) {
+            notices.forget(id);
+            agents.forgetDevice(id, jobs);
+            await log({ action: 'device.revoke', actor: accountId, targetKind: 'device', targetRef: id, workspace: workspaceId });
           }
-          await log({ action: 'device.revoke', actor: accountId, targetKind: 'device', targetRef: id, workspace: workspaceId });
-          notices.forget(id);
-          agents.forgetDevice(id, revokedJobs);
           return redirect(res, `/devices?workspace=${workspaceId}`);
         }
       }
@@ -2057,24 +2063,27 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
 
       const signedInViewer = viewer;
       async function renderWorkspace(selected: string | null, error = '', status = 200) {
-        const { rows: channels } = await db.query<Channel>(
-          `SELECT channel.id, channel.name,
-            (SELECT m.id::text FROM message m WHERE m.channel_id = channel.id ORDER BY m.id DESC LIMIT 1) AS latest
-            FROM channel
-            JOIN workspace_access ON workspace_access.workspace_id = channel.workspace_id
-            WHERE channel.workspace_id = $1 AND account_id = $2 ORDER BY (channel.name = 'geral') DESC, channel.name`,
-          [workspaceId, accountId]
-        );
-        const active = selected ? channels.find(channel => channel.id === selected) : channels[0];
-        if (!active) throw new HttpError(404, 'Canal indisponível.');
-        const { rows: messages } = await db.query<Message>(`
-          SELECT recent.id::text AS id, account.name AS author, recent.author_id, CASE WHEN recent.deleted_at IS NULL THEN recent.body ELSE '' END AS body,
-            recent.created_at, recent.edited_at IS NOT NULL AS edited, recent.deleted_at IS NOT NULL AS deleted
-          FROM (SELECT message.* FROM message JOIN channel ON channel.id = message.channel_id
-            JOIN workspace_access ON workspace_access.workspace_id = channel.workspace_id
-            WHERE channel_id = $1 AND account_id = $2 ORDER BY message.id DESC LIMIT 100) AS recent
-          JOIN account ON account.id = recent.author_id ORDER BY recent.id
-        `, [active.id, accountId]);
+        const { channels, active, messages } = await scopedRead(db, 'chat', accountId, workspaceId, async tx => {
+          const { rows: channels } = await tx.query<Channel>(
+            `SELECT channel.id, channel.name,
+              (SELECT m.id::text FROM message m WHERE m.channel_id = channel.id ORDER BY m.id DESC LIMIT 1) AS latest
+              FROM channel
+              JOIN workspace_access ON workspace_access.workspace_id = channel.workspace_id
+              WHERE channel.workspace_id = $1 AND account_id = $2 ORDER BY (channel.name = 'geral') DESC, channel.name`,
+            [workspaceId, accountId]
+          );
+          const active = selected ? channels.find(channel => channel.id === selected) : channels[0];
+          if (!active) throw new HttpError(404, 'Canal indisponível.');
+          const { rows: messages } = await tx.query<Message>(`
+            SELECT recent.id::text AS id, account.name AS author, recent.author_id, CASE WHEN recent.deleted_at IS NULL THEN recent.body ELSE '' END AS body,
+              recent.created_at, recent.edited_at IS NOT NULL AS edited, recent.deleted_at IS NOT NULL AS deleted
+            FROM (SELECT message.* FROM message JOIN channel ON channel.id = message.channel_id
+              JOIN workspace_access ON workspace_access.workspace_id = channel.workspace_id
+              WHERE channel_id = $1 AND account_id = $2 ORDER BY message.id DESC LIMIT 100) AS recent
+            JOIN account ON account.id = recent.author_id ORDER BY recent.id
+          `, [active.id, accountId]);
+          return { channels, active, messages };
+        });
         // Abrir o canal marca as mensagens exibidas como lidas (o cursor só avança).
         if (messages.length) await markRead(db, workspaceId, accountId, token, 'channel', active.id, messages[messages.length - 1].id);
         html(workspacePage(signedInViewer, access!, channels, active, messages, error, revision), status);

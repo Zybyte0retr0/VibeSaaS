@@ -131,6 +131,7 @@ function suite(label: string, open: () => Promise<Opened>, skip = false) {
       const id = await createSkill(db, ana.id, ana.token, input({}, files));
       const v1 = (await getVersion(db, ana.id, id, '1'))!;
       assert.equal(v1.files.length, 3);
+      assert.deepEqual(v1.files.map(file => file.path), checkFiles(files).map(file => file.path));
       for (const file of files) {
         const stored = v1.files.find(item => item.path === file.path)!;
         assert.equal(stored.content, file.content);

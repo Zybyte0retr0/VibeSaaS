@@ -2,11 +2,19 @@ import { randomBytes } from 'node:crypto';
 import { hashToken } from './auth.ts';
 import type { Database, Queryable } from './database.ts';
 
-export type Device = { id: string; name: string; last_seen_at: Date; revoked_at: Date | null };
+export type Device = {
+  remote: 'pending' | 'running' | null;
+  job: 'pending' | 'running' | 'cancelling' | null;
+  adapter: string | null;
+  deadline: Date | null;
+  id: string; name: string; last_seen_at: Date; revoked_at: Date | null };
 
 export async function listDevices(db: Database, workspace: string, owner: string) {
   const { rows } = await db.query<Device>(`
-    SELECT device.id, device.name, last_seen_at, revoked_at FROM device
+    SELECT device.id, device.name, last_seen_at, revoked_at,
+      r.state AS remote, j.state AS job, j.adapter, least(r.expires_at, j.expires_at) AS deadline FROM device
+    LEFT JOIN remote_session r ON r.device_id=device.id AND r.state IN ('pending','running') AND r.expires_at > now()
+    LEFT JOIN agent_job j ON j.device_id=device.id AND j.state IN ('pending','running','cancelling') AND j.expires_at > now()
     JOIN workspace ON workspace.id = device.workspace_id
     WHERE workspace.id = $1 AND workspace.owner_id = $2 ORDER BY device.name, device.id
   `, [workspace, owner]);
@@ -70,25 +78,33 @@ export async function heartbeat(db: Database, token: string) {
   return Boolean(result.affectedRows);
 }
 
-export async function revokeDevice(db: Database, workspace: string, owner: string, device: string) {
+export async function revokeDevices(db: Database, workspace: string, owner: string, device: string | null) {
   return db.transaction(async tx => {
-    const result = await tx.query(`
+    await lock(tx, workspace);
+    const result = await tx.query<{ id: string }>(`
       UPDATE device SET revoked_at = now() FROM workspace
       WHERE device.workspace_id = workspace.id AND workspace.id = $1 AND workspace.owner_id = $2
-        AND device.id = $3 AND revoked_at IS NULL
+        AND ($3::uuid IS NULL OR device.id = $3) AND revoked_at IS NULL RETURNING device.id
     `, [workspace, owner, device]);
-    if (!result.affectedRows) return;
-    const { rows } = await tx.query<{ session_id: string }>(`
-      WITH changed AS (
-        UPDATE agent_job SET state = 'revoked', sequence = sequence + 1, finished_at = now(),
-          end_reason = 'device_revoked'
-        WHERE device_id = $1 AND state IN ('pending', 'running', 'cancelling')
-        RETURNING id, sequence, state, end_reason
-      )
-      INSERT INTO agent_job_event (session_id, sequence, state, kind, reason)
-      SELECT id, sequence, state, 'state', end_reason FROM changed RETURNING session_id
-    `, [device]);
-    return rows.map(row => row.session_id);
+    if (device === null) {
+      await tx.query(`DELETE FROM device_pairing USING workspace WHERE workspace.id=$1 AND workspace.owner_id=$2
+        AND device_pairing.workspace_id=workspace.id`, [workspace, owner]);
+    }
+    const revoked = [];
+    for (const { id } of result.rows) {
+      const { rows } = await tx.query<{ session_id: string }>(`
+        WITH changed AS (
+          UPDATE agent_job SET state = 'revoked', sequence = sequence + 1, finished_at = now(),
+            end_reason = 'device_revoked'
+          WHERE device_id = $1 AND state IN ('pending', 'running', 'cancelling')
+          RETURNING id, sequence, state, end_reason
+        )
+        INSERT INTO agent_job_event (session_id, sequence, state, kind, reason)
+        SELECT id, sequence, state, 'state', end_reason FROM changed RETURNING session_id
+      `, [id]);
+      revoked.push({ id, jobs: rows.map(row => row.session_id) });
+    }
+    return revoked;
   });
 }
 

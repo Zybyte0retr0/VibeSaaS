@@ -1,6 +1,7 @@
 import type { ServerResponse } from 'node:http';
 import { createHmac, randomBytes } from 'node:crypto';
-import type { Database } from './database.ts';
+import { scoped, scopedRead } from './row-security.ts';
+import type { Database, Queryable } from './database.ts';
 import { permits } from './auth.ts';
 import { settleRemote } from './remote-sessions.ts';
 import { Presence, type PresenceConn } from './presence.ts';
@@ -12,7 +13,7 @@ export function authorGroup(id?: string) {
 }
 
 // Agendador central das conexões ao vivo (SSE) de canal, thread, conversa direta, sala de comunidade, sessão de agente e sessão remota.
-// A cada tick (1 s) faz, por processo e não por conexão: uma consulta de novidades por tipo de alvo
+// A cada tick (1 s) faz uma consulta de novidades por tipo de alvo (com RLS, também por conta e workspace)
 // (com todos os alvos abertos, a partir do menor cursor de cada alvo) e uma consulta de revalidação por tipo
 // (sessão e associação atuais de todas as conexões). Nenhuma consulta usa mais de uma vaga do pool por vez.
 export type Row = { id: string; author: string; author_id: string; body: string; created_at: Date; removed?: boolean; edited?: boolean; deleted?: boolean };
@@ -167,9 +168,9 @@ export class LiveHub {
     }
   }
 
-  private async query<T>(sql: string, params: unknown[]) {
+  private async query<T>(sql: string, params: unknown[], tx: Queryable = this.db) {
     this.stats.queries++;
-    return (await this.db.query<T>(sql, params)).rows;
+    return (await tx.query<T>(sql, params)).rows;
   }
 
   // Um tick. Se o pool estiver ocupado, pula (as conexões abertas seguem, sem 503) e conta a métrica.
@@ -305,9 +306,28 @@ export class LiveHub {
 
   // ---- Canal, thread e conversa direta ----
   private async workspaceCycle(kind: WorkspaceConn['kind'], conns: WorkspaceConn[]) {
-    // Novidades primeiro, revalidação depois: nada é entregue a quem perdeu o acesso (mesma ordem de antes).
-    const news = await this.fetchRounds(conns, conn => kind === 'thread' ? conn.parent! : conn.target,
-      (keys, afters) => this.workspaceNews(kind, keys, afters));
+    if (!scoped(this.db, 'chat')) return this.workspaceBatch(kind, conns, read => read(this.db));
+    // Só forma lotes após conferir a conta da sessão. Nunca mistura contextos na transação.
+    const valid = await this.validateWorkspace(conns);
+    const groups = new Map<string, WorkspaceConn[]>();
+    for (const conn of conns) {
+      if (!open(conn.res)) continue;
+      if (!conn.account || !valid.has(conn)) { this.revoke(conn); continue; }
+      const key = conn.account + '/' + conn.workspace;
+      const group = groups.get(key);
+      if (group) group.push(conn); else groups.set(key, [conn]);
+    }
+    for (const group of groups.values()) {
+      const { account, workspace } = group[0];
+      await this.workspaceBatch(kind, group, read => scopedRead(this.db, 'chat', account!, workspace, read));
+    }
+  }
+
+  private async workspaceBatch(kind: WorkspaceConn['kind'], conns: WorkspaceConn[],
+    read: <T>(operation: (tx: Queryable) => Promise<T>) => Promise<T>) {
+    // Libera a conexão do pool antes de revalidar e escrever no transporte.
+    const news = await read(tx => this.fetchRounds(conns, conn => kind === 'thread' ? conn.parent! : conn.target,
+      (keys, afters) => this.workspaceNews(tx, kind, keys, afters)));
     const valid = await this.validateWorkspace(conns);
     for (const conn of conns) {
       if (!open(conn.res)) continue;
@@ -324,8 +344,14 @@ export class LiveHub {
       }
     }
     // Alterações depois das novidades: o cursor de ids já avançou, então nada que acabou de chegar escapa de uma edição seguinte.
-    const changes = await this.workspaceChanges(kind, conns.filter(conn => valid.has(conn) && open(conn.res)));
+    const active = conns.filter(conn => valid.has(conn) && open(conn.res) && conn.since !== undefined && conn.sinceId !== undefined);
+    if (!active.length) return;
+    const changes = await read(tx => this.workspaceChanges(tx, kind, active));
+    if (!changes.size) return;
+    const current = await this.validateWorkspace([...changes.keys()]);
     for (const [conn, list] of changes) {
+      if (!open(conn.res)) continue;
+      if (!current.has(conn)) { this.revoke(conn); continue; }
       for (const change of list) {
         if (!this.write(conn, `event: updated\ndata: ${JSON.stringify({ id: change.id, body: change.body, edited: change.edited, deleted: change.deleted, root: change.root })}\n\n`)) break;
         if (change.root) conn.rootSince = change.changed_at;
@@ -336,11 +362,9 @@ export class LiveHub {
   }
 
   // Edições e exclusões de mensagens já entregues (id <= cursor da conexão), a partir do cursor composto de cada conexão.
-  // Uma consulta por tipo e por tick para todos os alvos abertos; a página de cada alvo parte do menor cursor do grupo.
-  private async workspaceChanges(kind: WorkspaceConn['kind'], conns: WorkspaceConn[]) {
+  // Uma consulta por lote de alvos. A página de cada alvo parte do menor cursor do grupo.
+  private async workspaceChanges(tx: Queryable, kind: WorkspaceConn['kind'], live: WorkspaceConn[]) {
     const out = new Map<WorkspaceConn, Change[]>();
-    const live = conns.filter(conn => conn.since !== undefined && conn.sinceId !== undefined);
-    if (!live.length) return out;
     const groups = new Map<string, WorkspaceConn[]>();
     for (const conn of live) {
       const key = kind === 'thread' ? conn.parent! : conn.target;
@@ -382,7 +406,7 @@ export class LiveHub {
       const rows = await this.query<Change & { target: string }>(sql, [
         part, lows.map(conn => conn.since), lows.map(conn => conn.sinceId),
         part.map(key => groups.get(key)!.reduce((top, conn) => bigger(conn.after, top) ? conn.after : top, '0'))
-      ]);
+      ], tx);
       for (const key of part) {
         const mine = rows.filter(row => row.target === key);
         for (const conn of groups.get(key)!) {
@@ -401,7 +425,7 @@ export class LiveHub {
           to_char(m.changed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS changed_at
         FROM unnest($1::bigint[], $2::timestamptz[]) WITH ORDINALITY AS t(parent, since, n)
         JOIN message m ON m.id = t.parent AND m.changed_at IS NOT NULL AND m.changed_at > t.since`,
-      [part.map(conn => conn.parent), part.map(conn => conn.rootSince)]);
+      [part.map(conn => conn.parent), part.map(conn => conn.rootSince)], tx);
       for (const { n, ...row } of rows) {
         const conn = part[n - 1];
         out.set(conn, [...(out.get(conn) ?? []), { ...row, root: true }]);
@@ -410,7 +434,7 @@ export class LiveHub {
     return out;
   }
 
-  private async workspaceNews(kind: WorkspaceConn['kind'], keys: string[], afters: string[]) {
+  private async workspaceNews(tx: Queryable, kind: WorkspaceConn['kind'], keys: string[], afters: string[]) {
     const sql = {
       channel: `
         SELECT g.target::text AS target, m.id::text AS id, m.body, m.created_at, m.author_id, account.name AS author, m.edited, m.deleted
@@ -437,7 +461,7 @@ export class LiveHub {
         ) m JOIN account ON account.id = m.author_id
         ORDER BY g.target, m.id`
     }[kind];
-    const rows = await this.query<Row & { target: string }>(sql, [keys, afters]);
+    const rows = await this.query<Row & { target: string }>(sql, [keys, afters], tx);
     const out = new Map<string, Row[]>(keys.map(key => [key, []]));
     for (const row of rows) out.get(row.target)?.push(row);
     return out;
@@ -447,15 +471,17 @@ export class LiveHub {
   private async validateWorkspace(conns: WorkspaceConn[]) {
     const valid = new Set<WorkspaceConn>();
     for (const part of chunks(conns, connectionsPerQuery)) {
-      const rows = await this.query<{ n: number }>(`
-        SELECT t.n::int AS n
+      const rows = await this.query<{ n: number; account_id: string }>(`
+        SELECT t.n::int AS n, s.account_id
         FROM unnest($1::text[], $2::uuid[], $3::text[], $4::text[], $5::text[], $6::uuid[], $7::uuid[], $8::uuid[])
           WITH ORDINALITY AS t(token_hash, workspace, kind, target, parent, scope, version, peer, n)
         JOIN session s ON s.token_hash = t.token_hash AND s.expires_at > clock_timestamp()
           AND (t.scope IS NULL OR (s.active_workspace = t.workspace AND s.scope_version = t.scope))
         JOIN workspace_access a ON a.account_id = s.account_id AND a.workspace_id = t.workspace
           AND (t.version IS NULL OR a.access_version = t.version)
-        WHERE (t.peer IS NULL OR EXISTS (SELECT 1 FROM workspace_access p
+        WHERE NOT EXISTS (SELECT 1 FROM membership m WHERE m.workspace_id=t.workspace
+            AND m.account_id=s.account_id AND m.role='guest' AND m.expires_at<=clock_timestamp())
+          AND (t.peer IS NULL OR EXISTS (SELECT 1 FROM workspace_access p
             WHERE p.workspace_id = t.workspace AND p.access_version = t.peer))
           AND CASE t.kind
             WHEN 'channel' THEN EXISTS (SELECT 1 FROM channel c WHERE c.workspace_id = t.workspace AND c.id = t.target::uuid)
@@ -468,7 +494,10 @@ export class LiveHub {
         part.map(conn => conn.target), part.map(conn => conn.parent), part.map(conn => conn.scope),
         part.map(conn => conn.version), part.map(conn => conn.peer)
       ]);
-      for (const { n } of rows) valid.add(part[n - 1]);
+      for (const { n, account_id } of rows) {
+        const conn = part[n - 1];
+        if (!conn.account || conn.account === account_id) valid.add(conn);
+      }
     }
     return valid;
   }

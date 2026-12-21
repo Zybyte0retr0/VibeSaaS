@@ -1,3 +1,4 @@
+import { restrictRows } from './row-security.ts';
 import { hashToken } from './auth.ts';
 import { wakeLive } from './live-wake.ts';
 import { accessLockError, denyConflict, lockSession } from './access-lock.ts';
@@ -19,6 +20,7 @@ export async function sendChannelMessage(db: Database, workspace: string, accoun
       FOR UPDATE OF channel
     `, [channel, workspace, account]);
     if (!allowed) return false;
+    await restrictRows(db, tx, 'chat', account, workspace, tokenHash);
     const { rows: [created] } = await tx.query<{ id: string }>(
       `INSERT INTO message (channel_id, author_id, body)
        SELECT $1, $2, $3 FROM session

@@ -546,9 +546,17 @@ export function devicesPage(access: Access, devices: Device[], requests: BridgeR
       </ol>
     </section>
     <h2>Seus dispositivos</h2>
+    <p>O vínculo permite pedir diagnósticos e tarefas com aprovação local. Último contato não garante conexão.
+    Revogar bloqueia o acesso ao servidor, sem confirmar a parada do modelo local.</p>
+    <form class="revoke-all" action="/devices/revoke${query}" method="post" data-confirm="Revogar todos os dispositivos e códigos de pareamento deste workspace?">
+      <button class="secondary danger" name="all" value="workspace">Revogar todos os dispositivos e códigos deste workspace</button>
+    </form>
     ${devices.length ? '' : '<p>Nenhum dispositivo vinculado.</p>'}
     <ul>${devices.map(device => `<li>${icon('screen')}<div class="device-name"><strong>${escapeHtml(device.name)}</strong>
-      <small>${device.revoked_at ? 'Revogado' : 'Vinculado'} · Último contato ${dateFormatter.format(device.last_seen_at)}</small></div>
+      <small>${device.revoked_at ? 'Revogado' : 'Vinculado'} · Último contato ${dateFormatter.format(device.last_seen_at)}</small>
+      ${device.revoked_at ? '' : `<small>${device.remote === 'running' ? 'Diagnóstico remoto ativo' : device.remote ? 'Diagnóstico aguardando aprovação' : 'Sem diagnóstico ativo'}
+      ${device.job ? ` · ${escapeHtml(device.adapter ?? '')} · ${device.job === 'running' ? 'Tarefa em execução' : device.job === 'pending' ? 'Aguardando aprovação' : 'Cancelamento solicitado'}` : ''}
+      ${device.deadline ? ` · Próximo vencimento ${dateFormatter.format(device.deadline)}` : ''}</small>`}</div>
       ${device.revoked_at ? '' : `<form action="/devices/status${query}" method="post">
         <input type="hidden" name="id" value="${device.id}"><button>Solicitar confirmação</button>
       </form><form action="/devices/revoke${query}" method="post" data-confirm="Revogar o acesso deste dispositivo e interromper as sessões?">
