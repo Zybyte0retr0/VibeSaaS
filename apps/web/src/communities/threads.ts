@@ -9,6 +9,7 @@ import {
   CommunityError, audit, auditBudget, lockMembers, outranks, postBudget, roleOf, run, session, unavailable
 } from './shared.ts';
 import type { CommunityReply, MemberState } from './shared.ts';
+import { attachCommunityReactions, purgeReactions } from './reactions.ts';
 
 // Respostas em fio nas salas de comunidade (migração 1055). Só tabelas de comunidade: nenhuma consulta daqui lê workspace.
 // Ordem de travas: sessão → taxa (advisory) → associações (FOR SHARE ou FOR UPDATE, por id de conta) → sala (FOR UPDATE) → mensagem/resposta.
@@ -126,14 +127,22 @@ export async function removeReply(db: Database, actor: string, token: string, co
     const { rows: [current] } = await tx.query(
       'SELECT id FROM community_reply WHERE id=$1 AND community_id=$2 AND removed_at IS NULL FOR UPDATE', [reply, community]).catch(accessLockError);
     if (!current) throw unavailable();
-    const saved = await tx.query(`UPDATE community_reply SET body=NULL, removed_at=clock_timestamp(), removed_by=$2, changed_at=clock_timestamp()
-      WHERE id=$1 AND removed_at IS NULL AND EXISTS (SELECT 1 FROM session WHERE account_id=$2 AND token_hash=$3 AND expires_at > clock_timestamp())`, [reply, actor, hashToken(token)]);
-    if (!saved.affectedRows) throw new CommunityError(403, 'Sessão inválida.');
-    if (first.author_id !== actor) await audit(tx, community, actor, first.author_id, 'delete-reply', reply);
-    await wakeLive(tx, 'community', first.room);
+    await removeReplyLocked(tx, community, actor, hashToken(token), reply, first.author_id, first.room);
     return { room: first.room, message: first.message };
   });
 }
+
+// Remove a resposta já com sessão, associações e sala travadas (também usada pela decisão de denúncia). Texto e reações somem juntos.
+export async function removeReplyLocked(tx: Queryable, community: string, actor: string, tokenHash: string, reply: string, author: string, room: string) {
+  const saved = await tx.query(`UPDATE community_reply SET body=NULL, removed_at=clock_timestamp(), removed_by=$2, changed_at=clock_timestamp()
+    WHERE id=$1 AND removed_at IS NULL AND EXISTS (SELECT 1 FROM session WHERE account_id=$2 AND token_hash=$3 AND expires_at > clock_timestamp())`, [reply, actor, tokenHash]);
+  if (!saved.affectedRows) throw new CommunityError(403, 'Sessão inválida.');
+  await purgeReactions(tx, 'reply', reply);
+  if (author !== actor) await audit(tx, community, actor, author, 'delete-reply', reply);
+  await wakeLive(tx, 'community', room);
+}
+
+export { lockRoom };
 
 export type ThreadRoot = { id: string; author: string; author_id: string; body: string | null; created_at: Date; removed: boolean };
 
@@ -157,6 +166,7 @@ const visibleReplies = `
 // As 200 mais recentes (a página só mostra o fim do fio; o tempo real entrega o resto).
 export async function listReplies(db: Queryable, account: string, message: string) {
   const { rows } = await db.query<CommunityReply>(`SELECT * FROM (${visibleReplies} ORDER BY r.id DESC LIMIT 200) recent ORDER BY id::bigint`, [message, account]);
+  await attachCommunityReactions(db, 'reply', rows, account);
   return rows;
 }
 

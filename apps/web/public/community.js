@@ -202,6 +202,10 @@ if (history?.dataset.communityEvents) {
       if (old) old.replaceWith(pinForm(base, article.dataset.id, pinned));
     }
   });
+  // Reações ao vivo (só contagens): o community-reactions.js desenha a barra.
+  stream.addEventListener('reactions', event => {
+    try { history.dispatchEvent(new CustomEvent('community-reactions', { detail: JSON.parse(event.data) })); } catch { /* quadro inválido é ignorado */ }
+  });
   stream.addEventListener('removed', event => {
     const { id } = JSON.parse(event.data);
     const pin = document.querySelector(`[data-pins] li[data-pin-id="${CSS.escape(String(id))}"]`);
@@ -210,6 +214,7 @@ if (history?.dataset.communityEvents) {
     if (!article) return;
     const link = article.querySelector('.thread-link');
     article.querySelector('.message-tools')?.remove();
+    article.querySelector('.reactions')?.remove();
     const text = article.querySelector('.message p');
     const removed = node('p', '', 'removed');
     removed.append(node('em', 'Mensagem removida.'));

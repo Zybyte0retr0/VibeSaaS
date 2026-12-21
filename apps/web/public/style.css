@@ -792,10 +792,13 @@ legend { font-size: var(--fs-sm); padding-inline: var(--space-1); }
   .top-nav .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 @media (max-width: 45rem) {
-  .top-nav { gap: 0; }
-  .conversation h1 { flex: 1 1 0; min-width: 0; }
-  .conversation h1 { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; display: block; }
+  /* Prioridade do cabeçalho em tela estreita: o título do canal pesa mais que os atalhos. Primeiro o texto "Menu" some (o nome acessível
+     fica), depois os ícones encolhem até o mínimo de toque de 1.5rem; só então o título perde espaço, e aí com reticências. */
+  .top-nav { gap: 0; flex: 0 1000 auto; min-width: 0; }
+  .top-nav a { flex: 0 1 auto; min-width: 1.5rem; }
+  .conversation h1 { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; display: block; }
   .drawer-open { padding-inline: var(--space-2); }
+  .drawer-open .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 /* Sidebar: canais primeiro, ferramentas recolhidas, engrenagem no rodapé. */
 .options .tools { border-bottom: 0; margin-top: var(--space-4); border-top: 1px solid var(--border); padding-top: var(--space-2); }
@@ -936,7 +939,22 @@ aside footer > a:first-child .name { display: block; white-space: nowrap; overfl
 .privacy .powers-table td, .privacy .powers-table th { min-width: 12rem; }
 .retention-notice { margin: var(--space-2) var(--space-4); padding: var(--space-2) var(--space-3); border: 1px solid var(--accent); border-radius: var(--radius); background: var(--panel); color: var(--text); font-size: var(--fs-sm); }
 .retention-notice a { color: inherit; font-weight: 700; text-decoration: underline; }
-@media (max-width: 30rem) { .privacy .pref { grid-template-columns: 1fr; } .privacy .facts { grid-template-columns: 1fr; } .privacy-table { display: block; overflow-x: auto; } }
+@media (max-width: 30rem) { .privacy .pref { grid-template-columns: 1fr; } .privacy .facts { grid-template-columns: 1fr; } .privacy-table:not([data-stack]) { display: block; overflow-x: auto; } }
+/* Tabelas em tela estreita: cada linha vira um bloco com rótulo + valor (sem rolagem lateral). Os papéis ARIA do HTML (stack-tables.ts)
+   mantêm a semântica de tabela para leitores de tela; o rótulo gerado é decorativo, porque a coluna já é anunciada pelo cabeçalho. */
+@media (max-width: 45rem) {
+  .privacy-table[data-stack], .privacy-table[data-stack] tbody, .privacy-table[data-stack] tr, .privacy-table[data-stack] caption { display: block; width: 100%; }
+  .privacy-table[data-stack] thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .privacy-table[data-stack] tr { margin-block: var(--space-2); padding: var(--space-1) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
+  .privacy-table[data-stack] th, .privacy-table[data-stack] td { display: grid; grid-template-columns: minmax(5.5rem, 34%) minmax(0, 1fr); gap: var(--space-2);
+    min-width: 0; padding: var(--space-2) 0; border-bottom: 1px solid var(--border); white-space: normal; overflow-wrap: anywhere; }
+  .privacy-table[data-stack] tr > :last-child { border-bottom: 0; }
+  .privacy-table[data-stack] th[scope="row"] { display: block; font-weight: 700; color: var(--text); }
+  .privacy-table[data-stack] td:not([data-label]) { display: block; }
+  .privacy-table[data-stack] td[data-label]::before { content: attr(data-label); content: attr(data-label) / ""; color: var(--muted); font-size: var(--fs-xs); font-weight: 700; }
+  .privacy-table[data-stack] .nw, .privacy .privacy-table[data-stack] code { white-space: normal; }
+  .privacy .powers-table[data-stack] td, .privacy .powers-table[data-stack] th { min-width: 0; }
+}
 .qr-box { width: fit-content; max-width: 100%; padding: var(--space-2); border: 2px solid var(--accent); border-radius: var(--radius-md, 6px); background: white; }
 .qr { display: block; width: min(100%, 16rem); height: auto; }
 .trusted-list { display: grid; gap: var(--space-2); margin: 0 0 var(--space-3); padding: 0; list-style: none; }

@@ -202,23 +202,39 @@
     ],
     [
       "community_message",
-      "id, community_id, room_id, author_id, body, created_at, removed_at, removed_by, pinned_at, pinned_by, pin_changed_at",
+      "id, community_id, room_id, author_id, body, created_at, removed_at, removed_by, pinned_at, pinned_by, pin_changed_at, reaction_changed_at",
       "Mensagens",
       "Comunicação e leitura",
       "Restrito, potencialmente pessoal",
       "Prazo e descarte a validar"
     ],
     [
+      "community_reaction",
+      "message_id, community_id, account_id, code, created_at",
+      "Mensagens",
+      "Comunicação e leitura (reação à mensagem de sala)",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ],
+    [
       "community_reply",
-      "id, community_id, room_id, message_id, author_id, body, created_at, edited_at, removed_at, removed_by, changed_at",
+      "id, community_id, room_id, message_id, author_id, body, created_at, edited_at, removed_at, removed_by, changed_at, reaction_changed_at",
       "Mensagens",
       "Comunicação e leitura (resposta em fio de sala)",
       "Restrito, potencialmente pessoal",
       "Prazo e descarte a validar"
     ],
     [
+      "community_reply_reaction",
+      "reply_id, community_id, account_id, code, created_at",
+      "Mensagens",
+      "Comunicação e leitura (reação à resposta em fio de sala)",
+      "Restrito, potencialmente pessoal",
+      "Prazo e descarte a validar"
+    ],
+    [
       "community_report",
-      "id, community_id, reporter_id, message_id, target_id, reason, created_at, state, handled_by, decision, decided_at",
+      "id, community_id, reporter_id, message_id, target_id, reason, created_at, state, handled_by, decision, decided_at, reply_id",
       "Moderação",
       "Relatos e sanções",
       "Restrito, potencialmente pessoal",

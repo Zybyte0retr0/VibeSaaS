@@ -149,7 +149,7 @@ test('a central de privacidade lista exatamente os cookies da lista, explica a a
       assert.match(html, new RegExp(`<code>${item.name.replace('…', '…')}</code>`));
       assert(html.includes(item.duration.replace(/&/g, '&amp;')), `duração de ${item.name}`);
     }
-    assert.equal((html.match(/<th scope="row"><code>tb_/g) ?? []).length, cookieInventory.length, 'a central lista só o que o servidor define');
+    assert.equal((html.match(/<th scope="row" role="rowheader"><code>tb_/g) ?? []).length, cookieInventory.length, 'a central lista só o que o servidor define');
     assert.match(html, /localStorage/);
   } finally { await ctx.close(); }
 });

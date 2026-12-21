@@ -13,6 +13,7 @@ import type { Invite, Member } from './collaboration.ts';
 import type { Profile } from './identity.ts';
 import { reactionCodes, type Reaction } from './reaction-codes.ts';
 import type { Pin } from './pins.ts';
+import { stackTables } from './stack-tables.ts';
 import { maxTermLength, minTermLength, type SearchScope } from './message-search.ts';
 
 export type Channel = { id: string; name: string; latest?: string };
@@ -44,7 +45,7 @@ export function page(title: string, content: string, script: string | string[] =
   <body>
     <a class="skip-link" href="#main-content">Pular para o conteúdo</a>
     <p class="network-status" data-connection-status role="status"></p>
-    ${content}
+    ${stackTables(content)}
     <script src="/live.js" defer></script>
     <script src="/panels.js" defer></script>
     <script src="/pwa-client.js" defer></script>${scripts.map(item => `
@@ -188,7 +189,7 @@ export function icon(key: keyof typeof paths) {
 export function avatar(name: string) {
   return `<span class="avatar" aria-hidden="true">${escapeHtml(Array.from(name)[0]?.toUpperCase() ?? '')}</span>`;
 }
-export const menu = `<button class="drawer-open" aria-controls="sidebar" aria-expanded="false">${icon('menu')} Menu</button>`;
+export const menu = `<button class="drawer-open" aria-controls="sidebar" aria-expanded="false">${icon('menu')}<span class="label"> Menu</span></button>`;
 export const closeMenu = `<button class="drawer-close" aria-label="Fechar menu">${icon('close')}</button>`;
 export const jump = '<a class="mobile-jump" href="#main-content">Ir para a conversa</a>';
 

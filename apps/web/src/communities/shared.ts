@@ -3,6 +3,7 @@ import { accessLockError, denyConflict, lockSession } from '../access-lock.ts';
 import type { Database, Queryable } from '../database.ts';
 import { invalidate } from '../workspace-events.ts';
 import { lockRate, maxModerationPerHour } from '../limits.ts';
+import type { Reaction } from '../reaction-codes.ts';
 
 // Communities never read workspace tables: a workspace role grants nothing here and vice versa.
 // Lock order everywhere: session → rate key (advisory) → community row → member rows (by account id) → room.
@@ -19,11 +20,11 @@ export type Membership = {
 };
 export type Room = { id: string; name: string; position: number };
 export type CommunityMessage = {
-  id: string; author: string; author_id: string; body: string | null; created_at: Date; removed: boolean;
+  id: string; author: string; author_id: string; body: string | null; created_at: Date; removed: boolean; reactions?: Reaction[];
 };
 
 export type CommunityReply = {
-  id: string; author: string; author_id: string; body: string | null; created_at: Date; edited: boolean; removed: boolean;
+  id: string; author: string; author_id: string; body: string | null; created_at: Date; edited: boolean; removed: boolean; reactions?: Reaction[];
 };
 
 export class CommunityError extends Error {

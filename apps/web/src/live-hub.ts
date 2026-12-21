@@ -44,12 +44,15 @@ export type CommunityConn = Base & {
   rsince?: string; rsinceId?: string;
   // Cursor composto (pin_changed_at, id) das fixações da sala (evento `pins` com a lista atual).
   psince?: string; psinceId?: string;
+  // Cursor composto (reaction_changed_at, id) das reações da sala (evento `reactions`, só contagens).
+  xsince?: string; xsinceId?: string;
 };
 // Fio de uma mensagem da sala: respostas novas por id e alterações (edição, remoção) pelo cursor composto (changed_at, id).
 export type CommunityThreadConn = Base & {
   kind: 'cthread'; account: string; community: string; room: string; parent: string; version: string;
   after: string; cursor: string; since: string; sinceId: string;
   name?: string; hidden?: boolean; hides?: Set<string>;
+  xsince?: string; xsinceId?: string;
 };
 // Sessão de agente (/agent/events): só o dono do workspace (ação manage). O texto vem da memória do processo (nunca do banco).
 export type AgentConn = Base & {
@@ -563,6 +566,7 @@ export class LiveHub {
     }
     for (const conn of living) conn.hides = apart.get(conn.account) ?? new Set<string>();
     if (threads.length) await this.threadDelivery(threads, blocks);
+    await this.reactionDelivery(living, blocks);
     if (!alive.length) return;
     const news = await this.fetchRounds(alive, conn => conn.room, async (keys, afters) => {
       const rows = await this.query<Row & { room: string }>(`
@@ -654,6 +658,89 @@ export class LiveHub {
       }
       for (const [id, total] of totals) this.write(conn, `event: replies\ndata: ${JSON.stringify({ id, total })}\n\n`);
       this.write(conn, ': heartbeat\n\n');
+    }
+  }
+
+  // Reações (mensagens da sala e respostas de fio): alterações desde o menor cursor composto de cada sala; para cada alvo alterado, as
+  // contagens atuais (nunca quem reagiu), sem as reações de pessoas que a conta bloqueou. Uma consulta de contagem por conjunto de bloqueios.
+  private async reactionDelivery(conns: (CommunityConn | CommunityThreadConn)[], blocks: Map<string, Set<string>>) {
+    const rooms = new Map<string, { since: string; sinceId: string }>();
+    for (const conn of conns) {
+      const since = conn.xsince ?? conn.since;
+      const sinceId = conn.xsinceId ?? '0';
+      const current = rooms.get(conn.room);
+      if (!current || after(current.since, current.sinceId, since, sinceId)) rooms.set(conn.room, { since, sinceId });
+    }
+    type Changed = { kind: 'message' | 'reply'; id: string; parent: string; at: string };
+    const changes = new Map<string, Changed[]>();
+    for (const part of chunks([...rooms.keys()], targetsPerQuery)) {
+      const rows = await this.query<Changed & { room: string }>(`
+        SELECT g.room::text AS room, c.kind, c.id::text AS id, c.parent::text AS parent,
+          to_char(c.at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at
+        FROM unnest($1::uuid[], $2::timestamptz[], $3::bigint[]) AS g(room, since, since_id)
+        CROSS JOIN LATERAL (
+          SELECT * FROM (
+            SELECT 'message' AS kind, id, id AS parent, reaction_changed_at AS at FROM community_message
+            WHERE room_id = g.room AND removed_at IS NULL AND reaction_changed_at IS NOT NULL AND (reaction_changed_at, id) > (g.since, g.since_id)
+            UNION ALL
+            SELECT 'reply' AS kind, id, message_id AS parent, reaction_changed_at AS at FROM community_reply
+            WHERE room_id = g.room AND removed_at IS NULL AND reaction_changed_at IS NOT NULL AND (reaction_changed_at, id) > (g.since, g.since_id)
+          ) merged ORDER BY at, id LIMIT 100
+        ) c ORDER BY g.room, c.at, c.id`,
+      [part, part.map(room => rooms.get(room)!.since), part.map(room => rooms.get(room)!.sinceId)]);
+      for (const row of rows) {
+        const list = changes.get(row.room) ?? [];
+        list.push(row);
+        changes.set(row.room, list);
+      }
+    }
+    if (!changes.size) return;
+    // O que cada conexão ainda não recebeu (a sala inteira para a sala; só as respostas do fio para o fio).
+    const wanted = new Map<CommunityConn | CommunityThreadConn, Changed[]>();
+    const need = new Map<string, { messages: Set<string>; replies: Set<string>; blocked: string[] }>();
+    for (const conn of conns) {
+      const list = (changes.get(conn.room) ?? []).filter(row => after(row.at, row.id, conn.xsince ?? conn.since, conn.xsinceId ?? '0'))
+        .slice(0, pageSize);
+      if (!list.length) continue;
+      wanted.set(conn, list);
+      const blocked = [...(blocks.get(conn.account) ?? [])].sort();
+      const key = blocked.join(',');
+      const group = need.get(key) ?? { messages: new Set<string>(), replies: new Set<string>(), blocked };
+      for (const row of list) {
+        if (conn.kind === 'cthread' && (row.kind !== 'reply' || row.parent !== conn.parent)) continue;
+        (row.kind === 'message' ? group.messages : group.replies).add(row.id);
+      }
+      need.set(key, group);
+    }
+    const counts = new Map<string, Map<string, { code: string; count: number }[]>>();
+    for (const [key, group] of need) {
+      const found = new Map<string, { code: string; count: number }[]>();
+      const lookups = [
+        ['message', `SELECT message_id::text AS id, code, count(*)::int AS count FROM community_reaction
+          WHERE message_id = ANY($1::bigint[]) AND account_id <> ALL($2::uuid[]) GROUP BY message_id, code`, group.messages],
+        ['reply', `SELECT reply_id::text AS id, code, count(*)::int AS count FROM community_reply_reaction
+          WHERE reply_id = ANY($1::bigint[]) AND account_id <> ALL($2::uuid[]) GROUP BY reply_id, code`, group.replies]
+      ] as const;
+      for (const [kind, sql, ids] of lookups) {
+        for (const part of chunks([...ids], targetsPerQuery)) {
+          for (const row of await this.query<{ id: string; code: string; count: number }>(sql, [part, group.blocked])) {
+            const name = kind + ':' + row.id;
+            found.set(name, [...(found.get(name) ?? []), { code: row.code, count: Number(row.count) }]);
+          }
+        }
+      }
+      counts.set(key, found);
+    }
+    for (const [conn, list] of wanted) {
+      if (!open(conn.res)) continue;
+      const found = counts.get([...(blocks.get(conn.account) ?? [])].sort().join(','));
+      for (const row of list) {
+        conn.xsince = row.at;
+        conn.xsinceId = row.id;
+        if (conn.kind === 'cthread' && (row.kind !== 'reply' || row.parent !== conn.parent)) continue;
+        const reactions = found?.get(row.kind + ':' + row.id) ?? [];
+        this.write(conn, `event: reactions\ndata: ${JSON.stringify({ kind: row.kind, id: row.id, reactions })}\n\n`);
+      }
     }
   }
 

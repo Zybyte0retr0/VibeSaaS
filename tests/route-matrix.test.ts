@@ -46,7 +46,7 @@ const pub = (path: string, covers: string[] = [path]): Entry => get(path, covers
 
 const assetPaths = ['/style.css', '/manifest.webmanifest', '/system-theme.js', '/appearance.js', '/settings-device.js', '/pwa-client.js',
   '/pwa-offline.js', '/pwa/offline.html', '/pwa/offline.css', '/pwa/icon-180.png', '/pwa/icon-192.png', '/pwa/icon-512.png', '/panels.js',
-  '/live.js', '/limits.js', '/agent.js', '/remote.js', '/community.js', '/community-thread.js', '/passkey.js'];
+  '/live.js', '/limits.js', '/agent.js', '/remote.js', '/community.js', '/community-thread.js', '/community-reactions.js', '/passkey.js'];
 const bridgePaths = ['/api/bridge/v1/pair', '/api/bridge/v1/heartbeat', '/api/bridge/v1/requests/next', '/api/bridge/v1/requests/decide',
   '/api/bridge/v1/sessions/next', '/api/bridge/v1/sessions/transition', '/api/bridge/v1/agent/limit', '/api/bridge/v1/agent/next',
   '/api/bridge/v1/agent/state', '/api/bridge/v1/agent/event', '/api/bridge/v1/agent/grant', '/api/bridge/v1/agent/dispatch'];
@@ -242,6 +242,7 @@ export const ROUTES: Entry[] = [
   })),
   { ...post('', ['re:/^reports\\/([0-9a-f-]{36})\\/decision$/']), path: f => `/communities/${f.community}/reports/${f.fake}/decision`, cross: true, crossAlso: [409],
     body: () => ({ decision: 'dismiss' }) },
+  { ...post('', ['rest:reactions']), path: f => `/communities/${f.community}/reactions`, cross: true, body: () => ({ kind: 'message', id: '1', code: 'up' }) },
   { ...post('', ['re:/^messages\\/(\\d{1,18})\\/remove$/']), path: f => `/communities/${f.community}/messages/1/remove`, cross: true },
   { ...post('', ['re:/^rooms\\/([0-9a-f-]{36})\\/typing$/']), path: f => `/communities/${f.community}/rooms/${f.room}/typing`, cross: true },
   { ...get('', ['re:/^rooms\\/([0-9a-f-]{36})\\/threads\\/(\\d{1,18})(\\/events)?$/']), path: f => `/communities/${f.community}/rooms/${f.room}/threads/1`, cross: true },
@@ -285,7 +286,7 @@ const scanned = scanRoutes(source);
 const declared = new Set(ROUTES.flatMap(entry => entry.covers));
 const suffixes = ['/limit', '/next', '/state', '/grant', '/dispatch', '/pair', '/decide', '/status', '/events'];
 const internal = new Set([...suffixes.map(suffix => '~' + suffix), 'rest:diff', 'rest:remove', 'rest:report', 'rest:versions', 'rest:visibility',
-  'rest:moderation', 'rest:rooms', 'rest:members', 'rest:join', 'rest:leave', 'rest:reports']);
+  'rest:moderation', 'rest:rooms', 'rest:members', 'rest:join', 'rest:leave', 'rest:reports', 'rest:reactions']);
 
 test('todo literal de rota do server.ts está classificado na matriz (e a matriz não cita rota que sumiu)', () => {
   const unclassified = [...scanned].filter(token => !declared.has(token) && !implicit.has(token) && !internal.has(token) && !token.startsWith('^'));

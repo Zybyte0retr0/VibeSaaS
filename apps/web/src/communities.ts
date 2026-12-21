@@ -11,6 +11,8 @@ export {
   decideReport, moderate, moderationActions, moderationQueue, myReports, reportCommunity, reportDecisions, reportReasons, setBlock
 } from './communities/moderation.ts';
 export type { ModerationAction, QueueReport, ReportDecision } from './communities/moderation.ts';
+export { attachCommunityReactions, loadCommunityReactions, toggleCommunityReaction } from './communities/reactions.ts';
+export type { ReactionKind, ReactionResult } from './communities/reactions.ts';
 export { createReply, editReply, listReplies, maxRepliesPerThread, removeReply, replyCounts, threadRoot, validId } from './communities/threads.ts';
 export type { ReplyHome, ThreadRoot } from './communities/threads.ts';
 export { listCommunityPins, setCommunityPin } from './communities/pins.ts';

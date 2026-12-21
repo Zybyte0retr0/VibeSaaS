@@ -57,6 +57,18 @@ async function settle(hub: LiveHub) {
   assert(hub.stats.ticks >= target, 'o hub não completou os ticks de assentamento ' + JSON.stringify(hub.stats));
 }
 
+// Espera até a condição valer (rodando o hub), com prazo generoso, sem tempo fixo: sob carga o tick pode demorar, e uma falha real
+// (evento que nunca chega) ainda reprova ao fim do prazo, com o estado do hub na mensagem.
+async function eventually(hub: LiveHub, check: () => boolean, what: string, ms = 30_000) {
+  const deadline = Date.now() + ms;
+  for (;;) {
+    await hub.run();
+    if (check()) return;
+    if (Date.now() > deadline) assert.fail('prazo vencido esperando: ' + what + ' ' + JSON.stringify(hub.stats));
+    await new Promise(done => setTimeout(done, 20));
+  }
+}
+
 async function setup(db: Database) {
   const owner = await person(db, 'Dona');
   const mod = await person(db, 'Moda');
@@ -197,13 +209,13 @@ function suite(label: string, open: () => Promise<Opened>, skip = false) {
       hub.add(roomConn);
       const reply = await createReply(db, f.ana.id, f.ana.token, f.community, f.room, f.message, 'ao vivo');
       await createReply(db, f.mod.id, f.mod.token, f.community, f.room, f.message, 'segunda');
-      await settle(hub);
+      await eventually(hub, () => watcher.events('message').length >= 2 && roomRes.events('replies').at(-1)?.total === 2, 'duas respostas e a contagem da sala');
       assert.deepEqual(watcher.events('message').map(item => item.body), ['ao vivo', 'segunda']);
       assert.deepEqual(roomRes.events('replies').at(-1), { id: f.message, total: 2 });
       await editReply(db, f.ana.id, f.ana.token, f.community, reply, 'ao vivo, editada');
-      await settle(hub);
+      await eventually(hub, () => watcher.events('updated').length >= 1, 'edição entregue');
       await removeReply(db, f.mod.id, f.mod.token, f.community, reply);
-      await settle(hub);
+      await eventually(hub, () => watcher.events('updated').length >= 2 && roomRes.events('replies').at(-1)?.total === 1, 'remoção e contagem final');
       const updates = watcher.events('updated');
       assert.equal(updates.length, 2);
       assert.deepEqual(updates[0], { id: reply, body: 'ao vivo, editada', edited: true, removed: false });
@@ -227,9 +239,9 @@ function suite(label: string, open: () => Promise<Opened>, skip = false) {
       const reopened: CommunityThreadConn = { kind: 'cthread', res: second.response, tokenHash: hashToken(f.beto.token), account: f.beto.id, community: f.community,
         room: f.room, parent: f.message, version: fresh, after: '0', cursor: '0', since: now, sinceId: '0', validatedAt: Date.now() };
       hub.add(reopened);
+      await eventually(hub, () => second.events('message').some(item => item.id === after && item.body === 'visível'), 'resposta visível no fio reaberto');
       await settle(hub);
       assert.equal(second.events('message').some(item => item.body === 'oculta'), false);
-      assert.equal(second.events('message').some(item => item.id === after && item.body === 'visível'), true);
       await editReply(db, f.ana.id, f.ana.token, f.community, hidden, 'oculta editada');
       await settle(hub);
       assert.equal(second.events('updated').some(item => item.id === hidden), false);
