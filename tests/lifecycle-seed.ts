@@ -34,8 +34,8 @@ export async function seedLifecycle(db: Queryable, tag = 'x'): Promise<Seed> {
   const comment = (await one<{ id: string }>(`INSERT INTO post_comment (post_id, author_id, body) VALUES ($1::bigint,$2,'comentário sintético') RETURNING id::text`, [post, beto])).id;
   const request = (await one<{ id: string }>(`INSERT INTO privacy_request (protocol, account_id, channel, kind, detail, contact)
     VALUES ($1,$2,'account','access','pedido sintético','beto@example.test') RETURNING id`, [`LGPD-2026-${tag.toUpperCase().padEnd(8, 'A').slice(0, 8)}`.replace(/[^A-Z0-9-]/g, 'A'), beto])).id;
-  const anaToken = await createSession(db, ana);
-  const betoToken = await createSession(db, beto);
+  const anaToken = await createSession(db, ana, 'totp');
+  const betoToken = await createSession(db, beto, 'totp');
   return { ana, beto, workspace, channel, anaToken, betoToken, message, reply, conversation, direct, community, communityMessage, post, comment, request };
 }
 
@@ -78,4 +78,6 @@ export async function alive(db: Queryable, seed: Seed) {
 export async function enableFactor(db: Queryable, account: string) {
   await db.query(`INSERT INTO account_totp (account_id, secret, enabled_at) VALUES ($1, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567', clock_timestamp())
     ON CONFLICT (account_id) DO UPDATE SET enabled_at = clock_timestamp()`, [account]);
+  // As sessões já abertas valem como abertas com o código (privileged.ts exige um fator forte na sessão, não só na conta).
+  await db.query("UPDATE session SET auth_method = 'totp' WHERE account_id = $1", [account]);
 }

@@ -99,11 +99,11 @@ test('PostgreSQL descartável: RLS do titular, eventos, concorrência e rollback
     const code = await openIncident(db, a.id, ta, input, {}, scope);
     await openIncident(db, b.id, tb, input, {}, { workspace: two.id });
     await addNote(db, a.id, ta, code, { note: 'Conferência interna' }, scope);
-    assert.equal((await listIncidents(db, a.id, 'all', scope)).length, 1);
+    assert.equal((await listIncidents(db, a.id, ta, 'all', scope)).length, 1);
     assert.equal((await incidentCounts(db, a.id, scope))?.open, 1);
-    assert.equal((await getIncident(db, a.id, code, scope))?.events.length, 2);
+    assert.equal((await getIncident(db, a.id, ta, code, scope))?.events.length, 2);
     assert(await exportIncident(db, a.id, ta, code, scope));
-    await assert.rejects(getIncident(db, c.id, code, scope));
+    await assert.rejects(getIncident(db, c.id, tc, code, scope));
     await scopedRead(db, 'controller', b.id, two.id, async tx => {
       assert.equal((await tx.query('SELECT id FROM incident_event')).rows.length, 1);
       assert.equal((await tx.query("UPDATE incident SET severity='high' WHERE code=$1", [code])).affectedRows, 0);

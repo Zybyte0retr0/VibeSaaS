@@ -508,6 +508,7 @@ test('a tela de verificação da trilha mostra o estado da cópia externa', { ti
     const dan = await register('Dan');
     const login = await enable2fa(dan);
     const cookie = `${sessionName}=${cookieToken(login)}`;
+    await db.query("UPDATE session SET auth_method = 'totp' WHERE account_id = $1", [dan.id]); // como se tivesse entrado com o código
     process.env.TALKBYTE_PRIVACY_OFFICERS = dan.id;
     process.env.TALKBYTE_AUDIT_HEAD_FILE = join(directory, 'head.txt');
     const empty = await (await post('/settings/privacy/audit/verify', {}, cookie)).text();

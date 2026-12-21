@@ -87,7 +87,7 @@ test('PostgreSQL: passkeys de ponta a ponta (registro, login, clonagem) e revoga
     const dan = (await db.query<{ id: string }>("INSERT INTO account (email, name, password, username) VALUES ('dan@example.test','Dan','x','dan-dev') RETURNING id")).rows[0].id;
     await enableFactor(db, dan);
     process.env.TALKBYTE_PRIVACY_OFFICERS = dan;
-    const danToken = await createSession(db, dan);
+    const danToken = await createSession(db, dan, 'totp');
     const { rows: [ws] } = await db.query<{ id: string }>('SELECT id FROM workspace WHERE owner_id = $1', [ana.id]);
     await db.query("INSERT INTO device (workspace_id, name, token_hash) VALUES ($1, 'PC', $2)", [ws.id, hashToken('dev')]);
     await db.query("INSERT INTO device_pairing (token_hash, workspace_id) VALUES ($1, $2)", [hashToken('par'), ws.id]);

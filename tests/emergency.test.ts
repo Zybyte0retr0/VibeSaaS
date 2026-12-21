@@ -43,6 +43,8 @@ async function setup() {
   const enable = async (user: { id: string; cookie: string }) => {
     await send('POST', '/settings/2fa/start', { password: passphrase }, user.cookie);
     await send('POST', '/settings/2fa/confirm', { code: await fresh(user.id) }, user.cookie);
+    // Equivale a entrar de novo com o código: a sessão passa a valer como aberta com fator forte (privileged.ts).
+    await db.query("UPDATE session SET auth_method = 'totp' WHERE account_id = $1", [user.id]);
   };
   const count = async (sql: string, params: unknown[] = []) => (await db.query<{ n: number }>(`SELECT count(*)::int AS n FROM (${sql}) q`, params)).rows[0].n;
   const close = async () => { delete process.env.TALKBYTE_PRIVACY_OFFICERS; server.closeAllConnections(); server.close(); await db.close(); };
@@ -126,7 +128,7 @@ test('uma conta: encerra sessões, apaga lembrados e logins pendentes, revoga o 
     const { rows: [event] } = await db.query<{ actor_id: string; target_kind: string; target_ref: string; result: string; ip_prefix: string | null }>(
       "SELECT actor_id::text, target_kind, target_ref, result, ip_prefix FROM audit_event WHERE action = 'emergency.revoke'");
     assert.deepEqual({ ...event, ip_prefix: undefined }, { actor_id: dan.id, target_kind: 'account', target_ref: ana.id, result: 'ok', ip_prefix: undefined });
-    const found = await getIncident(db, dan.id, code);
+    const found = await getIncident(db, dan.id, dan.cookie.split('=')[1], code);
     const timeline = found?.events.find(item => item.action === 'revocation');
     assert.equal(timeline?.value, 'account');
     assert.match(timeline?.detail ?? '', /2 sessões, 1 dispositivos lembrados, 1 dispositivos do Bridge, 0 passkeys/);

@@ -39,7 +39,7 @@ async function person(db: Database, name: string, discoverable = false) {
   const { rows: [row] } = await db.query<{ id: string; username: string; public_code: string }>(
     `INSERT INTO account (name, email, password, discoverable) VALUES ($1,$2,'fixture',$3) RETURNING id, username, public_code`,
     [name, `${name.toLowerCase()}-${randomBytes(3).toString('hex')}@example.test`, discoverable]);
-  return { id: row.id, username: row.username, code: row.public_code, token: await createSession(db, row.id) };
+  return { id: row.id, username: row.username, code: row.public_code, token: await createSession(db, row.id, 'totp') };
 }
 type Person = Awaited<ReturnType<typeof person>>;
 
@@ -241,14 +241,14 @@ function suite(label: string, open: () => Promise<Opened>, skip = false) {
       const post = await publish(db, a);
       await rejects(removePost(db, b.id, b.token, post), 404);
       await rejects(removePost(db, a.id, 'x'.repeat(43), post), 403);
-      assert.equal(await moderationQueue(db, b.id), undefined);
+      assert.equal(await moderationQueue(db, b.id, b.token), undefined);
       process.env.TALKBYTE_FEED_MODERATORS = `lixo, ${b.id.toUpperCase()}`;
       await enableFactor(db, b.id);
-      assert.deepEqual((await moderationQueue(db, b.id))!.reports, []);
+      assert.deepEqual((await moderationQueue(db, b.id, b.token))!.reports, []);
       await removePost(db, b.id, b.token, post);
       assert.equal(await getPost(db, a.id, post), undefined);
       await rejects(removePost(db, a.id, a.token, post), 404);
-      const actions = (await moderationQueue(db, b.id))!.actions;
+      const actions = (await moderationQueue(db, b.id, b.token))!.actions;
       assert.deepEqual(actions.map(item => item.action), ['remove']);
     } finally {
       await close();
@@ -274,10 +274,10 @@ function suite(label: string, open: () => Promise<Opened>, skip = false) {
       await reportPost(db, reporter.id, reporter.token, post, 'abuse');
       await reportPost(db, other.id, other.token, post, 'spam');
       assert.equal((await db.query<{ n: number }>('SELECT count(*)::int AS n FROM post_report WHERE reporter_id=$1', [reporter.id])).rows[0].n, 1);
-      const queue = (await moderationQueue(db, mod.id))!;
+      const queue = (await moderationQueue(db, mod.id, mod.token))!;
       assert.equal(queue.reports.length, 2);
       assert(!JSON.stringify(queue).includes(reporter.id) && !JSON.stringify(queue).includes('Denunciante'), 'denunciante nunca exposto');
-      assert.equal(await moderationQueue(db, reporter.id), undefined);
+      assert.equal(await moderationQueue(db, reporter.id, reporter.token), undefined);
       assert.deepEqual((await myReports(db, reporter.id)).map(item => item.state), ['open']);
       const [first, second] = queue.reports;
 
@@ -321,7 +321,7 @@ function suite(label: string, open: () => Promise<Opened>, skip = false) {
       const own2 = await publish(db, bad, 'também antes');
       const comment = await addComment(db, bad.id, bad.token, good, 'comentário antigo');
       await reportPost(db, reader.id, reader.token, own, 'spam');
-      const [report] = (await moderationQueue(db, mod.id))!.reports;
+      const [report] = (await moderationQueue(db, mod.id, mod.token))!.reports;
       await decideReport(db, mod.id, mod.token, report.id, 'suspend', 24);
       const until = (await suspensionOf(db, bad.id))!;
       assert(until.getTime() > Date.now() + 23 * 3600_000);
@@ -342,7 +342,7 @@ function suite(label: string, open: () => Promise<Opened>, skip = false) {
       // Moderação não é suspensa por esse caminho.
       const modPost = await publish(db, mod, 'da moderação');
       await reportPost(db, reader.id, reader.token, modPost, 'spam');
-      assert.deepEqual((await moderationQueue(db, mod.id))!.reports, [], 'caso contra o próprio moderador não aparece');
+      assert.deepEqual((await moderationQueue(db, mod.id, mod.token))!.reports, [], 'caso contra o próprio moderador não aparece');
     } finally {
       await close();
       restore();

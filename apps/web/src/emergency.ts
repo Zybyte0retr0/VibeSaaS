@@ -64,7 +64,7 @@ export async function emergencyRevoke(db: Database, actor: string, token: string
   return db.transaction(async (tx): Promise<EmergencyCounts> => {
     if (!await lockSession(tx, actor, hashToken(token))) throw new PrivacyError(403, 'Sessão inválida.');
     if (!isOfficer(actor)) throw new PrivacyError(404, 'Página indisponível.');
-    await requireActiveFactor(tx, actor, 'officer');
+    await requireActiveFactor(tx, actor, 'officer', token);
     if (account) {
       const { rows } = await tx.query('SELECT 1 FROM account WHERE id = $1 AND removed_at IS NULL', [account]);
       if (!rows.length) throw new PrivacyError(404, 'Conta não encontrada.');

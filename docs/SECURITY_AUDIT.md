@@ -249,6 +249,20 @@ Limitação: sem exclusão de publicações do Feed não há teto de linhas em `
 ## Central de privacidade · `claude/lgpd-fase1` (migração 1039)
 
 Rotas novas: `GET /privacidade`, `POST /privacidade/solicitar` (público, 5 por hora por IP, 200 por dia no total, código de acompanhamento só em hash), `GET /privacidade/acompanhar` (limitado por IP), `GET /privacidade/documentos/:id` (só versões aprovadas) e `/settings/privacy*` (sessão; fila só para `TALKBYTE_PRIVACY_OFFICERS` ou dono do workspace do pedido; os demais recebem 404). Testes negativos: outra conta não vê pedidos, preferências, sessões nem aceites alheios (`tests/privacy.test.ts`, matriz de rotas). A trilha `privacy_request_event` não guarda texto. Limitação: limites de taxa em memória (processo único).
+## Passkey como fator forte dos acessos privilegiados · `claude/officer-passkey` (migração 1053)
+
+Nenhuma rota pública nova; a revogação emergencial passa a aceitar a concessão de passkey da finalidade `emergency` (`POST /settings/stepup/{options,verify}`). Decisão do dono: a troca do token a cada 6 h de uso (`TALKBYTE_SESSION_ROTATE_SECONDS`, padrão 21600) continua; passkey vale no lugar do aplicativo autenticador para responsáveis de privacidade e moderadores, sem serviço pago.
+
+| Risco | Controle | Teste |
+| --- | --- | --- |
+| Responsável ou moderador com sessão aberta só com a senha (conta sem 2FA) | `requireActiveFactor` exige fator forte na CONTA (2FA confirmada ou passkey) e na SESSÃO (`session.auth_method` 'totp' ou 'passkey'); senha, dispositivo lembrado e sessão anterior à 1053 (nulo) são barrados com 403 | `tests/officer-passkey.test.ts` |
+| Rotação do token enfraquecer ou fortalecer a sessão | O sucessor copia `auth_method` na mesma transação da rotação | `tests/officer-passkey.test.ts` |
+| Passkey sem verificação do usuário contar como fator | Toda passkey é registrada e verificada com UV obrigatória (`webauthn.ts`), então "passkey" já significa passkey com UV | `tests/webauthn.test.ts`, `tests/passkeys.test.ts` |
+| Revogação emergencial sem segundo fator por conta sem 2FA | `requireStrongFactor`: sem 2FA o código nunca é dispensado, só a concessão de passkey da finalidade `emergency` (uso único, 5 minutos, mesma família de sessão); a conta e a sessão são conferidas antes de gastar a senha ou a concessão | `tests/officer-passkey.test.ts`, `tests/emergency.test.ts` |
+| Valor inválido em `auth_method` | `CHECK` no banco; o valor só vem do servidor | `tests/officer-passkey.test.ts` |
+
+Limite: ligar a 2FA ou cadastrar a passkey na sessão em uso não a fortalece; é preciso entrar de novo com o segundo fator. Não há recuperação por e-mail.
+
 ## LGPD fase 8 · integração revisada dos rascunhos #112–#115 (`claude/codex-integracao`, sem migrações)
 
 Revisão de todo o diff contra a `main` (44 arquivos). Nenhuma rota pública nova; `GET /settings/remote-status` exige sessão, devolve só os workspaces do próprio dono e está na matriz de rotas.

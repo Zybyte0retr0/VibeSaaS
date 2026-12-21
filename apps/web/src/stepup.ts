@@ -1,5 +1,8 @@
 import type { Queryable } from './database.ts';
-import { stepupPurposes } from './stepup-migration.ts';
+import { stepupPurposes as baseStepupPurposes } from './stepup-migration.ts';
+
+// 1052 (exportar, excluir, trocar a senha) mais 'emergency' (1053): revogação emergencial do responsável de privacidade.
+export const stepupPurposes = [...baseStepupPurposes, 'emergency'] as const;
 
 // Concessão de passkey para ações sensíveis (migração 1052). A verificação da passkey está em passkeys.ts (stepUpOptions e stepUpVerify);
 // aqui fica só o que two-factor.ts e account-data.ts precisam para aceitar a concessão no lugar do código, sem importar passkeys.ts.
