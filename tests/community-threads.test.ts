@@ -50,6 +50,13 @@ class FakeResponse extends EventEmitter {
   events(name: string) { return Array.from(this.frames.matchAll(new RegExp(`^event: ${name}\\ndata: (.*)$`, 'gm')), match => JSON.parse(match[1])); }
 }
 
+// Em PostgreSQL o NOTIFY também acorda o hub; para afirmar sobre o estado depois das escritas, espera dois ticks que COMEÇARAM depois delas.
+async function settle(hub: LiveHub) {
+  const target = hub.stats.ticks + 2;
+  for (let attempt = 0; hub.stats.ticks < target && attempt < 500; attempt++) { await hub.run(); await new Promise(done => setTimeout(done, 10)); }
+  assert(hub.stats.ticks >= target, 'o hub não completou os ticks de assentamento ' + JSON.stringify(hub.stats));
+}
+
 async function setup(db: Database) {
   const owner = await person(db, 'Dona');
   const mod = await person(db, 'Moda');
@@ -190,15 +197,13 @@ function suite(label: string, open: () => Promise<Opened>, skip = false) {
       hub.add(roomConn);
       const reply = await createReply(db, f.ana.id, f.ana.token, f.community, f.room, f.message, 'ao vivo');
       await createReply(db, f.mod.id, f.mod.token, f.community, f.room, f.message, 'segunda');
-      await hub.deliverNow(thread);
-      await hub.deliverNow(roomConn);
+      await settle(hub);
       assert.deepEqual(watcher.events('message').map(item => item.body), ['ao vivo', 'segunda']);
       assert.deepEqual(roomRes.events('replies').at(-1), { id: f.message, total: 2 });
       await editReply(db, f.ana.id, f.ana.token, f.community, reply, 'ao vivo, editada');
-      await hub.deliverNow(thread);
+      await settle(hub);
       await removeReply(db, f.mod.id, f.mod.token, f.community, reply);
-      await hub.deliverNow(thread);
-      await hub.deliverNow(roomConn);
+      await settle(hub);
       const updates = watcher.events('updated');
       assert.equal(updates.length, 2);
       assert.deepEqual(updates[0], { id: reply, body: 'ao vivo, editada', edited: true, removed: false });
@@ -206,22 +211,36 @@ function suite(label: string, open: () => Promise<Opened>, skip = false) {
       assert.deepEqual(roomRes.events('replies').at(-1), { id: f.message, total: 1 });
       // Sem repetição: outro tick não reentrega.
       const before = watcher.frames.length;
-      await hub.deliverNow(thread);
+      await settle(hub);
       assert.equal(watcher.events('updated').length, 2);
       assert.equal(watcher.events('message').length, 2);
       assert(watcher.frames.length >= before);
-      // Bloqueio: novas respostas e alterações de quem foi bloqueado não chegam.
+      // Bloqueio: o bloqueio troca a versão de acesso de quem bloqueou (o fluxo aberto é revogado e a tela recarrega);
+      // o novo fluxo não recebe respostas nem alterações de quem foi bloqueado.
       await setBlock(db, f.beto.id, f.beto.token, f.ana.id, true);
+      await hub.run();
+      assert.match(watcher.frames, /event: revoked/);
+      const after = await createReply(db, f.mod.id, f.mod.token, f.community, f.room, f.message, 'visível');
       const hidden = await createReply(db, f.ana.id, f.ana.token, f.community, f.room, f.message, 'oculta');
-      await hub.deliverNow(thread);
-      assert.equal(watcher.events('message').some(item => item.body === 'oculta'), false);
+      const { rows: [{ version: fresh }] } = await db.query<{ version: string }>('SELECT access_version::text AS version FROM community_member WHERE community_id=$1 AND account_id=$2', [f.community, f.beto.id]);
+      const second = new FakeResponse();
+      const reopened: CommunityThreadConn = { kind: 'cthread', res: second.response, tokenHash: hashToken(f.beto.token), account: f.beto.id, community: f.community,
+        room: f.room, parent: f.message, version: fresh, after: '0', cursor: '0', since: now, sinceId: '0', validatedAt: Date.now() };
+      hub.add(reopened);
+      await settle(hub);
+      assert.equal(second.events('message').some(item => item.body === 'oculta'), false);
+      assert.equal(second.events('message').some(item => item.id === after && item.body === 'visível'), true);
       await editReply(db, f.ana.id, f.ana.token, f.community, hidden, 'oculta editada');
-      await hub.deliverNow(thread);
-      assert.equal(watcher.events('updated').length, 2);
+      await settle(hub);
+      assert.equal(second.events('updated').some(item => item.id === hidden), false);
+      watcher.frames = '';
+      second.frames = '';
+      const survivor = reopened;
       // Revogação: expulsar derruba o fio.
       await moderate(db, f.mod.id, f.mod.token, f.community, f.beto.id, 'expel', {});
-      await hub.deliverNow(thread);
-      assert.match(watcher.frames, /event: revoked/);
+      await hub.run();
+      assert.match(second.frames, /event: revoked/);
+      assert(survivor);
     } finally { await close(); }
   });
 
