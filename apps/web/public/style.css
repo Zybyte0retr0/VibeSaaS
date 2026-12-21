@@ -426,6 +426,19 @@ header:has(.unread:not([hidden])) .connected { display: none; }
 .msg-tools form { display: grid; gap: var(--space-2); margin-top: var(--space-2); max-width: 36rem; }
 .msg-tools textarea { width: 100%; }
 .msg-tools button { justify-self: start; }
+/* Reações: chips com contagem; "+" abre a lista fechada. Alvo de toque de 2rem ou mais e sem quebra no meio da palavra. */
+.reactions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); margin-top: var(--space-1); }
+.react-form { margin: 0; display: inline-flex; }
+.reaction, .react-add summary { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1); min-height: 2rem; min-width: 2rem; padding: 0 var(--space-2);
+  border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--panel); color: var(--text); font-size: var(--fs-sm); font-weight: 600; line-height: 1; white-space: nowrap; overflow-wrap: normal; }
+button.reaction:hover, .react-add summary:hover { background: var(--hover); }
+.reaction[aria-pressed="true"] { border-color: var(--highlight); color: var(--highlight); background: var(--selected); }
+.reaction .count { font-variant-numeric: tabular-nums; }
+.react-add { position: relative; }
+.react-add summary { cursor: pointer; list-style: none; color: var(--muted); }
+.react-add summary::-webkit-details-marker { display: none; }
+.react-add[open] summary { color: var(--text); border-color: var(--highlight); }
+.react-menu { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-top: var(--space-1); padding: var(--space-1); max-width: 100%; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
 .side-search { display: flex; gap: var(--space-2); align-items: center; margin: var(--space-2) 0; }
 .side-search input[type="search"] { flex: 1; min-width: 0; font-size: var(--fs-sm); background: var(--canvas); border: 1px solid var(--control); }
 .search-results { padding: var(--space-4); }

@@ -89,7 +89,7 @@ test('canal: só o autor edita e apaga, o texto antigo some do banco e o outro l
     assert.equal((await h.db.query('SELECT 1 FROM mention WHERE message_id=$1', [id])).rows.length, 1);
     const edited = await r.edit(r.ana, 'channel', id, 'segunda versão <script>alert(1)</script>');
     assert.equal(edited.status, 303);
-    assert(await stream.until(/event: updated\ndata: \{"id":"\d+","body":"segunda versão <script>alert\(1\)<\/script>","edited":true,"deleted":false\}/), stream.text);
+    assert(await stream.until(/event: updated\ndata: \{"id":"\d+","body":"segunda versão <script>alert\(1\)<\/script>","edited":true,"deleted":false,"reactions":\[\]\}/), stream.text);
     assert.equal((await h.db.query('SELECT 1 FROM mention WHERE message_id=$1', [id])).rows.length, 0);
     const page = await r.channelPage(r.beto);
     assert.match(page, /segunda versão &lt;script&gt;alert\(1\)&lt;\/script&gt;/);
@@ -106,7 +106,7 @@ test('canal: só o autor edita e apaga, o texto antigo some do banco e o outro l
     // Apagar: o texto sai do banco, a tela mostra o aviso e o fluxo recebe a exclusão sem corpo.
     const before = await h.db.query<{ n: number }>('SELECT count(*)::int AS n FROM message');
     assert.equal((await r.remove(r.ana, 'channel', id)).status, 303);
-    assert(await stream.until(/event: updated\ndata: \{"id":"\d+","body":"","edited":true,"deleted":true\}/), stream.text);
+    assert(await stream.until(/event: updated\ndata: \{"id":"\d+","body":"","edited":true,"deleted":true,"reactions":\[\]\}/), stream.text);
     const { rows: [row] } = await h.db.query<{ body: string; deleted: boolean }>('SELECT body, deleted_at IS NOT NULL AS deleted FROM message WHERE id=$1', [id]);
     assert.deepEqual(row, { body: '.', deleted: true });
     assert.equal((await h.db.query<{ n: number }>('SELECT count(*)::int AS n FROM message')).rows[0].n, before.rows[0].n, 'a linha fica (threads e cursores dependem dela)');
@@ -152,7 +152,7 @@ test('thread e conversa direta: resposta, mensagem raiz e DM, com tempo real e f
     const anaThread = await r.events(r.ana, await (await h.get(threadUrl, r.ana.cookie)).text());
     assert.equal((await r.edit(r.ana, 'thread', reply, 'x')).status, 404, 'Ana não é a autora da resposta');
     assert.equal((await r.edit(r.beto, 'thread', reply, 'resposta editada')).status, 303);
-    assert(await anaThread.until(/event: updated\ndata: \{"id":"\d+","body":"resposta editada","edited":true,"deleted":false\}/), anaThread.text);
+    assert(await anaThread.until(/event: updated\ndata: \{"id":"\d+","body":"resposta editada","edited":true,"deleted":false,"reactions":\[\]\}/), anaThread.text);
     // A mensagem raiz editada aparece ao vivo na thread (marcada como raiz).
     assert.equal((await r.edit(r.ana, 'channel', root, 'raiz editada')).status, 303);
     assert(await anaThread.until(/"body":"raiz editada","edited":true,"deleted":false,"root":true/), anaThread.text);
@@ -212,14 +212,14 @@ test('teto de 120 edições ou exclusões por hora e por conta (429)', { timeout
     const r = await room(h);
     const id = await r.send(r.ana, 'm0');
     const { rows: [{ id: other }] } = await h.db.query<{ id: string }>("SELECT id FROM account WHERE email='beto@example.test'");
-    await h.db.query(`INSERT INTO message (channel_id, author_id, body, changed_at) SELECT $1, $2, 'x', now() FROM generate_series(1, 120)`, [r.channel, other]);
+    await h.db.query(`INSERT INTO message (channel_id, author_id, body, edited_at, changed_at) SELECT $1, $2, 'x', now(), now() FROM generate_series(1, 120)`, [r.channel, other]);
     assert.equal((await r.edit(r.ana, 'channel', id, 'ainda cabe')).status, 303, 'o teto é por conta');
-    await h.db.query(`INSERT INTO message (channel_id, author_id, body, changed_at) SELECT $1, $2, 'x', now() FROM generate_series(1, 119)`, [r.channel, r.ana.id]);
+    await h.db.query(`INSERT INTO message (channel_id, author_id, body, edited_at, changed_at) SELECT $1, $2, 'x', now(), now() FROM generate_series(1, 119)`, [r.channel, r.ana.id]);
     const full = await r.edit(r.ana, 'channel', id, 'passou');
     assert.equal(full.status, 429);
     assert.match(await full.text(), /Limite de 120 edições ou exclusões por hora/);
     assert.equal(full.headers.get('retry-after'), '3600');
-    await h.db.query("UPDATE message SET changed_at = now() - interval '2 hours' WHERE author_id=$1 AND id <> $2", [r.ana.id, id]);
+    await h.db.query("UPDATE message SET edited_at = now() - interval '2 hours', changed_at = now() - interval '2 hours' WHERE author_id=$1 AND id <> $2", [r.ana.id, id]);
     assert.equal((await r.edit(r.ana, 'channel', id, 'liberou')).status, 303);
   } finally { await h.close(); }
 });

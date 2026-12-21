@@ -51,12 +51,16 @@ function lockMembers(tx: Queryable, workspace: string, accounts: string[]) {
     [workspace, accounts]).catch(accessLockError);
 }
 
+// Conta edições e exclusões (edited_at, deleted_at), não changed_at: reações recebidas também movem changed_at e não gastam o teto do autor.
 async function enforceChangeLimit(tx: Queryable, account: string) {
   await lockRate(tx, 'message.change', account);
   const { rows: [recent] } = await tx.query<{ total: number }>(`
-    SELECT ((SELECT count(*) FROM message WHERE author_id = $1 AND changed_at > clock_timestamp() - interval '1 hour')
-      + (SELECT count(*) FROM channel_reply WHERE author_id = $1 AND changed_at > clock_timestamp() - interval '1 hour')
-      + (SELECT count(*) FROM direct_message WHERE author_id = $1 AND changed_at > clock_timestamp() - interval '1 hour'))::int AS total`, [account]);
+    SELECT ((SELECT count(*) FROM message WHERE author_id = $1 AND changed_at IS NOT NULL
+        AND (edited_at > clock_timestamp() - interval '1 hour' OR deleted_at > clock_timestamp() - interval '1 hour'))
+      + (SELECT count(*) FROM channel_reply WHERE author_id = $1 AND changed_at IS NOT NULL
+        AND (edited_at > clock_timestamp() - interval '1 hour' OR deleted_at > clock_timestamp() - interval '1 hour'))
+      + (SELECT count(*) FROM direct_message WHERE author_id = $1 AND changed_at IS NOT NULL
+        AND (edited_at > clock_timestamp() - interval '1 hour' OR deleted_at > clock_timestamp() - interval '1 hour')))::int AS total`, [account]);
   if (Number(recent.total) >= maxMessageChangesPerHour) {
     throw new ResourceLimit(`Limite de ${maxMessageChangesPerHour} edições ou exclusões por hora. Aguarde para tentar de novo.`, 429, 3600);
   }

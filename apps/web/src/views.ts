@@ -11,10 +11,11 @@ import type { ChannelThread } from './threads.ts';
 import { hashToken, permits, type Access, type Role, type Viewer } from './auth.ts';
 import type { Invite, Member } from './collaboration.ts';
 import type { Profile } from './identity.ts';
+import { reactionCodes, type Reaction } from './reaction-codes.ts';
 import { maxTermLength, minTermLength, type SearchScope } from './message-search.ts';
 
 export type Channel = { id: string; name: string; latest?: string };
-export type Message = { id: string; author: string; author_id?: string; body: string; created_at: Date; edited?: boolean; deleted?: boolean };
+export type Message = { id: string; author: string; author_id?: string; body: string; created_at: Date; edited?: boolean; deleted?: boolean; reactions?: Reaction[] };
 
 const entities: Record<string, string> = {
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -308,10 +309,10 @@ export function workspacePage(viewer: Viewer, access: Access, channels: Channel[
       ${retentionBanner(access)}
       <div class="live-status" role="status"></div>
       <div class="presence-line" data-presence hidden><span class="presence-online"></span><span class="presence-typing" role="status" aria-live="polite"></span></div>
-      <section tabindex="0" class="history" aria-label="Últimas mensagens" aria-live="polite"
+      <section tabindex="0" class="history" aria-label="Últimas mensagens" aria-live="polite"${permits(access.role, 'write') ? ' data-react' : ''}
         data-events="/events?channel=${active.id}${channelQuery}&amp;v=${scope}&amp;after=${messages.at(-1)?.id ?? '0'}&amp;since=${pageSince()}"
         data-thread-base="${threadBase}">
-        ${messages.length ? messages.map(message => messageArticle(message, { threadLink: `${threadBase}&amp;message=${message.id}`, viewer: viewer.id, kind: 'channel', action: actionQuery })).join('') : '<div class="empty"><span aria-hidden="true">#</span><h2>Comece a conversa</h2><p>Envie a primeira mensagem neste canal.</p></div>'}
+        ${messages.length ? messages.map(message => messageArticle(message, { threadLink: `${threadBase}&amp;message=${message.id}`, viewer: viewer.id, kind: 'channel', action: actionQuery, react: permits(access.role, 'write') })).join('') : '<div class="empty"><span aria-hidden="true">#</span><h2>Comece a conversa</h2><p>Envie a primeira mensagem neste canal.</p></div>'}
       </section>
       ${permits(access.role, 'write') ? `<form class="composer" id="composer" method="post" action="/messages${actionQuery}">
         <input type="hidden" name="channel" value="${active.id}">
@@ -323,7 +324,7 @@ export function workspacePage(viewer: Viewer, access: Access, channels: Channel[
   </div>`);
 }
 
-type ArticleOptions = { threadLink?: string; viewer?: string; kind: 'channel' | 'thread' | 'direct'; action: string; root?: boolean; edit?: boolean };
+type ArticleOptions = { threadLink?: string; viewer?: string; kind: 'channel' | 'thread' | 'direct'; action: string; root?: boolean; edit?: boolean; react?: boolean };
 // `root`: a mensagem raiz vista na página da thread; editar ou apagar volta para a própria thread.
 
 // Só o autor vê "Opções" (editar e apagar); o servidor confere de novo. Funciona sem script: são formulários nativos.
@@ -338,12 +339,36 @@ function messageTools(message: Message, options: ArticleOptions) {
     </details>`;
 }
 
+// Reações: botões nativos em formulários (funcionam sem script; public/live.js troca por fetch). Só quem escreve reage;
+// quem só lê vê as contagens. Texto e símbolos vêm da lista fechada do servidor, nunca da mensagem.
+function reactionBar(message: Message, options: ArticleOptions) {
+  if (message.deleted) return '';
+  const list = message.reactions ?? [];
+  if (!list.length && !options.react) return '';
+  const hidden = (code: string) => `<input type="hidden" name="kind" value="${options.kind}"><input type="hidden" name="id" value="${message.id}">${options.root ? '<input type="hidden" name="from" value="thread">' : ''}<input type="hidden" name="code" value="${code}">`;
+  const named = (item: Reaction) => {
+    const meta = reactionCodes.find(entry => entry.code === item.code)!;
+    return { meta, label: `${meta.label}, ${item.count} ${item.count === 1 ? 'pessoa' : 'pessoas'}` };
+  };
+  const chips = list.map(item => {
+    const { meta, label } = named(item);
+    const face = `<span aria-hidden="true">${meta.glyph}</span><span class="count">${item.count}</span>`;
+    return options.react
+      ? `<form class="react-form" method="post" action="/messages/react${options.action}" data-code="${item.code}">${hidden(item.code)}<button class="reaction" aria-pressed="${item.mine}" aria-label="${label}" title="${meta.label}">${face}</button></form>`
+      : `<span class="reaction" role="img" aria-label="${label}">${face}</span>`;
+  }).join('');
+  const menu = options.react ? `<details class="react-add"><summary aria-label="Adicionar reação" title="Reagir">+</summary><div class="react-menu">${reactionCodes.map(meta =>
+    `<form class="react-form" method="post" action="/messages/react${options.action}" data-code="${meta.code}">${hidden(meta.code)}<button class="reaction" aria-label="${meta.label}" title="${meta.label}"><span aria-hidden="true">${meta.glyph}</span></button></form>`).join('')}</div></details>` : '';
+  return `<div class="reactions" role="group" aria-label="Reações">${chips}${menu}</div>`;
+}
+
 function messageArticle(message: Message, options: ArticleOptions) {
   return `<article id="m-${options.kind}-${message.id}" data-id="${message.id}" data-group="${authorGroup(message.author_id)}"${options.root ? ' data-root' : ''}${message.deleted ? ' data-deleted' : ''}>
     ${avatar(message.author)}
     <div class="message"><strong>${escapeHtml(message.author)}</strong>
       <time datetime="${message.created_at.toISOString()}">${dateFormatter.format(message.created_at)}</time>
       <p${message.deleted ? ' class="deleted"' : ''}>${message.deleted ? 'Mensagem apagada.' : escapeHtml(message.body)}</p>${message.edited && !message.deleted ? '<small class="edited">(editado)</small>' : ''}
+      ${reactionBar(message, options)}
       ${options.threadLink ? `<a href="${options.threadLink}">Abrir thread</a>` : ''}
       ${messageTools(message, options)}
     </div>
@@ -368,12 +393,12 @@ export function threadPage(viewer: Viewer, access: Access, thread: ChannelThread
     <main id="main-content" tabindex="-1" class="conversation">
       <header>${menu}<h1>Thread em #${escapeHtml(thread.channel.name)}</h1>${topNav(access)}</header>
       ${archive ? `<p><a href="/threads${scope}">Voltar às respostas recentes</a></p>` : '<div class="live-status" role="status"></div><div class="presence-line" data-presence hidden><span class="presence-online"></span><span class="presence-typing" role="status" aria-live="polite"></span></div>'}
-      <section tabindex="0" class="history" aria-label="Mensagem original e respostas" ${live}>
+      <section tabindex="0" class="history" aria-label="Mensagem original e respostas" ${live}${permits(access.role, 'write') ? ' data-react' : ''}>
         <h2>Mensagem original</h2>
-        ${messageArticle(thread.parent, { viewer: viewer.id, kind: 'channel', action: `?workspace=${access.workspace_id}&amp;v=${revision}`, root: true })}
+        ${messageArticle(thread.parent, { viewer: viewer.id, kind: 'channel', action: `?workspace=${access.workspace_id}&amp;v=${revision}`, root: true, react: permits(access.role, 'write') })}
         <h2>Respostas <span data-reply-count="${thread.total}">(${numberFormatter.format(BigInt(thread.total))})</span></h2>
         ${thread.older ? `<p><a href="/threads${scope}&amp;before=${thread.older}">Respostas anteriores</a></p>` : ''}
-        ${thread.replies.length ? thread.replies.map(message => messageArticle(message, { viewer: viewer.id, kind: 'thread', action: `?workspace=${access.workspace_id}&amp;v=${revision}` })).join('') :
+        ${thread.replies.length ? thread.replies.map(message => messageArticle(message, { viewer: viewer.id, kind: 'thread', action: `?workspace=${access.workspace_id}&amp;v=${revision}`, react: permits(access.role, 'write') })).join('') :
           '<p class="empty">Nenhuma resposta nesta página.</p>'}
       </section>
       ${archive ? '' : `${permits(access.role, 'write') ? `<form class="composer" id="composer" method="post" action="/threads/reply${scope}&amp;v=${revision}">
@@ -423,10 +448,10 @@ export function directPage(
       <header>${menu}<h1>${thread ? escapeHtml(thread.peer) : 'Mensagens diretas'}</h1>${topNav(access, 'direct')}</header>
       ${thread ? `
         ${thread.archive ? `<p><a href="${selected}">Voltar às mensagens recentes</a></p>` : '<div class="live-status" role="status"></div><div class="presence-line" data-presence hidden><span class="presence-online"></span><span class="presence-typing" role="status" aria-live="polite"></span></div>'}
-        <section tabindex="0" class="history" aria-label="Histórico de mensagens" ${thread.archive || thread.removed ? '' :
+        <section tabindex="0" class="history" aria-label="Histórico de mensagens"${thread.removed ? '' : ' data-react'} ${thread.archive || thread.removed ? '' :
           `aria-live="polite" data-events="/direct/events${query}&amp;v=${scope}&amp;conversation=${thread.id}&amp;after=${thread.messages.at(-1)?.id ?? '0'}&amp;since=${pageSince()}"`}>
           ${thread.older ? `<a href="${selected}&amp;before=${thread.older}">Mensagens anteriores</a>` : ''}
-          ${thread.messages.length ? thread.messages.map(message => messageArticle(message, { viewer: viewer.id, kind: 'direct', action: `${query}&amp;v=${scope}`, edit: !thread.removed })).join('') :
+          ${thread.messages.length ? thread.messages.map(message => messageArticle(message, { viewer: viewer.id, kind: 'direct', action: `${query}&amp;v=${scope}`, edit: !thread.removed, react: !thread.removed })).join('') :
             '<p class="empty">Nenhuma mensagem nesta página.</p>'}
         </section>
         ${thread.removed ? '<p class="empty" role="status">Esta conta foi removida: não é possível responder nesta conversa. O histórico continua aqui para você.</p>' : ''}

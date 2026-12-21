@@ -47,6 +47,8 @@ import { decideProfileReport, profileDecisions, profileQueue, reportProfile } fr
 import { cleanTerm, parseCursor, searchMessages, SearchTimeout, type SearchScope } from './message-search.ts';
 import { searchPage } from './message-search-views.ts';
 import { changeMessage } from './message-edit.ts';
+import { attachReactions, toggleReaction } from './reactions.ts';
+import { isReactionCode } from './reaction-codes.ts';
 import { devProfilePage, editDevProfilePage } from './devprofile-views.ts';
 import { feedPage as postsPage, peoplePage, postModerationPage, postPage } from './post-views.ts';
 import {
@@ -259,6 +261,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
   const publicPrivacyLimit = new Limiter(5, 3_600_000);
   // Busca de mensagens: 30 por minuto por conta (processo único, como os demais limites em memória).
   const searchLimit = new Limiter(30, 60_000);
+  const reactLimit = new Limiter(60, 60_000);
   // Verificação da cadeia da trilha: relê a tabela inteira, então 4 por minuto por responsável.
   const verifyLimit = new Limiter(4, 60_000);
   const dummyPassword = hashPassword('dummy-password-for-timing');
@@ -2107,6 +2110,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         });
         // Abrir o canal marca as mensagens exibidas como lidas (o cursor só avança).
         if (messages.length) await markRead(db, workspaceId, accountId, token, 'channel', active.id, messages[messages.length - 1].id);
+        await attachReactions(db, 'channel', messages, accountId);
         html(workspacePage(signedInViewer, access!, channels, active, messages, error, revision), status);
       }
 
@@ -2139,6 +2143,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           if (before !== null && !validCursor(before)) throw new HttpError(400, 'Cursor inválido.');
           const thread = await readChannelThread(db, workspaceId, accountId, channel, parent, before);
           if (!thread) throw new HttpError(404, 'Thread indisponível.');
+          await attachReactions(db, 'channel', [thread.parent], accountId);
+          await attachReactions(db, 'thread', thread.replies, accountId);
           return html(threadPage(viewer, access, thread, before !== null, revision));
         }
         if (method === 'POST' && path === '/threads/reply') {
@@ -2177,6 +2183,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           if (thread && conversation && before === null && thread.messages.length) {
             await markRead(db, workspaceId, accountId, token, 'direct', conversation, thread.messages[thread.messages.length - 1].id);
           }
+          if (thread) await attachReactions(db, 'direct', thread.messages, accountId);
           const { contacts, conversations } = await listDirect(db, workspaceId, accountId, filter);
           return html(directPage(viewer, access, contacts, conversations, filter, revision,
             thread && conversation ? { ...thread, id: conversation, archive: before !== null } : undefined));
@@ -2291,6 +2298,28 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         if (where.conversation) return redirect(res, `/direct?workspace=${workspaceId}&conversation=${where.conversation}#composer`);
         if (where.parent) return redirect(res, `/threads?workspace=${workspaceId}&channel=${where.channel}&message=${where.parent}`);
         return redirect(res, `/?channel=${where.channel}${workspaceQuery}#composer`);
+      }
+      if (method === 'POST' && path === '/messages/react') {
+        // Reagir exige poder escrever. Resposta idêntica para "não existe", "apagada" e "sem acesso". O limite é por conta, em memória.
+        if (!permits(access.role, 'write')) throw new HttpError(403, 'Sem permissão para reagir.');
+        const fields = await form(req, 1024);
+        const kind = fields.get('kind');
+        const id = fields.get('id') ?? '';
+        const code = fields.get('code');
+        if ((kind !== 'channel' && kind !== 'thread' && kind !== 'direct') || !validCursor(id) || !isReactionCode(code)) throw new HttpError(404, 'Mensagem indisponível.');
+        if (!reactLimit.take(accountId)) throw new HttpError(429, 'Muitas reações em pouco tempo. Aguarde um minuto.', 60);
+        const result = await toggleReaction(db, workspaceId, accountId, token, kind, id, code);
+        if (!result) throw new HttpError(404, 'Mensagem indisponível.');
+        if ((req.headers.accept ?? '').includes('application/json')) {
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }).end(JSON.stringify({ reactions: result.reactions }));
+          return;
+        }
+        const anchor = `#m-${kind}-${id}`;
+        const { where } = result;
+        if (kind === 'channel' && fields.get('from') === 'thread') return redirect(res, `/threads?workspace=${workspaceId}&channel=${where.channel}&message=${id}${anchor}`);
+        if (where.conversation) return redirect(res, `/direct?workspace=${workspaceId}&conversation=${where.conversation}${anchor}`);
+        if (where.parent) return redirect(res, `/threads?workspace=${workspaceId}&channel=${where.channel}&message=${where.parent}${anchor}`);
+        return redirect(res, `/?channel=${where.channel}${workspaceQuery}${anchor}`);
       }
       throw new HttpError(404, 'Página não encontrada.');
     } catch (error) {
