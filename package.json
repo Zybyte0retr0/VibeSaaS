@@ -15,7 +15,7 @@
     "test": "npm run build && node scripts/test.mjs"
   },
   "dependencies": {
-    "@electric-sql/pglite": "0.6.2",
+    "@electric-sql/pglite": "0.6.3",
     "pg": "8.23.1",
     "saxes": "6.0.0"
   },
