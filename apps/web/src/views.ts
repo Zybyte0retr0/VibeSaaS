@@ -548,7 +548,7 @@ export function devicesPage(access: Access, devices: Device[], requests: BridgeR
     <h2>Seus dispositivos</h2>
     <p>O vínculo permite pedir diagnósticos e tarefas com aprovação local. Último contato não garante conexão.
     Revogar bloqueia o acesso ao servidor, sem confirmar a parada do modelo local.</p>
-    <form action="/devices/revoke${query}" method="post" data-confirm="Revogar todos os dispositivos e códigos de pareamento deste workspace?">
+    <form class="revoke-all" action="/devices/revoke${query}" method="post" data-confirm="Revogar todos os dispositivos e códigos de pareamento deste workspace?">
       <button class="secondary danger" name="all" value="workspace">Revogar todos os dispositivos e códigos deste workspace</button>
     </form>
     ${devices.length ? '' : '<p>Nenhum dispositivo vinculado.</p>'}

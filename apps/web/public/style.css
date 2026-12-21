@@ -382,6 +382,7 @@ aside footer button, .secondary, .drawer-open, .drawer-close, .copy-code {
   color: var(--text); background: var(--raised);
 }
 .danger { color: var(--danger); box-shadow: inset 0 0 0 1px var(--signal); }
+.revoke-all button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .ghost, .post button { background: transparent; color: var(--muted); }
 .ghost:hover, .post button:hover { background: var(--raised); }
 aside footer button:hover, .secondary:hover, .copy-code:hover, .drawer-open:hover, .drawer-close:hover { background: var(--hover); }
