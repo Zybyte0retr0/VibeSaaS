@@ -1,5 +1,7 @@
 # Estado do projeto
 
+
+Reações em mensagens (migração 1053, `claude/reacoes`): seis reações fixas (curtir, amei, engraçado, comemorar, estou vendo, feito) em mensagens de canal, respostas de thread e conversas diretas, com contagem ao vivo pelo evento `updated`, `POST /messages/react` (só quem escreve; 60 por minuto por conta; mesma negativa para inexistente, apagada e sem acesso), exclusão junto com a mensagem (gatilho) e com a conta, exportação e inventário de dados. Comunidades ficam de fora. O teto de 120 edições por hora passou a contar `edited_at` e `deleted_at` (reações movem `changed_at`).
 ## Integração revisada dos rascunhos #112–#115
 
 Revisão de segurança dos rascunhos da fase 8 (2FA e dispositivos, ordem das skills no PostgreSQL, RLS opcional por papel e leitura SSE com RLS) e aproveitamento do que passou. Mantidos: [isolamento opcional por papel](LGPD_FASE8.md), indicador de controle remoto e revogação em lote, dicionário de 543 campos (somente metadados do esquema), ordem das skills, ajuste do teste Chromium. Removidos: teste do instalador no Windows da CI, criação de rascunhos das prévias 8 a 11 e troca de versão do desktop. Sem migrações novas (a última continua 1052). LGPD-060 segue parcial e a RLS segue desligada por padrão.

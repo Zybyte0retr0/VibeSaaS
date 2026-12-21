@@ -121,3 +121,7 @@ Registro de exclusões fora do banco: aponte `TALKBYTE_DELETION_LEDGER_FILE` par
 ## Migração 1039 · central de privacidade
 
 `ALTER TABLE session` com `public_id uuid NOT NULL DEFAULT gen_random_uuid()` (reescreve a tabela, que é pequena), função e gatilho `talkbyte_consent_immutable` em `consent_record` (UPDATE e DELETE recusados, exceto com `talkbyte.erasing = on` na transação de exclusão ou quando a conta já não existe), e as tabelas `privacy_request`, `privacy_request_event`, `legal_document`, `legal_acceptance`. O verificador de esquema precisa passar duas vezes em banco descartável (ver resultado no PR).
+
+## Migração 1053 · reações
+
+Três tabelas (`channel_reaction`, `thread_reaction`, `direct_reaction`) com chave `(mensagem, conta, código)`, `CHECK` de código em lista fechada, chaves estrangeiras em cascata e um gatilho `AFTER UPDATE OF deleted_at` por mensagem que apaga as reações. Aditiva. `toggleReaction` segue sessão, taxa (advisory), associações `FOR SHARE`, sala `FOR UPDATE`, linha `FOR UPDATE`, sob `READ COMMITTED`; consultas sem interpolação (`ANY($1::bigint[])`). Ensaio: `tests/reactions-hub.test.ts` com `TALKBYTE_TEST_SOCKET`.
