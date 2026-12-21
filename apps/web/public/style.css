@@ -773,7 +773,7 @@ legend { font-size: var(--fs-sm); padding-inline: var(--space-1); }
 .top-nav a:hover { background: var(--raised); color: var(--text); border-color: var(--border); }
 .top-nav a[aria-current="page"] { color: var(--text); border-color: var(--highlight); background: var(--selected); }
 .top-nav svg { flex: none; }
-@media (max-width: 56rem) {
+@media (max-width: 76rem) {
   .top-nav a { width: var(--control-h); min-height: var(--control-h); padding: 0; justify-content: center; }
   .top-nav .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }

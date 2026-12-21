@@ -18,6 +18,7 @@ Cada etapa da seção 8 traz arquivos, dados, telas, testes e critério de pront
 | --- | --- | --- |
 | Base (canais, convites, mensagens diretas, threads, Feed RSS/Atom, Bridge, Remote Control com Ollama) | Pronta e testada, com correções de concorrência CRITICAL-01, 09, 10, 13 e 14 | PRs #19 a #46 |
 | Desktop Windows e Linux (Electron, NSIS, DEB, AppImage) | Preview 7 em rascunho. Instalação nativa no Windows ainda não testada | PR #46 |
+| Desktop Linux robusto (ZyOS) | Lançador (X11/Wayland, sandbox), `--diagnostico`, queda automática para GPU por software, links externos com confirmação, janela ajustada a 1024×768, `.tar.gz` portátil e PKGBUILD (Arch). Testado em contêineres Arch e Debian; falta o dono rodar no ZyOS | `claude/linux-zyos` |
 | Compatibilidade Windows e Node 26 | `npm test` no Windows tinha 3 falhas de teste (caminho `\\` e token DPAPI), corrigidas; testes rodam sem flags experimentais no Node 24 e 26. Falta o dono repetir no Windows | `claude/windows-compat` |
 | Electron sólido no Windows | Bridge usa 127.0.0.1, `main.ts` sem APPDATA, DPAPI com erro claro, margem dos títulos da thread e roteiro `-Fumaca` (Linux passou; falta o dono rodar no Windows) | `claude/electron-solid` |
 | A · IAs e avisos | **Parcial.** Registro de adaptadores existe, mas só o Ollama executa. Claude e Codex têm apenas contratos experimentais. A sala de avisos guarda tudo em memória e some ao reiniciar | `apps/bridge/adapters`, `agent-notices.ts` |

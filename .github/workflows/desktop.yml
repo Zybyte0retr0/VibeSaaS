@@ -80,6 +80,13 @@ jobs:
           path: packages/*.AppImage
           if-no-files-found: error
           compression-level: 0
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: runner.os == 'Linux'
+        with:
+          name: TalkByte-Portable-linux-x64
+          path: packages/*.tar.gz
+          if-no-files-found: error
+          compression-level: 0
   preview-draft:
     needs: installers
     if: github.base_ref == 'desktop/preview-5-scroll' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'desktop/preview-6'
