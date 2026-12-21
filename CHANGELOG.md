@@ -1,5 +1,15 @@
 # Alterações
 
+## Ainda sem versão · Passkey como segundo fator forte dos acessos privilegiados (21/12/2026, migração 1053)
+
+- **O que muda para quem usa**: responsáveis de privacidade (`TALKBYTE_PRIVACY_OFFICERS`) e moderadores do Feed (`TALKBYTE_FEED_MODERATORS`) podem usar uma passkey no lugar do aplicativo autenticador, sem serviço pago. A conta precisa ter a verificação em duas etapas ativa ou ao menos uma passkey, e a sessão em uso precisa ter sido aberta com um desses fatores (login com passkey, senha mais código ou código de recuperação, ou senha mais passkey no segundo passo). Sessão aberta só com a senha, ou em dispositivo lembrado, não basta: a página 403 pede para entrar de novo. Quem já tinha o papel entra de novo uma vez. A revogação emergencial aceita a passkey no lugar do código.
+- **`privileged.ts`**: `factorKinds`, `hasActiveFactor` (2FA ou passkey), `sessionIsStrong` e `requireActiveFactor(db, conta, papel, token)`; `FactorRequired.gap` distingue conta sem fator de sessão fraca. Fila, trilha, verificação da cadeia, incidentes, decisões e moderação passam o token da sessão; as decisões de moderação conferem depois de travar a sessão.
+- **Migração 1053 (`session-strength-migration.ts`)**: `session.auth_method` (nulo, 'password', 'trusted', 'totp', 'passkey'), gravado por `createSession` e copiado pela rotação (`session-rotation.ts`); finalidade `emergency` em `account_stepup_grant`.
+- **Revogação emergencial**: código do aplicativo OU, com o campo vazio, a concessão de passkey da finalidade `emergency` (`requireStrongFactor` em `two-factor.ts`; conta sem 2FA nunca dispensa o fator). Conta só com passkey vê apenas o botão da passkey.
+- **Decisão do dono**: a troca do token de sessão a cada 6 horas de uso (`TALKBYTE_SESSION_ROTATE_SECONDS`, padrão 21600) continua.
+- **Testes**: `tests/officer-passkey.test.ts` (responsável só com passkey entra; senha sem 2FA é barrada; senha mais passkey passa; rotação herda; revogação com passkey; moderador; unidades de `privileged.ts`) e ajustes nos testes de privileged, emergency, posts, skills, perfis e incidentes.
+
+
 ## Ainda sem versão · LGPD lacunas: segredos em prompts, portabilidade com escopo, exceções da exclusão, riscos e SBOM (21/12/2026, sem migração)
 
 - **O que muda para quem usa**: no chat de IA, texto com senha, token ou chave é recusado antes de sair do servidor (nada é guardado), e CPF, CNPJ, cartão, e-mail e telefone viram um marcador por padrão (há uma caixa para enviar sem mascarar). Em Configurações, "Seus dados" deixa escolher acesso completo ou portabilidade (só o que você forneceu) e as partes do arquivo. A zona de perigo lista o que a exclusão apaga e o que permanece, com o motivo. A central e o canal público explicam como pedir por outra pessoa, sem enviar documentos.

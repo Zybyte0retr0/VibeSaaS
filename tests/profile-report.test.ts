@@ -34,7 +34,7 @@ async function person(db: Database, name: string, discoverable = true) {
   const { rows: [row] } = await db.query<{ id: string; username: string }>(
     `INSERT INTO account (name, email, password, discoverable) VALUES ($1,$2,'fixture',$3) RETURNING id, username`,
     [name, `${name.toLowerCase()}-${randomBytes(3).toString('hex')}@example.test`, discoverable]);
-  return { id: row.id, username: row.username, token: await createSession(db, row.id) };
+  return { id: row.id, username: row.username, token: await createSession(db, row.id, 'totp') };
 }
 type Person = Awaited<ReturnType<typeof person>>;
 async function rejects(promise: Promise<unknown>, status: number) {
@@ -113,8 +113,8 @@ function suite(label: string, open: () => Promise<Opened>, skip = false) {
       const { rows: reports } = await db.query<{ id: string }>('SELECT id FROM profile_report ORDER BY created_at, id');
 
       // Só moderação vê e decide; quem denuncia não aparece; casos contra o próprio moderador ficam fora.
-      assert.equal(await profileQueue(db, ana.id), undefined);
-      const queue = (await profileQueue(db, mod.id))!;
+      assert.equal(await profileQueue(db, ana.id, ana.token), undefined);
+      const queue = (await profileQueue(db, mod.id, mod.token))!;
       assert.equal(queue.length, 2);
       assert.equal(queue[0].target, 'Alvo');
       assert.equal(JSON.stringify(queue).includes('Ana'), false);
@@ -137,7 +137,7 @@ function suite(label: string, open: () => Promise<Opened>, skip = false) {
       assert.equal(await count(db, "SELECT count(*)::int AS n FROM profile_report WHERE state='open'"), 0);
       assert.deepEqual((await db.query<{ action: string }>("SELECT action FROM post_action WHERE action LIKE 'profile-%' ORDER BY id")).rows.map(row => row.action), ['profile-dismiss', 'profile-clear']);
       // Depois de limpo, o texto antigo não vira a fila: ela mostra o que foi visto na denúncia.
-      assert.equal((await profileQueue(db, mod.id))!.length, 0);
+      assert.equal((await profileQueue(db, mod.id, mod.token))!.length, 0);
 
       // Suspender: limpa e suspende do Feed; moderadores e o próprio caso do moderador ficam de fora.
       await profile(db, alvo, 'Outra vez', 'Mais texto');
@@ -159,8 +159,8 @@ function suite(label: string, open: () => Promise<Opened>, skip = false) {
       // Contra si mesmo: nunca aparece nem decide.
       await reportProfile(db, ana.id, ana.token, mod.username, 'other');
       const { rows: [self] } = await db.query<{ id: string }>("SELECT id FROM profile_report WHERE state='open'");
-      assert.equal((await profileQueue(db, mod.id))!.length, 0);
-      assert.equal((await profileQueue(db, mod.id))!.some(item => item.id === self.id), false);
+      assert.equal((await profileQueue(db, mod.id, mod.token))!.length, 0);
+      assert.equal((await profileQueue(db, mod.id, mod.token))!.some(item => item.id === self.id), false);
       await rejects(decideProfileReport(db, mod.id, mod.token, self.id, 'clear', 1), 409);
     } finally {
       if (restore === undefined) delete process.env.TALKBYTE_FEED_MODERATORS; else process.env.TALKBYTE_FEED_MODERATORS = restore;

@@ -92,9 +92,13 @@ Configuração: `TALKBYTE_DRILL_PROFILE` (`min`, `small`, `medium` padrão, `lar
 
 Resultado de 14/12/2026 (PostgreSQL 16 local, socket, perfil `medium`): 49 tabelas e 462.775 linhas (200 mil mensagens, 60 mil DMs, 60 mil mensagens de comunidade, 20 mil posts, 40 mil curtidas). Dump de 18,3 MiB em 1,3 s e restauração em 1,6 s. Tabelas, sequências (9), índices (118), restrições (242) e gatilhos (4) idênticos. Carga de 15 s com 8 trabalhadores no pool de 4 conexões, 38.975 operações (2.598 ops/s), zero erros, p50/p95 em ms: envio 3,2/5,0; histórico 2,8/4,0; abrir DM 3,7/5,5; postar 3,2/5,0; ler Feed 2,5/3,6; buscar comunidades 2,4/3,6; espera máxima por conexão 38 ms. Limitações: um só host e disco, dados sintéticos uniformes, sem rede nem réplicas, o que não é capacidade comercial. O PostgreSQL reimprime CHECK com AND aninhado sem parênteses redundantes depois do restore (`skill_targets_check`); a comparação ignora só parênteses. O `pg_restore` não traz estatísticas do planejador, então rode `ANALYZE` depois de restaurar.
 
+## Migração 1053 · como a sessão foi aberta e passkey como fator forte
+
+1053: `ALTER TABLE session ADD COLUMN auth_method text CHECK (auth_method IS NULL OR auth_method IN ('password','trusted','totp','passkey'))` (aditiva, nula nas linhas antigas) e, em `account_stepup_grant`, `DROP CONSTRAINT account_stepup_grant_purpose_check` seguido de `ADD CONSTRAINT` com a finalidade `emergency`. O nome da restrição é o padrão do PostgreSQL para a verificação de coluna da 1052; a ordem das duas instruções é a mesma no PGlite e no PostgreSQL. A rotação do token copia `auth_method` no `INSERT` da linha sucessora (mesma transação, mesma trava `FOR UPDATE` da linha). `createSession` grava o valor por parâmetro; nenhuma consulta nova interpola dados.
+
 ## LGPD lacunas (sem migração)
 
-Esta etapa não cria migração nem altera SQL de esquema: a última migração continua a 1052. As consultas novas da exportação reaproveitam as seções existentes com filtro por nome validado contra lista fixa. O ensaio de esquema (`verify-postgres-schema`) e a suíte PostgreSQL seguem inalterados.
+Esta etapa não cria migração nem altera SQL de esquema: a última migração, na época, era a 1052 (a 1053 vem da branch `claude/officer-passkey`). As consultas novas da exportação reaproveitam as seções existentes com filtro por nome validado contra lista fixa. O ensaio de esquema (`verify-postgres-schema`) e a suíte PostgreSQL seguem inalterados.
 
 ## Migrações 1050, 1051 e 1052 · rotação do token, alertas de segurança e passkey nas ações sensíveis
 

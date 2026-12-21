@@ -546,7 +546,7 @@
     ],
     [
       "session",
-      "token_hash, account_id, expires_at, active_workspace, scope_version, public_id, created_at, last_seen_at, device_label, family, issued_at, rotated_to, rotated_at",
+      "token_hash, account_id, expires_at, active_workspace, scope_version, public_id, created_at, last_seen_at, device_label, family, issued_at, rotated_to, rotated_at, auth_method",
       "Segurança",
       "Autenticação, recuperação e prevenção de abuso",
       "Restrito, inclui material de autenticação ou metadados",

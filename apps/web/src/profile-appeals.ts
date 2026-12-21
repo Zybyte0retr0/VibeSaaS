@@ -60,9 +60,9 @@ export type AppealItem = {
 };
 
 // Só moderação. Recursos de quem é o próprio moderador não aparecem.
-export async function appealQueue(db: Queryable, viewer: string) {
+export async function appealQueue(db: Queryable, viewer: string, token: string) {
   if (!isModerator(viewer)) return;
-  await requireActiveFactor(db, viewer, 'moderator');
+  await requireActiveFactor(db, viewer, 'moderator', token);
   const { rows } = await db.query<AppealItem>(`
     SELECT n.id, a.name, a.username, n.decision, n.reason, n.headline_before, n.bio_before, n.appeal_text, n.appealed_at
     FROM profile_notice n JOIN account a ON a.id=n.target_id
@@ -72,10 +72,10 @@ export async function appealQueue(db: Queryable, viewer: string) {
 
 export async function decideAppeal(db: Database, actor: string, token: string, notice: string, decision: string) {
   if (!isModerator(actor)) throw new PostError(403, 'Apenas a moderação decide recursos.');
-  await requireActiveFactor(db, actor, 'moderator');
   if (!(appealDecisions as readonly string[]).includes(decision) || !idPattern.test(notice)) throw new PostError(400, 'Decisão inválida.');
   return run(db, async tx => {
     if (!await lockSession(tx, actor, hashToken(token))) throw new PostError(403, 'Sessão inválida.');
+    await requireActiveFactor(tx, actor, 'moderator', token);
     const { rows: [row] } = await tx.query<{ target_id: string; suspended_until: Date | null; headline_before: string; bio_before: string; languages_before: string[] }>(`
       SELECT target_id, suspended_until, headline_before, bio_before, languages_before FROM profile_notice
       WHERE id=$1 AND appeal_state='open' AND target_id<>$2 FOR UPDATE`, [notice, actor]).catch(accessLockError);

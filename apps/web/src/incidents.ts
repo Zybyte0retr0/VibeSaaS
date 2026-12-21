@@ -127,7 +127,7 @@ export async function authorize(tx: Queryable, actor: string, token: string, sco
   if (!scope.workspace) {
     if (!await lockSession(tx, actor, hashToken(token))) throw new PrivacyError(403, 'Sessão inválida.');
     if (!isOfficer(actor)) throw new PrivacyError(404, 'Página indisponível.');
-    await requireActiveFactor(tx, actor, 'officer');
+    await requireActiveFactor(tx, actor, 'officer', token);
     return;
   }
   // Sessão -> taxa por workspace -> associação (workspace FOR SHARE, dono conferido no SQL) -> incidente.
@@ -137,10 +137,10 @@ export async function authorize(tx: Queryable, actor: string, token: string, sco
   if (!rows.length) throw new PrivacyError(404, 'Página indisponível.');
 }
 // Leitura (sem trava): o mesmo critério de acesso. Plataforma exige responsável com 2FA; workspace exige o dono, conferido no banco.
-async function authorizeRead(db: Queryable, actor: string, scope: Scope) {
+async function authorizeRead(db: Queryable, actor: string, token: string, scope: Scope) {
   if (!scope.workspace) {
     if (!isOfficer(actor)) throw new PrivacyError(404, 'Página indisponível.');
-    await requireActiveFactor(db, actor, 'officer');
+    await requireActiveFactor(db, actor, 'officer', token);
     return;
   }
   const { rows } = await db.query('SELECT 1 FROM workspace WHERE id = $1 AND owner_id = $2', [scope.workspace, actor]);
@@ -309,16 +309,16 @@ export function closeIncident(db: Database, actor: string, token: string, code: 
 
 // ---- Consulta e exportação -----------------------------------------------------------------------------------------------
 
-export async function listIncidents(db: Database, actor: string, filter: 'open' | 'all' = 'open', scope: Scope = {}) {
-  await authorizeRead(db, actor, scope);
+export async function listIncidents(db: Database, actor: string, token: string, filter: 'open' | 'all' = 'open', scope: Scope = {}) {
+  await authorizeRead(db, actor, token, scope);
   return scopedRead(db, 'controller', actor, scope.workspace, async tx => {
     const { rows } = await tx.query<IncidentRow>(selectIncident + ` WHERE ($1 = 'all' OR status = 'open') AND workspace_id IS NOT DISTINCT FROM $2::uuid
       ORDER BY (status = 'closed'), opened_at DESC LIMIT 200`, [filter, scope.workspace ?? null]);
     return rows;
   });
 }
-export async function getIncident(db: Database, actor: string, code: string, scope: Scope = {}) {
-  await authorizeRead(db, actor, scope);
+export async function getIncident(db: Database, actor: string, token: string, code: string, scope: Scope = {}) {
+  await authorizeRead(db, actor, token, scope);
   if (!codePattern.test(code)) return undefined;
   return scopedRead(db, 'controller', actor, scope.workspace, async tx => {
     const { rows: [row] } = await tx.query<IncidentRow>(selectIncident + ` WHERE code = $1 AND workspace_id IS NOT DISTINCT FROM $2::uuid`, [code, scope.workspace ?? null]);

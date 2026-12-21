@@ -27,17 +27,17 @@ const cleanup = async (db: Database) => { delete process.env.TALKBYTE_PRIVACY_OF
 test('sem 2FA ativa o responsável não vê a fila nem decide nem bloqueia; com 2FA confirmada, sim', async () => {
   const { db, seed, protocol } = await setup();
   try {
-    await assert.rejects(queue(db, seed.ana), FactorRequired);
+    await assert.rejects(queue(db, seed.ana, seed.anaToken), FactorRequired);
     await assert.rejects(setProcessingBlock(db, seed.ana, seed.anaToken, protocol, true), FactorRequired);
     await assert.rejects(decideRequest(db, seed.ana, seed.anaToken, protocol, 'in_review', ''), FactorRequired);
     // Segredo gerado mas não confirmado não conta.
     await db.query(`INSERT INTO account_totp (account_id, secret) VALUES ($1,'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567')`, [seed.ana]);
-    await assert.rejects(queue(db, seed.ana), FactorRequired);
+    await assert.rejects(queue(db, seed.ana, seed.anaToken), FactorRequired);
     await enableFactor(db, seed.ana);
-    assert.equal((await queue(db, seed.ana)).rows.length, 1);
+    assert.equal((await queue(db, seed.ana, seed.anaToken)).rows.length, 1);
     // Quem não é responsável continua recebendo 404, não a página de 2FA.
     await enableFactor(db, seed.beto);
-    await assert.rejects(queue(db, seed.beto), /Página indisponível/);
+    await assert.rejects(queue(db, seed.beto, seed.betoToken), /Página indisponível/);
   } finally { await cleanup(db); }
 });
 
