@@ -65,6 +65,10 @@ Nada migrado para Rust (sem candidato com economia real). Em vez disso, `scripts
 
 O dono testa cada merge na `main` no PC Windows com `scripts/desktop/windows-local.ps1` (ver [TESTES_DESKTOP](docs/TESTES_DESKTOP.md#windows-puxar-e-rodar)). Sem runner Windows do GitHub. Versão e SHA-256 do Electron em `scripts/desktop/electron.json`. A sintaxe PowerShell e a execução real não foram testadas no Linux (sem `pwsh`). Regra nova (15/12/2026): todo PR mergeado traz no corpo as seções "O que mudou" e "Como testar no Windows".
 
+## Linux e ZyOS (`claude/linux-zyos`)
+
+Desktop Linux para um sistema desconhecido (ZyOS: base Arch, QEMU, 1024×768; sem saber glibc/musl, X11/Wayland, systemd, D-Bus, GPU). `scripts/desktop/talkbyte-launcher.sh` (sh POSIX) escolhe X11/Wayland, confere a sandbox (nunca a desliga) e responde a `--diagnostico` (relatório em `diagnostico.mjs`, rodado com `ELECTRON_RUN_AS_NODE=1`); `main.mjs` ganhou `password-store=basic`, queda automática para GPU por software (marcador `gpu-software` no perfil), links externos com confirmação e janela limitada à área útil; `tarball.sh` e `arch/` geram o `.tar.gz` portátil e o pacote Arch. Detalhes, requisitos e comandos: [TESTES_DESKTOP](docs/TESTES_DESKTOP.md#linux-e-zyos). Achado: o Chromium aborta em silêncio sem `libX11-xcb.so.1` (carregada por dlopen, invisível ao `ldd`); o diagnóstico e o lançador agora a verificam. Pendente: o dono rodar o `.tar.gz` e `--diagnostico` no ZyOS e responder o que o diagnóstico não prova (base glibc ou musl, X11 ou Wayland, GPU, como instala programas). SUID do `chrome-sandbox` coberto só por teste unitário (o contêiner padrão não tem CAP_SYS_ADMIN para exercitá-lo).
+
 ## 4. Pendências
 
 - **Feed próprio** · Links não são clicáveis e não há SSE nas listas (decisão: só o que funciona). Imagens ficam para depois do 1.0. Falta definir se o dono do servidor deve ser identificado por outro meio além de `TALKBYTE_FEED_MODERATORS`. A 1017 continua reservada.

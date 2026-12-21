@@ -37,6 +37,58 @@ powershell -ExecutionPolicy Bypass -File scripts\desktop\windows-local.ps1 -Fuma
 
 O roteiro cria um perfil temporário vazio dentro da pasta temporária do sistema e o entrega ao app por `--talkbyte-test-profile=<dir>` (ou `TALKBYTE_TEST_PROFILE`); o processo principal só o aceita se o diretório existir, estiver vazio e ficar dentro de `os.tmpdir()` (após `realpath`), e então redireciona `appData` e `userData` para ele. O perfil do usuário (`%APPDATA%\TalkByte`) não é tocado, nem o bloqueio de instância única, e o diretório é apagado ao fim. Sem o argumento, nada muda. A janela abre de verdade e fecha sozinha. Limitação: o canal de depuração por pipe do Electron no Windows ainda não foi validado; se o roteiro ficar parado ou falhar logo na abertura, envie a saída.
 
+## Linux e ZyOS
+
+Para rodar bem em um Linux que não conhecemos (o ZyOS do dono: "ZyOS Core 0.4.1", inspirado no Arch, QEMU, 1024×768) o app não assume glibc recente, X11 ou Wayland, systemd, D-Bus, GPU, chaveiro, `xdg-open` nem notificações do sistema. O que ele exige de verdade:
+
+- **Linux x86_64 com glibc** (o Electron 45 pede glibc 2.25 ou mais nova; o diagnóstico lê o número exato do binário). musl (Alpine) não serve para o Electron oficial.
+- **Servidor gráfico X11 ou Wayland.** O lançador escolhe sozinho (`TALKBYTE_OZONE=auto|x11|wayland|headless`; Wayland pedido sem compositor cai para X11 com aviso; sem nenhum servidor, mostra o erro e `xvfb-run -a`).
+- **Bibliotecas** (o `ldd` as lista; o diagnóstico mostra o pacote de cada uma): nss, gtk3, at-spi/atk, cups, libdrm/gbm (mesa), alsa-lib, libxkbcommon, libX11, libxcb, Xrandr, Xcomposite, Xdamage, Xext, Xfixes, expat, udev, fontconfig, freetype e as carregadas em tempo de execução, **libX11-xcb** (sem ela o Chromium aborta com SIGTRAP e nenhuma mensagem; o `ldd` não a mostra), libXss e libXtst. Uma fonte (ex.: ttf-dejavu).
+  - Arch: `sudo pacman -S --needed nss gtk3 alsa-lib libx11 libxss libxtst libxkbcommon at-spi2-core libcups libdrm mesa ttf-dejavu`
+  - Debian: `sudo apt install libnss3 libgtk-3-0 libgbm1 libasound2 libx11-xcb1 libxss1 libxtst6 libxkbcommon0 libatspi2.0-0 libcups2 fonts-dejavu-core`
+- **Sandbox do Chromium sempre ligada:** user namespaces habilitados **ou** `chrome-sandbox` com SUID root (`sudo chown root:root chrome-sandbox && sudo chmod 4755 chrome-sandbox`). Se faltar os dois, o lançador mostra o erro com as duas soluções e não abre; ele nunca acrescenta `--no-sandbox`. Não abra como root.
+- Não precisam: systemd, D-Bus, libsecret/kwallet (`--password-store=basic`), notificações, GPU, `xdg-open`.
+- Memória: cerca de 500 MiB livres. Dados em `~/.config/TalkByte` (ou `$XDG_CONFIG_HOME/TalkByte`).
+
+### Diagnóstico
+
+```bash
+./talkbyte --diagnostico          # no pacote portátil; no .deb: talkbyte --diagnostico; no AppImage: ./TalkByte...AppImage --diagnostico
+./talkbyte --diagnostico --json   # mesma lista em JSON
+```
+
+Roda sem janela e sem abrir o banco. Cada item é PASSOU, AVISO ou FALHOU, com "Como resolver": arquitetura, glibc (com a versão exigida), bibliotecas (por família e as de dlopen), servidor gráfico, user namespaces, SUID do `chrome-sandbox`, sandbox (resultado), diretório de dados gravável e espaço livre, `/dev/shm`, porta loopback, GPU, memória, abridor de links, fontes e serviços opcionais. Sai com código 1 se houver FALHOU. Se o Electron nem carrega por falta de biblioteca, o lançador (shell, sem Node) imprime a lista do `ldd` e os comandos de instalação.
+
+### Comportamento do app
+
+- **GPU:** `TALKBYTE_GPU=auto` (padrão), `software` ou `hardware`. Em auto, se o processo de GPU cair, o app grava `gpu-software` no perfil, reabre uma vez com `--talkbyte-software-render` e passa a iniciar em software nas próximas vezes (apague o marcador ou use `TALKBYTE_GPU=hardware` para tentar a GPU de novo).
+- **Links externos:** nunca abrem sozinhos. O app mostra a URL, pede confirmação e usa o abridor do sistema; sem `xdg-open` (ou se ele falhar) mostra o endereço para copiar. Só http e https, sem credenciais na URL.
+- **Tela pequena:** a janela abre no tamanho da área útil (no máximo 1180×800) e o mínimo é 400×500. Entre 896 e 1216 px os atalhos do topo ficam só com ícones (o nome continua para leitores de tela e na dica), o que impedia o título de caber em 1024 px.
+
+### Gerar e testar os pacotes Linux
+
+Num Linux x86_64 com o Electron já extraído em `bundle/` (veja "Medir peso e memória") e `node scripts/desktop/stage.mjs` feito:
+
+```bash
+mv bundle/electron bundle/TalkByte
+bash scripts/desktop/tarball.sh bundle packages 0.1.0-preview.7    # packages/TalkByte-...-linux-x64.tar.gz + SHA-256
+bash scripts/desktop/arch/empacotar.sh packages/TalkByte-0.1.0-preview.7-linux-x64.tar.gz   # Arch, como usuário comum, com makepkg
+```
+
+`scripts/desktop/linux.sh` (CI) gera DEB, AppImage e o `.tar.gz`, todos com o mesmo lançador. O PKGBUILD usa só o arquivo local e grava o SHA-256 calculado (ou confere o que você passar como segundo argumento); `SKIP` é proibido e o teste `tests/desktop-linux.test.ts` confere isso. Nenhum pacote entra no Git.
+
+Testes: `node --test tests/desktop-linux.test.ts` (lançador com um executável de mentira, diagnóstico, GPU, links, PKGBUILD e `tarball.sh`; como root os testes do lançador rodam como `nobody` via `setpriv`), `python3 -B tests/browser/small_screen.py [pasta]` (rolagem horizontal e palavras partidas em 390, 768, 1024, 1280 e 1440 px; falhava em 1024 com "Dashboard" e "geral"), `tests/desktop-gpu-fallback.mjs <executável>` (mata a GPU e confere marcador e reabertura) e o roteiro de fumaça com a janela real:
+
+```bash
+TALKBYTE_SMOKE_DISPLAY=1 TALKBYTE_SMOKE_SHOTS=/tmp/capturas xvfb-run -a -s "-screen 0 1024x768x24" node tests/desktop-smoke.mjs ./TalkByte-.../talkbyte
+```
+
+`TALKBYTE_SMOKE_DISPLAY=1` usa o servidor gráfico real em vez do ozone headless; `TALKBYTE_SMOKE_SHOTS` grava um PNG por tela; `TALKBYTE_OZONE` e `TALKBYTE_GPU` passam ao app.
+
+### Resultado dos contêineres (21/12/2026)
+
+Docker 29 com `archlinux:latest` (glibc 2.44) e `debian:stable-slim` (Debian 13, glibc 2.41), usuário comum, Xvfb 1024×768, sem GPU, `--network none`, `seccomp=unconfined` (o perfil padrão do Docker bloqueia user namespaces e, de propósito, o app recusa abrir: testado). Os repositórios das distribuições não eram acessíveis pelo ambiente de teste, então as bibliotecas, o Xvfb, os dados xkb e a fonte vieram de uma cópia do host (Ubuntu 24.04) montada nos contêineres; isso comprova o app e o diagnóstico, não a instalação por apt ou pacman. Veja os números no CHANGELOG.
+
 ## Feed e navegação
 
 Com Chromium no PATH e Playwright Python, execute `python3 -B tests/browser/workspace_layout.py` após o build. O cenário amplia a [regressão da Preview 5](../HANDOFF.md#preview-5--rolagem-e-leitura) para 100 canais e 98 mensagens iniciais. Inclui Escape, rascunho, SSE, pareamento no servidor web, revogação e zoom de 125% e 150%.
