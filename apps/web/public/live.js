@@ -388,7 +388,7 @@ function listen() {
   banner.before(connected);
   const replyCount = history.querySelector('[data-reply-count]');
   const numberFormat = new Intl.NumberFormat('pt-BR');
-  const stream = new EventSource(history.dataset.events);
+  const stream = new LiveSource(history.dataset.events);
   const dateFormat = new Intl.DateTimeFormat('pt-BR', {
     dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo'
   });

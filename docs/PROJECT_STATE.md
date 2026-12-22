@@ -1,6 +1,8 @@
 # Estado do projeto
 
 
+Várias abas e Bridge contínuo (`claude/abas-e-bridge-continuo`, sem migração): um fluxo SSE por navegador (`/mux/events`, SharedWorker; um por aba sem ele) no lugar de um `EventSource` por recurso, e `talkbyte-bridge start MODELO` atendendo em sequência com aprovação a cada mensagem. Reproduzido na `main`: a quarta aba não carregava. Verificado com PGlite, PostgreSQL 16 local e Chromium 1280/390 px (5 abas); falta Windows, celular, modelo real e o app desktop. Ver HANDOFF.
+
 Vários adaptadores no mesmo computador (migração 1070, `claude/varios-adaptadores`): anúncio, execução ativa e campo de protocolo por adaptador; antes o computador tinha um anúncio e uma execução só. Só o Ollama é executável na `main`. Verificado com um segundo adaptador simulado (PGlite, PostgreSQL local e Chromium 1280/390 px); falta #132/#133 sobre esta base, modelo real e Windows. Ver HANDOFF.
 
 Chat individual por IA (A3, migração 1067, `claude/chats-ia`): um chat por computador, adaptador e modelo, com lista na lateral, streaming com cursor conferido a cada reconexão, aprovação local, parada, envio sem recarregar e histórico opcional de 7, 30 ou 90 dias (desligado por padrão). Teto de 4 execuções por conta, uma por computador. Verificado com Bridge real e modelo simulado (PGlite, PostgreSQL local e Chromium 1280/390 px); falta teste com modelo real. Ver HANDOFF.
