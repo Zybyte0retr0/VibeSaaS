@@ -1,5 +1,12 @@
 # Alterações
 
+## Ainda sem versão · Avisos de limite persistentes (A4, migração 1068, `claude/avisos-limite`)
+
+- **O que muda para quem usa**: a sala **Avisos de limites** fica no topo da seção IAs com contador de não lidos, guarda o histórico após reiniciar, atualiza ao vivo e permite marcar um aviso ou todos como lidos. Os avisos são da conta, em qualquer workspace. Nova página Configurações → Notificações: ligar ou desligar o alerta de retorno e o lembrete estimado, ativar alerta neste navegador e, se o servidor permitir, Web Push.
+- **Privacidade**: só metadados (computador, provedor, modelo, tipo de janela, ciclo e horários). Retenção de 7 dias, exportação, exclusão de conta e inventário LGPD. Push sem corpo e desligado até `TALKBYTE_WEB_PUSH=1`.
+- **Técnico**: `limit_meter`, `limit_notice`, `notification_pref`, `push_subscription`; `agent-notices.ts`, `web-push.ts`, `notification-views.ts`; SSE `/agent/limits/events` no LiveHub. O Bridge pode informar `window` e `resetAt`.
+- **Corrigido**: avisos sumiam ao reiniciar; o navegador parava de atualizar os avisos para sempre após uma resposta 401/404; o roteiro `pwa-smoke.py` estava desatualizado (declaração de idade).
+
 ## Ainda sem versão · Chat individual por IA (migração 1067, `claude/chats-ia`)
 
 - **O que muda para quem usa**: seção **IAs** na lateral com um chat por conexão (computador, provedor e modelo), ícone, computador e estado (online, ocupado, offline, limite atingido, revogado). Conversa com resposta ao vivo, cartão de aprovação no computador, parar e estado da tentativa; dá para enviar várias mensagens sem recarregar. Histórico por chat, desligado por padrão, por 7, 30 ou 90 dias. Computadores diferentes respondem ao mesmo tempo.

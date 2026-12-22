@@ -8,6 +8,15 @@ Aproveitado: RLS opcional por papel (`row-security.ts`, `scripts/setup/*.sql`, `
 
 Pendências: validar a RLS em PostgreSQL de produção antes de ativar (LGPD-060 segue parcial; escritas de edição e exclusão, comunidades e retenção ficam fora); medir a latência do LiveHub com RLS ligada; quem integrar as migrações 1053+ precisa atualizar `compliance/lgpd/fields.json` (`node scripts/data-dictionary.mjs`); teste manual no Windows pelo roteiro do PR. Nenhuma prévia ou release sem o sim explícito do dono.
 
+## Avisos de limite (A4, `claude/avisos-limite`)
+
+A4 do [plano mestre](docs/MASTER_PLAN.md) reescrita sobre a `main`, com migração **1068**. O rascunho #54 e `wip/limit-notices-a4-5` serviram só de referência e seguem abertos; não fazer merge deles.
+
+- Feito: avisos persistentes por conta, sala ao vivo com cursor conferido, contador, leitura, preferências por tipo, alerta do navegador por consentimento, lembrete estimado opcional e Web Push sem corpo (`TALKBYTE_WEB_PUSH=1`). Contrato em [REMOTE_PROTOCOL](docs/REMOTE_PROTOCOL.md#registro-local-e-sala-de-limites), operação em [PRIVATE_SETUP](docs/PRIVATE_SETUP.md).
+- Ficou de fora: notificação nativa do Electron (o processo principal nega toda permissão), alertas de "resposta concluída" e menções (os dois interruptores não aparecem), fila de reenvio do push, alerta do navegador fora das páginas de Chats de IA (o contador da lateral do workspace só atualiza ao recarregar).
+- Limitações: nenhum provedor de cota real está ligado ao Bridge (o Ollama não informa limite), então na prática só há aviso com um adaptador que implemente `readLimit`. Push não foi testado com um serviço real nem em celular. Restaurar backup antigo pode trazer avisos já vencidos até a próxima retenção.
+- Pendente do dono: roteiro Windows no PR, HTTPS para o celular e decidir se liga o push.
+
 ## Chat individual por IA (A3, `claude/chats-ia`)
 
 A3 do [plano mestre](docs/MASTER_PLAN.md) reimplementada sobre a `main`, com migração **1067** (1065 e 1066 ficam para os rascunhos #132 e #133). O rascunho #53 foi usado só como referência e continua aberto; A1 (#51) e A2 (#52) não foram trazidos.
@@ -134,6 +143,6 @@ LGPD fase 8 (`claude/lgpd-fase8`, migrações 1060–1062) entregou: limite de l
 LGPD fase 8 (proposta; a fase 7 entrou em `claude/lgpd-fase7`): o que resta é principalmente do dono e do jurídico (dados reais da CEZBYTE, minutas e bases, fornecedores, DPA, prazos e critérios da Res. CD/ANPD nº 15/2024, valor da idade mínima e ECA Digital, prazo de guarda dos backups). No código: inventário e matriz de retenção por dado (seção 10), controle de anexos (seção 5), alerta por e-mail de acesso suspeito (depende de provedor), RLS e isolamento de cache e fila (seção 4), permissões de agentes no painel (seção 9) e a decisão do dono sobre E2EE só para mensagens diretas (estudo na fase 5). Lista completa no fim de `compliance/LGPD_MATRIZ.md`.
 
 0. **2FA no login** (decisão do dono sobre provedor de e-mail). A 2FA da entrega `claude/secure-delete` protege só ações sensíveis (excluir conta, desativar a própria 2FA depois de 7 dias), NÃO o login: sem recuperação por e-mail, exigir código no login deixaria quem sabe a senha trancar o dono fora. Quando houver recuperação por e-mail, exigir o código no login (a troca de senha já existe em Configurações > Segurança). Também pendente: criptografar `account_totp.secret` em repouso (não há chave de servidor; ver SECURITY_AUDIT).
-1. Avisos de limite: em uma branch nova a partir do #54 (`product/limit-notices-a4`), trazer `wip/limit-notices-a4-5` (`d320fa0`), criar `tests/notifications.test.ts` com duas contas e implementar `GET/PUT /api/notification-preferences` reutilizando `notification_pref` da 1015.
+1. (Feito em `claude/avisos-limite`, ver acima; o texto a seguir é histórico.) Avisos de limite: em uma branch nova a partir do #54 (`product/limit-notices-a4`), trazer `wip/limit-notices-a4-5` (`d320fa0`), criar `tests/notifications.test.ts` com duas contas e implementar `GET/PUT /api/notification-preferences` reutilizando `notification_pref` da 1015.
 2. Juntar a `main` nessa branch, resolvendo `migration-plan.ts` (1009–1011, 1012–1015 e 1016 juntas) e conferir os 7 temas.
 3. Rodar a suíte com PostgreSQL descartável (`TALKBYTE_PG_PSQL` e `TALKBYTE_TEST_SOCKET` em `/tmp/talkbyte-pg.XXXXXXXX`) e os roteiros Chromium.

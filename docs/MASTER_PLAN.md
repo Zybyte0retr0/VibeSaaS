@@ -20,7 +20,7 @@ Cada etapa da seção 8 traz arquivos, dados, telas, testes e critério de pront
 | Desktop Windows e Linux (Electron, NSIS, DEB, AppImage) | Preview 7 em rascunho. Instalação nativa no Windows ainda não testada | PR #46 |
 | Compatibilidade Windows e Node 26 | `npm test` no Windows tinha 3 falhas de teste (caminho `\\` e token DPAPI), corrigidas; testes rodam sem flags experimentais no Node 24 e 26. Falta o dono repetir no Windows | `claude/windows-compat` |
 | Electron sólido no Windows | Bridge usa 127.0.0.1, `main.ts` sem APPDATA, DPAPI com erro claro, margem dos títulos da thread e roteiro `-Fumaca` (Linux passou; falta o dono rodar no Windows) | `claude/electron-solid` |
-| A · IAs e avisos | **Parcial.** Registro de adaptadores existe, mas só o Ollama executa. Claude e Codex têm apenas contratos experimentais. A sala de avisos guarda tudo em memória e some ao reiniciar | `apps/bridge/adapters`, `agent-notices.ts` |
+| A · IAs e avisos | **Parcial.** Registro de adaptadores existe, mas só o Ollama executa. Claude e Codex têm apenas contratos experimentais. Avisos de limite persistentes (1068), sem fonte real de cota | `apps/bridge/adapters`, `agent-notices.ts` |
 | B · Identidade | **Feita.** Nome de usuário único, apelido com filtro, código de 11 caracteres, busca privada, migrações 1006 e 1007 | PR #48 (`0b33429`) |
 | C · Workspaces | **Em andamento.** Dados (migração 1008) e acesso (papéis, convites, revogação e fechamento de SSE) prontos. Falta a interface | PR #49 (`deaf531`, `5fbc2cc`) |
 | D, E, F, G | Não iniciadas | — |
@@ -258,7 +258,7 @@ Dois tipos de chat, **sempre separados**, no código, no banco e na tela.
 - Formato: "Limite do Codex voltou · PC de casa · 14:05". Sem saldo inventado.
 - Contador de não lidos, marcar como lido, e notificação no desktop e no celular, com consentimento.
 - Lembrete estimado (opcional): quando a própria ferramenta informar o horário de reset, o dono pode pedir um lembrete. Ele aparece com o rótulo "Estimado", diferente de "Confirmado", e nunca diz que o limite voltou.
-- Hoje os avisos vivem em memória (`agent-notices.ts`). A etapa 5 passa para o banco.
+- Os avisos ficam no banco desde a etapa 5 (migração 1068).
 
 ### 4.3 Notificações
 
@@ -552,6 +552,8 @@ O Codex pode adiantar partes da etapa 10 no PR #49, como já fez com o Temas 1. 
 **Testes.** Evento repetido, atrasado, de ciclo antigo e de outra conta. Reinício do servidor (o aviso não some e não duplica). Permissão negada. Provedor sem fonte de limite (estado desconhecido, nenhum aviso). Payload do push sem conteúdo de chat. Lembrete estimado com o rótulo certo.
 
 **Pronto quando.** Um aviso por retorno confirmado, sobrevivendo a reinício, e a notificação chega no desktop e na PWA instalada sem texto privado.
+
+**Feito em 22/12/2026** (`claude/avisos-limite`), com a migração 1068 no lugar da 1013 e os medidores por computador, provedor e modelo (não há `agent_connection` na `main`). Entregue: sala persistente, contador, SSE, preferências dos dois tipos de aviso de limite, alerta do navegador, lembrete estimado opcional e Web Push sem corpo com chaves em `vapid.key`. Pendente: notificação nativa no Electron, interruptores de resposta concluída e menções, fonte oficial de cota e teste de push em celular.
 
 ---
 

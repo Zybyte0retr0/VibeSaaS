@@ -103,6 +103,21 @@ const sections: Section[] = [
     SELECT m.id::text AS k, m.chat_id, m.attempt_id, m.role, m.body, m.created_at, m.expires_at
     FROM agent_chat_message m JOIN agent_chat c ON c.id = m.chat_id
     WHERE c.owner_id = $1 AND m.expires_at > clock_timestamp() AND m.id > $2::uuid ORDER BY m.id LIMIT ${pageSize}` },
+  // A4: avisos de limite (só metadados), preferências e aparelhos inscritos (nunca o endereço de push).
+  { name: 'limit_notices', start: nil, sql: `
+    SELECT n.id::text AS k, d.name AS device, n.provider, n.model, n.kind, n.window_kind AS window, n.cycle::text AS cycle, n.reset_at, n.created_at, n.read_at
+    FROM limit_notice n JOIN device d ON d.id = n.device_id WHERE n.owner_id = $1 AND n.id > $2::uuid ORDER BY n.id LIMIT ${pageSize}` },
+  { name: 'limit_meters', start: '', sql: `
+    SELECT m.device_id::text || '/' || m.provider || '/' || m.model AS k, d.name AS device, m.provider, m.model, m.state,
+      m.window_kind AS window, m.cycle::text AS cycle, m.observed_at, m.reset_at
+    FROM limit_meter m JOIN device d ON d.id = m.device_id JOIN workspace w ON w.id = d.workspace_id
+    WHERE w.owner_id = $1 AND m.device_id::text || '/' || m.provider || '/' || m.model > $2::text COLLATE "C"
+    ORDER BY m.device_id::text || '/' || m.provider || '/' || m.model COLLATE "C" LIMIT ${pageSize}` },
+  { name: 'notification_preferences', start: nil, sql: `
+    SELECT account_id::text AS k, limit_restored, limit_estimated FROM notification_pref WHERE account_id = $1 AND account_id > $2::uuid LIMIT ${pageSize}` },
+  { name: 'push_devices', start: nil, sql: `
+    SELECT id::text AS k, id, label, created_at, last_sent_at FROM push_subscription
+    WHERE account_id = $1 AND id > $2::uuid ORDER BY id LIMIT ${pageSize}` },
   { name: 'posts', start: '0', sql: `
     SELECT id::text AS k, id::text AS id, topic, body, code_language, code, created_at, removed_at
     FROM post WHERE author_id = $1 AND id > $2::bigint ORDER BY id LIMIT ${pageSize}` },
@@ -178,7 +193,7 @@ export const exportLabels: Record<string, string> = {
   legal_acceptances: 'Aceites de documentos', channel_messages: 'Mensagens de canais', thread_replies: 'Respostas em threads',
   direct_messages: 'Mensagens diretas que escrevi', community_messages: 'Mensagens em comunidades', community_replies: 'Respostas em fios de comunidades', posts: 'Publicações', comments: 'Comentários',
   likes: 'Curtidas', saved_posts: 'Publicações salvas', following: 'Quem eu sigo', followers: 'Quem me segue', blocked: 'Pessoas bloqueadas',
-  communities: 'Comunidades', ai_chats: 'Chats de IA', ai_chat_messages: 'Mensagens de chats de IA com histórico ligado', skills: 'Skills', trusted_devices: 'Dispositivos lembrados', passkeys: 'Passkeys (só metadados)',
+  communities: 'Comunidades', ai_chats: 'Chats de IA', ai_chat_messages: 'Mensagens de chats de IA com histórico ligado', limit_notices: 'Avisos de limite', limit_meters: 'Últimos estados de cota informados', notification_preferences: 'Preferências de notificação', push_devices: 'Aparelhos com notificação push', skills: 'Skills', trusted_devices: 'Dispositivos lembrados', passkeys: 'Passkeys (só metadados)',
   feed_sources: 'Fontes do Feed', feed_favorites: 'Favoritos do Feed'
 };
 export type ExportMode = 'access' | 'portability';
@@ -357,6 +372,7 @@ export function eraseDueAccount(db: Database, account: string, sweepLock = false
       'DELETE FROM account_trusted_device WHERE account_id = $1', 'DELETE FROM account_login_challenge WHERE account_id = $1',
       'DELETE FROM account_passkey WHERE account_id = $1', 'DELETE FROM account_passkey_challenge WHERE account_id = $1',
       'DELETE FROM security_alert WHERE account_id = $1', 'DELETE FROM account_seen_device WHERE account_id = $1', 'DELETE FROM account_stepup_grant WHERE account_id = $1',
+      'DELETE FROM limit_notice WHERE owner_id = $1', 'DELETE FROM notification_pref WHERE account_id = $1', 'DELETE FROM push_subscription WHERE account_id = $1',
       'DELETE FROM feed_entry WHERE account_id = $1', 'DELETE FROM feed_import WHERE account_id = $1',
       'DELETE FROM feed_source WHERE account_id = $1', 'DELETE FROM data_block WHERE account_id = $1'
     ]) await tx.query(sql, [account]);

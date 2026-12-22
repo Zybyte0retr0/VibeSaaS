@@ -93,9 +93,22 @@ Use uma instalação local confiável com suporte ao seletor. A consulta do cat�
 
 ## Registro local e sala de limites
 
-`apps/bridge/adapters/registry.mjs` aceita fábricas revisadas no código do Bridge. A execução v2 permanece restrita ao adaptador Ollama. Integrações com `readLimit(model)` podem enviar uma observação oficial normalizada via POST autenticado em `/api/bridge/v1/agent/limit`. Os cinco campos são provider, model, state (limited ou available), cycle (inteiro positivo crescente para cada novo esgotamento) e observedAt (milissegundos UTC crescentes, no máximo um minuto de atraso). Não derivar disponibilidade de um relógio ou estimativa. A confiança termina no dispositivo pareado. O servidor não consulta o fornecedor.
+`apps/bridge/adapters/registry.mjs` aceita fábricas revisadas no código do Bridge. A execução v2 permanece restrita ao adaptador Ollama. Integrações com `readLimit(model)` podem enviar uma observação oficial normalizada via POST autenticado em `/api/bridge/v1/agent/limit`.
 
-Um retorno exige observação limited seguida de available no mesmo ciclo. Eventos não concedem permissão de execução. A sala do proprietário agrega apenas dispositivos não revogados do workspace. Avisos em memória visíveis por até 24 horas, limitados aos últimos 512 no processo. Reiniciar perde estados. O navegador consulta a cada 15 s na central e solicita consentimento para notificar na página aberta. Não há push em segundo plano. Nenhum provedor de cota real foi habilitado. Cada chat identifica dispositivo e modelo Ollama e mostra sessões recentes independentes, sem persistir perguntas ou respostas.
+| Campo | Regra |
+| --- | --- |
+| `provider`, `model` | identificadores; obrigatórios |
+| `state` | `limited` ou `available` |
+| `cycle` | inteiro positivo, crescente a cada novo esgotamento |
+| `observedAt` | milissegundos UTC crescentes, no máximo um minuto de atraso |
+| `window` | opcional: `session`, `daily`, `weekly` ou `monthly` |
+| `resetAt` | opcional, só com `limited`: horário informado pela ferramenta, depois de `observedAt` e no máximo 40 dias à frente |
+
+Qualquer outro campo recusa o envio: nenhum texto de prompt ou resposta entra. Bridges antigos (cinco campos) seguem válidos. Um retorno exige `limited` seguido de `available` no mesmo ciclo. Não derivar disponibilidade de um relógio. Eventos não concedem permissão de execução. Até 32 medidores por computador. A confiança termina no dispositivo pareado; o servidor não consulta o fornecedor. Nenhuma fonte de cota real foi habilitada.
+
+### Avisos no servidor (migração 1068)
+
+Os avisos são da conta dona do computador, ficam no banco por 7 dias (`TALKBYTE_RETENTION_LIMIT_NOTICE_DAYS`, máximo de 200 por conta) e saem da sala quando o computador é revogado. Rotas, sempre com sessão: `GET /agent/limits` (`[{id, unread, seq}]`), `POST /agent/read` (`id` de um aviso, ou `id=all&upto=seq`), `GET /agent/limits/events?after=seq` (SSE; cursor obrigatório, `Last-Event-ID` tem precedência e não pode passar do último aviso da conta; eventos `notice` e `state`; até três fluxos por conta) e `GET /notices` (leva à sala). Preferências e push em `/settings/notifications`, `/settings/push/subscribe` e `/settings/push/remove`. O lembrete `estimated` é opcional, desligado por padrão, conferido a cada 30 s e nunca afirma que o limite voltou.
 
 ## Endurecimento do cliente (auditoria 14/12/2026)
 

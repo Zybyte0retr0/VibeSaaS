@@ -68,6 +68,8 @@ Em 13/12/2026, lint, tipos e build passaram. A suíte padrão teve 58 aprovaçõ
 
 ## A · Conversas de IA e avisos
 
+**Avisos de limite (A4, migração 1068, `claude/avisos-limite`).** Persistentes por conta, sala ao vivo por SSE, preferências, lembrete estimado opcional e Web Push sem corpo (desligado por padrão). Verificado com sinais sintéticos (PGlite, PostgreSQL 16 e Chromium 1280/390 px). Sem fonte real de cota, sem teste de push real e sem notificação nativa no desktop. O parágrafo abaixo descreve a base anterior.
+
 Registro local de adaptadores e conversas privadas por dispositivo e modelo. A sala de limites recebe sinais do Bridge e notifica por consentimento na página. Sem cota real integrada, execução v2 apenas Ollama. O texto continua volátil.
 
 Base #33. Registro, eventos atrasados, duplicação, isolamento e autorização testados com adaptador sintético. Fluxo HTTP, cancelamento e revogação na suíte de 49 testes. Doze condicionais pulados. Chromium Linux em 360 e 1280 px verificou largura e separação dos formulários. Faltam fontes oficiais de limite, execução de outras ferramentas e ensaio entre dispositivos.

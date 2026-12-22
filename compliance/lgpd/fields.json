@@ -433,6 +433,22 @@
       "Prazo e descarte a validar"
     ],
     [
+      "limit_meter",
+      "device_id, provider, model, cycle, state, window_kind, observed_at, reset_at",
+      "Bridge",
+      "Último estado de cota informado por computador e modelo, sem conteúdo",
+      "Restrito, potencialmente pessoal",
+      "7 dias após a observação ou o reset informado; exclusão do computador, workspace ou conta → exclusão"
+    ],
+    [
+      "limit_notice",
+      "id, seq, owner_id, device_id, provider, model, cycle, kind, window_kind, reset_at, created_at, read_at",
+      "Bridge",
+      "Avisos de limite da conta, somente metadados",
+      "Restrito, potencialmente pessoal",
+      "7 dias (configurável) ou 200 por conta; exclusão da conta ou do computador → exclusão"
+    ],
+    [
       "login_miss",
       "id, key_hash, at",
       "Segurança",
@@ -463,6 +479,14 @@
       "Comunicação e leitura",
       "Restrito, potencialmente pessoal",
       "Política do workspace → remoção do conteúdo"
+    ],
+    [
+      "notification_pref",
+      "account_id, limit_restored, limit_estimated",
+      "Conta",
+      "Tipos de notificação escolhidos",
+      "Restrito, potencialmente pessoal",
+      "Exclusão da conta → exclusão"
     ],
     [
       "organization",
@@ -567,6 +591,14 @@
       "Acesso, projetos e colaboração",
       "Restrito, potencialmente pessoal",
       "Prazo e descarte a validar"
+    ],
+    [
+      "push_subscription",
+      "id, account_id, session_family, endpoint_hash, sealed, label, created_at, last_sent_at, failures",
+      "Conta",
+      "Aparelho inscrito para notificação push; endereço cifrado",
+      "Restrito, inclui material de autenticação ou metadados",
+      "Revogação, fim da sessão, falha definitiva ou exclusão da conta → exclusão"
     ],
     [
       "remote_session",
@@ -737,6 +769,14 @@
       "Servidor → saída de processo (main.ts)",
       "Potencialmente pessoal",
       "Retenção pelo operador a validar"
+    ],
+    [
+      "vapid.key",
+      "par de chaves ECDSA P-256",
+      "Segurança",
+      "Identifica o servidor nos serviços de push",
+      "Segredo do servidor",
+      "Vale enquanto o servidor existir; apagar invalida as inscrições"
     ]
   ]
 }

@@ -828,6 +828,7 @@ export function settingsPage(selected: Theme, saved: boolean, logo = false, opti
       <h2 id="privacy-link-title">Privacidade e segurança</h2>
       <p>Meus dados, preferências e histórico, sessões ativas, solicitações LGPD e documentos legais. Gratuito, em qualquer plano.</p>
       <p><a href="/settings/privacy">Abrir a central de privacidade</a> · <a href="/privacidade">Canal público de privacidade</a></p>
+      <p><a href="/settings/notifications">Notificações e avisos de limite</a></p>
     </section>
     ${options.security ?? ''}
     <section class="data-zone" id="export" aria-labelledby="export-title">
