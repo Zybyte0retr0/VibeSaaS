@@ -6,7 +6,7 @@ export function slowDownPage(wait: number, action: string, fields: URLSearchPara
   const hidden = [...fields].filter(([name]) => name !== 'body')
     .map(([name, value]) => `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(value)}">`).join('');
   const body = fields.get('body');
-  return page('Aguarde um pouco', `<main id="main-content" class="auth-card">
+  return page('Aguarde um pouco', `<main id="main-content" tabindex="-1" class="access-panel settings">
     <h1>Aguarde um pouco</h1>
     <p role="alert">Muitos envios seguidos. Nada foi gravado. Tente de novo em ${wait} s.</p>
     <form method="post" action="${escapeHtml(action)}">${hidden}
