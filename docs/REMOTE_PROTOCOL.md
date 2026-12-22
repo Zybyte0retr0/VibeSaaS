@@ -54,6 +54,30 @@ Validação atual usa transporte de teste, sem inferência de modelo. Abortament
 
 A solicitação enviada pelo formulário vincula o dispositivo ao modelo exibido. Se o Bridge trocar o anúncio entre a abertura do formulário e o envio, o servidor recusa a operação. A seleção também é revalidada no momento de enfileirar.
 
+## Bridge contínuo
+
+`agent-remote MODELO` (`talkbyte-bridge start MODELO`) fica ligado e atende um pedido de cada vez até Ctrl+C. O protocolo v2 não mudou: nenhum campo novo, e um servidor antigo funciona.
+
+- A aprovação local é pedida a cada mensagem e a concessão continua de uso único. Nada é lembrado entre pedidos. O que foi digitado antes de o pedido aparecer é descartado.
+- Falha de rede ou resposta inesperada (inclusive 429 e 5xx): nova tentativa em 1, 2, 4, 8, 16 e 30 s. Resposta 401 (revogado) ou 400 (pedido que o servidor não aceita) encerram o processo com mensagem.
+- Ctrl+C ou fim da entrada: com pedido aguardando resposta, não aprova nem recusa (vence sozinho, nada vai ao modelo); com geração em curso, aborta o transporte e envia `failed`, nunca `completed`.
+
+### O que os rascunhos #132 e #133 precisam fazer para herdar o laço
+
+1. Trocar o bloco de 60 s com um único atendimento do comando deles por `serveRemoteAgent({ request, adapter, approve, model, signal, reportLimit, log })`, de `apps/bridge/adapters/remote-agent.mjs`, como faz `remoteAgent` em `bridge.mjs`.
+2. `adapter.id` continua marcando o campo `adapter`; o laço não precisa conhecê-lo.
+3. `approve(job)` deve perguntar a cada chamada, limpar o que já estava digitado, respeitar `job.expiresAt` e `signal`, e lançar se `signal.aborted` (não recusar em nome do dono).
+4. `streamText` precisa respeitar o `signal` recebido: é por ele que Ctrl+C e revogação interrompem. Processos filhos (CLI do Claude Code ou Codex) devem terminar no aborto.
+5. Manter o `describeJob` próprio e não guardar aprovação, concessão ou sessão do provedor entre pedidos sem decisão do dono.
+
+## Fluxo único por navegador (`/mux/events`)
+
+O HTTP/1.1 aceita 6 conexões por origem. Com um `EventSource` por recurso e por aba, poucas abas paravam a interface. Os navegadores agora abrem um só fluxo (`public/mux.js`, um SharedWorker para todas as abas; sem SharedWorker, um por aba).
+
+`GET /mux/events?s=ID&u=CAMINHO&c=CURSOR` repetidos, de 1 a 16 canais. `CAMINHO` só pode ser uma rota de stream (`/events`, `/direct/events`, `/threads/events`, `/agent/events`, `/agent/limits/events`, `/remote/events` e as de sala e fio de comunidade), com a mesma consulta de antes. Cada canal executa a própria rota: sessão, papel, dono, revisão `v`, vínculo do aparelho, cursor (o `c` vale como `Last-Event-ID` e substitui `after`) e revalidação em lote são os mesmos. A rotação de sessão acontece só no pedido físico.
+
+Quadros: `up` (id), `c` (`[id, texto SSE original da rota]`), `down` (`[id, status]`, canal recusado) e `end` (id, encerrado pelo servidor). O navegador retoma cada canal do próprio cursor. Fechar a aba remove os canais dela (aviso de saída ou trava do Web Locks); fechar a conexão libera tudo no servidor. Limites por conta: 12 conexões e 64 canais (os limites de 4 e 3 conexões continuam nas rotas diretas, que seguem disponíveis).
+
 ## Auditoria durável v6.5
 
 O banco mantém a identidade da sessão, proprietário, workspace, dispositivo, adaptador, operação, modelo, estados, sequências, horários, volume de saída e motivo final por sete dias após o encerramento. O prompt e a resposta ficam em RAM, com o limite de 128 buffers e descarte até cinco minutos após o prazo de 90 segundos. A revogação de uma geração ativa limpa seu buffer e impede replay da resposta. Backups precisam respeitar a política de retenção em produção.

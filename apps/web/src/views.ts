@@ -41,6 +41,7 @@ export function page(title: string, content: string, script: string | string[] =
     <link rel="icon" href="/pwa/icon-192.png" type="image/png">
     <link rel="apple-touch-icon" href="/pwa/icon-180.png">
     <link rel="stylesheet" href="/style.css">
+    <script src="/mux.js" defer></script>
   </head>
   <body>
     <a class="skip-link" href="#main-content">Pular para o conteúdo</a>

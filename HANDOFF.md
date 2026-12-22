@@ -1,5 +1,15 @@
 # Handoff do TalkByte
 
+## Várias abas e Bridge contínuo (`claude/abas-e-bridge-continuo`)
+
+Sem migração. Contratos em [REMOTE_PROTOCOL](docs/REMOTE_PROTOCOL.md#fluxo-único-por-navegador-muxevents) e [Bridge contínuo](docs/REMOTE_PROTOCOL.md#bridge-contínuo).
+
+- Causa confirmada no Chromium sobre a `main`: três abas de chat por IA abriam 6 `EventSource` e esgotavam a origem (HTTP/1.1); a quarta aba não carregava.
+- Feito: `/mux/events` (cada canal roda a rota de sempre), SharedWorker com um fluxo para todas as abas, um por aba sem ele; `start MODELO` contínuo com aprovação a cada mensagem, espera exponencial e Ctrl+C.
+- Limitações: sem SharedWorker (ex.: parte dos navegadores de celular) continua um fluxo por aba, então 6 ou mais abas ainda travam; abrir ou fechar uma aba reabre o fluxo compartilhado (os canais retomam do cursor; um aviso de digitação pode se perder); os estados dos chats continuam por consulta a cada 5 s na aba visível. Falta testar no Windows, no celular, no app desktop e com modelo real.
+- Próximo: #132 e #133 adotam `serveRemoteAgent` (passos em REMOTE_PROTOCOL).
+- Achados antigos, não corrigidos: ver o PR.
+
 ## Integração revisada dos rascunhos #112–#115 (fase 8)
 
 Atualizado em 21/12/2026. Branch `claude/codex-integracao`, a partir de `codex/lgpd-streams` (topo da pilha #112–#115), sobre a `main` em `d53d9e0`. Os rascunhos ficam intactos. Revisão em `docs/SECURITY_AUDIT.md`. Sem migrações novas (a última é a 1052).

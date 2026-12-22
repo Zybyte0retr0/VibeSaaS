@@ -69,7 +69,7 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT,
         owner.get_by_label("Mensagem").fill("Olá, Dev com SI. Texto sintético.")
         owner.get_by_role("button", name="Enviar").click()
         expect(member.get_by_text("Olá, Dev com SI.")).to_be_visible(timeout=8000)
-        assert member.locator(".community-history a").count() == 0, "texto não pode virar link"
+        assert member.locator(".community-history a:not(.thread-link)").count() == 0, "texto não pode virar link"
 
         member.get_by_text("Denunciar").first.click()
         member.get_by_role("button", name="Enviar denúncia").first.click()

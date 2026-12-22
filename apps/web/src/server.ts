@@ -102,6 +102,7 @@ import type { Database, Queryable } from './database.ts';
 import { AgentSessions, renewMs, streamAgentSession, validLocalModel } from './agent-sessions.ts';
 import { getBridgeIdentity, heartbeat, listDevices, newPairing, pairDevice, revokeDevices } from './bridge.ts';
 import { openStream, validCursor } from './live.ts';
+import { streamMux, virtualRequests, virtualResponses } from './stream-mux.ts';
 import { createGate, liveHub } from './live-hub.ts';
 import { canType, canTypeInCommunity, canTypeInThread, setPresenceHidden } from './presence.ts';
 import { applySecurityHeaders, sessionCookieName } from './security-headers.ts';
@@ -131,6 +132,7 @@ const assets = new Map([
   ['/pwa/icon-512.png', ['pwa/icon-512.png', 'image/png']],
   ['/panels.js', ['panels.js', 'text/javascript']],
   ['/live.js', ['live.js', 'text/javascript']],
+  ['/mux.js', ['mux.js', 'text/javascript']],
   ['/limits.js', ['limits.js', 'text/javascript']],
   ['/link.js', ['link.js', 'text/javascript']],
   ['/agent.js', ['agent.js', 'text/javascript']],
@@ -248,6 +250,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
   const streams = new Map<string, number>();
   const attempts = new Map<string, { count: number; until: number }>();
   function reserveMessageStream(account: string, res: ServerResponse) {
+    if (virtualResponses.has(res)) return;
     const current = streams.get(account) ?? 0;
     if (current >= 4) throw new HttpError(429, 'Limite de conexões atingido.');
     streams.set(account, current + 1);
@@ -303,6 +306,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
     res.setHeader('X-Request-Id', correlation);
     return runWithRequest(correlation, clientIp(req), () => handleRequest(req, res));
   };
+  const mux = streamMux((req, res) => handle(req, res));
   const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
     applySecurityHeaders(res);
     if (desktopKey && (req.headers['x-talkbyte-desktop'] !== desktopKey ||
@@ -484,10 +488,12 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       const viewer = await getViewer(db, token, rotateSeconds());
       // Rotação do token (session-rotation.ts): em GET, quando o token passou da idade, troca por um novo e manda o cookie. O antigo vale só pela
       // janela de tolerância; reaparecer depois dela, com a família ainda viva, encerra a família (reutilização) e o cookie é limpo.
-      if (viewer?.rotateDue && (method === 'GET' || method === 'HEAD')) {
+      // Canal virtual do fluxo único: a rotação é do pedido físico, o único que entrega o cookie.
+      const virtual = virtualRequests.has(req);
+      if (viewer?.rotateDue && !virtual && (method === 'GET' || method === 'HEAD')) {
         const next = await rotateSession(db, viewer.id, token, { rotateAfter: rotateSeconds(), grace: graceSeconds() }).catch(() => undefined);
         if (next) { token = next; res.setHeader('Set-Cookie', sessionCookie(next, 86_400, secure)); }
-      } else if (!viewer && token) {
+      } else if (!viewer && token && !virtual) {
         const reused = await handleReuse(db, token).catch(() => undefined);
         if (reused) res.setHeader('Set-Cookie', sessionCookie('', 0, secure));
       }
@@ -502,7 +508,13 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       const noteDevice = async (account: string) => {
         try { await noteLogin(db, account, deviceLabel(req.headers['user-agent']), ipPrefix(clientIp(req))); } catch { console.error('Falha ao registrar o aparelho do login.'); }
       };
-      if (viewer) await touchSession(db, hashToken(token), deviceLabel(req.headers['user-agent']));
+      if (viewer && !virtual) await touchSession(db, hashToken(token), deviceLabel(req.headers['user-agent']));
+      if (method === 'GET' && path === '/mux/events') {
+        // O cookie dos canais leva o token atual, já girado por este pedido.
+        const sent = req.headers.cookie?.match(secure ? hostCookie : plainCookie)?.[1];
+        await mux(req, res, url, viewer?.id, value => sent ? value.replaceAll(sent, token) : value);
+        return;
+      }
       const html = (render: ReturnType<typeof authPage>, status = 200) => {
         let content = render(viewer?.theme ?? 'classic');
         // Avisos da conta (exclusão agendada, 2FA recém-ativada) no topo de toda página de sessão.
@@ -2039,14 +2051,16 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           // O cursor é obrigatório e conferido a cada reconexão contra os avisos da própria conta.
           if (!/^\d{1,15}$/.test(cursor) || !await notices.cursorValid(accountId, Number(cursor), hashToken(token))) throw new HttpError(404, 'Avisos indisponíveis.');
           // Contagem separada: o fluxo de avisos nunca tira a vaga da resposta da IA em andamento.
-          const current = noticeStreams.get(accountId) ?? 0;
-          if (current >= 3) throw new HttpError(429, 'Limite de conexões atingido.');
-          noticeStreams.set(accountId, current + 1);
-          res.once('close', () => {
-            const remaining = (noticeStreams.get(accountId) ?? 1) - 1;
-            if (remaining) noticeStreams.set(accountId, remaining);
-            else noticeStreams.delete(accountId);
-          });
+          if (!virtualResponses.has(res)) {
+            const current = noticeStreams.get(accountId) ?? 0;
+            if (current >= 3) throw new HttpError(429, 'Limite de conexões atingido.');
+            noticeStreams.set(accountId, current + 1);
+            res.once('close', () => {
+              const remaining = (noticeStreams.get(accountId) ?? 1) - 1;
+              if (remaining) noticeStreams.set(accountId, remaining);
+              else noticeStreams.delete(accountId);
+            });
+          }
           res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store, no-transform', 'X-Accel-Buffering': 'no' });
           res.write('retry: 3000\n\n');
           liveHub(db).add({ kind: 'notices', res, tokenHash: hashToken(token), validatedAt: Date.now(), account: accountId, cursor: Number(cursor), unread: -1 });
@@ -2160,16 +2174,9 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
               (chat !== null && job.chat !== chat)) {
             throw new HttpError(404, 'Sessão indisponível.');
           }
-          const current = streams.get(accountId) ?? 0;
-          if (current >= 4) throw new HttpError(429, 'Limite de conexões atingido.');
-          streams.set(accountId, current + 1);
+          reserveMessageStream(accountId, res);
           const leave = agents.watch(id);
-          res.once('close', () => {
-            leave();
-            const remaining = (streams.get(accountId) ?? 1) - 1;
-            if (remaining) streams.set(accountId, remaining);
-            else streams.delete(accountId);
-          });
+          res.once('close', leave);
           if (!await currentStream(res)) throw new HttpError(404, 'Sessão indisponível.');
           streamAgentSession(db, res, job, Number(cursor), {
             tokenHash: hashToken(token), account: accountId, workspace: workspaceId,
@@ -2206,14 +2213,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           if (!uuid.test(id) || typeof cursor !== 'string' || !/^[0-3]$/.test(cursor)) {
             throw new HttpError(404, 'Sessão indisponível.');
           }
-          const current = streams.get(accountId) ?? 0;
-          if (current >= 4) throw new HttpError(429, 'Limite de conexões atingido.');
-          streams.set(accountId, current + 1);
-          res.once('close', () => {
-            const remaining = (streams.get(accountId) ?? 1) - 1;
-            if (remaining) streams.set(accountId, remaining);
-            else streams.delete(accountId);
-          });
+          reserveMessageStream(accountId, res);
           if (!await streamRemoteSession(db, res, token, workspaceId, id, Number(cursor))) {
             throw new HttpError(404, 'Sessão indisponível.');
           }

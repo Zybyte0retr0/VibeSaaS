@@ -1,5 +1,11 @@
 # Alterações
 
+## Ainda sem versão · Várias abas e Bridge contínuo (`claude/abas-e-bridge-continuo`)
+
+- **O que muda para quem usa**: várias abas do TalkByte no mesmo navegador continuam atualizando ao mesmo tempo, sem travar envios e páginas. O `talkbyte-bridge start MODELO` passa a atender um pedido depois do outro, com aprovação a cada mensagem, reconexão sozinha e saída limpa com Ctrl+C (antes encerrava após o primeiro pedido ou 60 s).
+- **Corrigido**: três abas de chat por IA esgotavam as 6 conexões HTTP/1.1 e a quarta nem carregava; o teto de 4 fluxos por conta derrubava a quinta aba; texto digitado antes do pedido de aprovação podia valer como resposta.
+- **Técnico**: `GET /mux/events` (`stream-mux.ts`), `public/mux.js` (SharedWorker), `serveRemoteAgent`. Sem migração, sem dependência nova, protocolo v2 igual. Contrato em `docs/REMOTE_PROTOCOL.md`.
+
 ## Ainda sem versão · Vários adaptadores no mesmo computador (migração 1070, `claude/varios-adaptadores`)
 
 - **O que muda para quem usa**: o servidor passa a manter cada adaptador de IA de um computador separado, com o próprio estado online e a própria execução. Desligar um não derruba o outro. Com apenas o Ollama instalado, nada muda na tela.

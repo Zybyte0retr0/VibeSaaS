@@ -16,6 +16,7 @@ Cada etapa da seção 8 traz arquivos, dados, telas, testes e critério de pront
 
 | Parte | Estado | Onde |
 | --- | --- | --- |
+| Várias abas e Bridge contínuo | **Feito em `claude/abas-e-bridge-continuo`.** Um fluxo ao vivo por navegador e Bridge atendendo em sequência, com aprovação a cada mensagem. Falta Windows, celular e modelo real; #132/#133 ainda precisam adotar o laço | `docs/REMOTE_PROTOCOL.md` |
 | Base (canais, convites, mensagens diretas, threads, Feed RSS/Atom, Bridge, Remote Control com Ollama) | Pronta e testada, com correções de concorrência CRITICAL-01, 09, 10, 13 e 14 | PRs #19 a #46 |
 | Desktop Windows e Linux (Electron, NSIS, DEB, AppImage) | Preview 7 em rascunho. Instalação nativa no Windows ainda não testada | PR #46 |
 | Compatibilidade Windows e Node 26 | `npm test` no Windows tinha 3 falhas de teste (caminho `\\` e token DPAPI), corrigidas; testes rodam sem flags experimentais no Node 24 e 26. Falta o dono repetir no Windows | `claude/windows-compat` |

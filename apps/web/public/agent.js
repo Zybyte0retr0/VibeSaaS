@@ -91,7 +91,7 @@
       if (stick) toBottom();
     };
     function open() {
-      source = new EventSource(url);
+      source = new LiveSource(url);
       sources.add(source);
       source.addEventListener('output', apply);
       source.addEventListener('error', () => {
