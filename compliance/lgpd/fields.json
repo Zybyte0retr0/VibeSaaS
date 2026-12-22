@@ -530,7 +530,7 @@
     ],
     [
       "post",
-      "id, author_id, topic, body, code_language, code, created_at, removed_at, removed_by",
+      "id, author_id, topic, body, code_language, code, created_at, removed_at, removed_by, kind, edited_at",
       "Conteúdo",
       "Publicações, importação e compartilhamento",
       "Restrito, potencialmente pessoal",
@@ -546,11 +546,27 @@
     ],
     [
       "post_comment",
-      "id, post_id, parent_id, author_id, body, created_at, removed_at, removed_by",
+      "id, post_id, parent_id, author_id, body, created_at, removed_at, removed_by, edited_at",
       "Conteúdo",
       "Publicações, importação e compartilhamento",
       "Restrito, potencialmente pessoal",
       "Prazo e descarte a validar"
+    ],
+    [
+      "post_image",
+      "post_id, id, mime, bytes, width, height, created_at",
+      "Conteúdo",
+      "Publicações, importação e compartilhamento",
+      "Restrito, potencialmente pessoal",
+      "Até apagar a publicação ou o print, ou excluir a conta; o arquivo sai do disco em seguida"
+    ],
+    [
+      "post_image_purge",
+      "id, due_at",
+      "Conteúdo",
+      "Publicações, importação e compartilhamento",
+      "Restrito, potencialmente pessoal",
+      "Fila técnica de arquivos a apagar; some quando o arquivo é apagado"
     ],
     [
       "post_like",
@@ -561,8 +577,16 @@
       "Prazo e descarte a validar"
     ],
     [
+      "post_reaction",
+      "post_id, account_id, code, created_at",
+      "Conteúdo",
+      "Publicações, importação e compartilhamento",
+      "Restrito, potencialmente pessoal",
+      "Até desfazer a reação ou excluir a conta"
+    ],
+    [
       "post_report",
-      "id, post_id, reporter_id, target_id, reason, created_at, state, handled_by, decision, decided_at",
+      "id, post_id, reporter_id, target_id, reason, created_at, state, handled_by, decision, decided_at, comment_id, excerpt_seen",
       "Moderação",
       "Relatos e sanções",
       "Restrito, potencialmente pessoal",

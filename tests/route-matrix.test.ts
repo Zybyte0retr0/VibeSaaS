@@ -46,7 +46,7 @@ const pub = (path: string, covers: string[] = [path]): Entry => get(path, covers
 
 const assetPaths = ['/style.css', '/manifest.webmanifest', '/system-theme.js', '/appearance.js', '/settings-device.js', '/pwa-client.js',
   '/pwa-offline.js', '/pwa/offline.html', '/pwa/offline.css', '/pwa/icon-180.png', '/pwa/icon-192.png', '/pwa/icon-512.png', '/panels.js',
-  '/live.js', '/mux.js', '/limits.js', '/agent.js', '/remote.js', '/community.js', '/community-thread.js', '/community-reactions.js', '/passkey.js', '/link.js'];
+  '/live.js', '/mux.js', '/posts-live.js', '/limits.js', '/agent.js', '/remote.js', '/community.js', '/community-thread.js', '/community-reactions.js', '/passkey.js', '/link.js'];
 const bridgePaths = ['/api/bridge/v1/pair', '/api/bridge/v1/heartbeat', '/api/bridge/v1/requests/next', '/api/bridge/v1/requests/decide',
   '/api/bridge/v1/sessions/next', '/api/bridge/v1/sessions/transition', '/api/bridge/v1/agent/limit', '/api/bridge/v1/agent/next',
   '/api/bridge/v1/agent/state', '/api/bridge/v1/agent/event', '/api/bridge/v1/agent/grant', '/api/bridge/v1/agent/dispatch'];
@@ -225,10 +225,11 @@ export const ROUTES: Entry[] = [
   get('/posts/saved', ['/posts/saved']), get('/posts/people', ['/posts/people']), get('/posts/moderation', ['/posts/moderation']),
   post('/posts/follow', ['/posts/follow'], { body: f => ({ account: f.aId, action: 'follow' }) }),
   { ...get('/posts/1', ['re:/^\\/posts\\/(\\d{1,18})$/']), path: f => `/posts/${f.post}` },
-  ...(['like', 'unlike', 'save', 'unsave', 'report', 'comments'] as const).map(verb => ({
-    ...post('', verb === 'like' ? ['re:/^\\/posts\\/(\\d{1,18})\\/(like|unlike|save|unsave|report|remove|comments)$/'] : []),
-    path: (f: Fixtures) => `/posts/${f.post}/${verb}`, body: () => ({ reason: 'spam', body: 'comentário' })
+  ...(['like', 'unlike', 'save', 'unsave', 'report', 'comments', 'react'] as const).map(verb => ({
+    ...post('', verb === 'like' ? ['re:/^\\/posts\\/(\\d{1,18})\\/(like|unlike|save|unsave|report|remove|comments|react|edit)$/'] : []),
+    path: (f: Fixtures) => `/posts/${f.post}/${verb}`, body: () => ({ reason: 'spam', body: 'comentário', code: 'heart' })
   })),
+  { ...post('', []), path: f => `/posts/${f.post}/edit`, cross: true, body: () => ({ topic: 'ia', body: 'editado', language: '', code: '' }) },
   { ...post('', []), path: f => `/posts/${f.post}/remove`, cross: true },
   { ...post('', ['re:/^\\/posts\\/comments\\/(\\d{1,18})\\/remove$/']), path: f => `/posts/comments/${f.comment}/remove`, cross: true },
   { ...post('', ['re:/^\\/posts\\/moderation\\/([0-9a-f-]{36})$/']), path: f => `/posts/moderation/${f.fake}`, body: () => ({ decision: 'dismiss' }) },
@@ -236,6 +237,10 @@ export const ROUTES: Entry[] = [
   { ...post('', ['re:/^\\/posts\\/profile\\/notices\\/([0-9a-f-]{36})\\/appeal$/']), path: f => `/posts/profile/notices/${f.fake}/appeal`, body: () => ({ text: 'Peço revisão desta decisão.' }) },
   { ...post('', ['re:/^\\/posts\\/moderation\\/appeal\\/([0-9a-f-]{36})$/']), path: f => `/posts/moderation/appeal/${f.fake}`, body: () => ({ decision: 'uphold' }) },
   { ...post('', ['re:/^\\/posts\\/u\\/([a-z][a-z0-9_-]{2,29})\\/report$/']), path: () => '/posts/u/dev-zzzzzzzzzzz/report', body: () => ({ reason: 'spam' }) },
+  { ...get('/posts/events', ['/posts/events'], { sse: true }), path: () => '/posts/events?after=0' },
+  { ...get('', ['re:/^\\/posts\\/images\\/([0-9a-f-]{36})$/']), path: f => `/posts/images/${f.fake}` },
+  { ...post('', ['re:/^\\/posts\\/comments\\/(\\d{1,18})\\/(edit|report)$/']), path: f => `/posts/comments/${f.comment}/edit`, cross: true, body: () => ({ body: 'editado' }) },
+  { ...post('', []), path: f => `/posts/comments/${f.comment}/report`, body: () => ({ reason: 'spam' }) },
   // Skills
   get('/skills', ['/skills', '^/skills/'], { alsoGet: true }),
   post('/skills', [], { body: () => ({ license: 'MIT', target: 'claude', visibility: 'private', skill_md: skillMarkdown }), alsoGet: true }),

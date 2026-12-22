@@ -8,7 +8,7 @@ import { openDatabase, type Database } from '../apps/web/src/database.ts';
 import { liveStats } from '../apps/web/src/live-hub.ts';
 import { openPostgres } from '../apps/web/src/postgres.ts';
 import { createTalkByteServer } from '../apps/web/src/server.ts';
-import { maxStreamsPerAccount, parseChannels } from '../apps/web/src/stream-mux.ts';
+import { maxChannels, maxStreamsPerAccount, parseChannels } from '../apps/web/src/stream-mux.ts';
 
 // Fluxo único (/mux/events): vários canais numa conexão, com as mesmas autorizações das rotas. PGlite sempre; PostgreSQL com socket.
 const socket = process.env.TALKBYTE_TEST_SOCKET;
@@ -99,6 +99,8 @@ async function harness(open: () => Promise<Opened>) {
 test('fluxo único: só aceita rotas de stream, ids e cursores válidos', () => {
   const parse = (url: string, cursor = '') => parseChannels(new URL(muxPath([[url, cursor]]), 'http://x').searchParams);
   assert(parse('/events?channel=1&after=3'));
+  assert(parse('/posts/events?after=0&post=1'));
+  assert.equal(parse('/posts/images/00000000-0000-4000-8000-000000000000'), undefined);
   assert.equal(parse('/events?after=3', '9')![0].url.searchParams.get('after'), '9');
   for (const url of ['/settings', '/mux/events', '//evil.example/events', 'http://evil.example/events', '/events/../settings', '/agent/events/%2e%2e/start']) {
     assert.equal(parse(url), undefined, url);
@@ -162,6 +164,50 @@ for (const [engine, open, skip] of engines) {
       assert(freed.text(1).includes('event: revoked'));
       assert.deepEqual(freed.of('end'), ['1']);
       await h.released();
+    } finally { await h.close(); }
+  });
+}
+
+for (const [engine, open, skip] of engines) {
+  test(`${engine}: canal do Feed pelo fluxo único confere sessão, visibilidade e cursor, e encerra na revogação`, { skip, timeout: 60000 }, async () => {
+    const h = await harness(open);
+    try {
+      const ana = await h.register('Ana');
+      const bia = await h.register('Bia');
+      assert.equal((await h.post('/posts', { topic: 'ia', body: 'conteudo-que-nao-sai', language: '', code: '' }, ana.cookie)).status, 303);
+      const { rows: [post] } = await h.db.query<{ id: string }>('SELECT max(id)::text AS id FROM post');
+
+      // Sem sessão nada abre, nem com publicação válida.
+      const anonymous = await h.mux([['/posts/events?after=0'], [`/posts/events?after=0&post=${post.id}`]], '');
+      await anonymous.ended();
+      assert.deepEqual(anonymous.of('down'), [['1', 401], ['2', 401]]);
+      assert.equal(anonymous.of('c').length, 0);
+
+      // Lista, publicação aberta, publicação inexistente, cursor inválido e retomada pelo cursor do canal (vale mais que "after").
+      const stream = await h.mux([['/posts/events?after=0'], [`/posts/events?after=0&post=${post.id}`], ['/posts/events?after=0&post=999999'],
+        ['/posts/events?after=lixo'], ['/posts/events?after=999999999', '0']], bia.cookie);
+      await stream.until(() => stream.text(1).includes('event: fresh') && stream.text(2).includes('event: post') && stream.text(5).includes('event: fresh'));
+      assert.deepEqual((stream.of('down') as [string, number][]).sort(), [['3', 404], ['4', 400]]);
+      assert.match(stream.text(1), /data: \{"count":1\}/);
+      assert.match(stream.text(5), /id: 0\nevent: fresh\ndata: \{"count":1\}/);
+      assert(!JSON.stringify(stream.frames).includes('conteudo-que-nao-sai'));
+
+      // Revogação da sessão: todos os canais do Feed avisam e a conexão física fecha.
+      await h.post('/logout', {}, bia.cookie);
+      await stream.ended();
+      for (const channel of [1, 2, 5]) assert(stream.text(channel).includes('event: revoked'), String(channel));
+      assert.deepEqual((stream.of('end') as string[]).sort(), ['1', '2', '5']);
+      const after = await h.mux([['/posts/events?after=0']], bia.cookie);
+      await after.ended();
+      assert.deepEqual(after.of('down'), [['1', 401]]);
+
+      // Teto por conta também no fluxo único: o canal excedente é recusado sem derrubar os outros.
+      const many = await h.mux(Array.from({ length: maxChannels }, () => ['/posts/events?after=0'] as Sub), ana.cookie);
+      await many.until(() => many.of('up').length === maxChannels);
+      const over = await h.mux([['/posts/events?after=0']], ana.cookie);
+      await over.ended();
+      assert.deepEqual(over.of('down'), [['1', 429]]);
+      await many.close();
     } finally { await h.close(); }
   });
 }

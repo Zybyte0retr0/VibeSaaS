@@ -2,10 +2,11 @@ import { randomBytes } from 'node:crypto';
 import { hashToken } from './auth.ts';
 import { accessLockError, denyConflict, lockSession } from './access-lock.ts';
 import { boxOf, checkFactorOrStepUp } from './two-factor.ts';
-import type { Database, Queryable } from './database.ts';
+import type { Database } from './database.ts';
 import { invalidate } from './workspace-events.ts';
 import { normalizeUsername } from './identity.ts';
 import { loginKey } from './login-limit.ts';
+import { purgeImages, readImage } from './feed-images.ts';
 
 // Dados da conta (LGPD): exportação em JSON por páginas e exclusão por anonimização, agendada com 7 dias de carência (ver "Exclusão agendada").
 // A linha de `account` NÃO some: é esvaziada (e-mail, nome, usuário, código e senha trocados por valores aleatórios
@@ -40,7 +41,9 @@ export class Limiter {
 // ---- Exportação ---------------------------------------------------------------------------------------------------------
 
 const pageSize = 500;
-type Section = { name: string; start: string; sql: string; hide?: string[] };
+type Section = { name: string; start: string; sql: string; hide?: string[];
+  // Página menor e acréscimo por linha (o arquivo do print, que mora no disco).
+  size?: number; extend?: (db: Database, row: Record<string, unknown>) => Promise<Record<string, unknown>> };
 // Todas as consultas: $1 = conta, $2 = cursor; devolvem a coluna k (texto) usada só para paginar e nunca exportada.
 // Nada de terceiros além do nome público (apelido e usuário) de quem aparece na conversa ou na lista de seguidores.
 const nil = '00000000-0000-0000-0000-000000000000';
@@ -124,14 +127,21 @@ const sections: Section[] = [
     SELECT id::text AS k, id, label, created_at, last_sent_at FROM push_subscription
     WHERE account_id = $1 AND id > $2::uuid ORDER BY id LIMIT ${pageSize}` },
   { name: 'posts', start: '0', sql: `
-    SELECT id::text AS k, id::text AS id, topic, body, code_language, code, created_at, removed_at
+    SELECT id::text AS k, id::text AS id, kind, topic, body, code_language, code, created_at, edited_at, removed_at
     FROM post WHERE author_id = $1 AND id > $2::bigint ORDER BY id LIMIT ${pageSize}` },
   { name: 'comments', start: '0', sql: `
-    SELECT id::text AS k, id::text AS id, post_id::text AS post_id, parent_id::text AS parent_id, body, created_at, removed_at
+    SELECT id::text AS k, id::text AS id, post_id::text AS post_id, parent_id::text AS parent_id, body, created_at, edited_at, removed_at
     FROM post_comment WHERE author_id = $1 AND id > $2::bigint ORDER BY id LIMIT ${pageSize}` },
   { name: 'likes', start: '0', sql: `
     SELECT post_id::text AS k, post_id::text AS post_id, created_at FROM post_like
     WHERE account_id = $1 AND post_id > $2::bigint ORDER BY post_id LIMIT ${pageSize}` },
+  { name: 'post_reactions', start: '', sql: `
+    SELECT to_char(post_id, 'FM00000000000000000000') || ':' || code AS k, post_id::text AS post_id, code, created_at
+    FROM post_reaction WHERE account_id = $1 AND to_char(post_id, 'FM00000000000000000000') || ':' || code > $2::text COLLATE "C"
+    ORDER BY post_id, code COLLATE "C" LIMIT ${pageSize}` },
+  { name: 'post_images', start: '0', size: 10, extend: async (db, row) => ({ ...row, base64: (await readImage(db, String(row.id)))?.toString('base64') ?? null }), sql: `
+    SELECT i.post_id::text AS k, i.post_id::text AS post_id, i.id::text AS id, i.mime, i.bytes, i.width, i.height, i.created_at
+    FROM post_image i JOIN post p ON p.id = i.post_id WHERE p.author_id = $1 AND i.post_id > $2::bigint ORDER BY i.post_id LIMIT 10` },
   { name: 'saved_posts', start: '0', sql: `
     SELECT post_id::text AS k, post_id::text AS post_id, created_at FROM post_save
     WHERE account_id = $1 AND post_id > $2::bigint ORDER BY post_id LIMIT ${pageSize}` },
@@ -191,12 +201,12 @@ export const exportSections = sections.map(section => section.name);
 // LGPD-039: portabilidade (art. 18, V) cobre só o que a pessoa forneceu ou produziu. Registros de segurança, de consentimento, de
 // solicitações, de moderação e as listas feitas por terceiros (seguidores, participação em workspaces) saem do modo "portability".
 export const portableSections: readonly string[] = ['channel_messages', 'thread_replies', 'direct_messages', 'community_messages', 'community_replies', 'ai_chat_messages', 'posts',
-  'comments', 'likes', 'saved_posts', 'following', 'blocked', 'skills', 'feed_sources', 'feed_favorites'];
+  'comments', 'likes', 'post_reactions', 'post_images', 'saved_posts', 'following', 'blocked', 'skills', 'feed_sources', 'feed_favorites'];
 export const exportLabels: Record<string, string> = {
   workspaces: 'Workspaces de que participo', devices: 'Dispositivos do Bridge', sessions: 'Sessões', security_alerts: 'Alertas de segurança',
   consent_history: 'Histórico de consentimentos', privacy_requests: 'Solicitações de privacidade', processing_blocks: 'Bloqueios de tratamento',
   legal_acceptances: 'Aceites de documentos', channel_messages: 'Mensagens de canais', thread_replies: 'Respostas em threads',
-  direct_messages: 'Mensagens diretas que escrevi', community_messages: 'Mensagens em comunidades', community_replies: 'Respostas em fios de comunidades', posts: 'Publicações', comments: 'Comentários',
+  direct_messages: 'Mensagens diretas que escrevi', community_messages: 'Mensagens em comunidades', community_replies: 'Respostas em fios de comunidades', posts: 'Publicações', comments: 'Comentários', post_reactions: 'Reações em publicações', post_images: 'Prints anexados (com o arquivo)',
   likes: 'Curtidas', saved_posts: 'Publicações salvas', following: 'Quem eu sigo', followers: 'Quem me segue', blocked: 'Pessoas bloqueadas',
   communities: 'Comunidades', ai_chats: 'Chats de IA', ai_chat_messages: 'Mensagens de chats de IA com histórico ligado', limit_notices: 'Avisos de limite', linked_phones: 'Aparelhos ligados (celular)', limit_meters: 'Últimos estados de cota informados', notification_preferences: 'Preferências de notificação', push_devices: 'Aparelhos com notificação push', skills: 'Skills', trusted_devices: 'Dispositivos lembrados', passkeys: 'Passkeys (só metadados)',
   feed_sources: 'Fontes do Feed', feed_favorites: 'Favoritos do Feed'
@@ -212,7 +222,7 @@ export function exportPlan(options: ExportOptions = {}) {
 }
 
 // Gera o JSON aos pedaços (nunca monta o arquivo inteiro na memória). O chamador aplica contrapressão.
-export async function* exportChunks(db: Queryable, account: string, options: ExportOptions = {}): AsyncGenerator<string> {
+export async function* exportChunks(db: Database, account: string, options: ExportOptions = {}): AsyncGenerator<string> {
   const plan = exportPlan(options);
   const { rows: [profile] } = await db.query(`
     SELECT id, email, name, username, public_code, discoverable, theme, home_page, registered_at, preferred_workspace
@@ -235,9 +245,13 @@ export async function* exportChunks(db: Queryable, account: string, options: Exp
     for (;;) {
       const { rows } = await db.query<Record<string, unknown> & { k: string }>(section.sql, [account, cursor]);
       if (!rows.length) break;
-      yield rows.map(row => { const { k, ...visible } = row; void k; return (first ? (first = false, '') : ',') + JSON.stringify(visible); }).join('');
+      for (const row of rows) {
+        const { k, ...visible } = row;
+        void k;
+        yield (first ? (first = false, '') : ',') + JSON.stringify(section.extend ? await section.extend(db, visible) : visible);
+      }
       cursor = rows[rows.length - 1].k;
-      if (rows.length < pageSize) break;
+      if (rows.length < (section.size ?? pageSize)) break;
     }
     yield ']';
   }
@@ -364,7 +378,7 @@ export function eraseDueAccount(db: Database, account: string, sweepLock = false
     for (const sql of [
       'DELETE FROM skill WHERE owner_id = $1', 'DELETE FROM skill_report WHERE reporter_id = $1',
       'DELETE FROM post_report WHERE reporter_id = $1', 'DELETE FROM profile_report WHERE reporter_id = $1 OR target_id = $1', 'DELETE FROM profile_notice WHERE target_id = $1', 'DELETE FROM community_report WHERE reporter_id = $1',
-      'DELETE FROM post_like WHERE account_id = $1', 'DELETE FROM post_save WHERE account_id = $1',
+      'DELETE FROM post_like WHERE account_id = $1', 'DELETE FROM post_reaction WHERE account_id = $1', 'DELETE FROM post_save WHERE account_id = $1',
       'UPDATE message SET pinned_by = NULL WHERE pinned_by = $1', 'UPDATE community_message SET pinned_by = NULL WHERE pinned_by = $1',
       'DELETE FROM channel_reaction WHERE account_id = $1', 'DELETE FROM thread_reaction WHERE account_id = $1', 'DELETE FROM direct_reaction WHERE account_id = $1',
       'DELETE FROM community_reaction WHERE account_id = $1', 'DELETE FROM community_reply_reaction WHERE account_id = $1',
@@ -404,5 +418,9 @@ export function eraseDueAccount(db: Database, account: string, sweepLock = false
       deletion_requested_at = NULL, deletion_due_at = NULL, deletion_retry_at = NULL, deletion_block_kind = NULL, deletion_block_name = NULL WHERE id = $1`,
     [account, removedName, unusable]);
     return { ok: true };
-  }).catch(denyConflict<EraseResult>({ ok: false, reason: 'skip' }));
+  }).catch(denyConflict<EraseResult>({ ok: false, reason: 'skip' })).then(async result => {
+    // Só depois do commit: os prints das publicações apagadas saem do disco (o que falhar, a retenção repete).
+    if (result.ok) await purgeImages(db);
+    return result;
+  });
 }

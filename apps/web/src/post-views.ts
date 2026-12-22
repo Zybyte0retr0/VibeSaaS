@@ -1,6 +1,6 @@
 import { avatar, brand, escapeHtml, page } from './views.ts';
 import {
-  languageLabels, postLanguages, postTopics, reportReasons, topicLabels,
+  kindLabels, languageLabels, postKinds, postLanguages, postReactionCodes, postTopics, reportReasons, topicLabels,
   type CommentItem, type moderationQueue, type PostItem, type Tab
 } from './posts.ts';
 import type { ProfileReportItem } from './profile-reports.ts';
@@ -14,7 +14,7 @@ export function header(moderator: boolean, current = '/posts') {
   const link = (href: string, label: string) => `<a href="${href}"${href === current ? ' aria-current="page"' : ''}>${label}</a>`;
   return `<header class="feed-title">${brand}<nav aria-label="Feed">
     ${link('/posts', 'Feed')}${link('/posts/saved', 'Salvos')}${link('/posts/people', 'Pessoas')}${link('/posts/profile', 'Meu perfil')}
-    ${moderator ? link('/posts/moderation', 'Moderação') : ''}${link('/feed', 'Leitor RSS')}${link('/', 'Voltar ao workspace')}</nav></header>`;
+    ${moderator ? link('/posts/moderation', 'Moderação') : ''}${link('/feed', 'Fontes')}${link('/', 'Voltar ao workspace')}</nav></header>`;
 }
 
 export function status(text?: string, error = false) {
@@ -27,35 +27,91 @@ const topicOptions = (selected = '') => postTopics.map(topic =>
 
 // O código vai escapado dentro de <pre><code>: nenhum realce injeta HTML.
 function codeBlock(item: PostItem) {
-  return item.code ? `<figure class="post-code"><figcaption>${e(languageLabels[item.code_language ?? 'text'] ?? 'Texto')}</figcaption>
-    <pre tabindex="0" aria-label="Bloco de código"><code>${e(item.code)}</code></pre></figure>` : '';
+  if (!item.code) return '';
+  const language = languageLabels[item.code_language ?? 'text'] ?? 'Texto';
+  return `<figure class="post-code"><figcaption>${e(item.kind === 'erro' ? `Log do erro · ${language}` : language)}</figcaption>
+    <pre tabindex="0" aria-label="${item.kind === 'erro' ? 'Log do erro' : 'Bloco de código'}"><code>${e(item.code)}</code></pre></figure>`;
 }
 
-export function postArticle(item: PostItem, viewer: string, moderator: boolean, detail: boolean) {
+// Texto puro, com endereços http(s) virando links. Cada pedaço é escapado separadamente: nada vira marcação.
+export function linkify(text: string, links = true) {
+  if (!links) return e(text);
+  return text.split(/(https?:\/\/[^\s<>"']{2,2000})/g).map((part, index) => {
+    if (index % 2 === 0) return e(part);
+    const url = part.replace(/[.,;:!?)\]}]+$/, '');
+    return `<a href="${e(url)}" target="_blank" rel="noreferrer noopener nofollow ugc">${e(url)}</a>${e(part.slice(url.length))}`;
+  }).join('');
+}
+
+export const secretWarning = 'Não cole senhas, tokens, chaves nem dados pessoais: outras contas veem. O TalkByte mascara padrões óbvios no texto, mas não pega tudo e não altera o que aparece no print.';
+
+const image = (item: PostItem) => item.image_id ? `<a class="post-image" href="/posts/images/${item.image_id}" target="_blank" rel="noopener">
+  <img src="/posts/images/${item.image_id}" width="${item.image_width}" height="${item.image_height}" alt="Print anexado por ${e(item.author)}" loading="lazy"></a>` : '';
+
+function reactions(item: PostItem) {
+  const form = (code: string, glyph: string, label: string, found?: { count: number; mine: boolean }) =>
+    `<form class="react-form" method="post" action="/posts/${item.id}/react"${found ? ` data-reaction="${code}"` : ''}><input type="hidden" name="code" value="${code}">
+      <button class="reaction" title="${label}"${found ? ` aria-pressed="${found.mine}" aria-label="${label}, ${found.count}"` : ` aria-label="${label}"`}><span aria-hidden="true">${glyph}</span>${found ? `<span class="count">${found.count}</span>` : ''}</button></form>`;
+  const used = postReactionCodes.flatMap(entry => {
+    const found = item.reactions.find(reaction => reaction.code === entry.code);
+    return found ? [form(entry.code, entry.glyph, entry.label, found)] : [];
+  });
+  return `<div class="reactions" role="group" aria-label="Reações">${used.join('')}
+    <details class="react-add"><summary aria-label="Adicionar reação">+ reagir</summary><div class="react-menu">${postReactionCodes.map(entry =>
+      form(entry.code, entry.glyph, entry.label)).join('')}</div></details></div>`;
+}
+
+const kindOptions = (selected = '') => postKinds.map(kind =>
+  `<option value="${kind}"${kind === selected ? ' selected' : ''}>${e(kind ? kindLabels[kind] : 'Publicação')}</option>`).join('');
+const languageOptions = (selected = '') => `<option value="">Escolha</option>${postLanguages.map(item =>
+  `<option value="${item}"${item === selected ? ' selected' : ''}>${e(languageLabels[item])}</option>`).join('')}`;
+
+export type Composer = { topic: string; body: string; language: string; code: string; kind?: string };
+
+function fields(id: string, value: Composer) {
+  return `<div class="field"><label for="${id}-kind">Tipo</label><select id="${id}-kind" name="kind">${kindOptions(value.kind)}</select></div>
+    <div class="field"><label for="${id}-topic">Tópico</label><select id="${id}-topic" name="topic" required>${topicOptions(value.topic)}</select></div>
+    <label class="wide">Texto<textarea name="body" required maxlength="2000" rows="3">${e(value.body)}</textarea></label>
+    <details class="wide"${value.code || value.kind === 'erro' ? ' open' : ''}><summary>Adicionar código ou log de erro</summary>
+      <div class="field"><label for="${id}-language">Linguagem</label><select id="${id}-language" name="language">${languageOptions(value.language)}</select></div>
+      <label>Código ou log<textarea name="code" maxlength="8000" rows="6" spellcheck="false" class="mono">${e(value.code)}</textarea></label>
+    </details>`;
+}
+
+export function postArticle(item: PostItem, viewer: string, moderator: boolean, detail: boolean, links = true) {
   const own = item.author_id === viewer;
   const act = (path: string, label: string, pressed?: boolean, danger = false) =>
     `<form method="post" action="/posts/${item.id}/${path}"><button class="secondary${danger ? ' danger' : ''}"${pressed === undefined ? '' : ` aria-pressed="${pressed}"`}>${label}</button></form>`;
   return `<article class="post-card" data-post="${item.id}" aria-labelledby="post-${item.id}-author">
     <div class="post-head">${avatar(item.author)}<div><strong id="post-${item.id}-author">${item.author_username ? `<a href="/posts/u/${e(item.author_username)}">${e(item.author)}</a>` : e(item.author)}</strong>
-      <small><time datetime="${item.created_at.toISOString()}">${dateFormatter.format(item.created_at)}</time> · ${e(topicLabels[item.topic] ?? item.topic)}</small></div></div>
-    <p class="post-body">${e(item.body)}</p>
+      <small><a href="/posts/${item.id}"><time datetime="${item.created_at.toISOString()}">${dateFormatter.format(item.created_at)}</time></a> · ${e(topicLabels[item.topic] ?? item.topic)}${item.edited ? ' · editado' : ''}</small></div></div>
+    ${item.kind ? `<p class="post-kind post-kind-${e(item.kind)}">${e(kindLabels[item.kind] ?? item.kind)}</p>` : ''}
+    <p class="post-body">${linkify(item.body, links)}</p>
     ${codeBlock(item)}
+    ${image(item)}
+    ${reactions(item)}
     <div class="post-tools">
-      ${act(item.liked ? 'unlike' : 'like', `${item.liked ? 'Descurtir' : 'Curtir'} (${item.likes})`, item.liked)}
-      <a class="secondary" href="/posts/${item.id}#comentarios">Comentários (${item.comments})</a>
+      ${act(item.liked ? 'unlike' : 'like', `<span>${item.liked ? 'Descurtir' : 'Curtir'} (<span data-count="likes">${item.likes}</span>)</span>`, item.liked)}
+      <a class="secondary" href="/posts/${item.id}#comentarios"><span>Comentários (<span data-count="comments">${item.comments}</span>)</span></a>
       ${act(item.saved ? 'unsave' : 'save', item.saved ? 'Remover dos salvos' : 'Salvar', item.saved)}
       ${own ? '' : `<form method="post" action="/posts/follow"><input type="hidden" name="account" value="${item.author_id}">
         <input type="hidden" name="action" value="${item.following ? 'unfollow' : 'follow'}"><input type="hidden" name="back" value="${detail ? `/posts/${item.id}` : '/posts'}">
         <button class="secondary">${item.following ? 'Deixar de seguir' : 'Seguir'}</button></form>`}
       ${own || moderator ? act('remove', 'Apagar', undefined, true) : ''}
     </div>
+    ${own && detail ? `<details class="post-edit"><summary>Editar publicação</summary><form class="post-compose" method="post" action="/posts/${item.id}/edit">
+      ${fields(`edit-${item.id}`, { topic: item.topic, body: item.body, language: item.code_language ?? '', code: item.code ?? '', kind: item.kind })}
+      ${item.image_id ? '<label class="wide check"><input type="checkbox" name="remove_image" value="1"> Remover o print</label>' : ''}
+      <button>Salvar edição</button></form></details>` : ''}
     ${own ? '' : `<details class="post-report"><summary>Denunciar</summary><form method="post" action="/posts/${item.id}/report">
       <label for="reason-${item.id}">Motivo</label><select id="reason-${item.id}" name="reason">${reasonOptions()}</select><button class="secondary">Enviar denúncia</button></form></details>`}
   </article>`;
 }
 
+const fresh = '<p class="feed-fresh" role="status" hidden><a href="">Atualizar</a></p>';
+
 export function feedPage(viewer: string, moderator: boolean, tab: Tab, topic: string, result: { items: PostItem[]; next: string | null },
-  suspendedUntil: Date | null, message = '', error = false, composer = { topic: '', body: '', language: '', code: '' }) {
+  suspendedUntil: Date | null, message = '', error = false, composer: Composer = { topic: '', body: '', language: '', code: '', kind: '' }, links = true) {
   const title = tab === 'salvos' ? 'Salvos' : 'Feed';
   const query = (extra: Record<string, string>) => '/posts?' + new URLSearchParams(extra).toString();
   const nav = tab === 'salvos' ? '' : `<nav class="post-tabs" aria-label="Abas do Feed">${tabs.map(([key, label]) =>
@@ -67,54 +123,59 @@ export function feedPage(viewer: string, moderator: boolean, tab: Tab, topic: st
     : query({ tab, ...(topic ? { topic } : {}), before: result.next }))}">Publicações mais antigas</a></nav>` : '';
   const empty = tab === 'seguindo' ? 'Você ainda não segue ninguém, ou quem você segue não publicou.' :
     tab === 'salvos' ? 'Você ainda não salvou publicações. Os salvos são privados.' : 'Nenhuma publicação por aqui.';
-  return page(title, `<main id="main-content" class="access-panel posts-page" tabindex="-1">
+  // Aviso ao vivo só na primeira página de "Recentes": nas outras abas uma publicação nova poderia nem aparecer.
+  const live = tab === 'recentes';
+  const newest = result.items.reduce((max, item) => BigInt(item.id) > max ? BigInt(item.id) : max, 0n);
+  return page(title, `<main id="main-content" class="access-panel posts-page" tabindex="-1"${live ? ` data-feed-live data-after="${newest}"` : ''}>
     ${header(moderator, tab === 'salvos' ? '/posts/saved' : '/posts')}
     <h1>${title}</h1>
-    <p class="feed-info">Feed próprio do TalkByte, separado do leitor RSS e do X. Ordem cronológica, sem recomendação.</p>
+    <p class="feed-info">Rede de devs do TalkByte: visível para quem tem conta neste servidor. Separada de workspaces, comunidades e das Fontes (RSS). Ordem cronológica, sem recomendação.</p>
     ${status(message, error)}
     ${suspendedUntil ? `<p class="error" role="status">Sua conta está suspensa do Feed até ${dateFormatter.format(suspendedUntil)}. Você pode ler e apagar o que publicou.</p>` : ''}
     ${nav}${topics}
-    ${tab === 'salvos' || suspendedUntil ? '' : `<form class="post-compose" method="post" action="/posts">
+    ${tab === 'salvos' || suspendedUntil ? '' : `<form class="post-compose composer-card" method="post" action="/posts" enctype="multipart/form-data">
       <h2>Nova publicação</h2>
-      <div class="field"><label for="post-topic">Tópico</label><select id="post-topic" name="topic" required>${topicOptions(composer.topic)}</select></div>
-      <label class="wide">Texto<textarea name="body" required maxlength="2000" rows="3">${e(composer.body)}</textarea></label>
-      <details class="wide"${composer.code ? ' open' : ''}><summary>Adicionar bloco de código</summary>
-        <div class="field"><label for="post-language">Linguagem</label><select id="post-language" name="language">${postLanguages.map(item =>
-    `<option value="${item}"${item === composer.language ? ' selected' : ''}>${e(languageLabels[item])}</option>`).join('')}</select></div>
-        <label>Código<textarea name="code" maxlength="8000" rows="6" spellcheck="false" class="mono">${e(composer.code)}</textarea></label>
-      </details>
+      <p class="secret-warning wide" id="secret-warning">${secretWarning}</p>
+      ${fields('post', composer)}
+      <label class="wide">Print de tela (PNG, JPEG ou WebP, até 5 MB)<input type="file" name="image" accept="image/png,image/jpeg,image/webp" aria-describedby="secret-warning"></label>
       <button>Publicar</button>
     </form>`}
-    ${result.items.length ? `<section class="post-list" aria-label="Publicações">${result.items.map(item => postArticle(item, viewer, moderator, false)).join('')}</section>`
+    ${live ? fresh : ''}
+    ${result.items.length ? `<section class="post-list" aria-label="Publicações">${result.items.map(item => postArticle(item, viewer, moderator, false, links)).join('')}</section>`
       : `<p class="empty-state">${empty}</p>`}
     ${more}
-  </main>`);
+  </main>`, live ? '/posts-live.js' : '');
 }
 
-export function postPage(viewer: string, moderator: boolean, post: PostItem, comments: CommentItem[], suspendedUntil: Date | null, message = '', error = false) {
+export function postPage(viewer: string, moderator: boolean, post: PostItem, comments: CommentItem[], suspendedUntil: Date | null, message = '', error = false, links = true) {
   const roots = comments.filter(item => !item.parent_id);
   const replies = (id: string) => comments.filter(item => item.parent_id === id);
   const remove = (item: CommentItem) => item.author_id === viewer || moderator ? `<form method="post" action="/posts/comments/${item.id}/remove"><button class="secondary danger">Apagar</button></form>` : '';
+  const edit = (item: CommentItem) => item.author_id === viewer && !suspendedUntil ? `<details><summary>Editar</summary><form method="post" action="/posts/comments/${item.id}/edit">
+    <label>Comentário editado<textarea name="body" required maxlength="2000" rows="2">${e(item.body ?? '')}</textarea></label><button class="secondary">Salvar</button></form></details>` : '';
+  const report = (item: CommentItem) => item.author_id === viewer ? '' : `<details class="post-report"><summary>Denunciar</summary><form method="post" action="/posts/comments/${item.id}/report">
+    <label for="comment-reason-${item.id}">Motivo</label><select id="comment-reason-${item.id}" name="reason">${reasonOptions()}</select><button class="secondary">Enviar denúncia</button></form></details>`;
   const comment = (item: CommentItem, root: boolean): string => `<li data-comment="${item.id}"><div class="post-head">${avatar(item.author)}
-    <div><strong>${e(item.author)}</strong> <small><time datetime="${item.created_at.toISOString()}">${dateFormatter.format(item.created_at)}</time></small></div></div>
-    ${item.removed ? '<p class="removed"><em>Comentário removido.</em></p>' : `<p class="post-body">${e(item.body ?? '')}</p>`}
-    ${item.removed ? '' : remove(item)}
+    <div><strong>${e(item.author)}</strong> <small><time datetime="${item.created_at.toISOString()}">${dateFormatter.format(item.created_at)}</time>${item.edited && !item.removed ? ' · editado' : ''}</small></div></div>
+    ${item.removed ? '<p class="removed"><em>Comentário removido.</em></p>' : `<p class="post-body">${linkify(item.body ?? '', links)}</p>`}
+    ${item.removed ? '' : `<div class="post-tools">${remove(item)}</div>${edit(item)}${report(item)}`}
     ${root && !item.removed && !suspendedUntil ? `<details><summary>Responder</summary><form method="post" action="/posts/${post.id}/comments">
       <input type="hidden" name="parent" value="${item.id}"><label>Resposta<textarea name="body" required maxlength="2000" rows="2"></textarea></label>
       <button class="secondary">Responder</button></form></details>` : ''}
     ${root && replies(item.id).length ? `<ul class="post-replies">${replies(item.id).map(reply => comment(reply, false)).join('')}</ul>` : ''}</li>`;
-  return page('Publicação', `<main id="main-content" class="access-panel posts-page" tabindex="-1">
+  return page('Publicação', `<main id="main-content" class="access-panel posts-page" tabindex="-1" data-feed-live data-post="${post.id}" data-after="${post.id}">
     ${header(moderator)}
     <h1>Publicação</h1>
     <p><a href="/posts">Voltar ao Feed</a></p>
     ${status(message, error)}
-    ${postArticle(post, viewer, moderator, true)}
+    ${fresh}
+    ${postArticle(post, viewer, moderator, true, links)}
     <section id="comentarios" aria-labelledby="comments-title"><h2 id="comments-title">Comentários</h2>
       ${roots.length ? `<ul class="post-comments">${roots.map(item => comment(item, true)).join('')}</ul>` : '<p>Nenhum comentário ainda.</p>'}
-      ${suspendedUntil ? '' : `<form method="post" action="/posts/${post.id}/comments" class="post-compose">
+      ${suspendedUntil ? '' : `<form method="post" action="/posts/${post.id}/comments" class="post-compose composer-card">
         <label class="wide">Novo comentário<textarea name="body" required maxlength="2000" rows="3"></textarea></label><button>Comentar</button></form>`}
     </section>
-  </main>`);
+  </main>`, '/posts-live.js');
 }
 
 export function peoplePage(moderator: boolean, following: { account_id: string; name: string }[], message = '', error = false) {
@@ -145,10 +206,13 @@ export function postModerationPage(queue: NonNullable<Awaited<ReturnType<typeof 
     ${status(message, error)}
     <section aria-labelledby="open-reports"><h2 id="open-reports">Denúncias abertas</h2>
       <p><small>Quem denunciou não é exibido. Casos contra você não aparecem aqui.</small></p>
-      ${queue.reports.length ? `<ul>${queue.reports.map(item => `<li><div><strong>${e(item.target)}</strong> · ${reportReasons[item.reason]}
-        <blockquote>${item.excerpt === null ? '<em>Publicação já removida.</em>' : e(item.excerpt)}</blockquote></div>
+      ${queue.reports.length ? `<ul>${queue.reports.map(item => `<li><div><strong>${e(item.target)}</strong> · ${reportReasons[item.reason]} · ${item.comment_id ? 'comentário' : 'publicação'}
+        <blockquote>${item.excerpt === null ? `<em>${item.comment_id ? 'Comentário' : 'Publicação'} já removida.</em>` : e(item.excerpt)}</blockquote>
+        ${item.seen !== null && item.excerpt !== null && item.seen !== item.excerpt ? `<blockquote><small>Texto quando foi denunciado</small><br>${e(item.seen)}</blockquote>` : ''}
+        ${item.image_id ? `<a class="post-image" href="/posts/images/${item.image_id}" target="_blank" rel="noopener"><img src="/posts/images/${item.image_id}" alt="Print da publicação denunciada" loading="lazy"></a>` : ''}
+        <a href="/posts/${item.post_id}">Abrir publicação</a></div>
         <form method="post" action="/posts/moderation/${item.id}"><label for="decision-${item.id}">Decisão</label><select id="decision-${item.id}" name="decision">
-          <option value="dismiss">Arquivar</option><option value="remove">Ocultar a publicação</option><option value="suspend">Ocultar e suspender do Feed</option></select>
+          <option value="dismiss">Arquivar</option><option value="remove">Ocultar o conteúdo</option><option value="suspend">Ocultar e suspender do Feed</option></select>
           <label>Horas de suspensão<input name="hours" type="number" min="1" max="8760" value="24" required></label>
           <button class="secondary">Decidir</button></form></li>`).join('')}</ul>` : '<p>Nenhuma denúncia aberta.</p>'}
     </section>

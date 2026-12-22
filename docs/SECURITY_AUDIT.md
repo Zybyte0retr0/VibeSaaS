@@ -26,7 +26,7 @@ Legenda: S = exige sessão · O = checa Origin (todo POST, exceto `/api/bridge/*
 | `/logout`, `/settings`, `/profile` | GET, POST | sim | sim | sessão travada na escrita | sim | sim |
 | Ativos, `/brand/cezbyte.png`, `/health` | GET | não | n/a | mapa fixo, sem caminho do usuário | n/a | n/a |
 | `/feed*` (Leitor RSS, importação manual) | GET, POST | sim | sim | dono da conta em toda consulta | sim | sim |
-| `/posts*` | GET, POST | sim | sim | autor, moderação por env, bloqueio e suspensão na consulta | sim | sim |
+| `/posts*` | GET, POST | sim | sim | autor, moderação por env, bloqueio e suspensão na consulta (inclui prints e o fluxo ao vivo; 1071) | sim | sim |
 | `/skills*` | GET, POST | sim | sim | dono, visibilidade e remoção na consulta; 404 para outra conta | sim | sim |
 | `/communities*`, `/community-blocks` | GET, POST | sim | sim | membro ativo, papel, hierarquia e `community_id` em cada consulta | sim | sim |
 | `/workspaces/*`, `/invites/accept`, `/access*` | GET, POST | sim | sim | papel e versão de acesso, travas sessão → associação | sim | sim |
@@ -426,3 +426,10 @@ Rotas novas: `GET/POST /login/code` (públicas, exigem o cookie do desafio), `PO
 | Rótulo com dado pessoal | "Navegador em Sistema" derivado do User-Agent, sem versão, IP ou identificador | `deviceLabel` |
 
 Aceito e documentado: (1) quem sabe a senha consegue gastar as 5 tentativas de código da conta e bloquear códigos por 15 minutos (negação de serviço limitada; dispositivos lembrados do dono não passam pelo código). (2) Sem e-mail ou SMS, perder o aplicativo e os 8 códigos de recuperação perde a conta. (3) Quem tem uma sessão E a senha pode ativar a 2FA e trancar o dono; por isso ativar exige a senha digitada na hora, o aviso vermelho aparece em todas as sessões e nos 7 primeiros dias só a senha desativa. (4) O token do dispositivo lembrado não é rotacionado a cada uso. (5) Bridge e pareamento usam credencial de dispositivo, não login de conta, e não mudaram; o app desktop usa o mesmo `/login`.
+
+## Feed social · uploads e texto público (migração 1071)
+
+- **Prints**: formato decidido pela assinatura; SVG, HTML, GIF e animações recusados; PNG com CRC conferido, só blocos de desenho; JPEG sem APPn (exceto o marcador Adobe) e comentários; WebP sem EXIF, XMP e ICC; tudo após o fim da imagem é descartado. Resposta com tipo fixo, `nosniff` e `Content-Security-Policy: default-src 'none'; sandbox`. Nome do arquivo é um uuid do servidor.
+- **Autorização**: a imagem passa pela mesma regra de visibilidade da publicação a cada pedido.
+- **Máscara**: só padrões óbvios no texto; não é garantia e não lê o print.
+- **Residual**: sem decodificação completa de JPEG e WebP (um arquivo malformado chega ao decodificador do navegador de quem vê); limite de envio em memória por processo.

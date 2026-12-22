@@ -134,6 +134,28 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT, s
             assert not page.evaluate("document.documentElement.scrollWidth > document.documentElement.clientWidth")
             shot(page, f"390-aba{number}" + ("-sem-worker" if NO_WORKER else ""))
 
+        # Uma aba do Feed entra no mesmo fluxo e avisa da publicação de outra conta.
+        feed = tab()
+        feed.goto(origin + "/posts")
+        settled(app, lambda s: s["streams"] == (6 if NO_WORKER else 1) and s["channels"] == 8)
+        other = browser.new_context()
+        author = other.new_page()
+        author.goto(origin + "/register")
+        author.get_by_label("Nome de exibição").fill("Beto")
+        author.get_by_label("E-mail").fill("beto@example.test")
+        author.get_by_label("Senha").fill("synthetic-edit-form-pass")
+        author.locator('input[name="age"]').check()
+        submit(author, "Criar workspace", "/register", origin)
+        author.goto(origin + "/posts")
+        form = author.locator("form.composer-card[action='/posts']")
+        form.get_by_label("Texto", exact=True).fill("Publicação para o aviso ao vivo")
+        submit(author, "Publicar", "/posts", origin)
+        other.close()
+        expect(feed.locator(".feed-fresh")).to_contain_text("1 publicação nova")
+        shot(feed, "1280-feed" + ("-sem-worker" if NO_WORKER else ""))
+        feed.close()
+        settled(app, lambda s: s["streams"] == (5 if NO_WORKER else 1) and s["channels"] == 8)
+
         # Fechar abas libera os canais no servidor.
         channels = now["channels"]
         for page in rooms:

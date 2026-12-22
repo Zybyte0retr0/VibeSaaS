@@ -1,5 +1,14 @@
 # Handoff do TalkByte
 
+## Feed como rede social de devs (`claude/feed-social`)
+
+Migração **1071** (aditiva; 1065 e 1066 seguem reservadas a #132 e #133). A aba Feed (`/posts`) ganhou tipos de publicação (Projeto, Erro, Pedido de conselho), print de tela, reações, edição, denúncia de comentário e aviso ao vivo; o leitor RSS/Atom virou a subaba **Fontes** (`/feed`, sem mudança de função).
+
+- Visibilidade: quem tem conta no servidor. Sem vínculo com workspaces ou comunidades; bloqueio, suspensão e bloqueio de dados valem também para prints, reações e o fluxo ao vivo.
+- Prints: `<dados>/feed-images` (ao lado do banco). **Backup do banco não leva os arquivos**; copie a pasta junto.
+- O aviso ao vivo (`feed-live.ts`, separado do LiveHub) é um canal do fluxo único `/mux/events`; a branch contém os commits do PR #138, que entra primeiro. Teto por conta: 16 canais do Feed pelo fluxo único e 6 conexões diretas.
+- Pendente: teste do dono no Windows; app desktop mostra endereços como texto.
+
 ## Várias abas e Bridge contínuo (`claude/abas-e-bridge-continuo`)
 
 Sem migração. Contratos em [REMOTE_PROTOCOL](docs/REMOTE_PROTOCOL.md#fluxo-único-por-navegador-muxevents) e [Bridge contínuo](docs/REMOTE_PROTOCOL.md#bridge-contínuo).

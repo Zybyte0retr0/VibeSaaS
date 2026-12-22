@@ -6,7 +6,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 // resposta virtual: autorização, cursor, isolamento por conta, vínculo de aparelho e revalidação em lote continuam num só lugar.
 // Quadros: event "up" (canal aberto), "c" ([canal, texto SSE original]), "down" ([canal, status]) e "end" (o servidor encerrou o canal).
 
-const allowed = /^\/(?:events|direct\/events|threads\/events|agent\/events|agent\/limits\/events|remote\/events|communities\/[0-9a-f-]{36}\/rooms\/[0-9a-f-]{36}(?:\/threads\/\d{1,18})?\/events)$/;
+const allowed = /^\/(?:events|direct\/events|threads\/events|agent\/events|agent\/limits\/events|remote\/events|posts\/events|communities\/[0-9a-f-]{36}\/rooms\/[0-9a-f-]{36}(?:\/threads\/\d{1,18})?\/events)$/;
 export const maxChannels = 16;
 export const maxStreamsPerAccount = 12;
 export const maxChannelsPerAccount = 64;

@@ -2,6 +2,7 @@ import type { Database } from './database.ts';
 import { syncHeadFile } from './audit-chain.ts';
 import { sweepDeletions } from './deletion-sweep.ts';
 import { expireGuests } from './guest-expiry.ts';
+import { purgeImages } from './feed-images.ts';
 import { syncLedgerFile } from './lifecycle.ts';
 import { cleanupSessions, underPressure } from './session-cleanup.ts';
 
@@ -189,6 +190,7 @@ export async function runRetention(db: Database, env: NodeJS.ProcessEnv = proces
   await attempt('sessions', () => cleanupSessions(db));
   await attempt('account_deletions', () => sweepDeletions(db));
   await attempt('guest_expiry', () => expireGuests(db, batch));
+  await attempt('feed_images', () => purgeImages(db));
   for (const job of jobs(config)) await attempt(job.name, () => runJob(db, job, batch));
   const logged = Object.entries(report).filter(([name, removed]) => removed > 0 && name !== 'run_log');
   if (logged.length) {

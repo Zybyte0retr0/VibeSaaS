@@ -1,7 +1,7 @@
 """After npm run build: Feed próprio (/posts) in Chromium at desktop and 390 px with a temporary PGlite database.
 
 Publishes with a code block, checks escaping, tabs, follow, like, save, comment, report and
-that no external request is ever made. The RSS reader stays reachable as "Leitor RSS".
+that no external request is ever made. The RSS reader stays reachable as "Fontes".
 """
 import shutil
 import subprocess
@@ -40,15 +40,15 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT,
 
         # Menu: Feed próprio e leitor RSS com nomes distintos.
         ana.get_by_text("Mais ferramentas", exact=True).click()
-        expect(ana.get_by_role("link", name="Leitor RSS")).to_be_visible()
+        expect(ana.get_by_role("link", name="Fontes (RSS)")).to_be_visible()
         ana.get_by_role("link", name="Feed", exact=True).click()
         expect(ana.get_by_role("heading", name="Feed", exact=True)).to_be_visible()
         expect(ana.get_by_text("Nenhuma publicação por aqui.")).to_be_visible()
 
         ana.get_by_label("Texto", exact=True).fill("Olá <b>devs</b> <script>window.hacked=1</script>")
-        ana.get_by_text("Adicionar bloco de código").click()
+        ana.get_by_text("Adicionar código ou log de erro").click()
         ana.get_by_label("Linguagem", exact=True).select_option("html")
-        ana.get_by_label("Código", exact=True).fill('<div onclick="x()">oi</div></code></pre>')
+        ana.get_by_label("Código ou log", exact=True).fill('<div onclick="x()">oi</div></code></pre>')
         submit(ana, "Publicar", "/posts", origin)
         expect(ana.get_by_text("Olá <b>devs</b>")).to_be_visible()
         assert ana.evaluate("() => window.hacked") is None
@@ -91,7 +91,7 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT,
         beto.get_by_role("link", name="Comentários (0)").click()
         beto.get_by_label("Novo comentário").fill("Comentário <i>sintético</i>")
         submit(beto, "Comentar", beto.url.split("#")[0].replace(origin, "") + "/comments", origin)
-        expect(beto.get_by_text("Comentário <i>sintético</i>")).to_be_visible()
+        expect(beto.locator(".post-comments .post-body", has_text="Comentário <i>sintético</i>")).to_be_visible()
         no_horizontal_scroll(beto)
 
         beto.get_by_text("Denunciar").first.click()
@@ -110,7 +110,7 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT,
             no_horizontal_scroll(ana)
 
         ana.goto(origin + "/feed")
-        expect(ana.get_by_role("heading", name="Feed", exact=True)).to_be_visible()
+        expect(ana.get_by_role("heading", name="Fontes (RSS e Atom)", exact=True)).to_be_visible()
         expect(ana.get_by_text("Olá <b>devs</b>")).to_have_count(0)
 
         assert not external, f"pedidos externos: {external}"

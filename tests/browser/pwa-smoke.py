@@ -65,7 +65,7 @@ def run(origin: str, executable: str | None, screenshots: Path | None):
             "node => node.getBoundingClientRect().height >= 44 && getComputedStyle(node).transitionDuration === '0s'"
         )
         page.goto(f"{origin}/feed")
-        expect(page.get_by_role("heading", name="Feed", exact=True)).to_be_visible()
+        expect(page.get_by_role("heading", name="Fontes (RSS e Atom)", exact=True)).to_be_visible()
         assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
         page.goto(f"{origin}/")
         expect(page.get_by_text("marcador sintético da página privada").first).to_be_visible()

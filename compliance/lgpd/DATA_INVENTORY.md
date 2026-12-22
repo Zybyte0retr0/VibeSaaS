@@ -9,7 +9,7 @@ Fonte: esquema do banco (`apps/web/src/*migration*.ts`) e `docs/PRIVACY.md`. Bas
 | Cadastro | `account` (e-mail, nome, usuário, código público, tema, preferências) | conta e funcionamento | usuário | nenhum externo | até exclusão; depois anonimização |
 | Credenciais | `account.password` (scrypt), `account_totp` (cifrado AES-GCM), `account_recovery_code` (hash) | autenticação | usuário | nenhum | até exclusão |
 | Sessões | `session` (hash do token, validade, última atividade, resumo navegador/sistema) | autenticação e segurança | usuário | nenhum | validade 24 h; vencidas limpas (`session-cleanup.ts`) |
-| Mensagens e conteúdo | `message`, `channel_reply`, `direct_message`, `community_message`, `post`, `post_comment`, `skill`, `feed_*` | comunicação e colaboração | usuário e organização | participantes da sala | até apagar ou exclusão da conta (texto das mensagens segue como "Conta removida") |
+| Mensagens e conteúdo | `message`, `channel_reply`, `direct_message`, `community_message`, `post`, `post_comment`, `post_reaction`, `post_image` (prints em `<dados>/feed-images`), `skill`, `feed_*` | comunicação e colaboração | usuário e organização | participantes da sala | até apagar ou exclusão da conta (texto das mensagens segue como "Conta removida") |
 | Workspaces | `workspace`, `membership`, `invitation` | controle de acesso | membros | membros | vínculo até revogação |
 | Bridge | `device`, `agent_job`, `remote_session*` (auditoria sem conteúdo) | dispositivos e agentes | dono do workspace | nenhum | até revogação ou exclusão |
 | Preferências opcionais | `consent_record` (imutável) | comprovar e revogar escolhas | usuário | nenhum | até exclusão da conta |
