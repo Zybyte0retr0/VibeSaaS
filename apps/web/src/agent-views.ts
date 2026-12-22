@@ -1,6 +1,7 @@
 // A3 · Chat individual por IA: lista na lateral, conversa e controles. Todo texto de pessoas, computadores e modelos passa por escapeHtml.
 import type { Access, Viewer } from './auth.ts';
 import type { Notice } from './agent-notices.ts';
+import { noticeList } from './notification-views.ts';
 import { retentionChoices, type AgentChat, type ChatMessage } from './agent-chats.ts';
 import { brand, closeMenu, dateFormatter, escapeHtml, icon, jump, menu, page, roleLabels, sidebarFooter, topNav, workspaceTools } from './views.ts';
 
@@ -26,8 +27,9 @@ const glyphs: Record<string, string> = {
 const adapterIcon = (adapter: string) => `<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="${Object.hasOwn(glyphs, adapter) ? glyphs[adapter] : 'M12 3a9 9 0 100 18 9 9 0 000-18zM12 9v6M9 12h6'}"/></svg>`;
 
 // Seção "IAs" da lateral. `base` já termina com o escopo do workspace (/agent?workspace=…).
-export function aiNav(base: string, chats: ChatEntry[], current?: string) {
+export function aiNav(base: string, chats: ChatEntry[], current?: string, unread = 0, limits = false) {
   return `<nav class="ai-list" aria-label="IAs"><h2>IAs</h2>
+    <a href="${base}&amp;room=limits"${limits ? ' aria-current="page"' : ''}>${icon('bolt')}<span class="ai-name">Avisos de limites</span> <b data-unread aria-label="não lidos">${unread}</b></a>
     ${chats.map(chat => `<a href="${base}&amp;chat=${chat.id}"${chat.id === current ? ' aria-current="page"' : ''}>${adapterIcon(chat.adapter)}
       <span class="ai-name">${escapeHtml(chat.model)}<small>${escapeHtml(adapterName(chat.adapter))} · ${escapeHtml(chat.device_name)}</small></span>
       <span class="ai-state" data-chat-state="${chat.id}" data-state="${chat.state}">${chatStateLabels[chat.state]}</span></a>`).join('')
@@ -38,6 +40,7 @@ export function aiNav(base: string, chats: ChatEntry[], current?: string) {
 export type AgentView = {
   viewer: Viewer; access: Access; revision: string; chats: ChatEntry[]; chat?: ChatEntry; alerts: Notice[]; limits: boolean;
   messages: ChatMessage[];
+  unread: number; account: string;
   attempt?: { id: string; state: string; expiresAt: number; sent?: string };
   recent: { id: string; state: string; created_at: Date }[];
   masked: number; blocked: boolean; saved?: string;
@@ -47,7 +50,7 @@ export function agentPage(view: AgentView) {
   const { access, chat, chats, alerts, limits, messages, attempt, recent } = view;
   const scope = `?workspace=${access.workspace_id}`;
   const base = `/agent${scope}`;
-  const unread = alerts.filter(item => item.unread).length;
+  const unread = view.unread;
   const title = limits ? 'Avisos de limites' : chat ? `${chat.model} · ${chat.device_name}` : 'Conecte uma IA';
   const running = attempt && ['pending', 'running', 'cancelling'].includes(attempt.state);
   const online = chat && chat.state !== 'offline' && chat.state !== 'revoked';
@@ -124,9 +127,8 @@ export function agentPage(view: AgentView) {
       <div class="options" tabindex="0" role="region" aria-label="Opções dos chats de IA">
       ${jump}
       <div class="workspace-label">${escapeHtml(access.workspace_name)} · ${roleLabels[access.role]}</div>
-      ${aiNav(base, chats, limits ? undefined : chat?.id)}
+      ${aiNav(base, chats, limits ? undefined : chat?.id, unread, limits)}
       <nav aria-label="Atalhos">
-        <a href="${base}&amp;room=limits"${limits ? ' aria-current="page"' : ''}>${icon('bolt')}Avisos de limites <b data-unread>${unread}</b></a>
         <a href="/?workspace=${access.workspace_id}">${icon('chat')}Voltar ao workspace</a>
       </nav>
       ${workspaceTools(access)}
@@ -137,15 +139,17 @@ export function agentPage(view: AgentView) {
       <header>${menu}<h1>${escapeHtml(title)}</h1>
       ${chat && !limits ? `<span class="ai-state" data-chat-state="${chat.id}" data-state="${chat.state}">${chatStateLabels[chat.state]}</span>` : ''}${topNav(access)}</header>
       <div class="history" tabindex="0" role="region" aria-label="${limits ? 'Avisos' : 'Mensagens com a IA'}">
-      ${limits ? `<p>O Bridge informa quando uma cota volta. Apenas avisos das suas IAs, por até 24 horas nesta execução.</p>
-        <button type="button" class="secondary" data-notify>Ativar notificações nesta aba</button>
-        <ul class="ai-notices">${alerts.map(item => `<li>${escapeHtml(item.provider)} · ${escapeHtml(item.model)} · limite restabelecido · ${escapeHtml(dateFormatter.format(new Date(item.at)))}
-        ${item.unread ? `<form action="/agent/read${scope}" method="post"><input type="hidden" name="id" value="${item.id}"><button class="secondary">Marcar como lido</button></form>` : 'Lido'}</li>`).join('') || '<li>Nenhum retorno de limite informado.</li>'}</ul>`
+      ${limits ? `<p>O Bridge informa quando uma cota volta. Só os avisos das suas IAs, de qualquer workspace seu, guardados por alguns dias. <a href="/settings/notifications">Configurar notificações</a></p>
+        <button type="button" class="secondary" data-notify>Ativar notificações neste aparelho</button>
+        <p role="status" data-permission></p>
+        <form action="/agent/read${scope}" method="post" data-read-all${unread ? '' : ' hidden'}><input type="hidden" name="id" value="all"><input type="hidden" name="upto" data-upto value="${alerts[0]?.seq ?? 0}"><button class="secondary">Marcar tudo como lido</button></form>
+        ${noticeList(alerts, scope)}`
       : `${chat ? `<p class="ai-note">${escapeHtml(adapterName(chat.adapter))} em ${escapeHtml(chat.device_name)} · aprovação no computador a cada mensagem · só você vê este chat</p>` : ''}
         ${view.blocked ? '<p role="alert" class="error">O texto parecia conter credenciais (senha, token ou chave). Nada foi enviado nem guardado. Remova o trecho e tente de novo.</p>' : ''}
         ${view.masked ? `<p role="status">${view.masked} trecho${view.masked > 1 ? 's' : ''} com dado pessoal ${view.masked > 1 ? 'foram mascarados' : 'foi mascarado'} antes do envio.</p>` : ''}
         ${conversation}`}
-      <p role="status" data-alerts="/agent/limits${scope}&amp;v=${view.revision}" data-latest="${alerts[0]?.id ?? ''}"></p>
+      <p role="status" data-alerts="/agent/limits/events${scope}&amp;v=${view.revision}" data-list="/agent/limits${scope}&amp;v=${view.revision}" data-cursor="${alerts[0]?.seq ?? 0}"></p>
+      <span hidden data-account="${view.account}"></span>
       </div>
       ${limits ? '' : `<div class="ai-footer">${composer}${history}</div>`}
     </main>

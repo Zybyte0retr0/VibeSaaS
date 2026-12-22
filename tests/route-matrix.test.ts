@@ -113,6 +113,11 @@ export const ROUTES: Entry[] = [
   post('/settings/stepup/verify', ['/settings/stepup/verify'], { body: () => ({ payload: '{}' }) }),
   get('/settings/remote-status', ['/settings/remote-status']),
   get('/settings/alerts', ['/settings/alerts']),
+  get('/settings/notifications', ['/settings/notifications'], { alsoGet: true }),
+  post('/settings/notifications', [], { alsoGet: true }),
+  post('/settings/push/subscribe', ['/settings/push/subscribe'], { body: () => ({ endpoint: 'x' }) }),
+  post('/settings/push/remove', ['/settings/push/remove'], { body: f => ({ id: f.fake }) }),
+  get('/notices', ['/notices']),
   // Fase 8: painel de integrações (permissões por dispositivo, pausa, revogação)
   get('/settings/integrations', ['/settings/integrations', '^/settings/integrations/']),
   post('/settings/integrations/permissions', ['/settings/integrations/permissions'], { body: f => ({ id: f.fake, generate: '1' }) }),
@@ -175,6 +180,7 @@ export const ROUTES: Entry[] = [
   // Bridge pela interface (somente quem gerencia)
   get('/agent', ['/agent', '^/agent/'], { need: 'manage', workspace: true }),
   get('/agent/limits', ['/agent/limits'], { need: 'manage', workspace: true }),
+  { ...get('/agent/limits/events', ['/agent/limits/events'], { need: 'manage', workspace: true, sse: true }), path: () => '/agent/limits/events?after=0' },
   post('/agent/read', ['/agent/read'], { need: 'manage', workspace: true, body: f => ({ id: f.fake }) }),
   post('/agent/start', ['/agent/start'], { need: 'manage', workspace: true, body: f => ({ device: f.fake, model: 'x', text: 'x' }) }),
   post('/agent/cancel', ['/agent/cancel'], { need: 'manage', workspace: true, body: f => ({ id: f.fake }) }),

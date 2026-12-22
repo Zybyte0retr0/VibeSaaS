@@ -72,7 +72,7 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT, s
 
         page.goto(origin + "/")
         nav = page.get_by_role("navigation", name="IAs")
-        expect(nav.get_by_role("link")).to_have_count(2)
+        expect(nav.get_by_role("link")).to_have_count(3)  # avisos fixos no topo + 2 chats
         expect(nav).to_contain_text("Online")
         shot(page, "1280-lateral-workspace")
         nav.get_by_role("link", name="llama3.2:3b").click()

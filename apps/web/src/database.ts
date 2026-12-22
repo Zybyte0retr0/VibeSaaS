@@ -25,6 +25,8 @@ export interface Database extends Queryable {
   watchLive?(receive: (payload: string) => void): Promise<void>;
   // Cofre dos segredos do servidor (secret-box.ts). Ausente só em dublês de teste.
   secrets?: SecretBox;
+  // Diretório de dados do servidor (chaves locais fora do Git). Ausente em bancos só de memória.
+  keyDir?: string;
   transaction<T>(operation: (tx: Queryable) => Promise<T>): Promise<T>;
   close(): Promise<void>;
 }
@@ -62,6 +64,7 @@ export async function openDatabase(path = 'memory://', options: OpenOptions = {}
     let closing: Promise<void> | undefined;
     return {
       secrets,
+      keyDir: options.keyDir,
       async watchAccess(receive) { await client.listen('talkbyte_access', receive); },
       async watchLive(receive) { await client.listen('talkbyte_live', receive); },
       query: client.query.bind(client),

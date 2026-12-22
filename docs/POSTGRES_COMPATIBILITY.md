@@ -146,6 +146,10 @@ Três tabelas (`channel_reaction`, `thread_reaction`, `direct_reaction`) com cha
 
 1055: `community_reply` (chaves compostas para a mensagem, a sala e o vínculo do autor, `CHECK` de texto e remoção, `changed_at` do cursor) e o índice único `community_message(room_id, id)`. 1056: colunas anuláveis `pinned_at`, `pinned_by` (e `pin_changed_at` nas salas) em `message` e `community_message`, com índices parciais. Ambas aditivas. Respostas: sessão, taxa (advisory por conta, junto da cota de mensagens), associação, sala `FOR UPDATE`, mensagem-mãe `FOR SHARE`. Fixar: sessão, taxa, associação, canal ou sala `FOR UPDATE`, mensagem `FOR UPDATE`, sob `READ COMMITTED`; o papel `talkbyte_chat` só lê (a coluna nova entra no `SELECT` já concedido). Ensaio: `tests/community-threads.test.ts` com `TALKBYTE_TEST_SOCKET`.
 
+## Migração 1068 · avisos de limite
+
+Aditiva: cria `limit_meter`, `limit_notice` (`seq` de identidade, cursor do SSE), `notification_pref` e `push_subscription`. Sem GRANT novo: nenhuma leitura passa pelos papéis de `row-security.ts`. Travas: sinal do Bridge → taxa advisory `talkbyte.limit.notice` da conta → computador `FOR SHARE` (espera a revogação) → medidor `FOR UPDATE`; preferências e leitura → sessão; inscrição push → sessão → taxa advisory → inscrição. `READ COMMITTED`. Ensaio: `tests/agent-notices.test.ts` com `TALKBYTE_TEST_SOCKET` (bancos temporários, reabertura incluída).
+
 ## Migração 1067 · chats de IA
 
 Cria `agent_chat` e `agent_chat_message`, acrescenta `agent_job.chat_id`, preenche os chats das tentativas existentes, troca o índice único `agent_job_active_owner` por um índice comum (o teto de 4 execuções por conta é contado sob a trava de taxa) e mantém `agent_job_active_device`. Sem GRANT novo: nenhuma leitura destas tabelas passa pelos papéis de `row-security.ts`. Travas: sessão → taxa advisory → dispositivo → chat (envio); dispositivo → tentativa → chat (conclusão); sessão → workspace `FOR SHARE` → chat (preferência). Ensaio: `tests/agent-chats.test.ts` com `TALKBYTE_TEST_SOCKET`.

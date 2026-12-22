@@ -155,11 +155,13 @@ test('exclusão explica o que permanece e a central orienta representantes sem p
 
 test('conteúdo fora do banco: cache do PWA, notificações e links externos não carregam texto de usuário', () => {
   const worker = readFileSync('apps/web/public/pwa-offline.js', 'utf8');
-  assert.doesNotMatch(worker, /cache\.put|\.put\(|addEventListener\('push'/);
+  // O push chega sem corpo: o worker nunca lê dados do evento e o texto da notificação é literal.
+  assert.doesNotMatch(worker, /cache\.put|\.put\(|event\.data/);
   assert.match(worker, /\[fallback, stylesheet\]/);
+  assert.match(worker, /showNotification\('TalkByte', \{\s*body: 'Há um novo aviso das IAs', tag: 'talkbyte-limits', icon: '\/pwa\/icon-192\.png'\s*\}\)/);
   const notice = readFileSync('apps/web/public/limits.js', 'utf8');
   const titles = [...notice.matchAll(/new Notification\(([^)]*)\)/g)].map(match => match[1]);
-  assert(titles.length > 0 && titles.every(argument => /^'[^'$]*', \{ tag: latest \}$/.test(argument)), 'título fixo e sem corpo');
+  assert(titles.length > 0 && titles.every(argument => argument === "'TalkByte', { body: 'Há um novo aviso das IAs', tag: id }"), 'título e corpo fixos');
   for (const file of ['views.ts', 'post-views.ts', 'community-views.ts', 'devprofile-views.ts']) {
     const source = readFileSync('apps/web/src/' + file, 'utf8');
     for (const anchor of source.match(/<a [^>]*href="\$\{escapeHtml\(entry\.url\)\}"[^>]*>/gi) ?? []) assert.match(anchor, /rel="[^"]*noopener[^"]*"/, anchor);

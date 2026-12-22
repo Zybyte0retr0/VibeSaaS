@@ -11,7 +11,7 @@ const hash = (n: number) => n.toString(16).padStart(64, '0');
 test('padrões conservadores e valores inválidos voltam ao padrão', () => {
   const defaults = retentionConfig({});
   assert.deepEqual(defaults, { loginChallengeHours: 24, trustedDeviceGraceDays: 7, codeMissDays: 7, trackingCodeDays: 90, requestTextDays: 0, auditDays: 0, auditTrailDays: 0,
-    feedImportDays: 180, feedEntryDays: 0, runLogDays: 400, intervalMinutes: 10, securityAlertDays: 90, seenDeviceDays: 180, loginMissDays: 1 });
+    feedImportDays: 180, feedEntryDays: 0, runLogDays: 400, intervalMinutes: 10, securityAlertDays: 90, seenDeviceDays: 180, loginMissDays: 1, limitNoticeDays: 7 });
   const odd = retentionConfig({ TALKBYTE_RETENTION_AUDIT_DAYS: '10', TALKBYTE_RETENTION_REQUEST_TEXT_DAYS: '30', TALKBYTE_RETENTION_CODE_MISS_DAYS: '0',
     TALKBYTE_RETENTION_LOGIN_CHALLENGE_HOURS: 'abc', TALKBYTE_RETENTION_TRACKING_CODE_DAYS: '-5', TALKBYTE_RETENTION_FEED_ENTRY_DAYS: '1; DROP' });
   assert.equal(odd.auditDays, 180, 'abaixo do piso vira o piso (auditoria nunca antes de 6 meses)');

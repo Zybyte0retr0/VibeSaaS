@@ -60,10 +60,13 @@ Origem e destino padrão das tabelas abaixo são os serviços internos do TalkBy
 | invitation | id, workspace_id, creator_id, token_hash, role, created_at, expires_at, revoked_at, used_at, guest_days | Organização | Acesso, projetos e colaboração | Restrito, potencialmente pessoal | Prazo e descarte a validar |
 | legal_acceptance | id, account_id, document_id, source, accepted_at | Privacidade | Direitos, decisões e rastreabilidade | Restrito, potencialmente pessoal | Prazo e descarte a validar |
 | legal_document | id, kind, version, title, body, state, approval_ref, effective_from, created_at | Privacidade | Direitos, decisões e rastreabilidade | Restrito, potencialmente pessoal | Prazo e descarte a validar |
+| limit_meter | device_id, provider, model, cycle, state, window_kind, observed_at, reset_at | Bridge | Último estado de cota informado por computador e modelo, sem conteúdo | Restrito, potencialmente pessoal | 7 dias após a observação ou o reset informado; exclusão do computador, workspace ou conta → exclusão |
+| limit_notice | id, seq, owner_id, device_id, provider, model, cycle, kind, window_kind, reset_at, created_at, read_at | Bridge | Avisos de limite da conta, somente metadados | Restrito, potencialmente pessoal | 7 dias (configurável) ou 200 por conta; exclusão da conta ou do computador → exclusão |
 | login_miss | id, key_hash, at | Segurança | Limite de senhas erradas por conta, sem IP, e-mail nem senha | Restrito, derivado do e-mail (hash) | Apagado 1 dia após o registro (janela de 15 min), na exclusão da conta e quando o login dá certo |
 | membership | workspace_id, account_id, role, access_version, expires_at | Organização | Acesso, projetos e colaboração | Restrito, potencialmente pessoal | Prazo e descarte a validar |
 | mention | id, account_id, workspace_id, channel_id, message_id, author_id, created_at | Mensagens | Comunicação e leitura | Restrito, potencialmente pessoal | Prazo e descarte a validar |
 | message | id, channel_id, author_id, body, created_at, edited_at, deleted_at, changed_at, pinned_at, pinned_by | Mensagens | Comunicação e leitura | Restrito, potencialmente pessoal | Política do workspace → remoção do conteúdo |
+| notification_pref | account_id, limit_restored, limit_estimated | Conta | Tipos de notificação escolhidos | Restrito, potencialmente pessoal | Exclusão da conta → exclusão |
 | organization | workspace_id | Organização | Acesso, projetos e colaboração | Restrito, potencialmente pessoal | Prazo e descarte a validar |
 | post | id, author_id, topic, body, code_language, code, created_at, removed_at, removed_by | Conteúdo | Publicações, importação e compartilhamento | Restrito, potencialmente pessoal | Prazo e descarte a validar |
 | post_action | id, actor_id, target_id, post_id, action, detail, created_at | Moderação | Relatos e sanções | Restrito, potencialmente pessoal | Prazo e descarte a validar |
@@ -77,6 +80,7 @@ Origem e destino padrão das tabelas abaixo são os serviços internos do TalkBy
 | profile_report | id, reporter_id, target_id, reason, headline_seen, bio_seen, created_at, state, handled_by, decision, decided_at | Moderação | Relatos e sanções | Restrito, potencialmente pessoal | Prazo e descarte a validar |
 | project | id, workspace_id, title, created_at | Organização | Acesso, projetos e colaboração | Restrito, potencialmente pessoal | Prazo e descarte a validar |
 | project_task | id, project_id, title, created_at, completed_at | Organização | Acesso, projetos e colaboração | Restrito, potencialmente pessoal | Prazo e descarte a validar |
+| push_subscription | id, account_id, session_family, endpoint_hash, sealed, label, created_at, last_sent_at, failures | Conta | Aparelho inscrito para notificação push; endereço cifrado | Restrito, inclui material de autenticação ou metadados | Revogação, fim da sessão, falha definitiva ou exclusão da conta → exclusão |
 | remote_session | id, device_id, operation, state, sequence, created_at, expires_at | Bridge | Vínculos, aprovação e estado de execução | Restrito, inclui material de autenticação ou metadados | Prazo e descarte a validar |
 | remote_session_event | session_id, sequence, state, created_at | Bridge | Vínculos, aprovação e estado de execução | Restrito, inclui material de autenticação ou metadados | Prazo e descarte a validar |
 | retention_run | id, job, removed, at | Operação | Controle de esquema e expurgo | Técnico | 400 dias → exclusão |
@@ -98,3 +102,4 @@ Origem e destino padrão das tabelas abaixo são os serviços internos do TalkBy
 | Fila de conexões | operações aguardando vaga | PostgreSQL | Aplicação → pool local (postgres.ts) | Potencialmente pessoal | Aquisição, timeout ou encerramento do processo |
 | Cache em memória | tentativas por IP | Segurança | Requisição → limitador (server.ts) | Identificador de rede | Janela do limitador ou término do processo |
 | Logs operacionais | falhas e diagnósticos | Operação | Servidor → saída de processo (main.ts) | Potencialmente pessoal | Retenção pelo operador a validar |
+| vapid.key | par de chaves ECDSA P-256 | Segurança | Identifica o servidor nos serviços de push | Segredo do servidor | Vale enquanto o servidor existir; apagar invalida as inscrições |

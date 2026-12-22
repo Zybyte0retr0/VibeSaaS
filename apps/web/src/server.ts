@@ -77,6 +77,8 @@ import { loadDashboard, touchVisit } from './dashboard.ts';
 import { dashboardPage } from './dashboard-views.ts';
 import { isHomePage, markAllRead, markRead, setHomePage, type HomePage } from './read-state.ts';
 import { AgentNotices } from './agent-notices.ts';
+import { notificationsPage } from './notification-views.ts';
+import { WebPush, type PushOptions } from './web-push.ts';
 import { agentPage, aiNav, type ChatEntry } from './agent-views.ts';
 import { chatMessages, listChats, setRetention } from './agent-chats.ts';
 import { DatabaseUnavailable } from './database.ts';
@@ -217,21 +219,26 @@ function isUniqueViolation(error: unknown) {
 
 // A logo da Cezbyte só é servida e mostrada se o arquivo existir quando o servidor inicia.
 const brandDirectory = new URL('brand/', publicDirectory);
-export function createTalkByteServer(db: Database, publicOrigin?: string, desktopKey?: string, brand = brandDirectory, trustedProxies?: TrustedProxies) {
+export function createTalkByteServer(db: Database, publicOrigin?: string, desktopKey?: string, brand = brandDirectory, trustedProxies?: TrustedProxies, pushOptions?: PushOptions) {
   const logoFile = new URL('cezbyte.png', brand);
   const logo = existsSync(logoFile);
   const agents = new AgentSessions(db);
-  const notices = new AgentNotices();
+  const push = new WebPush(db, pushOptions);
+  const notices = new AgentNotices(db, owner => void push.dispatch(owner).catch(() => console.error('Falha ao enviar notificação push.')));
+  const noticeStreams = new Map<string, number>();
+  // Identificador opaco da conta para o navegador separar o consentimento entre contas.
+  const noticeAccount = (id: string) => hashToken('notices:' + id).slice(0, 24);
   // Chats de IA do dono com o estado de agora: o que o Bridge anuncia, o que está em execução e o último aviso de limite.
   async function aiChats(account: string, workspace: string): Promise<ChatEntry[]> {
     const announced = (await listDevices(db, workspace, account)).filter(device => !device.revoked_at).flatMap(device => {
       const model = agents.model(device.id);
       return model ? [{ device: device.id, model, adapter: agents.adapter(device.id) ?? 'ollama' }] : [];
     });
+    const limited = await notices.limited(account);
     return (await listChats(db, account, workspace, announced)).map(chat => ({ ...chat, state:
       chat.revoked ? 'revoked' as const
         : !announced.some(item => item.device === chat.device_id && item.model === chat.model && item.adapter === chat.adapter) ? 'offline' as const
-          : notices.limited(chat.device_id, chat.adapter, chat.model) ? 'limited' as const : chat.busy ? 'busy' as const : 'online' as const }));
+          : limited.has(JSON.stringify([chat.device_id, chat.adapter, chat.model])) ? 'limited' as const : chat.busy ? 'busy' as const : 'online' as const }));
   }
   const bindStream = workspaceEvents(db);
   const communityStream = communityEvents(db);
@@ -353,7 +360,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         const device = credential && await getBridgeIdentity(db, credential);
         if (!device) throw deviceRefused(req);
         if (path.endsWith('/limit')) {
-          if (!notices.report(device.id, fields)) throw new HttpError(400, 'Observação de limite recusada.');
+          if (!await notices.report(device.id, fields)) throw new HttpError(400, 'Observação de limite recusada.');
           res.writeHead(204).end();
           return;
         }
@@ -781,6 +788,45 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         await log({ action: 'alert.not_me', actor: viewer.id, targetKind: 'account', targetRef: viewer.id });
         return redirect(res, `/settings/alerts?notme=1&ended=${done.revoked}`);
       }
+      // A4: preferências de notificação e aparelhos push, por conta.
+      if (path === '/settings/notifications') {
+        if (method === 'POST') {
+          const fields = await form(req);
+          if (!await notices.savePreferences(viewer.id, hashToken(token), { restored: fields.has('restored'), estimated: fields.has('estimated') })) {
+            throw new HttpError(403, 'Sessão inválida.');
+          }
+          return redirect(res, '/settings/notifications?saved=1');
+        }
+        if (method !== 'GET') throw new HttpError(405, 'Método não permitido.');
+        return html(notificationsPage({ account: noticeAccount(viewer.id), preferences: await notices.preferences(viewer.id),
+          push: { enabled: push.enabled, key: push.enabled ? await push.publicKey() : '' }, devices: await push.list(viewer.id),
+          saved: url.searchParams.has('saved') }));
+      }
+      if (method === 'POST' && path === '/settings/push/subscribe') {
+        const endpoint = (await form(req)).get('endpoint') ?? '';
+        const agent = String(req.headers['user-agent'] ?? '');
+        const system = /Android|iPhone|iPad|Windows|Mac OS X|Linux/.exec(agent)?.[0] ?? 'Aparelho';
+        const browser = /Edg|Firefox|Chrome|Safari/.exec(agent)?.[0] ?? 'navegador';
+        if (!await push.subscribe(viewer.id, hashToken(token), endpoint, `${system} · ${browser === 'Edg' ? 'Edge' : browser}`)) {
+          throw new HttpError(400, 'Inscrição de notificação recusada.');
+        }
+        return jsonReply(res, 201, { ok: true });
+      }
+      if (method === 'POST' && path === '/settings/push/remove') {
+        const fields = await form(req);
+        const id = fields.get('id') ?? '';
+        if (!await push.remove(viewer.id, hashToken(token), { id, endpoint: fields.get('endpoint') ?? undefined })) {
+          throw new HttpError(404, 'Inscrição indisponível.');
+        }
+        if (req.headers.accept === 'application/json') return jsonReply(res, 200, { ok: true });
+        return redirect(res, '/settings/notifications');
+      }
+      // Alvo do clique na notificação: leva à sala num workspace em que a conta administra a própria IA.
+      if (method === 'GET' && path === '/notices') {
+        const target = viewer.access.find(item => item.role === 'owner') ?? viewer.access.find(item => permits(item.role, 'manage'));
+        if (!target) throw new HttpError(404, 'Página indisponível.');
+        return redirect(res, `/agent?workspace=${target.workspace_id}&room=limits`);
+      }
       // Painel de integrações por conta (integrations.ts): permissões por dispositivo, pausa e revogação. Cada mudança entra na trilha na mesma transação.
       if (path === '/settings/integrations' || path.startsWith('/settings/integrations/')) {
         const owned = viewer.access.filter(item => item.role === 'owner').map(item => ({ id: item.workspace_id, name: item.workspace_name }));
@@ -819,7 +865,6 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           if (!mine) throw new HttpError(404, 'Dispositivo indisponível.');
           const revoked = await revokeDevices(db, mine.workspaceId, viewer.id, id);
           for (const { id: gone, jobs } of revoked) {
-            notices.forget(gone);
             agents.forgetDevice(gone, jobs);
             await log({ action: 'device.revoke', actor: viewer.id, targetKind: 'device', targetRef: gone, workspace: mine.workspaceId });
           }
@@ -1901,17 +1946,36 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         if (method === 'GET' && path === '/agent/chats') {
           return jsonReply(res, 200, (await aiChats(accountId, workspaceId)).map(({ id, state }) => ({ id, state })));
         }
+        if (method === 'GET' && path === '/agent/limits/events') {
+          const cursor = String(req.headers['last-event-id'] ?? url.searchParams.get('after') ?? '');
+          // O cursor é obrigatório e conferido a cada reconexão contra os avisos da própria conta.
+          if (!/^\d{1,15}$/.test(cursor) || !await notices.cursorValid(accountId, Number(cursor))) throw new HttpError(404, 'Avisos indisponíveis.');
+          // Contagem separada: o fluxo de avisos nunca tira a vaga da resposta da IA em andamento.
+          const current = noticeStreams.get(accountId) ?? 0;
+          if (current >= 3) throw new HttpError(429, 'Limite de conexões atingido.');
+          noticeStreams.set(accountId, current + 1);
+          res.once('close', () => {
+            const remaining = (noticeStreams.get(accountId) ?? 1) - 1;
+            if (remaining) noticeStreams.set(accountId, remaining);
+            else noticeStreams.delete(accountId);
+          });
+          res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store, no-transform', 'X-Accel-Buffering': 'no' });
+          res.write('retry: 3000\n\n');
+          liveHub(db).add({ kind: 'notices', res, tokenHash: hashToken(token), validatedAt: Date.now(), account: accountId, cursor: Number(cursor), unread: -1 });
+          return;
+        }
         if (path === '/agent/limits' || path === '/agent/read' || (method === 'GET' && path === '/agent')) {
-          const paired = (await listDevices(db, workspaceId, accountId)).filter(device => !device.revoked_at);
-          const visible = new Set(paired.map(device => device.id));
           if (method === 'POST' && path === '/agent/read') {
-            if (!notices.read(visible, (await form(req)).get('id') ?? '')) throw new HttpError(404, 'Aviso indisponível.');
+            const fields = await form(req);
+            const upto = fields.get('upto') ?? '0';
+            if (!/^\d{1,15}$/.test(upto) || !await notices.read(accountId, hashToken(token), fields.get('id') ?? '', Number(upto))) {
+              throw new HttpError(404, 'Aviso indisponível.');
+            }
             return redirect(res, location + '&room=limits');
           }
-          const alerts = notices.list(visible);
+          const alerts = await notices.list(accountId);
           if (method === 'GET' && path === '/agent/limits') {
-            res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(alerts.map(({ id, unread }) => ({ id, unread }))));
-            return;
+            return jsonReply(res, 200, alerts.map(({ id, unread, seq }) => ({ id, unread, seq })));
           }
           if (path !== '/agent') throw new HttpError(404, 'Página indisponível.');
           const chats = await aiChats(accountId, workspaceId);
@@ -1931,6 +1995,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           const hidden = !job || job.state === 'revoked' || job.state === 'interrupted';
           return html(agentPage({
             viewer, access, revision, chats, chat, alerts, limits: room === 'limits',
+            unread: alerts.filter(item => item.unread).length, account: noticeAccount(accountId),
             messages: chat?.retention_days ? await chatMessages(db, accountId, workspaceId, chat.id) : [],
             attempt: job && { id: job.id, state: job.state, expiresAt: job.expiresAt, sent: hidden ? undefined : agents.sentOf(job.id) },
             recent: chat ? (await agents.history(accountId, workspaceId)).filter(item => item.chat_id === chat.id) : [],
@@ -2106,7 +2171,6 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           const revoked = await revokeDevices(db, workspaceId, accountId, target);
           if (target && !revoked.length) throw new HttpError(404, 'Dispositivo indisponível.');
           for (const { id, jobs } of revoked) {
-            notices.forget(id);
             agents.forgetDevice(id, jobs);
             await log({ action: 'device.revoke', actor: accountId, targetKind: 'device', targetRef: id, workspace: workspaceId });
           }
@@ -2345,7 +2409,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         if (messages.length) await markRead(db, workspaceId, accountId, token, 'channel', active.id, messages[messages.length - 1].id);
         await attachReactions(db, 'channel', messages, accountId);
         html(workspacePage(signedInViewer, access!, channels, active, messages, error, revision, pins,
-          permits(access!.role, 'manage') ? aiNav(`/agent?workspace=${access!.workspace_id}`, await aiChats(accountId, access!.workspace_id)) : ''), status);
+          permits(access!.role, 'manage') ? aiNav(`/agent?workspace=${access!.workspace_id}`, await aiChats(accountId, access!.workspace_id), undefined, await notices.unread(accountId)) : ''), status);
       }
 
       if (method === 'GET' && path === '/search') {
@@ -2632,6 +2696,9 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
     finally { renewing = false; }
   }, renewMs).unref();
   const stopRetention = startRetention(db);
-  server.once('close', () => { clearInterval(cleanup); clearInterval(lease); stopRetention(); });
+  // Lembretes estimados de limite (só para quem ligou): conferidos a cada 30 s.
+  const reminders = setInterval(() => void notices.sweep().catch(() => console.error('Falha ao verificar lembretes de limite.')), 30_000);
+  reminders.unref();
+  server.once('close', () => { clearInterval(cleanup); clearInterval(lease); clearInterval(reminders); stopRetention(); });
   return server;
 }

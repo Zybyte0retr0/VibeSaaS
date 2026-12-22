@@ -34,3 +34,16 @@ self.addEventListener('fetch', event => {
     )());
   }
 });
+
+// Web Push sem corpo: o texto é fixo e montado aqui. Nada de conta, modelo ou conversa passa pelo serviço de push nem fica em cache.
+self.addEventListener('push', event => {
+  event.waitUntil(self.registration.showNotification('TalkByte', {
+    body: 'Há um novo aviso das IAs', tag: 'talkbyte-limits', icon: '/pwa/icon-192.png'
+  }));
+});
+
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  // /notices exige sessão válida antes de mostrar qualquer aviso.
+  event.waitUntil(self.clients.openWindow('/notices'));
+});

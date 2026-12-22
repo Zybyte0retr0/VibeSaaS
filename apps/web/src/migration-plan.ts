@@ -42,6 +42,7 @@ import { reactionMigration } from './reaction-migration.ts';
 import { loginLimitMigration } from './login-limit-migration.ts';
 import { integrationMigration } from './integration-migration.ts';
 import { rlsWriteMigration } from './rls-write-migration.ts';
+import { limitNoticesMigration } from './limit-notices-migration.ts';
 import { agentChatMigration } from './agent-chat-migration.ts';
 import { communityReactionMigration, communityReplyReportMigration } from './community-reaction-migration.ts';
 
@@ -116,7 +117,8 @@ export const orderedMigrations = [
   rlsWriteMigration,
   communityReactionMigration,
   communityReplyReportMigration,
-  agentChatMigration
+  agentChatMigration,
+  limitNoticesMigration
 ];
 if (new Set(orderedMigrations.map(item => item.version)).size !== orderedMigrations.length) {
   throw new Error('Identificadores de migração duplicados.');

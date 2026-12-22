@@ -128,6 +128,7 @@ export async function openPostgres(socket: string, database: string, user: strin
     await migrate(db);
     await verifyRowSecurity(db);
     db.secrets = await prepareSecrets(db, options);
+    db.keyDir = options.keyDir;
     await interruptAgentJobs(db, instance);
     return db;
   } catch (error) {
