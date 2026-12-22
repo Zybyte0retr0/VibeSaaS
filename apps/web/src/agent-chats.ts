@@ -26,7 +26,7 @@ export async function listChats(db: Queryable, owner: string, workspace: string,
   const { rows } = await db.query<AgentChat>(`
     SELECT * FROM (
       SELECT c.id, c.device_id, d.name AS device_name, c.adapter, c.model, c.retention_days, d.revoked_at IS NOT NULL AS revoked,
-        EXISTS (SELECT 1 FROM agent_job j WHERE j.device_id = c.device_id AND j.state IN ('pending', 'running', 'cancelling')
+        EXISTS (SELECT 1 FROM agent_job j WHERE j.device_id = c.device_id AND j.adapter = c.adapter AND j.state IN ('pending', 'running', 'cancelling')
           AND j.expires_at > clock_timestamp()) AS busy,
         EXISTS (SELECT 1 FROM agent_chat_message m WHERE m.chat_id = c.id AND m.expires_at > clock_timestamp()) AS stored
       FROM agent_chat c JOIN device d ON d.id = c.device_id

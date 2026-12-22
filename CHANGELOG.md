@@ -1,5 +1,11 @@
 # Alterações
 
+## Ainda sem versão · Vários adaptadores no mesmo computador (migração 1070, `claude/varios-adaptadores`)
+
+- **O que muda para quem usa**: o servidor passa a manter cada adaptador de IA de um computador separado, com o próprio estado online e a própria execução. Desligar um não derruba o outro. Com apenas o Ollama instalado, nada muda na tela.
+- **Técnico**: índice único `agent_job_active_adapter` (computador, adaptador) no lugar de `agent_job_active_device`; anúncios por adaptador em `agent-sessions.ts`; campo opcional `adapter` no protocolo v2. O servidor aceita só adaptadores da lista `executableAdapters` (hoje `ollama`).
+- **Corrigido**: a sala Dispositivos e o painel de Integrações repetiriam o computador com duas execuções ativas; o aviso de credencial no texto voltava ao chat pelo par computador e modelo, que pode ser de outro adaptador.
+
 ## Ainda sem versão · Ligar o celular ao computador (A2, migração 1069, `claude/celular-computador`)
 
 - **O que muda para quem usa**: em Configurações → **Aparelhos ligados** o computador gera um código (ou QR) de 5 minutos; o celular, na mesma conta e rede, abre `/link`, e o computador responde **Permitir** ou **Recusar**. O celular ligado vê só os chats de IA e avisos dos computadores permitidos. A lista mostra o último uso e revoga na hora.
