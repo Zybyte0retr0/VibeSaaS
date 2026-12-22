@@ -10,6 +10,11 @@ for (const source of ['dist/apps/web/src', 'apps/web/public', 'node_modules/@ele
 }
 await prunePglite(join(app, 'node_modules/@electric-sql/pglite'));
 await cp('scripts/desktop/main.mjs', join(app, 'main.mjs'));
+await cp('scripts/desktop/preload.cjs', join(app, 'preload.cjs'));
+// Bridge do próprio app: só o que ele importa. Roda no Node já embutido no Electron, sem dependência.
+for (const file of ['app-agent.mjs', 'private-device.mjs', 'adapters/ollama.mjs', 'adapters/remote-agent.mjs', 'adapters/local-session.mjs']) {
+  await cp(join('apps/bridge', file), join(app, 'bridge', file));
+}
 await writeFile(join(app, 'package.json'), JSON.stringify({
   name: 'talkbyte', productName: 'TalkByte', version: '0.1.0-preview.7', type: 'module', main: 'main.mjs'
 }));

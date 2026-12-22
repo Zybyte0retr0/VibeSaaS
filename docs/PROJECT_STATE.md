@@ -1,5 +1,7 @@
 # Estado do projeto
 
+App de computador com o Bridge (`claude/desktop-completo`, sem migração): pareamento e cada mensagem confirmados em janela do processo principal, fora do alcance da página; chat por IA e avisos testados no Electron do Linux com Ollama falso. Falta Windows, EXE e modelo real.
+
 Feed como rede social de devs (migração 1071, `claude/feed-social`): tipos Projeto, Erro e Pedido de conselho, um print por publicação (`feed-images.ts`, sem dependência: PNG, JPEG e WebP reconstruídos sem metadados, até 5 MB e 40 megapixels), reações, edição própria, denúncia de comentário com o trecho visto, máscara de segredos e dados pessoais no texto e aviso ao vivo por SSE (`feed-live.ts`, só contagens, sessão conferida a cada passada, canal do fluxo único `/mux/events`; teto por conta de 16 canais pelo fluxo único e 6 conexões diretas). Visibilidade: contas do servidor; nenhuma consulta lê tabelas de workspace ou comunidade. Testes: `tests/feed-social.test.ts`, `tests/browser/feed_social.py`. Limites: os prints ficam em `<dados>/feed-images` e não entram no backup do banco; rotação EXIF é perdida (foto de celular pode aparecer deitada); vários processos sobre o mesmo PostgreSQL precisariam de pasta compartilhada; JPEG e WebP são conferidos pela estrutura, não decodificados.
 
 

@@ -37,6 +37,16 @@ powershell -ExecutionPolicy Bypass -File scripts\desktop\windows-local.ps1 -Fuma
 
 O roteiro cria um perfil temporário vazio dentro da pasta temporária do sistema e o entrega ao app por `--talkbyte-test-profile=<dir>` (ou `TALKBYTE_TEST_PROFILE`); o processo principal só o aceita se o diretório existir, estiver vazio e ficar dentro de `os.tmpdir()` (após `realpath`), e então redireciona `appData` e `userData` para ele. O perfil do usuário (`%APPDATA%\TalkByte`) não é tocado, nem o bloqueio de instância única, e o diretório é apagado ao fim. Sem o argumento, nada muda. A janela abre de verdade e fecha sozinha. Limitação: o canal de depuração por pipe do Electron no Windows ainda não foi validado; se o roteiro ficar parado ou falhar logo na abertura, envie a saída.
 
+## App com o Bridge (Ollama falso)
+
+Linux, com o `bundle/` preparado como acima e a porta 11434 livre:
+
+```bash
+xvfb-run -a node tests/desktop-bridge-smoke.mjs "$PWD/bundle/talkbyte" /tmp/prints
+```
+
+Cobre: recusar e aceitar o pareamento, recusar e aprovar mensagem, aviso de limite com notificação de texto fixo, fechar e matar o processo principal sem órfão, reabrir ainda ligado. No Windows o roteiro para antes da reabertura e não foi executado ainda.
+
 ## Feed e navegação
 
 Com Chromium no PATH e Playwright Python, execute `python3 -B tests/browser/workspace_layout.py` após o build. O cenário amplia a [regressão da Preview 5](../HANDOFF.md#preview-5--rolagem-e-leitura) para 100 canais e 98 mensagens iniciais. Inclui Escape, rascunho, SSE, pareamento no servidor web, revogação e zoom de 125% e 150%.

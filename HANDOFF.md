@@ -1,5 +1,13 @@
 # Handoff do TalkByte
 
+## App instalado com Bridge (`claude/desktop-completo`)
+
+Sem migração. O app de computador passa a levar o Bridge (processo utilitário do Electron): ligar o computador, chat por IA com Ollama e sala de avisos funcionam nele. Contrato em [REMOTE_PROTOCOL](docs/REMOTE_PROTOCOL.md#bridge-dentro-do-aplicativo-de-computador).
+
+- Verificado só no Linux, com Ollama **falso**: `tests/desktop-bridge.test.ts` e `tests/desktop-bridge-smoke.mjs` (Electron empacotado, xvfb). Falta Windows nativo, instalador EXE, notificação nativa do Windows e modelo real.
+- Passkeys continuam indisponíveis no app (a tela explica). Celular ligado continua indisponível: **decisão do dono** sobre abrir a rede local por opção.
+- Ao integrar `claude/seg-conta-comprometida`: o formulário "Ligar este computador" (`desktopBridgePanel`, `views.ts`) precisa dos mesmos campos de reautenticação do formulário web.
+
 ## Feed como rede social de devs (`claude/feed-social`)
 
 Migração **1071** (aditiva; 1065 e 1066 seguem reservadas a #132 e #133). A aba Feed (`/posts`) ganhou tipos de publicação (Projeto, Erro, Pedido de conselho), print de tela, reações, edição, denúncia de comentário e aviso ao vivo; o leitor RSS/Atom virou a subaba **Fontes** (`/feed`, sem mudança de função).

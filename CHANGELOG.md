@@ -1,5 +1,11 @@
 # Alterações
 
+## Ainda sem versão · App de computador com a IA local (`claude/desktop-completo`)
+
+- **O que muda para quem usa**: no app instalado dá para ligar o próprio computador em Dispositivos, conversar com um modelo do Ollama e receber os avisos de limite, sem terminal. Cada mensagem abre uma janela para aprovar.
+- **Segurança**: a página não aprova, não vê a credencial e não escolhe programa; ela só pede, e a confirmação é em janela do aplicativo. Nenhuma porta de rede é aberta.
+- **Técnico**: `apps/bridge/app-agent.mjs` em `utilityProcess`, `desktop-bridge.ts`, `preload.cjs`, `/desktop-link.js`. `/devices/pair` passa a valer também no app. Sem dependência nova.
+
 ## Ainda sem versão · Feed como rede social de devs (migração 1071, `claude/feed-social`)
 
 - **O que muda para quem usa**: publicar como Projeto, Erro (com log) ou Pedido de conselho, anexar um print (PNG, JPEG ou WebP até 5 MB), reagir, editar o que escreveu, denunciar comentários e ver aviso de novidades sem recarregar. O leitor RSS/Atom agora é a subaba **Fontes**.
