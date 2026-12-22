@@ -144,12 +144,12 @@ export function securitySection(view: SecurityView, flash: SecurityFlash = {}) {
     const grace = twoFactor.recent;
     factor = `<p><strong>Ativada</strong> em ${time(twoFactor.enabledAt as Date)}. Códigos de recuperação restantes: ${twoFactor.recoveryLeft}.</p>
       ${twoFactor.recoveryWeak ? '<p class="error">Seus códigos de recuperação são do formato antigo, mais curto. Eles continuam valendo, mas gere códigos novos e guarde-os.</p>' : ''}
+      <p>Ela é pedida no login (senha e depois o código do aplicativo ou um código de recuperação) e protege ações sensíveis: pedir a exclusão da conta, exportar os dados, trocar a senha e desativar a própria verificação.</p>
       <form method="post" action="/settings/2fa/recovery">
         <label>Senha atual<input type="password" name="password" autocomplete="current-password" required maxlength="128"${describe(flash, 'recovery')}></label>
         <label>Código do aplicativo ou de recuperação<input name="code" autocomplete="one-time-code" required maxlength="24" spellcheck="false"></label>
         <button class="secondary">Gerar novos códigos de recuperação</button>${err(flash, 'recovery')}
       </form>
-      <p>Ela é pedida no login (senha e depois o código do aplicativo ou um código de recuperação) e protege ações sensíveis: pedir a exclusão da conta, exportar os dados, trocar a senha e desativar a própria verificação.</p>
       <form method="post" action="/settings/2fa/disable">
         <label>Senha atual<input type="password" name="password" autocomplete="current-password" required maxlength="128"${describe(flash, 'disable')}></label>
         ${grace
