@@ -76,7 +76,14 @@ import { factorRequiredPage, legalDocumentPage, privacyCenterPage, publicPrivacy
 import { loadDashboard, touchVisit } from './dashboard.ts';
 import { dashboardPage } from './dashboard-views.ts';
 import { isHomePage, markAllRead, markRead, setHomePage, type HomePage } from './read-state.ts';
+import { decideLink, issueCode, listPhones, ownComputers, ownLinks, pendingFor, phoneCookieMaxAge, phoneCookieName, phoneScope, redeemCode, revokePhone,
+  type PhoneScope } from './device-link.ts';
+import { linkPage, phonesPage, type PhonesView } from './device-link-views.ts';
 import { AgentNotices } from './agent-notices.ts';
+import { notificationsPage } from './notification-views.ts';
+import { WebPush, type PushOptions } from './web-push.ts';
+import { agentPage, aiNav, type ChatEntry } from './agent-views.ts';
+import { chatMessages, listChats, setRetention } from './agent-chats.ts';
 import { DatabaseUnavailable } from './database.ts';
 import { createFeedSource, exportFeedFavorites, importFeed, InvalidFeed, listFeed, parseAtom, parseRss, removeFeedSource, setFeedFavorite } from './feed.ts';
 import { cancelRemoteSession, createRemoteSession, isRemoteAction, listRemoteSessions, remoteDeviceSession, transitionRemoteSession } from './remote-sessions.ts';
@@ -92,7 +99,7 @@ import { readChannelThread, sendChannelReply, streamChannelThread } from './thre
 import { createChannel, sendChannelMessage } from './messages.ts';
 import { createSession, getViewer, hashPassword, hashToken, rotateSeconds, verifyPassword, permits, roles, type AuthMethod, type InviteRole } from './auth.ts';
 import type { Database, Queryable } from './database.ts';
-import { AgentSessions, renewMs, streamAgentSession, validAdapter, validLocalModel } from './agent-sessions.ts';
+import { AgentSessions, renewMs, streamAgentSession, validLocalModel } from './agent-sessions.ts';
 import { getBridgeIdentity, heartbeat, listDevices, newPairing, pairDevice, revokeDevices } from './bridge.ts';
 import { openStream, validCursor } from './live.ts';
 import { createGate, liveHub } from './live-hub.ts';
@@ -103,7 +110,7 @@ import { ResourceLimit } from './limits.ts';
 import { acceptInvite, changeMember, createInvite, listCollaboration, maxGuestDays, revokeAccess, setGuestExpiry } from "./collaboration.ts";
 import { ExportDenied, getPolicy, panelCounts, panelReport, setPolicy, workspaceExportChunks, workspaceTrail } from './workspace-policy.ts';
 import { twoFactorBlockedPage, workspacePrivacyPage, type Flash } from './workspace-policy-views.ts';
-import { agentPage, agePage, accessPage, authPage as authPageBase, loginCodePage as loginCodePageBase, devicesPage, feedPage, remotePage, workspacePage, type Channel, type Message } from './views.ts';
+import { agePage, accessPage, authPage as authPageBase, loginCodePage as loginCodePageBase, devicesPage, feedPage, remotePage, workspacePage, type Channel, type Message } from './views.ts';
 
 const publicDirectory = new URL(
   import.meta.url.endsWith('.ts') ? '../public/' : '../../../../apps/web/public/',
@@ -125,6 +132,7 @@ const assets = new Map([
   ['/panels.js', ['panels.js', 'text/javascript']],
   ['/live.js', ['live.js', 'text/javascript']],
   ['/limits.js', ['limits.js', 'text/javascript']],
+  ['/link.js', ['link.js', 'text/javascript']],
   ['/agent.js', ['agent.js', 'text/javascript']],
   ['/remote.js', ['remote.js', 'text/javascript']],
   ['/community.js', ['community.js', 'text/javascript']],
@@ -215,11 +223,26 @@ function isUniqueViolation(error: unknown) {
 
 // A logo da Cezbyte só é servida e mostrada se o arquivo existir quando o servidor inicia.
 const brandDirectory = new URL('brand/', publicDirectory);
-export function createTalkByteServer(db: Database, publicOrigin?: string, desktopKey?: string, brand = brandDirectory, trustedProxies?: TrustedProxies) {
+export function createTalkByteServer(db: Database, publicOrigin?: string, desktopKey?: string, brand = brandDirectory, trustedProxies?: TrustedProxies, pushOptions?: PushOptions, adapters?: readonly string[]) {
   const logoFile = new URL('cezbyte.png', brand);
   const logo = existsSync(logoFile);
-  const agents = new AgentSessions(db);
-  const notices = new AgentNotices();
+  const agents = new AgentSessions(db, undefined, adapters);
+  const push = new WebPush(db, pushOptions);
+  const notices = new AgentNotices(db, (owner, device) => void push.dispatch(owner, device).catch(() => console.error('Falha ao enviar notificação push.')));
+  const noticeStreams = new Map<string, number>();
+  // Identificador opaco da conta para o navegador separar o consentimento entre contas.
+  const noticeAccount = (id: string) => hashToken('notices:' + id).slice(0, 24);
+  // Chats de IA do dono com o estado de agora: o que o Bridge anuncia, o que está em execução e o último aviso de limite.
+  // Aparelho ligado: só os chats dos computadores aprovados.
+  async function aiChats(account: string, workspace: string, phone?: PhoneScope): Promise<ChatEntry[]> {
+    const announced = (await listDevices(db, workspace, account)).filter(device => !device.revoked_at)
+      .flatMap(device => agents.announced(device.id).map(item => ({ device: device.id, ...item })));
+    const limited = await notices.limited(account);
+    return (await listChats(db, account, workspace, announced)).filter(chat => !phone || phone.devices.includes(chat.device_id)).map(chat => ({ ...chat, state:
+      chat.revoked ? 'revoked' as const
+        : !announced.some(item => item.device === chat.device_id && item.model === chat.model && item.adapter === chat.adapter) ? 'offline' as const
+          : limited.has(JSON.stringify([chat.device_id, chat.adapter, chat.model])) ? 'limited' as const : chat.busy ? 'busy' as const : 'online' as const }));
+  }
   const bindStream = workspaceEvents(db);
   const communityStream = communityEvents(db);
   const streams = new Map<string, number>();
@@ -262,6 +285,9 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
   }
 
   const exportLimit = new Limiter(3, 3_600_000);
+  // Código de vínculo: limites por conta, além das tentativas contadas no banco (device-link.ts).
+  const linkIssueLimit = new Limiter(10, 600_000);
+  const linkRedeemLimit = new Limiter(10, 300_000);
   const stepUpLimit = new Limiter(20, 60_000);
   const workspaceExportLimit = new Limiter(3, 3_600_000);
   const publicPrivacyLimit = new Limiter(5, 3_600_000);
@@ -340,14 +366,15 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         const device = credential && await getBridgeIdentity(db, credential);
         if (!device) throw deviceRefused(req);
         if (path.endsWith('/limit')) {
-          if (!notices.report(device.id, fields)) throw new HttpError(400, 'Observação de limite recusada.');
+          if (!await notices.report(device.id, fields)) throw new HttpError(400, 'Observação de limite recusada.');
           res.writeHead(204).end();
           return;
         }
         if (path.endsWith('/next')) {
           const model = fields.get('model') ?? '';
           const adapter = fields.get('adapter') ?? 'ollama';
-          if (!validLocalModel(model) || !validAdapter(adapter)) throw new HttpError(400, 'Modelo inválido.');
+          if (!validLocalModel(model)) throw new HttpError(400, 'Modelo inválido.');
+          if (!agents.accepts(adapter)) throw new HttpError(400, 'Adaptador inválido.');
           if (!agents.advertise(device.id, model, device.owner_id, adapter)) throw new HttpError(429, 'Limite de dispositivos atingido.');
           const job = await agents.next(device.id, model, adapter);
           if (!job) res.writeHead(204).end();
@@ -361,7 +388,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           const operation = fields.get('operation') ?? '';
           const model = fields.get('model') ?? '';
           const adapter = fields.get('adapter') ?? 'ollama';
-          if (operation !== 'agent.text.generate' || !validLocalModel(model) || !validAdapter(adapter)) throw new HttpError(400, 'Escopo inválido.');
+          if (operation !== 'agent.text.generate' || !validLocalModel(model) || !agents.accepts(adapter)) throw new HttpError(400, 'Escopo inválido.');
           if (path.endsWith('/grant')) {
             const grant = await agents.issueDispatchGrant(id, device.id, operation, model, adapter);
             if (!grant) throw new HttpError(409, 'Concessão recusada.');
@@ -668,8 +695,11 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         }
         throw new HttpError(405, 'Método não permitido.');
       }
+      // Aparelho ligado (device-link.ts): conferido a cada requisição e retomada.
+      const phoneCookie = viewer ? readCookie(req.headers.cookie, phoneCookieName(viewer.id, secure)) : undefined;
+      const phone = viewer ? await phoneScope(db, viewer.id, token, phoneCookie) : undefined;
       if (!viewer) {
-        if (method === 'GET' && path === '/') return redirect(res, '/login');
+        if (method === 'GET' && (path === '/' || path === '/link')) return redirect(res, '/login');
         throw new HttpError(401, 'Entre para continuar.');
       }
       // Declaração de idade mínima (art. 14): a própria conta, sem workspace. Só registra; nunca bloqueia o uso.
@@ -692,8 +722,85 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       if (method === 'POST' && path === '/logout') {
         // Sair encerra a família inteira do token (o atual e o antigo que ainda esteja na janela de tolerância da rotação).
         await db.query("DELETE FROM session WHERE family = (SELECT family FROM session WHERE token_hash = $1) RETURNING pg_notify('talkbyte_access',scope_version::text)", [hashToken(token)]);
+        if (viewer) agents.forgetOwner(viewer.id);
         res.setHeader('Set-Cookie', sessionCookie('', 0, secure));
         return redirect(res, '/login');
+      }
+
+      // Aparelho ligado não administra computadores, permissões nem outros vínculos: isso continua no computador.
+      if (phone && (/^\/(devices|remote|settings\/integrations)(\/|$)/.test(path) || path === '/settings/phones/code' || path === '/settings/phones/decide')) {
+        throw new HttpError(403, 'Este aparelho está ligado como celular. Faça isso no computador.');
+      }
+      if (path === '/link' || path.startsWith('/link/') || path === '/settings/phones' || path.startsWith('/settings/phones/')) {
+        const who = { account: viewer.id, token };
+        const renderLink = async (error?: string, status = 200) => html(linkPage({
+          links: phone ? await ownLinks(db, phone.id) : [], label: deviceLabel(req.headers['user-agent']), error
+        }), status);
+        const renderPhones = async (extra: Pick<PhonesView, 'issued' | 'error' | 'notice'> = {}, status = 200) => html(phonesPage({
+          computers: phone ? [] : await ownComputers(db, viewer.id), phones: await listPhones(db, viewer.id, phone?.id),
+          pending: phone ? [] : await pendingFor(db, who), self: phone?.id, origin, desktop: Boolean(desktopKey),
+          loopback: ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname), ...extra
+        }), status);
+        if (method === 'GET' && path === '/link') return await renderLink();
+        if (method === 'GET' && path === '/link/status') {
+          return jsonReply(res, 200, { pending: phone ? (await ownLinks(db, phone.id)).filter(item => !item.approved).map(item => item.id) : [] });
+        }
+        if (method === 'GET' && path === '/settings/phones') return await renderPhones();
+        if (method === 'GET' && path === '/settings/phones/status') {
+          return jsonReply(res, 200, { pending: phone ? [] : (await pendingFor(db, who)).map(item => item.id) });
+        }
+        if (method !== 'POST') throw new HttpError(404, 'Página indisponível.');
+        const fields = await form(req);
+        if (path === '/link') {
+          if (desktopKey) throw new HttpError(403, 'Indisponível no aplicativo de computador.');
+          if (!linkRedeemLimit.take(viewer.id)) return await renderLink('Muitas tentativas. Aguarde alguns minutos e gere um código novo.', 429);
+          const result = await redeemCode(db, who, fields.get('code') ?? '', fields.get('label') ?? '', phoneCookie);
+          if (!result.ok) {
+            const message = result.reason === 'self' ? 'Este é o navegador que gerou o código. Digite-o no celular.'
+              : result.reason === 'limit' ? 'Limite de aparelhos ligados. Revogue um no computador.'
+                : result.reason === 'session' ? 'Sessão inválida. Entre de novo.' : 'Código inválido, usado ou vencido. Gere outro no computador.';
+            await log({ action: 'device_link.redeem', actor: viewer.id, targetKind: 'account', targetRef: viewer.id, result: 'denied' });
+            return await renderLink(message, result.reason === 'session' ? 403 : 400);
+          }
+          await log({ action: 'device_link.redeem', actor: viewer.id, targetKind: 'device_link', targetRef: result.link });
+          res.setHeader('Set-Cookie', loginCookie(phoneCookieName(viewer.id, secure), result.phoneToken, phoneCookieMaxAge, secure));
+          return redirect(res, '/link');
+        }
+        if (path === '/link/open') {
+          const id = fields.get('workspace') ?? '';
+          if (!uuid.test(id) || !await selectWorkspace(db, viewer.id, token, { select: id })) throw new HttpError(404, 'Workspace indisponível.');
+          return redirect(res, '/agent?workspace=' + id);
+        }
+        if (path === '/settings/phones/code') {
+          if (desktopKey) throw new HttpError(403, 'Indisponível no aplicativo de computador.');
+          if (!linkIssueLimit.take(viewer.id)) return await renderPhones({ error: 'Muitos códigos gerados. Aguarde alguns minutos.' }, 429);
+          const issued = await issueCode(db, who, fields.get('device') ?? '');
+          if (!issued) throw new HttpError(404, 'Computador indisponível.');
+          return await renderPhones({ issued });
+        }
+        if (path === '/settings/phones/decide') {
+          const id = fields.get('id') ?? '';
+          const choice = fields.get('decision');
+          if (!uuid.test(id) || (choice !== 'allow' && choice !== 'deny')) throw new HttpError(400, 'Decisão inválida.');
+          const done = await decideLink(db, who, id, choice === 'allow');
+          if (!done) throw new HttpError(404, 'Pedido indisponível ou vencido.');
+          agents.forget(done.jobs);
+          await log({ action: choice === 'allow' ? 'device_link.approve' : 'device_link.deny', actor: viewer.id, targetKind: 'device_link', targetRef: id });
+          return await renderPhones({ notice: choice === 'allow' ? 'Celular ligado.' : 'Pedido recusado. O aparelho perdeu o acesso.' });
+        }
+        if (path === '/settings/phones/revoke') {
+          const id = fields.get('id') ?? '';
+          const done = uuid.test(id) && await revokePhone(db, who, id);
+          if (!done) throw new HttpError(404, 'Aparelho indisponível.');
+          agents.forget(done.jobs);
+          await log({ action: 'device_link.revoke', actor: viewer.id, targetKind: 'device_phone', targetRef: id });
+          if (phone?.id === id) {
+            res.setHeader('Set-Cookie', [sessionCookie('', 0, secure), loginCookie(phoneCookieName(viewer.id, secure), '', 0, secure)]);
+            return redirect(res, '/login');
+          }
+          return await renderPhones({ notice: 'Aparelho revogado. As sessões dele foram encerradas.' });
+        }
+        throw new HttpError(404, 'Página indisponível.');
       }
 
       if (path === '/settings') {
@@ -769,12 +876,51 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         await log({ action: 'alert.not_me', actor: viewer.id, targetKind: 'account', targetRef: viewer.id });
         return redirect(res, `/settings/alerts?notme=1&ended=${done.revoked}`);
       }
+      // A4: preferências de notificação e aparelhos push, por conta.
+      if (path === '/settings/notifications') {
+        if (method === 'POST') {
+          const fields = await form(req);
+          if (!await notices.savePreferences(viewer.id, hashToken(token), { restored: fields.has('restored'), estimated: fields.has('estimated') })) {
+            throw new HttpError(403, 'Sessão inválida.');
+          }
+          return redirect(res, '/settings/notifications?saved=1');
+        }
+        if (method !== 'GET') throw new HttpError(405, 'Método não permitido.');
+        return html(notificationsPage({ account: noticeAccount(viewer.id), preferences: await notices.preferences(viewer.id),
+          push: { enabled: push.enabled, key: push.enabled ? await push.publicKey() : '' }, devices: await push.list(viewer.id),
+          saved: url.searchParams.has('saved') }));
+      }
+      if (method === 'POST' && path === '/settings/push/subscribe') {
+        const endpoint = (await form(req)).get('endpoint') ?? '';
+        const agent = String(req.headers['user-agent'] ?? '');
+        const system = /Android|iPhone|iPad|Windows|Mac OS X|Linux/.exec(agent)?.[0] ?? 'Aparelho';
+        const browser = /Edg|Firefox|Chrome|Safari/.exec(agent)?.[0] ?? 'navegador';
+        if (!await push.subscribe(viewer.id, hashToken(token), endpoint, `${system} · ${browser === 'Edg' ? 'Edge' : browser}`)) {
+          throw new HttpError(400, 'Inscrição de notificação recusada.');
+        }
+        return jsonReply(res, 201, { ok: true });
+      }
+      if (method === 'POST' && path === '/settings/push/remove') {
+        const fields = await form(req);
+        const id = fields.get('id') ?? '';
+        if (!await push.remove(viewer.id, hashToken(token), { id, endpoint: fields.get('endpoint') ?? undefined })) {
+          throw new HttpError(404, 'Inscrição indisponível.');
+        }
+        if (req.headers.accept === 'application/json') return jsonReply(res, 200, { ok: true });
+        return redirect(res, '/settings/notifications');
+      }
+      // Alvo do clique na notificação: leva à sala num workspace em que a conta administra a própria IA.
+      if (method === 'GET' && path === '/notices') {
+        const target = viewer.access.find(item => item.role === 'owner') ?? viewer.access.find(item => permits(item.role, 'manage'));
+        if (!target) throw new HttpError(404, 'Página indisponível.');
+        return redirect(res, `/agent?workspace=${target.workspace_id}&room=limits`);
+      }
       // Painel de integrações por conta (integrations.ts): permissões por dispositivo, pausa e revogação. Cada mudança entra na trilha na mesma transação.
       if (path === '/settings/integrations' || path.startsWith('/settings/integrations/')) {
         const owned = viewer.access.filter(item => item.role === 'owner').map(item => ({ id: item.workspace_id, name: item.workspace_name }));
         const renderIntegrations = async (flash?: { notice?: string; error?: string }, status = 200) => {
           const devices = await listIntegrations(db, viewer.id);
-          return html(integrationsPage({ devices, announced: new Map(devices.flatMap(device => { const model = agents.model(device.id); return model ? [[device.id, model] as const] : []; })), owned, flash }), status);
+          return html(integrationsPage({ devices, announced: new Map(devices.map(device => [device.id, agents.announced(device.id)] as const)), owned, flash }), status);
         };
         if (method === 'GET' && path === '/settings/integrations') {
           const ok = url.searchParams.get('ok');
@@ -807,7 +953,6 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           if (!mine) throw new HttpError(404, 'Dispositivo indisponível.');
           const revoked = await revokeDevices(db, mine.workspaceId, viewer.id, id);
           for (const { id: gone, jobs } of revoked) {
-            notices.forget(gone);
             agents.forgetDevice(gone, jobs);
             await log({ action: 'device.revoke', actor: viewer.id, targetKind: 'device', targetRef: gone, workspace: mine.workspaceId });
           }
@@ -1886,29 +2031,69 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       if (path === '/agent' || path.startsWith('/agent/')) {
         if (!permits(access.role, 'manage')) throw new HttpError(404, 'Página indisponível.');
         const location = `/agent?workspace=${workspaceId}`;
+        if (method === 'GET' && path === '/agent/chats') {
+          return jsonReply(res, 200, (await aiChats(accountId, workspaceId, phone)).map(({ id, state }) => ({ id, state })));
+        }
+        if (method === 'GET' && path === '/agent/limits/events') {
+          const cursor = String(req.headers['last-event-id'] ?? url.searchParams.get('after') ?? '');
+          // O cursor é obrigatório e conferido a cada reconexão contra os avisos da própria conta.
+          if (!/^\d{1,15}$/.test(cursor) || !await notices.cursorValid(accountId, Number(cursor), hashToken(token))) throw new HttpError(404, 'Avisos indisponíveis.');
+          // Contagem separada: o fluxo de avisos nunca tira a vaga da resposta da IA em andamento.
+          const current = noticeStreams.get(accountId) ?? 0;
+          if (current >= 3) throw new HttpError(429, 'Limite de conexões atingido.');
+          noticeStreams.set(accountId, current + 1);
+          res.once('close', () => {
+            const remaining = (noticeStreams.get(accountId) ?? 1) - 1;
+            if (remaining) noticeStreams.set(accountId, remaining);
+            else noticeStreams.delete(accountId);
+          });
+          res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store, no-transform', 'X-Accel-Buffering': 'no' });
+          res.write('retry: 3000\n\n');
+          liveHub(db).add({ kind: 'notices', res, tokenHash: hashToken(token), validatedAt: Date.now(), account: accountId, cursor: Number(cursor), unread: -1 });
+          return;
+        }
         if (path === '/agent/limits' || path === '/agent/read' || (method === 'GET' && path === '/agent')) {
-          const paired = (await listDevices(db, workspaceId, accountId)).filter(device => !device.revoked_at);
-          const visible = new Set(paired.map(device => device.id));
           if (method === 'POST' && path === '/agent/read') {
-            if (!notices.read(visible, (await form(req)).get('id') ?? '')) throw new HttpError(404, 'Aviso indisponível.');
+            const fields = await form(req);
+            const upto = fields.get('upto') ?? '0';
+            if (!/^\d{1,15}$/.test(upto) || !await notices.read(accountId, hashToken(token), fields.get('id') ?? '', Number(upto))) {
+              throw new HttpError(404, 'Aviso indisponível.');
+            }
             return redirect(res, location + '&room=limits');
           }
-          const alerts = notices.list(visible);
+          const alerts = await notices.list(accountId, hashToken(token));
           if (method === 'GET' && path === '/agent/limits') {
-            res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(alerts.map(({ id, unread }) => ({ id, unread }))));
-            return;
+            return jsonReply(res, 200, alerts.map(({ id, unread, seq }) => ({ id, unread, seq })));
           }
           if (path !== '/agent') throw new HttpError(404, 'Página indisponível.');
-          const devices = paired.flatMap(device => {
-            const model = agents.model(device.id);
-            return model ? [{ id: device.id, name: device.name, model, adapter: agents.adapter(device.id) }] : [];
-          });
-          const job = await agents.forOwner(url.searchParams.get('session') ?? '', accountId, workspaceId);
-          const selected = job ? job.device + '|' + job.model : url.searchParams.get('room');
-          return html(agentPage(location, devices, await agents.history(accountId, workspaceId), alerts, selected, revision, job?.id, /^\d{1,3}$/.test(url.searchParams.get('masked') ?? '') ? Number(url.searchParams.get('masked')) : 0, url.searchParams.has('blocked')));
+          const chats = await aiChats(accountId, workspaceId, phone);
+          const room = url.searchParams.get('room');
+          let job = await agents.forOwner(url.searchParams.get('session') ?? '', accountId, workspaceId);
+          const asked = url.searchParams.get('chat');
+          const [roomDevice, roomModel] = (room ?? '').split('|');
+          const chat = room === 'limits' ? undefined
+            : asked !== null ? chats.find(item => item.id === asked)
+              : job ? chats.find(item => item.id === job!.chat)
+                : room !== null ? chats.find(item => item.device_id === roomDevice && item.model === roomModel && item.state !== 'offline')
+                  ?? chats.find(item => item.device_id === roomDevice && item.model === roomModel)
+                  : chats.find(item => item.state !== 'offline' && item.state !== 'revoked') ?? chats[0];
+          if (asked !== null && room !== 'limits' && !chat) throw new HttpError(404, 'Chat indisponível.');
+          // A tentativa só aparece no chat a que pertence.
+          if (job && (job.chat !== chat?.id || (phone && !phone.devices.includes(job.device)))) job = undefined;
+          const hidden = !job || job.state === 'revoked' || job.state === 'interrupted';
+          return html(agentPage({
+            viewer, access, revision, chats, chat, alerts, limits: room === 'limits',
+            unread: alerts.filter(item => item.unread).length, account: noticeAccount(accountId),
+            messages: chat?.retention_days ? await chatMessages(db, accountId, workspaceId, chat.id) : [],
+            attempt: job && { id: job.id, state: job.state, expiresAt: job.expiresAt, sent: hidden ? undefined : agents.sentOf(job.id) },
+            recent: chat ? (await agents.history(accountId, workspaceId)).filter(item => item.chat_id === chat.id) : [],
+            masked: /^\d{1,3}$/.test(url.searchParams.get('masked') ?? '') ? Number(url.searchParams.get('masked')) : 0,
+            blocked: url.searchParams.has('blocked'), saved: url.searchParams.get('saved') ?? undefined
+          }));
         }
         if (method === 'POST' && path === '/agent/start') {
           const fields = await form(req);
+          const json = req.headers.accept === 'application/json';
           const [id, model, extra] = (fields.get('selection') ?? '').split('|');
           const prompt = (fields.get('prompt') ?? '').trim();
           if (extra !== undefined || !uuid.test(id) || !model || !validLocalModel(model) ||
@@ -1916,36 +2101,73 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
               !(await listDevices(db, workspaceId, accountId)).some(device => device.id === id && !device.revoked_at)) {
             throw new HttpError(400, 'Dispositivo, modelo ou solicitação indisponível.');
           }
-          const denial = await deviceDenial(db, id, 'generate', model, agents.adapter(id) ?? 'ollama');
+          if (phone && !phone.devices.includes(id)) throw new HttpError(404, 'Este computador não está ligado a este aparelho.');
+          // Enviado de dentro de um chat: o chat precisa ser do dono e a conexão anunciada agora precisa ser exatamente a dele.
+          const chatId = fields.get('chat');
+          const chat = chatId === null ? undefined : (await aiChats(accountId, workspaceId, phone)).find(item => item.id === chatId &&
+              item.device_id === id && item.model === model && item.state !== 'offline' && item.state !== 'revoked');
+          if (chatId !== null && !chat) throw new HttpError(409, 'Este chat não está online agora.');
+          // O provedor vem do chat (banco) ou, sem chat, do único adaptador que anuncia o modelo; nunca de campo do formulário.
+          const offering = agents.announced(id).filter(item => item.model === model);
+          const denial = await deviceDenial(db, id, 'generate', model, chat?.adapter ?? (offering.length === 1 ? offering[0].adapter : 'ollama'));
           if (denial) throw new HttpError(403, denial === 'workspace' ? 'A política de IA deste workspace não permite este uso. Fale com o dono do workspace.' : 'Este dispositivo está desativado ou não tem permissão para este modelo. Veja Integrações em Configurações.');
           // LGPD-102/103: credenciais bloqueiam o envio; dados pessoais são mascarados por padrão (só "enviar sem mascarar" deixa passar).
           const findings = scanText(prompt);
           if (hasSecret(findings)) {
             // Volta ao chat com o aviso (sem eco do texto) em vez de uma página de erro solta.
-            return redirect(res, `${location}&room=${encodeURIComponent(id + '|' + model)}&blocked=${labelsOf(findings, 'secret').length}`);
+            if (json) return jsonReply(res, 422, { blocked: true });
+            return redirect(res, `${location}&${chat ? `chat=${chat.id}` : `room=${encodeURIComponent(id + '|' + model)}`}&blocked=${labelsOf(findings, 'secret').length}`);
           }
           const personal = findings.filter(item => item.class === 'personal');
           const masked = personal.length > 0 && fields.get('unmasked') !== '1';
-          const job = await agents.create(accountId, workspaceId, id, model, masked ? maskPersonal(prompt, findings) : prompt);
+          const sent = masked ? maskPersonal(prompt, findings) : prompt;
+          // O adaptador é o do chat (lido do banco), nunca um campo do formulário.
+          const job = await agents.create(accountId, workspaceId, id, model, sent, hashToken(token), phone?.id, chat?.adapter);
           if (!job) throw new HttpError(409, 'Limite de sessões atingido ou dispositivo indisponível.');
+          if (json) {
+            const created = (await agents.forOwner(job, accountId, workspaceId))!;
+            return jsonReply(res, 201, { session: job, sent, masked: masked ? personal.length : 0, expiresAt: created.expiresAt,
+              events: `/agent/events?workspace=${workspaceId}&v=${revision}&chat=${created.chat}&session=${job}` });
+          }
           return redirect(res, `${location}&session=${job}${masked ? `&masked=${personal.length}` : ''}`);
         }
         if (method === 'POST' && path === '/agent/cancel') {
-          const id = (await form(req)).get('id') ?? '';
+          const fields = await form(req);
+          const id = fields.get('id') ?? '';
+          const chat = fields.get('chat');
+          if (chat !== null && (await agents.forOwner(id, accountId, workspaceId))?.chat !== chat) throw new HttpError(404, 'Sessão indisponível.');
+          if (phone && !phone.devices.includes((await agents.forOwner(id, accountId, workspaceId))?.device ?? '')) throw new HttpError(404, 'Sessão indisponível.');
           if (!await agents.cancel(id, accountId, workspaceId)) throw new HttpError(404, 'Sessão indisponível.');
+          if (req.headers.accept === 'application/json') return jsonReply(res, 200, { ok: true });
           return redirect(res, `${location}&session=${id}`);
+        }
+        if (method === 'POST' && path === '/agent/history') {
+          const fields = await form(req);
+          const chat = fields.get('chat') ?? '';
+          const days = fields.get('days') ?? '';
+          if (!uuid.test(chat) || !/^(off|7|30|90)$/.test(days)) throw new HttpError(400, 'Preferência de histórico inválida.');
+          if (phone && !(await aiChats(accountId, workspaceId, phone)).some(item => item.id === chat)) throw new HttpError(404, 'Chat indisponível.');
+          if (!await setRetention(db, { account: accountId, workspace: workspaceId, tokenHash: hashToken(token) }, chat, days === 'off' ? null : Number(days))) {
+            throw new HttpError(404, 'Chat indisponível.');
+          }
+          return redirect(res, `${location}&chat=${chat}&saved=1`);
         }
         if (method === 'GET' && path === '/agent/events') {
           const id = url.searchParams.get('session') ?? '';
           const cursor = req.headers['last-event-id'] ?? '0';
           const job = await agents.forOwner(id, accountId, workspaceId);
-          if (!job || typeof cursor !== 'string' || !/^\d{1,4}$/.test(cursor)) {
+          const chat = url.searchParams.get('chat');
+          // O cursor é conferido a cada reconexão: não pode passar do último evento desta tentativa, e o chat precisa ser o dela.
+          if (!job || (phone && !phone.devices.includes(job.device)) || typeof cursor !== 'string' || !/^\d{1,4}$/.test(cursor) || Number(cursor) > job.events[job.events.length - 1].sequence ||
+              (chat !== null && job.chat !== chat)) {
             throw new HttpError(404, 'Sessão indisponível.');
           }
           const current = streams.get(accountId) ?? 0;
           if (current >= 4) throw new HttpError(429, 'Limite de conexões atingido.');
           streams.set(accountId, current + 1);
+          const leave = agents.watch(id);
           res.once('close', () => {
+            leave();
             const remaining = (streams.get(accountId) ?? 1) - 1;
             if (remaining) streams.set(accountId, remaining);
             else streams.delete(accountId);
@@ -2042,7 +2264,6 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           const revoked = await revokeDevices(db, workspaceId, accountId, target);
           if (target && !revoked.length) throw new HttpError(404, 'Dispositivo indisponível.');
           for (const { id, jobs } of revoked) {
-            notices.forget(id);
             agents.forgetDevice(id, jobs);
             await log({ action: 'device.revoke', actor: accountId, targetKind: 'device', targetRef: id, workspace: workspaceId });
           }
@@ -2280,7 +2501,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         // Abrir o canal marca as mensagens exibidas como lidas (o cursor só avança).
         if (messages.length) await markRead(db, workspaceId, accountId, token, 'channel', active.id, messages[messages.length - 1].id);
         await attachReactions(db, 'channel', messages, accountId);
-        html(workspacePage(signedInViewer, access!, channels, active, messages, error, revision, pins), status);
+        html(workspacePage(signedInViewer, access!, channels, active, messages, error, revision, pins,
+          permits(access!.role, 'manage') ? aiNav(`/agent?workspace=${access!.workspace_id}`, await aiChats(accountId, access!.workspace_id, phone), undefined, await notices.unread(accountId, hashToken(token))) : ''), status);
       }
 
       if (method === 'GET' && path === '/search') {
@@ -2567,6 +2789,9 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
     finally { renewing = false; }
   }, renewMs).unref();
   const stopRetention = startRetention(db);
-  server.once('close', () => { clearInterval(cleanup); clearInterval(lease); stopRetention(); });
+  // Lembretes estimados de limite (só para quem ligou): conferidos a cada 30 s.
+  const reminders = setInterval(() => void notices.sweep().catch(() => console.error('Falha ao verificar lembretes de limite.')), 30_000);
+  reminders.unref();
+  server.once('close', () => { clearInterval(cleanup); clearInterval(lease); clearInterval(reminders); stopRetention(); });
   return server;
 }

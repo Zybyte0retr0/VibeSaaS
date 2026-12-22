@@ -230,8 +230,8 @@ function suite(label: string, open: () => Promise<Opened>, skip = false) {
       // Bloqueio: o bloqueio troca a versão de acesso de quem bloqueou (o fluxo aberto é revogado e a tela recarrega);
       // o novo fluxo não recebe respostas nem alterações de quem foi bloqueado.
       await setBlock(db, f.beto.id, f.beto.token, f.ana.id, true);
-      await hub.run();
-      assert.match(watcher.frames, /event: revoked/);
+      // hub.run() não faz nada se o tick agendado estiver rodando: espera o evento.
+      await eventually(hub, () => /event: revoked/.test(watcher.frames), 'fluxo revogado');
       const after = await createReply(db, f.mod.id, f.mod.token, f.community, f.room, f.message, 'visível');
       const hidden = await createReply(db, f.ana.id, f.ana.token, f.community, f.room, f.message, 'oculta');
       const { rows: [{ version: fresh }] } = await db.query<{ version: string }>('SELECT access_version::text AS version FROM community_member WHERE community_id=$1 AND account_id=$2', [f.community, f.beto.id]);
@@ -250,8 +250,8 @@ function suite(label: string, open: () => Promise<Opened>, skip = false) {
       const survivor = reopened;
       // Revogação: expulsar derruba o fio.
       await moderate(db, f.mod.id, f.mod.token, f.community, f.beto.id, 'expel', {});
-      await hub.run();
-      assert.match(second.frames, /event: revoked/);
+      // hub.run() não faz nada se o tick agendado estiver rodando: espera o evento.
+      await eventually(hub, () => /event: revoked/.test(second.frames), 'fluxo revogado');
       assert(survivor);
     } finally { await close(); }
   });

@@ -1,20 +1,23 @@
+import { retireDeviceLinks } from './device-link.ts';
 import { randomBytes } from 'node:crypto';
 import { hashToken } from './auth.ts';
 import type { Database, Queryable } from './database.ts';
 
+export type DeviceJob = { adapter: string; state: 'pending' | 'running' | 'cancelling' };
 export type Device = {
   remote: 'pending' | 'running' | null;
-  job: 'pending' | 'running' | 'cancelling' | null;
-  adapter: string | null;
+  jobs: DeviceJob[];
   deadline: Date | null;
   id: string; name: string; last_seen_at: Date; revoked_at: Date | null };
 
 export async function listDevices(db: Database, workspace: string, owner: string) {
   const { rows } = await db.query<Device>(`
     SELECT device.id, device.name, last_seen_at, revoked_at,
-      r.state AS remote, j.state AS job, j.adapter, least(r.expires_at, j.expires_at) AS deadline FROM device
+      r.state AS remote, coalesce(j.jobs, '[]'::json) AS jobs, least(r.expires_at, j.expires_at) AS deadline FROM device
     LEFT JOIN remote_session r ON r.device_id=device.id AND r.state IN ('pending','running') AND r.expires_at > now()
-    LEFT JOIN agent_job j ON j.device_id=device.id AND j.state IN ('pending','running','cancelling') AND j.expires_at > now()
+    LEFT JOIN LATERAL (SELECT json_agg(json_build_object('adapter', adapter, 'state', state) ORDER BY adapter) AS jobs,
+        min(expires_at) AS expires_at FROM agent_job
+      WHERE device_id=device.id AND state IN ('pending','running','cancelling') AND expires_at > now()) j ON true
     JOIN workspace ON workspace.id = device.workspace_id
     WHERE workspace.id = $1 AND workspace.owner_id = $2 ORDER BY device.name, device.id
   `, [workspace, owner]);
@@ -81,6 +84,8 @@ export async function heartbeat(db: Database, token: string) {
 export async function revokeDevices(db: Database, workspace: string, owner: string, device: string | null) {
   return db.transaction(async tx => {
     await lock(tx, workspace);
+    // Aparelhos ligados a este computador saem antes (mesma ordem de travas do vínculo: sessão, vínculo, computador).
+    await retireDeviceLinks(tx, owner, workspace, device);
     const result = await tx.query<{ id: string }>(`
       UPDATE device SET revoked_at = now() FROM workspace
       WHERE device.workspace_id = workspace.id AND workspace.id = $1 AND workspace.owner_id = $2

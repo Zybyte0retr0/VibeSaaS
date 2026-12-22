@@ -41,7 +41,7 @@ const describe = (flash: SecurityFlash, area: NonNullable<SecurityFlash['error']
 export function deviceLinks(access: Access[]) {
   const links = access.filter(item => item.role === 'owner').map(item =>
     `<li><a href="/devices?workspace=${item.workspace_id}">${esc(item.workspace_name)}</a></li>`);
-  return `<section><h2>Agentes e dispositivos</h2><p><a href="/settings/integrations">Integrações e permissões</a>: dispositivos, operações e modelos permitidos de todos os seus workspaces.</p>${links.length ? `<p>Confira os vínculos do Bridge e revogue acessos por workspace.</p><ul>${links.join('')}</ul>` : ''}</section>`;
+  return `<section><h2>Aparelhos ligados</h2><p><a href="/settings/phones">Ligar o celular ao computador</a>: código e QR, aparelhos ligados, último uso e revogação.</p></section><section><h2>Agentes e dispositivos</h2><p><a href="/settings/integrations">Integrações e permissões</a>: dispositivos, operações e modelos permitidos de todos os seus workspaces.</p>${links.length ? `<p>Confira os vínculos do Bridge e revogue acessos por workspace.</p><ul>${links.join('')}</ul>` : ''}</section>`;
 }
 
 // Avisos no topo de TODAS as páginas (inseridos pelo servidor em cada resposta HTML de sessão).

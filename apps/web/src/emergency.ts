@@ -45,6 +45,9 @@ export async function revokeEverything(tx: Queryable, scope: { account?: string;
       ) INSERT INTO agent_job_event (session_id, sequence, state, kind, reason) SELECT id, sequence, state, 'state', end_reason FROM changed`, [ids]);
   }
   const pairings = await tx.query(`DELETE FROM device_pairing WHERE ($1::uuid IS NULL OR workspace_id IN (SELECT id FROM workspace WHERE owner_id = $1::uuid)) RETURNING token_hash`, [account]);
+  // Aparelhos ligados (migração 1069): com os computadores revogados, nenhum vínculo ou código continua.
+  await tx.query('DELETE FROM device_link_code WHERE ($1::uuid IS NULL OR owner_id = $1::uuid)', [account]);
+  await tx.query('DELETE FROM device_phone WHERE ($1::uuid IS NULL OR owner_id = $1::uuid)', [account]);
   let passkeys = 0;
   if (scope.passkeys && account) passkeys = (await tx.query('DELETE FROM account_passkey WHERE account_id = $1::uuid RETURNING id', [account])).rows.length;
   const count = (result: { rows: unknown[]; affectedRows?: number }) => result.affectedRows ?? result.rows.length;

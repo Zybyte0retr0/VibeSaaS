@@ -15,7 +15,7 @@ import { cleanupSessions, underPressure } from './session-cleanup.ts';
 export type RetentionConfig = {
   loginChallengeHours: number; trustedDeviceGraceDays: number; codeMissDays: number; trackingCodeDays: number;
   requestTextDays: number; auditDays: number; auditTrailDays: number; feedImportDays: number; feedEntryDays: number; runLogDays: number; intervalMinutes: number;
-  securityAlertDays: number; seenDeviceDays: number; loginMissDays: number;
+  securityAlertDays: number; seenDeviceDays: number; loginMissDays: number; limitNoticeDays: number;
 };
 
 // Valor ausente ou inválido volta ao padrão. 0 = desligado (onde permitido). Abaixo do piso vira o piso (nunca apaga mais cedo que o seguro).
@@ -43,7 +43,8 @@ export function retentionConfig(env: NodeJS.ProcessEnv = process.env): Retention
     intervalMinutes: amount(env, 'TALKBYTE_RETENTION_INTERVAL_MINUTES', 10, 1, false),
     securityAlertDays: amount(env, 'TALKBYTE_RETENTION_SECURITY_ALERT_DAYS', 90, 30, false),
     seenDeviceDays: amount(env, 'TALKBYTE_RETENTION_SEEN_DEVICE_DAYS', 180, 30, false),
-    loginMissDays: amount(env, 'TALKBYTE_RETENTION_LOGIN_MISS_DAYS', 1, 1, false)
+    loginMissDays: amount(env, 'TALKBYTE_RETENTION_LOGIN_MISS_DAYS', 1, 1, false),
+    limitNoticeDays: amount(env, 'TALKBYTE_RETENTION_LIMIT_NOTICE_DAYS', 7, 1, false)
   };
 }
 
@@ -117,6 +118,35 @@ function jobs(config: RetentionConfig): Job[] {
     { name: 'stepup_grant', lock: 26, params: [1], sql: `DELETE FROM account_stepup_grant WHERE (family, purpose) IN (
       SELECT family, purpose FROM account_stepup_grant WHERE expires_at < clock_timestamp() - make_interval(days => $1::int)
       ORDER BY expires_at${limit} FOR UPDATE SKIP LOCKED)` },
+    // Histórico de chat de IA que o dono ligou (7, 30 ou 90 dias): o vencimento é por mensagem.
+    { name: 'agent_chat_message', lock: 28, params: [1], sql: `DELETE FROM agent_chat_message WHERE id IN (
+      SELECT id FROM agent_chat_message WHERE expires_at < clock_timestamp() AND $1::int > 0 ORDER BY expires_at${limit} FOR UPDATE SKIP LOCKED)` },
+    // Avisos de limite (migração 1068): só metadados, prazo curto. O medidor fica enquanto o reset informado for futuro.
+    { name: 'limit_notice', lock: 29, params: [config.limitNoticeDays], sql: `DELETE FROM limit_notice WHERE id IN (
+      SELECT id FROM limit_notice WHERE created_at < clock_timestamp() - make_interval(days => $1::int)
+      ORDER BY created_at${limit} FOR UPDATE SKIP LOCKED)` },
+    { name: 'limit_meter', lock: 30, params: [config.limitNoticeDays], sql: `DELETE FROM limit_meter WHERE (device_id, provider, model) IN (
+      SELECT device_id, provider, model FROM limit_meter
+      WHERE GREATEST(observed_at, COALESCE(reset_at, observed_at)) < clock_timestamp() - make_interval(days => $1::int)
+      ORDER BY observed_at${limit} FOR UPDATE SKIP LOCKED)` },
+    // Inscrição push sem sessão viva da família que a criou (saiu, expirou ou foi revogada): nunca mais receberia nada.
+    { name: 'push_subscription', lock: 31, params: [1], sql: `DELETE FROM push_subscription WHERE id IN (
+      SELECT p.id FROM push_subscription p WHERE $1::int > 0 AND NOT EXISTS (SELECT 1 FROM session s WHERE s.account_id = p.account_id
+        AND s.family = p.session_family AND s.expires_at > clock_timestamp())
+      ORDER BY p.created_at${limit} FOR UPDATE OF p SKIP LOCKED)` },
+    // Vínculo celular x computador (migração 1069): código vencido, pedido sem resposta, família de sessão que não existe mais e
+    // aparelho sem uso há 90 dias ou sem computador.
+    { name: 'device_link_code', lock: 32, params: [1], sql: `DELETE FROM device_link_code WHERE id IN (
+      SELECT id FROM device_link_code WHERE expires_at < clock_timestamp() AND $1::int > 0 ORDER BY expires_at${limit} FOR UPDATE SKIP LOCKED)` },
+    { name: 'device_link_request', lock: 33, params: [1], sql: `DELETE FROM device_link WHERE id IN (
+      SELECT id FROM device_link WHERE approved_at IS NULL AND expires_at < clock_timestamp() AND $1::int > 0 ORDER BY expires_at${limit} FOR UPDATE SKIP LOCKED)` },
+    { name: 'device_phone_session', lock: 34, params: [1], sql: `DELETE FROM device_phone_session WHERE family IN (
+      SELECT p.family FROM device_phone_session p WHERE $1::int > 0 AND NOT EXISTS (SELECT 1 FROM session s WHERE s.family = p.family
+        AND s.expires_at > clock_timestamp()) ORDER BY p.family${limit} FOR UPDATE OF p SKIP LOCKED)` },
+    { name: 'device_phone', lock: 35, params: [90], sql: `DELETE FROM device_phone WHERE id IN (
+      SELECT p.id FROM device_phone p WHERE p.last_used_at < clock_timestamp() - make_interval(days => $1::int)
+        OR NOT EXISTS (SELECT 1 FROM device_link l WHERE l.phone_id = p.id)
+      ORDER BY p.created_at${limit} FOR UPDATE OF p SKIP LOCKED)` },
     { name: 'run_log', lock: 19, params: [config.runLogDays], sql: `DELETE FROM retention_run WHERE id IN (
       SELECT id FROM retention_run WHERE at < clock_timestamp() - make_interval(days => $1::int) ORDER BY at${limit} FOR UPDATE SKIP LOCKED)` }
   ];

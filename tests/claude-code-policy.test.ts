@@ -84,11 +84,10 @@ test('o adaptador do job vem do anúncio do Bridge e vale em cada passo: abrir, 
     const ana = await register('Ana');
     const agents = new AgentSessions(db);
     assert.equal(agents.advertise(ana.device, 'sonnet', ana.id, claude), true);
-    assert.equal(agents.adapter(ana.device), claude);
+    assert.deepEqual(agents.announced(ana.device), [{ adapter: claude, model: 'sonnet' }]);
     const id = await agents.create(ana.id, ana.workspace, ana.device, 'sonnet', 'MODE:ok');
     assert.ok(id);
     assert.equal((await db.query<{ adapter: string }>('SELECT adapter FROM agent_job WHERE id=$1', [id])).rows[0].adapter, claude);
-    assert.equal((await agents.history(ana.id, ana.workspace))[0].adapter, claude);
     assert.equal(await agents.next(ana.device, 'sonnet'), undefined, 'um Bridge do Ollama não recebe o prompt do Claude Code');
     const delivered = await agents.next(ana.device, 'sonnet', claude);
     assert.equal(delivered?.adapter, claude);
@@ -125,7 +124,7 @@ test('rotas do Bridge: anúncio e escopo com adapter; valor inválido é recusad
     assert.equal((await next({ model: 'sonnet', adapter: claude })).status, 204);
     // Página do agente: o provedor aparece e a mensagem inicia um job do Claude Code com a regra aplicada.
     const page = await (await send('GET', `/agent?workspace=${ana.workspace}`, {}, ana.cookie)).text();
-    assert.match(page, /Claude Code · sonnet · Notebook/);
+    assert.match(page, /Claude Code · Notebook/);
     assert.match(page, /sem ferramentas nem acesso a arquivos/);
     const started = await send('POST', `/agent/start?workspace=${ana.workspace}`, { selection: `${ana.device}|sonnet`, prompt: 'Olá' }, ana.cookie);
     assert.equal(started.status, 303);
@@ -148,7 +147,8 @@ test('rotas do Bridge: anúncio e escopo com adapter; valor inválido é recusad
     // Política que nega o Claude Code: a tela recusa com a mensagem do workspace.
     await db.query("UPDATE agent_job SET state='completed', finished_at=now() WHERE state IN ('pending','running')");
     await send('POST', `/workspace-privacy/ai?workspace=${ana.workspace}`, { password: passphrase, enabled: '1', provider: 'ollama', models: '' }, ana.cookie);
-    const refused = await send('POST', `/agent/start?workspace=${ana.workspace}`, { selection: `${ana.device}|sonnet`, prompt: 'Olá' }, ana.cookie);
+    const { rows: [chat] } = await db.query<{ id: string }>("SELECT id FROM agent_chat WHERE device_id = $1 AND adapter = $2 AND model = 'sonnet'", [ana.device, claude]);
+    const refused = await send('POST', `/agent/start?workspace=${ana.workspace}`, { selection: `${ana.device}|sonnet`, chat: chat.id, prompt: 'Olá' }, ana.cookie);
     assert.equal(refused.status, 403);
     assert.match(await refused.text(), /política de IA/);
   } finally { await close(); }

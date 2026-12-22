@@ -85,7 +85,7 @@ test('o provedor Codex vem do anúncio do Bridge e vale em cada passo: abrir, en
     const ana = await register('Ana');
     const agents = new AgentSessions(db);
     assert.equal(agents.advertise(ana.device, 'default', ana.id, codex), true);
-    assert.equal(agents.adapter(ana.device), codex);
+    assert.deepEqual(agents.announced(ana.device), [{ adapter: codex, model: 'default' }]);
     const id = await agents.create(ana.id, ana.workspace, ana.device, 'default', 'MODE:ok');
     assert.ok(id);
     assert.equal((await db.query<{ adapter: string }>('SELECT adapter FROM agent_job WHERE id=$1', [id])).rows[0].adapter, codex);
@@ -125,7 +125,7 @@ test('rotas do Bridge com adapter=codex: anúncio, página, concessão, despacho
     const next = (fields: Record<string, string>) => send('POST', '/api/bridge/v1/agent/next', fields, '', auth);
     assert.equal((await next({ model: 'default', adapter: codex })).status, 204);
     const page = await (await send('GET', `/agent?workspace=${ana.workspace}`, {}, ana.cookie)).text();
-    assert.match(page, /Codex · default · Notebook/);
+    assert.match(page, /Codex · Notebook/);
     assert.match(page, /sandbox somente leitura, sem comandos/);
     const started = await send('POST', `/agent/start?workspace=${ana.workspace}`, { selection: `${ana.device}|default`, prompt: 'Olá' }, ana.cookie);
     assert.equal(started.status, 303);
@@ -145,7 +145,8 @@ test('rotas do Bridge com adapter=codex: anúncio, página, concessão, despacho
     assert.equal((await dispatch({ adapter: codex })).status, 409, 'concessão reutilizada');
     await db.query("UPDATE agent_job SET state='completed', finished_at=now() WHERE state IN ('pending','running')");
     await send('POST', `/workspace-privacy/ai?workspace=${ana.workspace}`, { password: passphrase, enabled: '1', provider: 'ollama', models: '' }, ana.cookie);
-    const refused = await send('POST', `/agent/start?workspace=${ana.workspace}`, { selection: `${ana.device}|default`, prompt: 'Olá' }, ana.cookie);
+    const { rows: [chat] } = await db.query<{ id: string }>("SELECT id FROM agent_chat WHERE device_id = $1 AND adapter = $2 AND model = 'default'", [ana.device, codex]);
+    const refused = await send('POST', `/agent/start?workspace=${ana.workspace}`, { selection: `${ana.device}|default`, chat: chat.id, prompt: 'Olá' }, ana.cookie);
     assert.equal(refused.status, 403);
     assert.match(await refused.text(), /política de IA/);
   } finally { await close(); }

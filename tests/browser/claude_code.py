@@ -56,9 +56,10 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT, s
         for label, vp in (("1280", {"width": 1280, "height": 800}), ("390", {"width": 390, "height": 780})):
             page.set_viewport_size(vp)
             page.goto(f"{origin}/agent?workspace={ws}")
-            expect(page.get_by_role("link", name="Claude Code · sonnet · Notebook <i>teste</i>")).to_be_visible()
+            link = page.locator("#sidebar .ai-name", has_text="sonnet")
+            expect(link).to_contain_text("Claude Code · Notebook <i>teste</i>")
             expect(page.get_by_text("sem ferramentas nem acesso a arquivos")).to_be_visible()
-            assert page.locator("nav i").count() == 0, "nome do dispositivo precisa sair escapado"
+            assert page.locator(".ai-name i").count() == 0, "nome do dispositivo precisa sair escapado"
             shot(page, f"agente-claude-code-{label}"); no_overflow(page, "agente " + label)
             page.goto(f"{origin}/workspace-privacy?workspace={ws}")
             expect(page.get_by_label("Claude Code (CLI logada na conta de quem usa, pelo Bridge, sem ferramentas)")).to_be_checked()

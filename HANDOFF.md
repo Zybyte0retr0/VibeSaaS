@@ -1,5 +1,25 @@
 # Handoff do TalkByte
 
+## Adaptador Codex (#133, `claude/adaptador-codex`, rascunho empilhado no #132)
+
+Atualizado em 22/12/2026 sobre o #132 já com a `main` (#134–#137). `codex` entra em `executableAdapters`, passa o provedor a `talkbyte_device_allows` (1066) e tem chat próprio, avisos, celular ligado e execução junto com Ollama e Claude Code no mesmo computador.
+
+- Verificado só com o binário simulado (`tests/codex-*.test.ts`, `tests/adapters-together.test.ts` com os três, `tests/adapter-migrations.test.ts`, `tests/browser/codex.py` e `multi_adapter.py`). Os métodos do App Server além de `initialize` precisam da CLI real.
+- A 1066 é aplicada sobre bancos com 1067–1070, com ou sem a 1065, em PGlite e PostgreSQL 16.
+- O Bridge espera 60 s por um pedido, atende um e encerra.
+- No HTTP/1.1 o navegador abre até 6 conexões por origem e cada aba de chat mantém até dois fluxos ao vivo: três abas no mesmo perfil param de atualizar o estado dos chats (anterior a este PR). Não corrigido.
+- Pendente do dono: roteiro Windows do PR. Integrar o #132 antes.
+
+## Adaptador Claude Code (#132, `claude/adaptador-claude-code`, rascunho)
+
+Atualizado em 22/12/2026 sobre a `main` com #134–#137 (merge, sem rebase). `claude-code` entra em `executableAdapters`, passa o provedor a `talkbyte_device_allows` (1065) e tem chat próprio, avisos, celular ligado e execução junto com o Ollama no mesmo computador.
+
+- Verificado só com o binário simulado (`tests/claude-code-*.test.ts`, `tests/adapters-together.test.ts`, `tests/adapter-migrations.test.ts`, `tests/browser/claude_code.py` e `multi_adapter.py`).
+- A 1065 tem número menor que 1067–1070: bancos já atualizados a recebem como versão ausente, ensaiado em PGlite e PostgreSQL 16.
+- O Bridge espera 60 s por um pedido, atende um e encerra; para nova mensagem, rode `start-claude` de novo.
+- O Claude Code não informa cota ao Bridge: não há aviso de limite real dele.
+- Pendente do dono: roteiro Windows do PR. Não fazer merge antes.
+
 ## Integração revisada dos rascunhos #112–#115 (fase 8)
 
 Atualizado em 21/12/2026. Branch `claude/codex-integracao`, a partir de `codex/lgpd-streams` (topo da pilha #112–#115), sobre a `main` em `d53d9e0`. Os rascunhos ficam intactos. Revisão em `docs/SECURITY_AUDIT.md`. Sem migrações novas (a última é a 1052).
@@ -7,6 +27,43 @@ Atualizado em 21/12/2026. Branch `claude/codex-integracao`, a partir de `codex/l
 Aproveitado: RLS opcional por papel (`row-security.ts`, `scripts/setup/*.sql`, `TALKBYTE_SCOPED_RLS=1`, desligada por padrão), leitura SSE com RLS, indicador de controle remoto e revogação em lote, dicionário de 543 campos (metadados do esquema), ordem das skills no PostgreSQL. Removido por decisão do dono: teste do instalador no Windows da CI, criação de rascunhos das prévias 8 a 11 e troca de versão do desktop (`desktop.yml` e `scripts/desktop` iguais à `main`).
 
 Pendências: validar a RLS em PostgreSQL de produção antes de ativar (LGPD-060 segue parcial; escritas de edição e exclusão, comunidades e retenção ficam fora); medir a latência do LiveHub com RLS ligada; quem integrar as migrações 1053+ precisa atualizar `compliance/lgpd/fields.json` (`node scripts/data-dictionary.mjs`); teste manual no Windows pelo roteiro do PR. Nenhuma prévia ou release sem o sim explícito do dono.
+
+## Vários adaptadores no mesmo computador (`claude/varios-adaptadores`)
+
+Corrige o anúncio único por computador, com migração **1070**. Contrato e roteiro de integração em [REMOTE_PROTOCOL](docs/REMOTE_PROTOCOL.md#vários-adaptadores-no-mesmo-computador-migração-1070).
+
+- Feito: um anúncio por computador e adaptador, com validade própria; uma execução ativa por computador e adaptador (teto de 4 por conta mantido); o adaptador do pedido vem do chat; `agent/next`, `grant` e `dispatch` aceitam o campo opcional `adapter`; Dispositivos e Integrações mostram uma linha por computador.
+- O #132 (acima) é o primeiro segundo adaptador executável; `tests/multi-adapter.test.ts` e `tests/browser/multi_adapter.py` usam modelos simulados.
+- Limitações: dois processos do **mesmo** adaptador no mesmo computador (dois modelos do Ollama) continuam se substituindo. Falta teste com modelo real e no Windows.
+
+## Ligar o celular ao computador (A2, `claude/celular-computador`)
+
+A2 do [plano mestre](docs/MASTER_PLAN.md) reescrita sobre a `main`, com migração **1069** (1065 e 1066 seguem com os #132 e #133). O rascunho #52 serviu só de referência e continua aberto; não fazer merge dele.
+
+- Feito: Configurações → Aparelhos ligados gera código de 8 caracteres (5 min, uso único, só o hash no banco) com QR local; o celular, na mesma conta, abre `/link`; o navegador que gerou o código confirma com **Permitir**; lista com último uso e revogação que encerra sessões, SSE e tarefas pedidas pelo aparelho. O celular ligado vê só os chats e avisos dos computadores permitidos. Contrato em [REMOTE_PROTOCOL](docs/REMOTE_PROTOCOL.md#vínculo-celular-e-computador-a2-migração-1069).
+- **O vínculo restringe, não autoriza**: quem sabe a senha continua entrando como um navegador comum (sem o cookie do aparelho) com o acesso normal da conta. **Decisão pendente do dono**: exigir o vínculo para usar IA a partir de qualquer navegador novo?
+- Só rede local ou o servidor atual. D2 (acesso de fora de casa) continua pendente: sem túnel, relay, firewall ou porta alterada. O app desktop só escuta em loopback e mostra o vínculo como indisponível; é preciso rodar o servidor web com `HOST` de rede. Em HTTP na rede local, senha e textos trafegam sem cifra.
+- A aprovação de cada pedido continua no terminal do computador. Aprovar pelo celular (cartões `approval_request` do plano) não foi feito: nenhum adaptador tem `approval.relay`.
+- O vínculo acompanha a sessão (24 h); o cookie do aparelho (90 dias) faz o login seguinte voltar restrito. Aparelho sem uso há 90 dias é removido.
+- Falta testar em celular físico, câmera lendo o QR e Windows (roteiro no PR).
+
+## Avisos de limite (A4, `claude/avisos-limite`)
+
+A4 do [plano mestre](docs/MASTER_PLAN.md) reescrita sobre a `main`, com migração **1068**. O rascunho #54 e `wip/limit-notices-a4-5` serviram só de referência e seguem abertos; não fazer merge deles.
+
+- Feito: avisos persistentes por conta, sala ao vivo com cursor conferido, contador, leitura, preferências por tipo, alerta do navegador por consentimento, lembrete estimado opcional e Web Push sem corpo (`TALKBYTE_WEB_PUSH=1`). Contrato em [REMOTE_PROTOCOL](docs/REMOTE_PROTOCOL.md#registro-local-e-sala-de-limites), operação em [PRIVATE_SETUP](docs/PRIVATE_SETUP.md).
+- Ficou de fora: notificação nativa do Electron (o processo principal nega toda permissão), alertas de "resposta concluída" e menções (os dois interruptores não aparecem), fila de reenvio do push, alerta do navegador fora das páginas de Chats de IA (o contador da lateral do workspace só atualiza ao recarregar).
+- Limitações: nenhum provedor de cota real está ligado ao Bridge (o Ollama não informa limite), então na prática só há aviso com um adaptador que implemente `readLimit`. Push não foi testado com um serviço real nem em celular. Restaurar backup antigo pode trazer avisos já vencidos até a próxima retenção.
+- Pendente do dono: roteiro Windows no PR, HTTPS para o celular e decidir se liga o push.
+
+## Chat individual por IA (A3, `claude/chats-ia`)
+
+A3 do [plano mestre](docs/MASTER_PLAN.md) reimplementada sobre a `main`, com migração **1067** (1065 e 1066 ficam para os rascunhos #132 e #133). O rascunho #53 foi usado só como referência e continua aberto; A1 (#51) e A2 (#52) não foram trazidos.
+
+- Chat = (dono, computador, adaptador, modelo). O adaptador vem de `agent_job.adapter`, lido da própria linha da tentativa; o #132 só precisa continuar chamando `advertise(..., adapter)` (mesma assinatura) para os chats do Claude Code e do Codex aparecerem. Ao integrar o #132/#133: resolver o conflito em `agent-sessions.ts` (manter `attachChat`, o teto por conta e o `tokenHash`), somar o adaptador em `agent-views.ts` se o identificador for outro.
+- Limitações: um anúncio por computador (dois processos do Bridge no mesmo computador se alternam); aprovação só no terminal do computador (aprovar pela web depende da A2); parar não comprova que o modelo parou; texto volátil e anúncios vivem na memória de um processo (várias instâncias PostgreSQL não compartilham).
+- Restaurar um backup antigo traz de volta mensagens que o dono apagou desligando o histórico (o registro de exclusões não cobre chats de IA); o vencimento continua valendo.
+- Pendente: teste com Ollama real no computador do dono.
 
 ## Histórico da base
 
@@ -127,6 +184,6 @@ LGPD fase 8 (`claude/lgpd-fase8`, migrações 1060–1062) entregou: limite de l
 LGPD fase 8 (proposta; a fase 7 entrou em `claude/lgpd-fase7`): o que resta é principalmente do dono e do jurídico (dados reais da CEZBYTE, minutas e bases, fornecedores, DPA, prazos e critérios da Res. CD/ANPD nº 15/2024, valor da idade mínima e ECA Digital, prazo de guarda dos backups). No código: inventário e matriz de retenção por dado (seção 10), controle de anexos (seção 5), alerta por e-mail de acesso suspeito (depende de provedor), RLS e isolamento de cache e fila (seção 4), permissões de agentes no painel (seção 9) e a decisão do dono sobre E2EE só para mensagens diretas (estudo na fase 5). Lista completa no fim de `compliance/LGPD_MATRIZ.md`.
 
 0. **2FA no login** (decisão do dono sobre provedor de e-mail). A 2FA da entrega `claude/secure-delete` protege só ações sensíveis (excluir conta, desativar a própria 2FA depois de 7 dias), NÃO o login: sem recuperação por e-mail, exigir código no login deixaria quem sabe a senha trancar o dono fora. Quando houver recuperação por e-mail, exigir o código no login (a troca de senha já existe em Configurações > Segurança). Também pendente: criptografar `account_totp.secret` em repouso (não há chave de servidor; ver SECURITY_AUDIT).
-1. Avisos de limite: em uma branch nova a partir do #54 (`product/limit-notices-a4`), trazer `wip/limit-notices-a4-5` (`d320fa0`), criar `tests/notifications.test.ts` com duas contas e implementar `GET/PUT /api/notification-preferences` reutilizando `notification_pref` da 1015.
+1. (Feito em `claude/avisos-limite`, ver acima; o texto a seguir é histórico.) Avisos de limite: em uma branch nova a partir do #54 (`product/limit-notices-a4`), trazer `wip/limit-notices-a4-5` (`d320fa0`), criar `tests/notifications.test.ts` com duas contas e implementar `GET/PUT /api/notification-preferences` reutilizando `notification_pref` da 1015.
 2. Juntar a `main` nessa branch, resolvendo `migration-plan.ts` (1009–1011, 1012–1015 e 1016 juntas) e conferir os 7 temas.
 3. Rodar a suíte com PostgreSQL descartável (`TALKBYTE_PG_PSQL` e `TALKBYTE_TEST_SOCKET` em `/tmp/talkbyte-pg.XXXXXXXX`) e os roteiros Chromium.

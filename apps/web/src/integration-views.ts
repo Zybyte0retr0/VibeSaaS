@@ -10,18 +10,18 @@ const remoteText = { pending: 'diagnóstico aguardando aprovação no computador
 const jobText = { pending: 'tarefa aguardando aprovação no computador', running: 'tarefa em execução', cancelling: 'cancelamento solicitado' } as const;
 
 export type IntegrationFlash = { notice?: string; error?: string };
-export type IntegrationView = { devices: IntegrationDevice[]; announced: Map<string, string>; owned: { id: string; name: string }[]; flash?: IntegrationFlash };
+export type IntegrationView = { devices: IntegrationDevice[]; announced: Map<string, { adapter: string; model: string }[]>; owned: { id: string; name: string }[]; flash?: IntegrationFlash };
 
-function deviceSection(device: IntegrationDevice, model: string | undefined) {
+function deviceSection(device: IntegrationDevice, announced: { adapter: string; model: string }[] = []) {
   const { permission } = device;
   const state = device.revoked ? 'Revogado' : permission.paused ? 'Pausado' : 'Ativo';
-  const live = [device.remote ? remoteText[device.remote] : '', device.job ? jobText[device.job] : '', device.grantOpen ? 'concessão de despacho de uso único emitida' : ''].filter(Boolean);
+  const live = [device.remote ? remoteText[device.remote] : '', ...device.jobs.map(job => `${job.adapter}: ${jobText[job.state]}`), device.grantOpen ? 'concessão de despacho de uso único emitida' : ''].filter(Boolean);
   const id = `device-${device.id}`;
   return `<section class="privacy-zone" id="${id}" aria-labelledby="${id}-title">
       <h2 id="${id}-title">${esc(device.name)}</h2>
       <dl class="facts"><dt>Workspace</dt><dd>${esc(device.workspaceName)}</dd><dt>Situação</dt><dd><strong>${state}</strong>${permission.paused ? ` desde ${time(permission.paused)}` : ''}</dd>
         <dt>Último contato</dt><dd>${time(device.lastSeen)} <small>(não garante conexão ativa)</small></dd>
-        <dt>Adaptador de IA</dt><dd>${esc(device.adapter ?? 'ollama')}${model ? ` · modelo anunciado agora: <code>${esc(model)}</code>` : ' · nenhum modelo anunciado agora'}</dd>
+        <dt>Adaptadores de IA</dt><dd>${announced.length ? announced.map(item => `${esc(item.adapter)} · modelo anunciado agora: <code>${esc(item.model)}</code>`).join('<br>') : 'nenhum modelo anunciado agora'}</dd>
         <dt>Em andamento</dt><dd>${live.length ? esc(live.join('; ')) : 'nada'}</dd></dl>
       ${device.revoked ? '<p>Este dispositivo foi revogado e não recebe mais nenhuma operação.</p>' : `
       <form method="post" action="/settings/integrations/permissions">

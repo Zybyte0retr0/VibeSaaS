@@ -1,6 +1,7 @@
 import { hashToken } from './auth.ts';
 import { accessLockError, denyConflict, lockSession } from './access-lock.ts';
 import { recordAuditStrict, type AuditEntry } from './audit.ts';
+import type { DeviceJob } from './bridge.ts';
 import type { Database, Queryable } from './database.ts';
 import { aiProviderList as aiProviders } from './codex-migration.ts';
 import { lockRate } from './limits.ts';
@@ -45,17 +46,19 @@ export async function deviceDenial(db: Queryable, device: string, operation: Ope
 
 export type IntegrationDevice = {
   id: string; name: string; workspaceId: string; workspaceName: string; lastSeen: Date; revoked: Date | null; permission: DevicePermission;
-  remote: 'pending' | 'running' | null; job: 'pending' | 'running' | 'cancelling' | null; grantOpen: boolean; adapter: string | null;
+  remote: 'pending' | 'running' | null; jobs: DeviceJob[]; grantOpen: boolean;
 };
 
 export async function listIntegrations(db: Database, account: string): Promise<IntegrationDevice[]> {
   const { rows } = await db.query<{ id: string; name: string; workspace_id: string; workspace_name: string; last_seen_at: Date; revoked_at: Date | null;
-    remote: 'pending' | 'running' | null; job: 'pending' | 'running' | 'cancelling' | null; grant_open: boolean | null; adapter: string | null }>(`
-    SELECT d.id, d.name, d.workspace_id, w.name AS workspace_name, d.last_seen_at, d.revoked_at, r.state AS remote, j.state AS job, j.adapter,
-      (j.dispatch_hash IS NOT NULL AND j.dispatch_expires_at > clock_timestamp()) AS grant_open
+    remote: 'pending' | 'running' | null; jobs: DeviceJob[]; grant_open: boolean | null }>(`
+    SELECT d.id, d.name, d.workspace_id, w.name AS workspace_name, d.last_seen_at, d.revoked_at, r.state AS remote,
+      coalesce(j.jobs, '[]'::json) AS jobs, j.grant_open
     FROM device d JOIN workspace w ON w.id = d.workspace_id AND w.owner_id = $1
     LEFT JOIN remote_session r ON r.device_id = d.id AND r.state IN ('pending','running') AND r.expires_at > clock_timestamp()
-    LEFT JOIN agent_job j ON j.device_id = d.id AND j.state IN ('pending','running','cancelling') AND j.expires_at > clock_timestamp()
+    LEFT JOIN LATERAL (SELECT json_agg(json_build_object('adapter', adapter, 'state', state) ORDER BY adapter) AS jobs,
+        bool_or(dispatch_hash IS NOT NULL AND dispatch_expires_at > clock_timestamp()) AS grant_open FROM agent_job
+      WHERE device_id = d.id AND state IN ('pending','running','cancelling') AND expires_at > clock_timestamp()) j ON true
     ORDER BY w.name, d.revoked_at IS NOT NULL, d.name, d.id LIMIT 100`, [account]);
   const permissions = rows.length ? await scopedRead(db, 'integration', account, undefined, async tx => (await tx.query<{ device_id: string; allow_diagnostic: boolean;
     allow_generate: boolean; models: string[] | null; paused_at: Date | null }>(
@@ -65,7 +68,7 @@ export async function listIntegrations(db: Database, account: string): Promise<I
     const stored = byDevice.get(row.id);
     return { id: row.id, name: row.name, workspaceId: row.workspace_id, workspaceName: row.workspace_name, lastSeen: row.last_seen_at, revoked: row.revoked_at,
       permission: stored ? { allowDiagnostic: stored.allow_diagnostic, allowGenerate: stored.allow_generate, models: stored.models, paused: stored.paused_at } : openPermission,
-      remote: row.remote, job: row.job, grantOpen: Boolean(row.grant_open), adapter: row.adapter };
+      remote: row.remote, jobs: row.jobs, grantOpen: Boolean(row.grant_open) };
   });
 }
 
