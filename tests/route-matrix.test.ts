@@ -179,6 +179,8 @@ export const ROUTES: Entry[] = [
   post('/agent/start', ['/agent/start'], { need: 'manage', workspace: true, body: f => ({ device: f.fake, model: 'x', text: 'x' }) }),
   post('/agent/cancel', ['/agent/cancel'], { need: 'manage', workspace: true, body: f => ({ id: f.fake }) }),
   get('/agent/events', ['/agent/events'], { need: 'manage', workspace: true, sse: true }),
+  get('/agent/chats', ['/agent/chats'], { need: 'manage', workspace: true }),
+  post('/agent/history', ['/agent/history'], { need: 'manage', workspace: true, body: f => ({ chat: f.fake, days: '7' }) }),
   get('/remote', ['/remote', '^/remote/'], { need: 'manage', workspace: true }),
   post('/remote/start', ['/remote/start'], { need: 'manage', workspace: true, body: f => ({ device: f.fake }) }),
   post('/remote/cancel', ['/remote/cancel'], { need: 'manage', workspace: true, body: f => ({ id: f.fake }) }),

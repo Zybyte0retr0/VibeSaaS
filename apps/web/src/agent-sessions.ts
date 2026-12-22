@@ -3,6 +3,8 @@ import { hashToken } from './auth.ts';
 import type { ServerResponse } from 'node:http';
 import type { Database } from './database.ts';
 import { enforceStartLimit } from './limits.ts';
+import { attachChat, storeResponse } from './agent-chats.ts';
+import { lockSession } from './access-lock.ts';
 import { liveHub, type AgentConn } from './live-hub.ts';
 
 const active = new Set(['pending', 'running', 'cancelling']);
@@ -13,8 +15,13 @@ export function validLocalModel(model: string) {
 
 type State = 'pending' | 'running' | 'cancelling' | 'completed' | 'cancelled' | 'denied' | 'failed' | 'revoked' | 'expired' | 'interrupted';
 type AgentEvent = { sequence: number; state: State; kind: 'state' | 'text'; reason: string | null; text?: string };
-type Session = { id: string; device: string; model: string; state: State; events: AgentEvent[] };
-type Payload = { prompt: string; until: number; text: Map<number, string> };
+type Session = { id: string; device: string; model: string; chat: string | null; expiresAt: number; state: State; events: AgentEvent[] };
+// `sent` é a cópia mostrada ao dono no chat; `done`, `viewers` e `leftAt` controlam o descarte do texto volátil.
+type Payload = { owner: string; prompt: string; sent: string; until: number; text: Map<number, string>; done: boolean; viewers: number; leftAt?: number };
+
+export const maxActiveJobsPerOwner = 4;
+// Depois que a tentativa termina e ninguém mais a acompanha, o texto em memória some neste prazo (cobre uma reconexão rápida).
+export const volatileGraceMs = 30_000;
 
 const transitions = {
   deny: ['pending', 'denied', 'local_denial'],
@@ -49,12 +56,13 @@ export async function interruptAgentJobs(db: Database, instance: string | undefi
 
 export class AgentSessions {
   private payloads = new Map<string, Payload>();
-  private workers = new Map<string, { model: string; until: number; owner?: string }>();
+  private workers = new Map<string, { model: string; until: number; owner?: string; adapter: string }>();
 
   private lastRenew = Date.now();
 
   private db: Database;
-  constructor(db: Database) { this.db = db; }
+  private graceMs: number;
+  constructor(db: Database, graceMs = volatileGraceMs) { this.db = db; this.graceMs = graceMs; }
 
   // Instância só existe em PostgreSQL compartilhado; sem ela (PGlite) não há lease nem fencing.
   private get instance() { return this.db.instance ?? null; }
@@ -76,7 +84,10 @@ export class AgentSessions {
   private pruneMemory() {
     const now = Date.now();
     for (const [device, worker] of this.workers) if (worker.until <= now) this.workers.delete(device);
-    for (const [id, payload] of this.payloads) if (payload.until <= now) this.payloads.delete(id);
+    for (const [id, payload] of this.payloads) {
+      if (payload.until <= now) this.payloads.delete(id);
+      else if (payload.done && !payload.viewers && payload.leftAt !== undefined && payload.leftAt + this.graceMs <= now) this.discard(payload);
+    }
   }
 
   async sweep() {
@@ -93,7 +104,7 @@ export class AgentSessions {
       INSERT INTO agent_job_event (session_id, sequence, state, kind, reason)
       SELECT id, sequence, state, 'state', end_reason FROM changed RETURNING session_id
     `);
-    for (const row of rows) this.clearPrompt(row.session_id);
+    for (const row of rows) this.finish(row.session_id);
     if (this.db.instance) {
       // Dono morto: lease vencido (ou job sem dono). Qualquer instância recupera.
       const { rows: lost } = await this.db.query<{ session_id: string }>(`
@@ -106,7 +117,7 @@ export class AgentSessions {
         INSERT INTO agent_job_event (session_id, sequence, state, kind, reason)
         SELECT id, sequence, state, 'state', end_reason FROM changed RETURNING session_id
       `);
-      for (const row of lost) this.clearPrompt(row.session_id);
+      for (const row of lost) this.finish(row.session_id);
     }
     await this.db.query("DELETE FROM agent_job WHERE finished_at < now() - interval '7 days'");
   }
@@ -116,14 +127,44 @@ export class AgentSessions {
     if (payload) payload.prompt = '';
   }
 
+  private finish(id: string) {
+    const payload = this.payloads.get(id);
+    if (payload) { payload.prompt = ''; payload.done = true; }
+  }
+
+  private discard(payload: Payload) {
+    payload.prompt = '';
+    payload.sent = '';
+    payload.text.clear();
+  }
+
+  // Um acompanhante (SSE) entrou. Devolve a função que registra a saída dele.
+  watch(id: string) {
+    const payload = this.payloads.get(id);
+    if (!payload) return () => {};
+    payload.viewers++;
+    return () => { if (!--payload.viewers) payload.leftAt = Date.now(); };
+  }
+
+  // Logout: o texto volátil das tentativas já terminadas da conta não espera o prazo.
+  forgetOwner(owner: string) {
+    for (const payload of this.payloads.values()) if (payload.owner === owner && payload.done) this.discard(payload);
+  }
+
+  // Texto digitado nesta execução, só para o próprio dono ver no chat.
+  sentOf(id: string) {
+    this.pruneMemory();
+    return this.payloads.get(id)?.sent || undefined;
+  }
+
   // Teto global de 64 anunciantes e, dentro dele, 16 por dono (N3): uma conta não esgota a vaga das outras.
-  advertise(device: string, model: string, owner?: string) {
+  advertise(device: string, model: string, owner?: string, adapter = 'ollama') {
     this.pruneMemory();
     if (!this.workers.has(device)) {
       if (this.workers.size >= 64) return false;
       if (owner && [...this.workers.values()].filter(worker => worker.owner === owner).length >= 16) return false;
     }
-    this.workers.set(device, { model, until: Date.now() + 10_000, owner });
+    this.workers.set(device, { model, until: Date.now() + 10_000, owner, adapter });
     return true;
   }
 
@@ -132,16 +173,28 @@ export class AgentSessions {
     return this.workers.get(device)?.model;
   }
 
-  async create(owner: string, workspace: string, device: string, model: string, prompt: string) {
+  // Provedor anunciado agora pelo Bridge do dispositivo (nunca vem do formulário).
+  adapter(device: string) {
+    this.pruneMemory();
+    return this.workers.get(device)?.adapter;
+  }
+
+  async create(owner: string, workspace: string, device: string, model: string, prompt: string, tokenHash?: string) {
     if (this.model(device) !== model || this.payloads.size >= 128) return;
     let reserved: string | undefined;
     try {
       return await this.db.transaction(async tx => {
         if (this.model(device) !== model || this.payloads.size >= 128) return;
+        // Sessão antes de tudo: com o histórico ligado, o envio é gravado nesta transação.
+        if (tokenHash !== undefined && !await lockSession(tx, owner, tokenHash, workspace)) return;
         // Teto por conta e hora (N5), contado sob a trava advisory da conta antes da trava do dispositivo.
         await enforceStartLimit(tx, 'agent.start', owner,
           "SELECT count(*)::int AS total FROM agent_job WHERE owner_id=$1 AND created_at > clock_timestamp() - interval '1 hour'",
           'sessões do agente');
+        // Várias IAs respondem ao mesmo tempo (uma por computador), até o teto da conta; a trava de taxa serializa a contagem.
+        const { rows: [running] } = await tx.query<{ total: number }>(
+          "SELECT count(*)::int AS total FROM agent_job WHERE owner_id = $1 AND state IN ('pending', 'running', 'cancelling') AND expires_at > clock_timestamp()", [owner]);
+        if (running.total >= maxActiveJobsPerOwner) return;
         // Permissões do dispositivo e política de IA do workspace (integrations.ts): a regra única do banco, de novo na hora de gravar.
         const { rows: [rule] } = await tx.query<{ ok: boolean }>("SELECT talkbyte_device_allows($1::uuid, 'generate', $2) AS ok", [device, model]);
         if (!rule?.ok) return;
@@ -160,7 +213,8 @@ export class AgentSessions {
         `, [owner, workspace, device, model, this.instance, leaseMs / 1000]);
         if (!job) return;
         reserved = job.session_id;
-        this.payloads.set(reserved, { prompt, until: Date.now() + 390_000, text: new Map() });
+        await attachChat(tx, reserved, prompt);
+        this.payloads.set(reserved, { owner, prompt, sent: prompt, until: Date.now() + 390_000, text: new Map(), done: false, viewers: 0 });
         return reserved;
       });
     } catch (error) {
@@ -184,15 +238,16 @@ export class AgentSessions {
 
   async forOwner(id: string, owner: string, workspace: string): Promise<Session | undefined> {
     // Text and stage metadata are read together. A revoked or interrupted session never replays output.
-    const { rows } = await this.db.query<AgentEvent & { job_state: State; device_id: string; model: string }>(`
-      SELECT j.device_id, j.model, j.state AS job_state, e.sequence, e.state, e.kind, e.reason
+    this.pruneMemory();
+    const { rows } = await this.db.query<AgentEvent & { job_state: State; device_id: string; model: string; chat_id: string | null; expires_at: Date }>(`
+      SELECT j.device_id, j.model, j.chat_id, j.expires_at, j.state AS job_state, e.sequence, e.state, e.kind, e.reason
       FROM agent_job j JOIN agent_job_event e ON e.session_id = j.id
       WHERE j.id::text = $1 AND j.owner_id = $2 AND j.workspace_id = $3 ORDER BY e.sequence
     `, [id, owner, workspace]);
     if (!rows.length) return;
     const state = rows[0].job_state;
     const text = state === 'revoked' || state === 'interrupted' ? undefined : this.payloads.get(id)?.text;
-    return { id, device: rows[0].device_id, model: rows[0].model, state, events: rows.map(({ sequence, state, kind, reason }) => ({
+    return { id, device: rows[0].device_id, model: rows[0].model, chat: rows[0].chat_id, expiresAt: new Date(rows[0].expires_at).getTime(), state, events: rows.map(({ sequence, state, kind, reason }) => ({
       sequence, state, kind, reason, ...(kind === 'text' && text?.has(sequence) ? { text: text.get(sequence) } : {})
     })) };
   }
@@ -203,8 +258,8 @@ export class AgentSessions {
   }
 
   async history(owner: string, workspace: string) {
-    const { rows } = await this.db.query<{ id: string; device_id: string; model: string; state: State; created_at: Date }>(`
-      SELECT id, device_id, model, state, created_at FROM agent_job
+    const { rows } = await this.db.query<{ id: string; device_id: string; model: string; chat_id: string | null; state: State; created_at: Date }>(`
+      SELECT id, device_id, model, chat_id, state, created_at FROM agent_job
       WHERE owner_id = $1 AND workspace_id = $2
       ORDER BY created_at DESC, id DESC LIMIT 20
     `, [owner, workspace]);
@@ -247,7 +302,7 @@ export class AgentSessions {
         )
         INSERT INTO agent_job_event (session_id, sequence, state, kind, reason) SELECT id, sequence, state, 'state', end_reason FROM changed RETURNING session_id
       `, [id, device]);
-      if (refused) this.clearPrompt(id);
+      if (refused) this.finish(id);
       return;
     }
     this.clearPrompt(id);
@@ -302,9 +357,13 @@ export class AgentSessions {
           cachedSequence = job.sequence;
           this.payloads.get(id)?.text.set(job.sequence, text);
         }
+        if (action === 'completed') {
+          const chunks = [...this.payloads.get(id)?.text ?? []].sort(([a], [b]) => a - b);
+          await storeResponse(tx, id, chunks.map(([, chunk]) => chunk).join(''));
+        }
         return true;
       });
-      if (changed && !isText) this.clearPrompt(id);
+      if (changed && !isText) this.finish(id);
       return changed;
     } catch (error) {
       if (cachedSequence !== undefined) this.payloads.get(id)?.text.delete(cachedSequence);
@@ -326,7 +385,10 @@ export class AgentSessions {
       INSERT INTO agent_job_event (session_id, sequence, state, kind, reason)
       SELECT id, sequence, state, 'state', COALESCE(end_reason, 'cancel_requested') FROM changed
     `, [id, owner, workspace]);
-    if (result.affectedRows) this.clearPrompt(id);
+    if (result.affectedRows) {
+      const { rows: [job] } = await this.db.query<{ state: State }>('SELECT state FROM agent_job WHERE id::text = $1', [id]);
+      if (job?.state === 'cancelled') this.finish(id); else this.clearPrompt(id);
+    }
     return Boolean(result.affectedRows);
   }
 

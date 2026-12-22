@@ -215,7 +215,8 @@ export function workspaceTools(access: Access) {
         <a href="/workspaces">${icon('grid')}Workspaces</a>
         <a href="/feed">${icon('rss')}Leitor RSS</a>
         ${permits(access.role, 'manage') ? `<a href="/devices?workspace=${access.workspace_id}">${icon('devices')}Dispositivos</a>
-        <a href="/remote?workspace=${access.workspace_id}">${icon('remote')}Remote Control</a>` : ''}
+        <a href="/remote?workspace=${access.workspace_id}">${icon('remote')}Remote Control</a>
+        <a href="/agent?workspace=${access.workspace_id}">${icon('bolt')}Chats de IA</a>` : ''}
         ${permits(access.role, 'members') ? `<a href="/access?workspace=${access.workspace_id}">${icon('shield')}Gerenciar acesso</a>` : ''}
         ${permits(access.role, 'manage') ? `<a href="/workspace-privacy?workspace=${access.workspace_id}">${icon('shield')}Privacidade do workspace</a>` : ''}
       </nav>
@@ -272,7 +273,7 @@ export function retentionBanner(access: Pick<Access, 'retention'>) {
   return `<p class="retention-notice" role="note"><strong>Retenção de mensagens:</strong> este workspace apaga mensagens de canais e respostas de threads com mais de ${retention.days} dias, ${future ? 'a partir de' : 'desde'} <time datetime="${retention.from.toISOString()}">${escapeHtml(dateFormatter.format(retention.from))}</time>, por decisão do dono. O que for apagado não volta; copie antes o que precisar guardar. Mensagens diretas não são afetadas. <a href="/settings/privacy#powers">Poderes e limites</a></p>`;
 }
 
-export function workspacePage(viewer: Viewer, access: Access, channels: Channel[], active: Channel, messages: Message[], error = '', scope = '', pins: Pin[] = []) {
+export function workspacePage(viewer: Viewer, access: Access, channels: Channel[], active: Channel, messages: Message[], error = '', scope = '', pins: Pin[] = [], aiSection = '') {
   const actionQuery = `?workspace=${access.workspace_id}&amp;v=${scope}`;
   const channelQuery = `&amp;workspace=${access.workspace_id}`;
   const threadBase = `/threads?workspace=${access.workspace_id}&amp;channel=${active.id}`;
@@ -297,6 +298,7 @@ export function workspacePage(viewer: Viewer, access: Access, channels: Channel[
         <small data-filter-info role="status"></small>
         ${channelGroups(channels, active, channelQuery)}
       </nav>
+      ${aiSection}
       ${permits(access.role, 'channels') ? `<form class="channel-form" method="post" action="/channels${actionQuery}">
         <label>Novo canal<input name="name" required maxlength="40" placeholder="ex. produto"></label>
         <button aria-label="Criar canal">+</button>
@@ -720,61 +722,6 @@ export function feedPage(data: Awaited<ReturnType<typeof listFeed>>, filter: Fee
     <ul>${history.map(item => `<li>${escapeHtml(item.source_name ?? 'Sem fonte')} ·
       ${item.added} novas · ${dateFormatter.format(item.imported_at)}</li>`).join('')}</ul>
     </div></div>
-  </main>`);
-}
-
-const agentStateLabels: Record<string, string> = {
-  pending: 'Aguardando aprovação', running: 'Em andamento', cancelling: 'Cancelamento solicitado',
-  completed: 'Concluída', cancelled: 'Cancelada no Bridge', denied: 'Recusada',
-  failed: 'Falhou', revoked: 'Revogada', expired: 'Expirada', interrupted: 'Resultado desconhecido'
-};
-
-export function agentPage(location: string, devices: { id: string; name: string; model: string }[],
-  history: { id: string; device_id: string; model: string; state: string; created_at: Date }[],
-  alerts: import('./agent-notices.ts').Notice[], selected: string | null, revision: string, session?: string, masked = 0, blocked = false) {
-  const scope = location.slice('/agent'.length);
-  const rooms = new Map<string, string>();
-  for (const job of history) rooms.set(job.device_id + '|' + job.model, job.model + ' · ' + job.device_id.slice(0, 8));
-  for (const d of devices) rooms.set(d.id + '|' + d.model, d.model + ' · ' + d.name);
-  const active = selected ?? rooms.keys().next().value;
-  const online = devices.some(d => d.id + '|' + d.model === active);
-  const unread = alerts.filter(a => a.unread);
-  const recent = history.filter(job => job.device_id + '|' + job.model === active);
-  const limits = active === 'limits';
-  return page('Conversas de IA', `<main id="main-content" tabindex="-1" class="access-panel ai-hub">
-    ${brand}<p><a href="/remote${scope}">Remote Control</a> / Conversas de IA</p>
-    <h1>Suas IAs</h1>
-    <div class="ai-grid"><nav aria-label="Conversas de IA">
-      <a href="${location}&amp;room=limits" ${limits ? 'aria-current="page"' : ''}>Avisos de limites <b data-unread>${unread.length}</b></a>
-      <h2>Chats privados</h2>
-      ${Array.from(rooms, ([key, label]) => `<a href="${location}&amp;room=${encodeURIComponent(key)}" ${key === active ? 'aria-current="page"' : ''}>${escapeHtml(label)}</a>`).join('')}
-      <a href="/devices${scope}">Gerenciar dispositivos</a>
-    </nav><section class="ai-chat">
-    ${limits ? `<h2>Avisos de limites</h2>
-      <p>O Bridge informa quando uma cota volta. Apenas avisos das suas IAs, por até 24 horas nesta execução.</p>
-      <button type="button" data-notify>Ativar notificações nesta aba</button>
-      <ul>${alerts.map(a => `<li>${escapeHtml(a.provider)} · ${escapeHtml(a.model)} · limite restabelecido · ${dateFormatter.format(new Date(a.at))}
-      ${a.unread ? `<form action="/agent/read${scope}" method="post"><input type="hidden" name="id" value="${a.id}"><button>Marcar como lido</button></form>` : 'Lido'}</li>`).join('') || '<li>Nenhum retorno de limite informado.</li>'}</ul>`
-    : `<h2>${escapeHtml(rooms.get(active ?? '') ?? 'Conecte uma IA')}</h2>
-    ${online ? `<p>Ollama local · aprovação no computador a cada mensagem</p>
-      <form action="/agent/start${scope}" method="post">
-      <input type="hidden" name="selection" value="${escapeHtml(active!)}">
-      <label>Nova mensagem<textarea name="prompt" maxlength="4096" rows="4" required aria-describedby="prompt-guard"></textarea></label>
-      <p id="prompt-guard"><small>Antes de enviar, o TalkByte confere o texto. Credenciais (senhas, tokens, chaves) bloqueiam o envio. CPF, CNPJ, cartão, e-mail e telefone são trocados por um marcador, a menos que você marque a opção abaixo. A máscara reduz o risco, mas o resto do texto ainda pode identificar alguém.</small></p>
-      <label class="discovery"><input type="checkbox" name="unmasked" value="1"> Enviar sem mascarar dados pessoais</label>
-      <button>Solicitar aprovação</button></form>` : '<p>IA offline. Inicie o Bridge com um modelo local autorizado.</p>'}
-    ${blocked ? '<p role="alert" class="error">O texto parecia conter credenciais (senha, token ou chave). Nada foi enviado nem guardado. Remova o trecho e tente de novo.</p>' : ''}
-    ${masked ? `<p role="status">${masked} trecho${masked > 1 ? 's' : ''} com dado pessoal ${masked > 1 ? 'foram mascarados' : 'foi mascarado'} antes do envio.</p>` : ''}
-    ${session ? `<section data-agent-events="/agent/events${scope}&amp;v=${revision}&amp;session=${session}">
-      <h3>Resposta</h3><p role="status"></p><pre class="agent-output"></pre>
-      <form action="/agent/cancel${scope}" method="post">
-        <input type="hidden" name="id" value="${session}"><button>Cancelar</button>
-      </form></section><script src="/agent.js" defer></script>` : ''}
-    <h3>Sessões recentes</h3><p>Solicitações independentes. O texto é temporário.</p>
-    <ul>${recent.map(job => `<li><a href="${location}&amp;session=${job.id}">${dateFormatter.format(job.created_at)}</a>
-      · ${escapeHtml(agentStateLabels[job.state] ?? 'Indisponível')}</li>`).join('')}</ul>`}
-    <p role="status" data-alerts="/agent/limits${scope}&amp;v=${revision}" data-latest="${alerts[0]?.id ?? ''}"></p>
-    </section></div><script src="/limits.js" defer></script>
   </main>`);
 }
 
