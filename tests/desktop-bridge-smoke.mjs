@@ -79,7 +79,11 @@ function launch() {
   state.call = (method, params = {}, sessionId) => new Promise((resolveCall, reject) => {
     const request = ++id;
     const timer = setTimeout(() => reject(new Error('sem resposta: ' + method)), 10000);
-    pending.set(request, packet => { clearTimeout(timer); packet.error ? reject(new Error(packet.error.message)) : resolveCall(packet.result); });
+    pending.set(request, packet => {
+      clearTimeout(timer);
+      if (packet.error) reject(new Error(packet.error.message));
+      else resolveCall(packet.result);
+    });
     app.stdio[3].write(JSON.stringify({ id: request, method, params, sessionId }) + '\0');
   });
   return state;
