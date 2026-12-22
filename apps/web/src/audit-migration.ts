@@ -8,7 +8,7 @@
 export const auditActions = [
   'login.success', 'login.failure', 'login.code_failure', 'login.code_limited', 'password.change', 'password.change_failure',
   'twofactor.enable', 'twofactor.disable', 'trusted_device.add', 'trusted_device.remove', 'session.revoke_others', 'session.revoke',
-  'account.deletion_request', 'account.deletion_cancel', 'data.export', 'data.export_failure', 'device.pair', 'device.revoke',
+  'account.deletion_request', 'account.deletion_cancel', 'data.export', 'data.export_failure', 'device.pair', 'device.revoke', 'device_link.redeem', 'device_link.approve', 'device_link.deny', 'device_link.revoke',
   'device.approval', 'audit.view', 'incident.view',
   // Painel do controlador e administração do workspace (migração 1043): só quem, o quê e sobre quê; nunca conteúdo nem papel de convite em texto livre.
   'invite.create', 'invite.accept', 'invite.revoke', 'member.role_administrator', 'member.role_member', 'member.role_guest', 'member.remove',

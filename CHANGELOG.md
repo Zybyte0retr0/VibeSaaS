@@ -1,5 +1,13 @@
 # Alterações
 
+## Ainda sem versão · Ligar o celular ao computador (A2, migração 1069, `claude/celular-computador`)
+
+- **O que muda para quem usa**: em Configurações → **Aparelhos ligados** o computador gera um código (ou QR) de 5 minutos; o celular, na mesma conta e rede, abre `/link`, e o computador responde **Permitir** ou **Recusar**. O celular ligado vê só os chats de IA e avisos dos computadores permitidos. A lista mostra o último uso e revoga na hora.
+- **Privacidade e segurança**: só hashes do código e do cookie do aparelho; tentativas limitadas; entram na exportação, na exclusão da conta, na retenção e no inventário LGPD. O vínculo não dá acesso novo.
+- **Limitações**: só rede local ou o servidor atual (D2 pendente); indisponível no app desktop; aprovação de cada pedido continua no terminal.
+- **Técnico**: `device_phone`, `device_phone_session`, `device_link`, `device_link_code`, `agent_job.phone_id`, função `talkbyte_phone_sees`; `device-link.ts`, `device-link-views.ts`, `public/link.js`.
+- **Corrigido**: o pedido de aprovação criado sem recarregar a página não dizia qual computador e modelo aprovar.
+
 ## Ainda sem versão · Avisos de limite persistentes (A4, migração 1068, `claude/avisos-limite`)
 
 - **O que muda para quem usa**: a sala **Avisos de limites** fica no topo da seção IAs com contador de não lidos, guarda o histórico após reiniciar, atualiza ao vivo e permite marcar um aviso ou todos como lidos. Os avisos são da conta, em qualquer workspace. Nova página Configurações → Notificações: ligar ou desligar o alerta de retorno e o lembrete estimado, ativar alerta neste navegador e, se o servidor permitir, Web Push.

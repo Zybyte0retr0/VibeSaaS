@@ -1042,3 +1042,15 @@ aside footer > a:first-child .name { display: block; white-space: nowrap; overfl
 .pin-actions a, .pin-actions button, .pin-form button { white-space: nowrap; overflow-wrap: normal; min-height: var(--control-h-sm); font-size: var(--fs-xs); padding: var(--space-1) var(--space-2); }
 .pin-actions form, .pin-form { display: inline-flex; margin: 0; }
 article[data-pinned] > .message > strong::after, .community-history article[data-pinned] .message strong::after { content: " · fixada"; color: var(--accent); font-weight: 400; font-size: var(--fs-xs); white-space: nowrap; }
+
+/* Aparelhos ligados (vínculo celular e computador). */
+.phones .pair-card { padding: var(--space-3) 0; }
+.phones .pair-card + .pair-card { border-top: 1px solid var(--border); }
+.phones .pair-card h3 { margin-block: 0 var(--space-2); overflow-wrap: anywhere; }
+.phones .pair-card p { overflow-wrap: anywhere; }
+.phones .pair-card form, .phones .pair-request form { display: flex; flex-wrap: wrap; gap: var(--space-3); max-width: none; margin-top: var(--space-3); }
+.phones .link-code { display: grid; justify-items: start; gap: var(--space-2); margin-block: var(--space-3); }
+.phones .pair-digits { font-family: ui-monospace, monospace; font-size: var(--fs-2xl); font-weight: 700; letter-spacing: .12em; color: var(--accent); margin: 0; }
+.phones .pair-match { font-family: ui-monospace, monospace; letter-spacing: .12em; color: var(--accent); }
+.phones .wrap-anywhere { overflow-wrap: anywhere; }
+.phones .pair-request { border-color: var(--accent); }

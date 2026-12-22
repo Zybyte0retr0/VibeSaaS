@@ -439,7 +439,7 @@ Do mais difícil para o mais fácil. Cada etapa tem uma migração própria quan
 | --- | --- | --- | --- | --- |
 | 1 | C · Workspaces: interface (dados e acesso já feitos) | PR #49 | — | Alta |
 | 2 | A1 · Gateway de IAs e adaptadores Claude e Codex | Etapa 1 | 1010 | Muito alta |
-| 3 | A2 · Vínculo desktop–celular e controle remoto | Etapa 2 | 1011 | Muito alta |
+| 3 | A2 · Vínculo desktop–celular e controle remoto · **feito na rede local** (sem aprovação pelo celular; D2 pendente) | Etapa 2 | 1069 | Muito alta |
 | 4 | A3 · Chat individual por IA · **feito** (porte do #53 sobre a `main`) | Etapa 3 | 1067 | Alta |
 | 5 | A4 · Avisos de limite e notificações | Etapa 4 | 1013 | Alta |
 | 6 | D · Comunidades e Dev com SI · **feito** | Etapa 5 | 1016 | Alta |
@@ -495,6 +495,8 @@ O Codex pode adiantar partes da etapa 10 no PR #49, como já fez com o Temas 1. 
 ---
 
 ### Etapa 3 · A2 · Vínculo desktop–celular e controle remoto
+
+**Feita em parte** na branch `claude/celular-computador` (migração 1069), reescrita sobre a `main` sem a A1: código e QR, Permitir no computador, lista e revogação, chats e avisos pelo celular ligado. **Fora desta entrega**: aprovar pelo celular (`approval_request`, sem adaptador com `approval.relay`), escolher projeto e acesso de outra rede (D2). O texto abaixo é o plano original (a 1011 citada não vale mais).
 
 **Objetivo.** Vincular o celular ao computador e mandar tarefas e aprovações pelo celular com segurança (seções 2 e 3.3).
 

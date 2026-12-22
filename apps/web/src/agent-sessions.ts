@@ -179,7 +179,8 @@ export class AgentSessions {
     return this.workers.get(device)?.adapter;
   }
 
-  async create(owner: string, workspace: string, device: string, model: string, prompt: string, tokenHash?: string) {
+  // `phone`: aparelho ligado que pediu; o vínculo é reconferido e travado aqui, e revogar o aparelho encerra a tarefa.
+  async create(owner: string, workspace: string, device: string, model: string, prompt: string, tokenHash?: string, phone?: string) {
     if (this.model(device) !== model || this.payloads.size >= 128) return;
     let reserved: string | undefined;
     try {
@@ -187,6 +188,8 @@ export class AgentSessions {
         if (this.model(device) !== model || this.payloads.size >= 128) return;
         // Sessão antes de tudo: com o histórico ligado, o envio é gravado nesta transação.
         if (tokenHash !== undefined && !await lockSession(tx, owner, tokenHash, workspace)) return;
+        if (phone !== undefined && !(await tx.query(
+          'SELECT id FROM device_link WHERE phone_id = $1 AND device_id = $2 AND approved_at IS NOT NULL FOR SHARE', [phone, device])).rows.length) return;
         // Teto por conta e hora (N5), contado sob a trava advisory da conta antes da trava do dispositivo.
         await enforceStartLimit(tx, 'agent.start', owner,
           "SELECT count(*)::int AS total FROM agent_job WHERE owner_id=$1 AND created_at > clock_timestamp() - interval '1 hour'",
@@ -214,6 +217,7 @@ export class AgentSessions {
         if (!job) return;
         reserved = job.session_id;
         await attachChat(tx, reserved, prompt);
+        if (phone !== undefined) await tx.query('UPDATE agent_job SET phone_id = $2 WHERE id = $1', [reserved, phone]);
         this.payloads.set(reserved, { owner, prompt, sent: prompt, until: Date.now() + 390_000, text: new Map(), done: false, viewers: 0 });
         return reserved;
       });
@@ -394,6 +398,11 @@ export class AgentSessions {
 
   forgetDevice(device: string, sessions: string[]) {
     this.workers.delete(device);
+    this.forget(sessions);
+  }
+
+  // Tarefas encerradas por revogação: o texto volátil sai da memória na hora.
+  forget(sessions: string[]) {
     for (const id of sessions) this.payloads.delete(id);
   }
 }

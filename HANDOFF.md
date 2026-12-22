@@ -8,6 +8,17 @@ Aproveitado: RLS opcional por papel (`row-security.ts`, `scripts/setup/*.sql`, `
 
 Pendências: validar a RLS em PostgreSQL de produção antes de ativar (LGPD-060 segue parcial; escritas de edição e exclusão, comunidades e retenção ficam fora); medir a latência do LiveHub com RLS ligada; quem integrar as migrações 1053+ precisa atualizar `compliance/lgpd/fields.json` (`node scripts/data-dictionary.mjs`); teste manual no Windows pelo roteiro do PR. Nenhuma prévia ou release sem o sim explícito do dono.
 
+## Ligar o celular ao computador (A2, `claude/celular-computador`)
+
+A2 do [plano mestre](docs/MASTER_PLAN.md) reescrita sobre a `main`, com migração **1069** (1065 e 1066 seguem com os #132 e #133). O rascunho #52 serviu só de referência e continua aberto; não fazer merge dele.
+
+- Feito: Configurações → Aparelhos ligados gera código de 8 caracteres (5 min, uso único, só o hash no banco) com QR local; o celular, na mesma conta, abre `/link`; o navegador que gerou o código confirma com **Permitir**; lista com último uso e revogação que encerra sessões, SSE e tarefas pedidas pelo aparelho. O celular ligado vê só os chats e avisos dos computadores permitidos. Contrato em [REMOTE_PROTOCOL](docs/REMOTE_PROTOCOL.md#vínculo-celular-e-computador-a2-migração-1069).
+- **O vínculo restringe, não autoriza**: quem sabe a senha continua entrando como um navegador comum (sem o cookie do aparelho) com o acesso normal da conta. **Decisão pendente do dono**: exigir o vínculo para usar IA a partir de qualquer navegador novo?
+- Só rede local ou o servidor atual. D2 (acesso de fora de casa) continua pendente: sem túnel, relay, firewall ou porta alterada. O app desktop só escuta em loopback e mostra o vínculo como indisponível; é preciso rodar o servidor web com `HOST` de rede. Em HTTP na rede local, senha e textos trafegam sem cifra.
+- A aprovação de cada pedido continua no terminal do computador. Aprovar pelo celular (cartões `approval_request` do plano) não foi feito: nenhum adaptador tem `approval.relay`.
+- O vínculo acompanha a sessão (24 h); o cookie do aparelho (90 dias) faz o login seguinte voltar restrito. Aparelho sem uso há 90 dias é removido.
+- Falta testar em celular físico, câmera lendo o QR e Windows (roteiro no PR).
+
 ## Avisos de limite (A4, `claude/avisos-limite`)
 
 A4 do [plano mestre](docs/MASTER_PLAN.md) reescrita sobre a `main`, com migração **1068**. O rascunho #54 e `wip/limit-notices-a4-5` serviram só de referência e seguem abertos; não fazer merge deles.

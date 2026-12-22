@@ -46,7 +46,7 @@ const pub = (path: string, covers: string[] = [path]): Entry => get(path, covers
 
 const assetPaths = ['/style.css', '/manifest.webmanifest', '/system-theme.js', '/appearance.js', '/settings-device.js', '/pwa-client.js',
   '/pwa-offline.js', '/pwa/offline.html', '/pwa/offline.css', '/pwa/icon-180.png', '/pwa/icon-192.png', '/pwa/icon-512.png', '/panels.js',
-  '/live.js', '/limits.js', '/agent.js', '/remote.js', '/community.js', '/community-thread.js', '/community-reactions.js', '/passkey.js'];
+  '/live.js', '/limits.js', '/agent.js', '/remote.js', '/community.js', '/community-thread.js', '/community-reactions.js', '/passkey.js', '/link.js'];
 const bridgePaths = ['/api/bridge/v1/pair', '/api/bridge/v1/heartbeat', '/api/bridge/v1/requests/next', '/api/bridge/v1/requests/decide',
   '/api/bridge/v1/sessions/next', '/api/bridge/v1/sessions/transition', '/api/bridge/v1/agent/limit', '/api/bridge/v1/agent/next',
   '/api/bridge/v1/agent/state', '/api/bridge/v1/agent/event', '/api/bridge/v1/agent/grant', '/api/bridge/v1/agent/dispatch'];
@@ -119,6 +119,17 @@ export const ROUTES: Entry[] = [
   post('/settings/push/remove', ['/settings/push/remove'], { body: f => ({ id: f.fake }) }),
   get('/notices', ['/notices']),
   // Fase 8: painel de integrações (permissões por dispositivo, pausa, revogação)
+  // Aparelhos ligados (vínculo celular x computador)
+  get('/settings/phones', ['/settings/phones', '^/settings/phones/']),
+  get('/settings/phones/status', ['/settings/phones/status']),
+  post('/settings/phones/code', ['/settings/phones/code'], { body: f => ({ device: f.fake }) }),
+  post('/settings/phones/decide', ['/settings/phones/decide'], { body: f => ({ id: f.fake, decision: 'allow' }) }),
+  post('/settings/phones/revoke', ['/settings/phones/revoke'], { body: f => ({ id: f.fake }) }),
+  // Sem sessão, o link aberto no celular leva ao login.
+  get('/link', ['/link', '^/link/'], { cls: 'public', anon: 303, alsoGet: true }),
+  post('/link', [], { body: () => ({ code: 'AAAAAAAA', label: 'x' }), alsoGet: true }),
+  get('/link/status', ['/link/status']),
+  post('/link/open', ['/link/open'], { body: f => ({ workspace: f.fake }) }),
   get('/settings/integrations', ['/settings/integrations', '^/settings/integrations/']),
   post('/settings/integrations/permissions', ['/settings/integrations/permissions'], { body: f => ({ id: f.fake, generate: '1' }) }),
   post('/settings/integrations/pause', ['/settings/integrations/pause'], { body: f => ({ id: f.fake, mode: 'pause' }) }),
@@ -302,7 +313,7 @@ test('todo literal de rota do server.ts está classificado na matriz (e a matriz
   const gone = [...declared].filter(token => !scanned.has(token) && !token.startsWith('^'));
   assert.deepEqual(gone, [], 'Matriz cita rota que não existe mais no server.ts');
   const prefixes = [...scanned].filter(token => token.startsWith('^')).map(token => token.slice(1)).sort();
-  assert.deepEqual(prefixes, ['/access/', '/agent/', '/communities/', '/devices/', '/direct/', '/feed/', '/posts/', '/privacidade/', '/remote/', '/settings/integrations/', '/settings/privacy/', '/skills/', '/threads/', '/workspace-privacy/'],
+  assert.deepEqual(prefixes, ['/access/', '/agent/', '/communities/', '/devices/', '/direct/', '/feed/', '/link/', '/posts/', '/privacidade/', '/remote/', '/settings/integrations/', '/settings/phones/', '/settings/privacy/', '/skills/', '/threads/', '/workspace-privacy/'],
     'Prefixo novo no server.ts: classifique o bloco');
   for (const token of [...declared].filter(token => token.startsWith('^'))) assert.ok(scanned.has(token), token);
 });

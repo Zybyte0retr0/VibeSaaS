@@ -1,3 +1,4 @@
+import { retireDeviceLinks } from './device-link.ts';
 import { randomBytes } from 'node:crypto';
 import { hashToken } from './auth.ts';
 import type { Database, Queryable } from './database.ts';
@@ -81,6 +82,8 @@ export async function heartbeat(db: Database, token: string) {
 export async function revokeDevices(db: Database, workspace: string, owner: string, device: string | null) {
   return db.transaction(async tx => {
     await lock(tx, workspace);
+    // Aparelhos ligados a este computador saem antes (mesma ordem de travas do vínculo: sessão, vínculo, computador).
+    await retireDeviceLinks(tx, owner, workspace, device);
     const result = await tx.query<{ id: string }>(`
       UPDATE device SET revoked_at = now() FROM workspace
       WHERE device.workspace_id = workspace.id AND workspace.id = $1 AND workspace.owner_id = $2

@@ -42,6 +42,13 @@ Cenário: amigo ou invasor que sabe a senha. Controles: exclusão só agendada p
 
 Auditoria crítica v7.2: revalidação antes do despacho, 403 no Chromium e concessão vinculada à tentativa estão **corrigidos** (`remote-agent.mjs`, `tests/agent-adapter.test.ts`, `tests/browser/auth_forms.py`, migração 1005). **Abertos**: `interruptAgentJobs` sem identidade de instância (parcial; só um processo por banco), teste de TLS do Feed em rede autorizada (parcial), limite de login por IP atrás de proxy, ausência de MFA e recuperação de conta e retenção/criptografia em repouso. Fila em [HANDOFF](../HANDOFF.md#próximas-correções-auditoria-14122026).
 
+## Ligar o celular ao computador (migração 1069)
+
+- **Código interceptado ou adivinhado**: vale 5 minutos, uma vez, só para a mesma conta, com 5 tentativas; ainda exige o Permitir no navegador que o gerou, com número de conferência nas duas telas.
+- **Celular perdido**: revogar encerra sessões, fluxos e tarefas. O vínculo não é uma credencial: quem tem a senha entra como navegador comum, sem a restrição. Por isso trocar a senha continua necessário.
+- **Cookie do aparelho copiado**: não autentica; só restringe quem o apresentar junto de um login válido.
+- **Rede local**: sem HTTPS, senha, sessão e textos podem ser lidos por quem está na mesma rede. Use só em rede própria; acesso externo depende da decisão D2.
+
 ## Chats de IA (migração 1067)
 
 Só o dono do workspace lê os próprios chats; o ID de chat ou de tentativa de outra conta responde 404. Histórico desligado por padrão. Ligado, o texto (já mascarado, salvo envio explícito sem máscara) fica no banco sem cifra em repouso, como as demais mensagens: quem tem acesso ao banco ou aos backups lê. Desligar apaga na hora e impede gravação tardia da tentativa em curso; um backup antigo restaurado traz as linhas apagadas até vencerem.

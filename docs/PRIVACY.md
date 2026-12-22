@@ -122,3 +122,8 @@ O dono do workspace é o controlador dos dados das conversas; o TalkByte atua co
 ## Chats de IA (migração 1067)
 
 Finalidade: conversar com as próprias IAs pelo TalkByte. Sem histórico (padrão), perguntas e respostas ficam só em memória. Com o histórico ligado pelo dono em um chat, `agent_chat_message` guarda o envio e a resposta completa por 7, 30 ou 90 dias; o dono desliga e apaga quando quiser. Entram na exportação (`ai_chats`, `ai_chat_messages`), saem na exclusão da conta e do workspace, e não aparecem na auditoria nem nos avisos.
+
+## Aparelhos ligados (celular)
+
+Guardados: nome do aparelho, hash do cookie próprio, computadores permitidos, datas e último uso; o código de vínculo só como hash, por 5 minutos. Saem ao revogar o aparelho ou o computador, na exclusão da conta, após 90 dias sem uso e, para pedidos sem resposta, em 5 minutos pela retenção. Entram na exportação (`linked_phones`), sem hashes.
+

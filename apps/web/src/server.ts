@@ -76,6 +76,9 @@ import { factorRequiredPage, legalDocumentPage, privacyCenterPage, publicPrivacy
 import { loadDashboard, touchVisit } from './dashboard.ts';
 import { dashboardPage } from './dashboard-views.ts';
 import { isHomePage, markAllRead, markRead, setHomePage, type HomePage } from './read-state.ts';
+import { decideLink, issueCode, listPhones, ownComputers, ownLinks, pendingFor, phoneCookieMaxAge, phoneCookieName, phoneScope, redeemCode, revokePhone,
+  type PhoneScope } from './device-link.ts';
+import { linkPage, phonesPage, type PhonesView } from './device-link-views.ts';
 import { AgentNotices } from './agent-notices.ts';
 import { notificationsPage } from './notification-views.ts';
 import { WebPush, type PushOptions } from './web-push.ts';
@@ -129,6 +132,7 @@ const assets = new Map([
   ['/panels.js', ['panels.js', 'text/javascript']],
   ['/live.js', ['live.js', 'text/javascript']],
   ['/limits.js', ['limits.js', 'text/javascript']],
+  ['/link.js', ['link.js', 'text/javascript']],
   ['/agent.js', ['agent.js', 'text/javascript']],
   ['/remote.js', ['remote.js', 'text/javascript']],
   ['/community.js', ['community.js', 'text/javascript']],
@@ -224,18 +228,19 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
   const logo = existsSync(logoFile);
   const agents = new AgentSessions(db);
   const push = new WebPush(db, pushOptions);
-  const notices = new AgentNotices(db, owner => void push.dispatch(owner).catch(() => console.error('Falha ao enviar notificação push.')));
+  const notices = new AgentNotices(db, (owner, device) => void push.dispatch(owner, device).catch(() => console.error('Falha ao enviar notificação push.')));
   const noticeStreams = new Map<string, number>();
   // Identificador opaco da conta para o navegador separar o consentimento entre contas.
   const noticeAccount = (id: string) => hashToken('notices:' + id).slice(0, 24);
   // Chats de IA do dono com o estado de agora: o que o Bridge anuncia, o que está em execução e o último aviso de limite.
-  async function aiChats(account: string, workspace: string): Promise<ChatEntry[]> {
+  // Aparelho ligado: só os chats dos computadores aprovados.
+  async function aiChats(account: string, workspace: string, phone?: PhoneScope): Promise<ChatEntry[]> {
     const announced = (await listDevices(db, workspace, account)).filter(device => !device.revoked_at).flatMap(device => {
       const model = agents.model(device.id);
       return model ? [{ device: device.id, model, adapter: agents.adapter(device.id) ?? 'ollama' }] : [];
     });
     const limited = await notices.limited(account);
-    return (await listChats(db, account, workspace, announced)).map(chat => ({ ...chat, state:
+    return (await listChats(db, account, workspace, announced)).filter(chat => !phone || phone.devices.includes(chat.device_id)).map(chat => ({ ...chat, state:
       chat.revoked ? 'revoked' as const
         : !announced.some(item => item.device === chat.device_id && item.model === chat.model && item.adapter === chat.adapter) ? 'offline' as const
           : limited.has(JSON.stringify([chat.device_id, chat.adapter, chat.model])) ? 'limited' as const : chat.busy ? 'busy' as const : 'online' as const }));
@@ -282,6 +287,9 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
   }
 
   const exportLimit = new Limiter(3, 3_600_000);
+  // Código de vínculo: limites por conta, além das tentativas contadas no banco (device-link.ts).
+  const linkIssueLimit = new Limiter(10, 600_000);
+  const linkRedeemLimit = new Limiter(10, 300_000);
   const stepUpLimit = new Limiter(20, 60_000);
   const workspaceExportLimit = new Limiter(3, 3_600_000);
   const publicPrivacyLimit = new Limiter(5, 3_600_000);
@@ -686,8 +694,11 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         }
         throw new HttpError(405, 'Método não permitido.');
       }
+      // Aparelho ligado (device-link.ts): conferido a cada requisição e retomada.
+      const phoneCookie = viewer ? readCookie(req.headers.cookie, phoneCookieName(viewer.id, secure)) : undefined;
+      const phone = viewer ? await phoneScope(db, viewer.id, token, phoneCookie) : undefined;
       if (!viewer) {
-        if (method === 'GET' && path === '/') return redirect(res, '/login');
+        if (method === 'GET' && (path === '/' || path === '/link')) return redirect(res, '/login');
         throw new HttpError(401, 'Entre para continuar.');
       }
       // Declaração de idade mínima (art. 14): a própria conta, sem workspace. Só registra; nunca bloqueia o uso.
@@ -713,6 +724,82 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         if (viewer) agents.forgetOwner(viewer.id);
         res.setHeader('Set-Cookie', sessionCookie('', 0, secure));
         return redirect(res, '/login');
+      }
+
+      // Aparelho ligado não administra computadores, permissões nem outros vínculos: isso continua no computador.
+      if (phone && (/^\/(devices|remote|settings\/integrations)(\/|$)/.test(path) || path === '/settings/phones/code' || path === '/settings/phones/decide')) {
+        throw new HttpError(403, 'Este aparelho está ligado como celular. Faça isso no computador.');
+      }
+      if (path === '/link' || path.startsWith('/link/') || path === '/settings/phones' || path.startsWith('/settings/phones/')) {
+        const who = { account: viewer.id, token };
+        const renderLink = async (error?: string, status = 200) => html(linkPage({
+          links: phone ? await ownLinks(db, phone.id) : [], label: deviceLabel(req.headers['user-agent']), error
+        }), status);
+        const renderPhones = async (extra: Pick<PhonesView, 'issued' | 'error' | 'notice'> = {}, status = 200) => html(phonesPage({
+          computers: phone ? [] : await ownComputers(db, viewer.id), phones: await listPhones(db, viewer.id, phone?.id),
+          pending: phone ? [] : await pendingFor(db, who), self: phone?.id, origin, desktop: Boolean(desktopKey),
+          loopback: ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname), ...extra
+        }), status);
+        if (method === 'GET' && path === '/link') return await renderLink();
+        if (method === 'GET' && path === '/link/status') {
+          return jsonReply(res, 200, { pending: phone ? (await ownLinks(db, phone.id)).filter(item => !item.approved).map(item => item.id) : [] });
+        }
+        if (method === 'GET' && path === '/settings/phones') return await renderPhones();
+        if (method === 'GET' && path === '/settings/phones/status') {
+          return jsonReply(res, 200, { pending: phone ? [] : (await pendingFor(db, who)).map(item => item.id) });
+        }
+        if (method !== 'POST') throw new HttpError(404, 'Página indisponível.');
+        const fields = await form(req);
+        if (path === '/link') {
+          if (desktopKey) throw new HttpError(403, 'Indisponível no aplicativo de computador.');
+          if (!linkRedeemLimit.take(viewer.id)) return await renderLink('Muitas tentativas. Aguarde alguns minutos e gere um código novo.', 429);
+          const result = await redeemCode(db, who, fields.get('code') ?? '', fields.get('label') ?? '', phoneCookie);
+          if (!result.ok) {
+            const message = result.reason === 'self' ? 'Este é o navegador que gerou o código. Digite-o no celular.'
+              : result.reason === 'limit' ? 'Limite de aparelhos ligados. Revogue um no computador.'
+                : result.reason === 'session' ? 'Sessão inválida. Entre de novo.' : 'Código inválido, usado ou vencido. Gere outro no computador.';
+            await log({ action: 'device_link.redeem', actor: viewer.id, targetKind: 'account', targetRef: viewer.id, result: 'denied' });
+            return await renderLink(message, result.reason === 'session' ? 403 : 400);
+          }
+          await log({ action: 'device_link.redeem', actor: viewer.id, targetKind: 'device_link', targetRef: result.link });
+          res.setHeader('Set-Cookie', loginCookie(phoneCookieName(viewer.id, secure), result.phoneToken, phoneCookieMaxAge, secure));
+          return redirect(res, '/link');
+        }
+        if (path === '/link/open') {
+          const id = fields.get('workspace') ?? '';
+          if (!uuid.test(id) || !await selectWorkspace(db, viewer.id, token, { select: id })) throw new HttpError(404, 'Workspace indisponível.');
+          return redirect(res, '/agent?workspace=' + id);
+        }
+        if (path === '/settings/phones/code') {
+          if (desktopKey) throw new HttpError(403, 'Indisponível no aplicativo de computador.');
+          if (!linkIssueLimit.take(viewer.id)) return await renderPhones({ error: 'Muitos códigos gerados. Aguarde alguns minutos.' }, 429);
+          const issued = await issueCode(db, who, fields.get('device') ?? '');
+          if (!issued) throw new HttpError(404, 'Computador indisponível.');
+          return await renderPhones({ issued });
+        }
+        if (path === '/settings/phones/decide') {
+          const id = fields.get('id') ?? '';
+          const choice = fields.get('decision');
+          if (!uuid.test(id) || (choice !== 'allow' && choice !== 'deny')) throw new HttpError(400, 'Decisão inválida.');
+          const done = await decideLink(db, who, id, choice === 'allow');
+          if (!done) throw new HttpError(404, 'Pedido indisponível ou vencido.');
+          agents.forget(done.jobs);
+          await log({ action: choice === 'allow' ? 'device_link.approve' : 'device_link.deny', actor: viewer.id, targetKind: 'device_link', targetRef: id });
+          return await renderPhones({ notice: choice === 'allow' ? 'Celular ligado.' : 'Pedido recusado. O aparelho perdeu o acesso.' });
+        }
+        if (path === '/settings/phones/revoke') {
+          const id = fields.get('id') ?? '';
+          const done = uuid.test(id) && await revokePhone(db, who, id);
+          if (!done) throw new HttpError(404, 'Aparelho indisponível.');
+          agents.forget(done.jobs);
+          await log({ action: 'device_link.revoke', actor: viewer.id, targetKind: 'device_phone', targetRef: id });
+          if (phone?.id === id) {
+            res.setHeader('Set-Cookie', [sessionCookie('', 0, secure), loginCookie(phoneCookieName(viewer.id, secure), '', 0, secure)]);
+            return redirect(res, '/login');
+          }
+          return await renderPhones({ notice: 'Aparelho revogado. As sessões dele foram encerradas.' });
+        }
+        throw new HttpError(404, 'Página indisponível.');
       }
 
       if (path === '/settings') {
@@ -1944,12 +2031,12 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         if (!permits(access.role, 'manage')) throw new HttpError(404, 'Página indisponível.');
         const location = `/agent?workspace=${workspaceId}`;
         if (method === 'GET' && path === '/agent/chats') {
-          return jsonReply(res, 200, (await aiChats(accountId, workspaceId)).map(({ id, state }) => ({ id, state })));
+          return jsonReply(res, 200, (await aiChats(accountId, workspaceId, phone)).map(({ id, state }) => ({ id, state })));
         }
         if (method === 'GET' && path === '/agent/limits/events') {
           const cursor = String(req.headers['last-event-id'] ?? url.searchParams.get('after') ?? '');
           // O cursor é obrigatório e conferido a cada reconexão contra os avisos da própria conta.
-          if (!/^\d{1,15}$/.test(cursor) || !await notices.cursorValid(accountId, Number(cursor))) throw new HttpError(404, 'Avisos indisponíveis.');
+          if (!/^\d{1,15}$/.test(cursor) || !await notices.cursorValid(accountId, Number(cursor), hashToken(token))) throw new HttpError(404, 'Avisos indisponíveis.');
           // Contagem separada: o fluxo de avisos nunca tira a vaga da resposta da IA em andamento.
           const current = noticeStreams.get(accountId) ?? 0;
           if (current >= 3) throw new HttpError(429, 'Limite de conexões atingido.');
@@ -1973,12 +2060,12 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             }
             return redirect(res, location + '&room=limits');
           }
-          const alerts = await notices.list(accountId);
+          const alerts = await notices.list(accountId, hashToken(token));
           if (method === 'GET' && path === '/agent/limits') {
             return jsonReply(res, 200, alerts.map(({ id, unread, seq }) => ({ id, unread, seq })));
           }
           if (path !== '/agent') throw new HttpError(404, 'Página indisponível.');
-          const chats = await aiChats(accountId, workspaceId);
+          const chats = await aiChats(accountId, workspaceId, phone);
           const room = url.searchParams.get('room');
           let job = await agents.forOwner(url.searchParams.get('session') ?? '', accountId, workspaceId);
           const asked = url.searchParams.get('chat');
@@ -1991,7 +2078,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
                   : chats.find(item => item.state !== 'offline' && item.state !== 'revoked') ?? chats[0];
           if (asked !== null && room !== 'limits' && !chat) throw new HttpError(404, 'Chat indisponível.');
           // A tentativa só aparece no chat a que pertence.
-          if (job && job.chat !== chat?.id) job = undefined;
+          if (job && (job.chat !== chat?.id || (phone && !phone.devices.includes(job.device)))) job = undefined;
           const hidden = !job || job.state === 'revoked' || job.state === 'interrupted';
           return html(agentPage({
             viewer, access, revision, chats, chat, alerts, limits: room === 'limits',
@@ -2013,9 +2100,10 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
               !(await listDevices(db, workspaceId, accountId)).some(device => device.id === id && !device.revoked_at)) {
             throw new HttpError(400, 'Dispositivo, modelo ou solicitação indisponível.');
           }
+          if (phone && !phone.devices.includes(id)) throw new HttpError(404, 'Este computador não está ligado a este aparelho.');
           // Enviado de dentro de um chat: o chat precisa ser do dono e a conexão anunciada agora precisa ser exatamente a dele.
           const chatId = fields.get('chat');
-          if (chatId !== null && !(await aiChats(accountId, workspaceId)).some(item => item.id === chatId && item.device_id === id &&
+          if (chatId !== null && !(await aiChats(accountId, workspaceId, phone)).some(item => item.id === chatId && item.device_id === id &&
               item.model === model && item.state !== 'offline' && item.state !== 'revoked')) {
             throw new HttpError(409, 'Este chat não está online agora.');
           }
@@ -2031,7 +2119,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           const personal = findings.filter(item => item.class === 'personal');
           const masked = personal.length > 0 && fields.get('unmasked') !== '1';
           const sent = masked ? maskPersonal(prompt, findings) : prompt;
-          const job = await agents.create(accountId, workspaceId, id, model, sent, hashToken(token));
+          const job = await agents.create(accountId, workspaceId, id, model, sent, hashToken(token), phone?.id);
           if (!job) throw new HttpError(409, 'Limite de sessões atingido ou dispositivo indisponível.');
           if (json) {
             const created = (await agents.forOwner(job, accountId, workspaceId))!;
@@ -2045,6 +2133,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           const id = fields.get('id') ?? '';
           const chat = fields.get('chat');
           if (chat !== null && (await agents.forOwner(id, accountId, workspaceId))?.chat !== chat) throw new HttpError(404, 'Sessão indisponível.');
+          if (phone && !phone.devices.includes((await agents.forOwner(id, accountId, workspaceId))?.device ?? '')) throw new HttpError(404, 'Sessão indisponível.');
           if (!await agents.cancel(id, accountId, workspaceId)) throw new HttpError(404, 'Sessão indisponível.');
           if (req.headers.accept === 'application/json') return jsonReply(res, 200, { ok: true });
           return redirect(res, `${location}&session=${id}`);
@@ -2054,6 +2143,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           const chat = fields.get('chat') ?? '';
           const days = fields.get('days') ?? '';
           if (!uuid.test(chat) || !/^(off|7|30|90)$/.test(days)) throw new HttpError(400, 'Preferência de histórico inválida.');
+          if (phone && !(await aiChats(accountId, workspaceId, phone)).some(item => item.id === chat)) throw new HttpError(404, 'Chat indisponível.');
           if (!await setRetention(db, { account: accountId, workspace: workspaceId, tokenHash: hashToken(token) }, chat, days === 'off' ? null : Number(days))) {
             throw new HttpError(404, 'Chat indisponível.');
           }
@@ -2065,7 +2155,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           const job = await agents.forOwner(id, accountId, workspaceId);
           const chat = url.searchParams.get('chat');
           // O cursor é conferido a cada reconexão: não pode passar do último evento desta tentativa, e o chat precisa ser o dela.
-          if (!job || typeof cursor !== 'string' || !/^\d{1,4}$/.test(cursor) || Number(cursor) > job.events[job.events.length - 1].sequence ||
+          if (!job || (phone && !phone.devices.includes(job.device)) || typeof cursor !== 'string' || !/^\d{1,4}$/.test(cursor) || Number(cursor) > job.events[job.events.length - 1].sequence ||
               (chat !== null && job.chat !== chat)) {
             throw new HttpError(404, 'Sessão indisponível.');
           }
@@ -2409,7 +2499,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         if (messages.length) await markRead(db, workspaceId, accountId, token, 'channel', active.id, messages[messages.length - 1].id);
         await attachReactions(db, 'channel', messages, accountId);
         html(workspacePage(signedInViewer, access!, channels, active, messages, error, revision, pins,
-          permits(access!.role, 'manage') ? aiNav(`/agent?workspace=${access!.workspace_id}`, await aiChats(accountId, access!.workspace_id), undefined, await notices.unread(accountId)) : ''), status);
+          permits(access!.role, 'manage') ? aiNav(`/agent?workspace=${access!.workspace_id}`, await aiChats(accountId, access!.workspace_id, phone), undefined, await notices.unread(accountId, hashToken(token))) : ''), status);
       }
 
       if (method === 'GET' && path === '/search') {
