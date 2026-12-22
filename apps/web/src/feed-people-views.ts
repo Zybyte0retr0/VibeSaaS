@@ -54,7 +54,7 @@ export function connectionsPage(moderator: boolean, profile: { username: string;
   const title = side === 'followers' ? `Quem segue ${profile.name}` : `Quem ${profile.name} segue`;
   return shell(title, moderator, '', `<h1>${e(title)}</h1>
     <p class="people-links"><a href="${e(base)}">Voltar ao perfil</a> <a href="${e(base)}/${side === 'followers' ? 'following' : 'followers'}">${side === 'followers' ? 'Ver seguindo' : 'Ver seguidores'}</a></p>
-    ${profile.is_self ? '' : '<p class="feed-info">Só aparecem perfis que permitiram ser encontrados.</p>'}
+    ${profile.is_self ? '' : '<p class="feed-info">Só aparecem pessoas que escolheram aparecer nas listas.</p>'}
     ${result.items.length ? `<ul class="community-list">${result.items.map(item => person(item)).join('')}</ul>` : '<p class="empty-state">Ninguém por aqui.</p>'}
     ${pager(result.next && `${base}/${side}?before=${result.next}`, 'Mais pessoas')}`);
 }
@@ -88,11 +88,11 @@ export function feedSearchPage(viewer: string, moderator: boolean, query: Query,
     ${status(message, true)}
     <form method="get" action="/posts/search" class="post-compose" role="search">
       <input type="hidden" name="type" value="${query.type}">
-      <label class="wide">${query.type === 'people' ? 'Usuário ou nome' : 'Texto ou código'}<input type="search" name="q" value="${e(query.q)}" maxlength="${maxTermLength}" autocomplete="off"></label>
+      <label class="wide">${query.type === 'people' ? 'Usuário, nome ou código' : 'Texto ou código'}<input type="search" name="q" value="${e(query.q)}" maxlength="${maxTermLength}" autocomplete="off"></label>
       ${query.type === 'posts' ? `<div class="field"><label for="search-topic">Tópico</label><select id="search-topic" name="topic">${options(postTopics, query.topic, topicLabels)}</select></div>
       <div class="field"><label for="search-kind">Tipo</label><select id="search-kind" name="kind">${options(postKinds, query.kind, kindLabels)}</select></div>` : ''}
       <button>Buscar</button>
-      <small>De ${minTermLength} a ${maxTermLength} caracteres.${query.type === 'people' ? ' Só perfis que permitiram ser encontrados.' : ''}</small>
+      <small>De ${minTermLength} a ${maxTermLength} caracteres.${query.type === 'people' ? ' Por parte do nome, só quem escolheu aparecer; pelo usuário ou código exato, quem permitiu ser encontrado.' : ''}</small>
     </form>
     ${found}
     ${pager(result?.next ? address({ before: result.next }) : null, 'Mais resultados')}`);

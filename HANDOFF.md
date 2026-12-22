@@ -5,7 +5,7 @@
 Migração **1072** (aditiva). `/posts/notifications` com contador ao vivo (também no item Feed da navegação), menções `@usuario`, `/posts/search`, listas de seguidores e seguindo, bloqueio pelo Feed em `/posts/block` e `/posts/blocked`, preferências em `/settings/notifications`.
 
 - **Mudança de comportamento:** no Feed o bloqueio vale nos dois sentidos, inclusive para bloqueios feitos nas Comunidades. Comunidades continuam como antes.
-- **Decidir com o dono:** a busca de pessoas do Feed aceita parte do usuário ou do nome de quem permitiu ser encontrado; a busca de identidade continua exata. O texto do consentimento foi atualizado para `v2`; quem consentiu na `v1` continua marcado. A frase de CLAUDE.md sobre correspondência exata não foi alterada.
+- **Consentimento (aprovado pelo dono):** `discoverable` segue em `v1` e só vale para usuário ou código exato. Busca por parte do nome, aparecer nas listas para terceiros e receber menção pedem a finalidade `feed_people` (`v1`, desligada, coluna `account.feed_people`, só junto de `discoverable`). Cadastro e perfil têm caixa própria; contas anteriores veem um convite dispensável no Feed.
 - Contratos: [PROJECT_STATE](docs/PROJECT_STATE.md) e [migração 1072](docs/POSTGRES_COMPATIBILITY.md#migração-1072--avisos-do-feed). Retenção: `TALKBYTE_RETENTION_FEED_NOTICE_DAYS` (90, piso 7).
 - Pendente: teste do dono no Windows e em celular.
 

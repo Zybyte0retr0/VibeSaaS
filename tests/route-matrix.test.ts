@@ -121,6 +121,7 @@ export const ROUTES: Entry[] = [
   post('/posts/notifications/read', ['/posts/notifications/read'], { body: () => ({ id: 'all' }) }),
   get('/posts/search', ['/posts/search']),
   get('/posts/blocked', ['/posts/blocked']),
+  post('/posts/discovery', ['/posts/discovery'], { body: () => ({ choice: 'dismiss' }) }),
   post('/posts/block', ['/posts/block'], { body: f => ({ account: f.fake, action: 'block' }) }),
   { ...get('', ['re:/^\\/posts\\/u\\/([a-z][a-z0-9_-]{2,29})\\/(followers|following)$/'], { cross: true }), path: () => '/posts/u/nao-existe/followers' },
   post('/settings/push/subscribe', ['/settings/push/subscribe'], { body: () => ({ endpoint: 'x' }) }),

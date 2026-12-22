@@ -4,6 +4,7 @@ import type { Database, Queryable } from './database.ts';
 import { retireBlockerStreams } from './communities/moderation.ts';
 import { activeAccount, noBlock, visiblePost } from './feed-visibility.ts';
 import { pairExclusive } from './feed-notices.ts';
+import { normalizeUsername, validNickname } from './identity.ts';
 import { likePattern, SearchTimeout } from './message-search.ts';
 import {
   PostError, pageSize, postCursorPattern, postKinds, postSelect, postSession, postTopics, runPost, type PostItem
@@ -51,7 +52,7 @@ export async function listBlocked(db: Queryable, account: string) {
 export type Person = { account_id: string; name: string; username: string | null };
 const followCursor = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6})_([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
 
-/** Quem segue `owner` ou quem `owner` segue. Para terceiros, só perfis encontráveis; a própria pessoa vê a lista dela inteira. */
+/** Quem segue `owner` ou quem `owner` segue. Para terceiros, só quem aceitou `feed_people`; a própria pessoa vê a lista dela inteira. */
 export async function listConnections(db: Queryable, viewer: string, owner: string, side: 'followers' | 'following', cursor = '') {
   const match = cursor.match(followCursor);
   if (cursor && !match) return { items: [] as Person[], next: null };
@@ -60,7 +61,7 @@ export async function listConnections(db: Queryable, viewer: string, owner: stri
     SELECT a.id AS account_id, a.name, CASE WHEN a.discoverable OR a.id=$1 THEN a.username END AS username,
       to_char(f.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') || '_' || a.id::text AS cursor
     FROM account_follow f JOIN account a ON a.id=f.${far}
-    WHERE f.${near}=$2 AND a.removed_at IS NULL AND (a.discoverable OR a.id=$1 OR $1::uuid=$2::uuid)
+    WHERE f.${near}=$2 AND a.removed_at IS NULL AND ((a.discoverable AND a.feed_people) OR a.id=$1 OR $1::uuid=$2::uuid)
       AND (a.id=$1 OR ${activeAccount('a.id')}) AND ${noBlock('$1', 'a.id')}
       AND ($3::timestamp IS NULL OR (f.created_at, f.${far}) < ($3::timestamp AT TIME ZONE 'UTC', $4::uuid))
     ORDER BY f.created_at DESC, f.${far} DESC LIMIT ${pageSize + 1}`, [viewer, owner, match?.[1] ?? null, match?.[2] ?? null]);
@@ -86,15 +87,22 @@ const peopleSql = `
   SELECT a.id AS account_id, a.name, a.username, coalesce(d.headline, '') AS headline
   FROM account a LEFT JOIN dev_profile d ON d.account_id=a.id
   WHERE a.discoverable AND a.removed_at IS NULL AND a.id<>$1 AND ${activeAccount('a.id')} AND ${noBlock('$1', 'a.id')}
-    AND (a.username ILIKE $2 OR a.name ILIKE $2) AND a.username COLLATE "C" > $3::text
+    AND ((a.feed_people AND (a.username ILIKE $2 OR a.name ILIKE $2)) OR a.username=$4 OR a.public_code=$5)
+    AND a.username COLLATE "C" > $3::text
   ORDER BY a.username COLLATE "C" LIMIT ${pageSize + 1}`;
 
-/** Só perfis encontráveis, por usuário ou nome. O cursor é o último usuário da página. */
+/**
+ * Parte do usuário ou do nome acha só quem aceitou `feed_people`; usuário ou código exato acha quem aceitou `discoverable`,
+ * como a busca de identidade. Quem não aceitou responde igual a quem não existe. O cursor é o último usuário da página.
+ */
 export async function searchPeople(db: Database, viewer: string, term: string, cursor = '') {
   if (cursor && !userPattern.test(cursor)) return { items: [] as FoundPerson[], next: null };
-  const { rows } = await bounded(db, tx => tx.query<FoundPerson>(peopleSql, [viewer, likePattern(term), cursor]));
-  const items = rows.slice(0, pageSize);
-  return { items, next: rows.length > pageSize ? items[items.length - 1].username : null };
+  const username = normalizeUsername(term.replace(/^@/, '')) ?? '';
+  const code = /^[A-Za-z0-9]{11}$/.test(term) ? term.toUpperCase() : '';
+  const { rows } = await bounded(db, tx => tx.query<FoundPerson>(peopleSql, [viewer, likePattern(term), cursor, username, code]));
+  const page = rows.slice(0, pageSize);
+  // Apelidos antigos podem trazer um contato: nunca saem pela busca (mesmo filtro de findProfile).
+  return { items: page.filter(item => validNickname(item.name)), next: rows.length > pageSize ? page[page.length - 1].username : null };
 }
 
 export type PostFilter = { term: string; topic: string; kind: string };

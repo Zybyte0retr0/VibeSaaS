@@ -1,5 +1,5 @@
 import { hashToken } from './auth.ts';
-import { denyConflict, lockSession } from './access-lock.ts';
+import { accessLockError, denyConflict, lockSession } from './access-lock.ts';
 import type { Database, Queryable } from './database.ts';
 import { activeAccount, noBlock, visiblePost } from './feed-visibility.ts';
 import { mentionNames } from './mentions.ts';
@@ -29,7 +29,7 @@ const insertSql = (kind: NoticeKind) => `
   WHERE a.id=$1 AND a.removed_at IS NULL AND a.processing_blocked_at IS NULL AND ${noBlock('a.id', '$2::uuid')} AND ${activeAccount('$2::uuid')}
     AND coalesce((SELECT n.${preferenceColumn[kind]} FROM notification_pref n WHERE n.account_id=a.id), true)
     AND ($4::bigint IS NULL OR EXISTS (SELECT 1 FROM post p WHERE p.id=$4::bigint AND ${visiblePost}))
-    AND ($3::text <> 'mention' OR (a.discoverable AND NOT EXISTS (SELECT 1 FROM feed_notification x
+    AND ($3::text <> 'mention' OR (a.discoverable AND a.feed_people AND NOT EXISTS (SELECT 1 FROM feed_notification x
       WHERE x.account_id=a.id AND x.actor_id=$2::uuid AND x.post_id=$4::bigint AND x.comment_id IS NOT DISTINCT FROM $5::bigint)))
   ON CONFLICT DO NOTHING RETURNING id`;
 const inserts = Object.fromEntries((Object.keys(preferenceColumn) as NoticeKind[]).map(kind => [kind, insertSql(kind)])) as Record<NoticeKind, string>;
@@ -46,13 +46,17 @@ export async function notify(tx: Queryable, actor: string, wanted: Map<string, N
   }
 }
 
-/** Acrescenta `mention` aos destinatários citados no texto e ainda não citados no texto anterior. Nome não encontrável não entra. */
+/**
+ * Acrescenta `mention` aos destinatários citados no texto e ainda não citados no texto anterior. Só quem aceitou `feed_people`.
+ * A linha da conta fica travada (FOR SHARE, em ordem de conta) até o commit: uma retirada concorrente ou termina antes e é vista
+ * aqui, ou espera. Depois que ela confirma, nenhum aviso de menção novo nasce.
+ */
 export async function addMentions(tx: Queryable, wanted: Map<string, NoticeKind[]>, body: string, before = '') {
   const old = new Set(mentionNames(before));
   const names = mentionNames(body).filter(name => !old.has(name));
   if (!names.length) return wanted;
-  const { rows } = await tx.query<{ id: string }>(
-    "SELECT id FROM account WHERE discoverable AND username = ANY(string_to_array($1, ','))", [names.join(',')]);
+  const { rows } = await tx.query<{ id: string }>(`SELECT id FROM account
+    WHERE discoverable AND feed_people AND username = ANY(string_to_array($1, ',')) ORDER BY id FOR SHARE`, [names.join(',')]).catch(accessLockError);
   for (const { id } of rows) wanted.set(id, [...wanted.get(id) ?? [], 'mention']);
   return wanted;
 }

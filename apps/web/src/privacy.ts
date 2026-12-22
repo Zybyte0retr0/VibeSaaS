@@ -26,7 +26,8 @@ export const isOfficer = (account: string) => officers().has(account.toLowerCase
 // ---- Preferências e histórico imutável ----------------------------------------------------------------------------------
 
 export const consentPurposes = {
-  discoverable: { version: 'v2', label: 'Ser encontrado na busca de perfis', detail: 'Outras contas autenticadas encontram seu perfil pelo código ou usuário exato e, na busca do Feed, por parte do usuário ou do nome. Você também passa a aparecer em listas de seguidores e pode receber menções. Desligado por padrão.' },
+  discoverable: { version: 'v1', label: 'Ser encontrado na busca de perfis', detail: 'Outras contas autenticadas encontram seu perfil pelo nome de usuário ou código exato. Desligado por padrão.' },
+  feed_people: { version: 'v1', label: 'Aparecer na busca por nome, nas listas de seguidores e receber menções no Feed', detail: 'Outras contas encontram você no Feed por parte do usuário ou do nome, veem você nas listas de seguidores e podem avisar você com @usuario. Vale junto com “Ser encontrado na busca de perfis”: ativar liga as duas, e desligar aquela desliga esta. Desligado por padrão.' },
   presence: { version: 'v1', label: 'Aparecer online e digitando', detail: 'Membros da mesma sala veem que você está online ou digitando. Nada fica gravado.' }
 } as const;
 export type Purpose = keyof typeof consentPurposes;
@@ -40,12 +41,12 @@ export async function recordConsent(tx: Queryable, account: string, purpose: Pur
 
 export type Preference = { purpose: Purpose; label: string; detail: string; granted: boolean; since: Date | null };
 export async function preferences(db: Queryable, account: string): Promise<Preference[]> {
-  const { rows: [now] } = await db.query<{ discoverable: boolean; hidden: boolean }>(
-    'SELECT discoverable, presence_hidden AS hidden FROM account WHERE id = $1', [account]);
+  const { rows: [now] } = await db.query<{ discoverable: boolean; feed_people: boolean; hidden: boolean }>(
+    'SELECT discoverable, feed_people, presence_hidden AS hidden FROM account WHERE id = $1', [account]);
   const { rows: last } = await db.query<{ purpose: Purpose; at: Date }>(
     'SELECT DISTINCT ON (purpose) purpose, recorded_at AS at FROM consent_record WHERE account_id = $1 ORDER BY purpose, id DESC', [account]);
   const since = new Map(last.map(row => [row.purpose, row.at]));
-  const state: Record<Purpose, boolean> = { discoverable: now?.discoverable ?? false, presence: !(now?.hidden ?? false) };
+  const state: Record<Purpose, boolean> = { discoverable: now?.discoverable ?? false, feed_people: now?.feed_people ?? false, presence: !(now?.hidden ?? false) };
   return (Object.keys(consentPurposes) as Purpose[]).map(purpose => ({ purpose, ...consentPurposes[purpose], granted: state[purpose], since: since.get(purpose) ?? null }));
 }
 
@@ -57,17 +58,47 @@ export async function consentHistory(db: Queryable, account: string, limit = 100
 }
 
 // Muda a preferência (coluna em account, que continua sendo a fonte do comportamento) e acrescenta ao histórico, na mesma transação.
+// `feed_people` só existe junto de `discoverable`: ligar a primeira liga as duas; desligar a segunda desliga as duas.
 export function setPreference(db: Database, account: string, token: string, purpose: Purpose, granted: boolean) {
   return db.transaction(async tx => {
     if (!await lockSession(tx, account, hashToken(token))) return false;
-    const { rows: [current] } = await tx.query<{ discoverable: boolean; hidden: boolean }>(
-      'SELECT discoverable, presence_hidden AS hidden FROM account WHERE id = $1 AND removed_at IS NULL FOR UPDATE', [account]);
+    const { rows: [current] } = await tx.query<{ discoverable: boolean; feed_people: boolean; hidden: boolean }>(
+      'SELECT discoverable, feed_people, presence_hidden AS hidden FROM account WHERE id = $1 AND removed_at IS NULL FOR UPDATE', [account]);
     if (!current) return false;
-    const before = purpose === 'discoverable' ? current.discoverable : !current.hidden;
-    if (before === granted) return true;
-    if (purpose === 'discoverable') await tx.query('UPDATE account SET discoverable = $2 WHERE id = $1', [account, granted]);
-    else await tx.query('UPDATE account SET presence_hidden = $2 WHERE id = $1', [account, !granted]);
-    await recordConsent(tx, account, purpose, granted, 'settings');
+    if (purpose === 'presence') {
+      if (!current.hidden === granted) return true;
+      await tx.query('UPDATE account SET presence_hidden = $2 WHERE id = $1', [account, !granted]);
+      await recordConsent(tx, account, purpose, granted, 'settings');
+      return true;
+    }
+    const discoverable = purpose === 'discoverable' ? granted : current.discoverable || granted;
+    const people = purpose === 'feed_people' ? granted : current.feed_people && granted;
+    await saveDiscovery(tx, account, current, discoverable, people, 'settings');
+    return true;
+  }).catch(denyConflict(false));
+}
+
+/** Grava as duas opções de descoberta e registra cada uma que mudou. Chamar com a linha da conta travada (FOR UPDATE). */
+export async function saveDiscovery(tx: Queryable, account: string, before: { discoverable: boolean; feed_people: boolean },
+  discoverable: boolean, people: boolean, source: Source) {
+  if (before.discoverable === discoverable && before.feed_people === people) return;
+  await tx.query('UPDATE account SET discoverable = $2, feed_people = $3 WHERE id = $1', [account, discoverable, people]);
+  if (before.discoverable !== discoverable) await recordConsent(tx, account, 'discoverable', discoverable, source);
+  if (before.feed_people !== people) await recordConsent(tx, account, 'feed_people', people, source);
+}
+
+// Convite do Feed para contas anteriores: aparece enquanto não houver escolha registrada sobre `feed_people`.
+export async function feedPeopleUndecided(db: Queryable, account: string) {
+  const { rows } = await db.query("SELECT 1 FROM consent_record WHERE account_id = $1 AND purpose = 'feed_people' LIMIT 1", [account]);
+  return !rows.length;
+}
+
+/** "Agora não": registra a recusa, sem mudar nenhuma opção. */
+export function declineFeedPeople(db: Database, account: string, token: string) {
+  return db.transaction(async tx => {
+    if (!await lockSession(tx, account, hashToken(token))) return false;
+    await tx.query('SELECT 1 FROM account WHERE id = $1 FOR UPDATE', [account]);
+    if (await feedPeopleUndecided(tx, account)) await recordConsent(tx, account, 'feed_people', false, 'settings');
     return true;
   }).catch(denyConflict(false));
 }

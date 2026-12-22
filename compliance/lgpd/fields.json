@@ -2,7 +2,7 @@
   "tables": [
     [
       "account",
-      "id, email, name, password, username, public_code, discoverable, preferred_workspace, theme, registered_at, home_page, read_baseline, removed_at, deletion_requested_at, deletion_due_at, deletion_retry_at, deletion_block_kind, deletion_block_name, presence_hidden, processing_blocked_at",
+      "id, email, name, password, username, public_code, discoverable, preferred_workspace, theme, registered_at, home_page, read_baseline, removed_at, deletion_requested_at, deletion_due_at, deletion_retry_at, deletion_block_kind, deletion_block_name, presence_hidden, processing_blocked_at, feed_people",
       "Conta",
       "Identificação, perfil e preferências",
       "Restrito, inclui material de autenticação ou metadados",

@@ -71,7 +71,7 @@ import { profilePage, settingsPage, workspacesPage, unreadBadge, unreadMarker } 
 import {
   PrivacyError, acceptLegal, consentHistory, decideRequest, deviceLabel, escalateRequest, getMine, isOfficer, isPurpose, legalBody, legalDocuments,
   listMine, listSessions, officerCounts, openPublicRequest, openRequest, overview as privacyOverview, preferences as privacyPreferences, queue as privacyQueue,
-  queueItem, revokeSession, setPreference, setProcessingBlock, touchSession, trackPublic, withdrawRequest, workspaceItem, workspaceRequests
+  queueItem, revokeSession, setPreference, declineFeedPeople, feedPeopleUndecided, setProcessingBlock, touchSession, trackPublic, withdrawRequest, workspaceItem, workspaceRequests
 } from './privacy.ts';
 import { FactorRequired, factorKinds, requireActiveFactor } from './privileged.ts';
 import { factorRequiredPage, legalDocumentPage, privacyCenterPage, publicPrivacyPage, queueItemPage, queuePage, requestPage, trackPage } from './privacy-views.ts';
@@ -634,7 +634,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             const passwordHash = await hashPassword(password);
             try {
               accountId = await db.transaction(async tx => {
-                const id = await insertAccount(tx, email, name, passwordHash, username, fields.has('visible'));
+                const id = await insertAccount(tx, email, name, passwordHash, username, fields.has('visible'), undefined, fields.has('feed_people'));
                 await recordAgeDeclaration(tx, id, 'signup');
                 await insertWorkspace(tx, id, `Workspace de ${name}`);
                 return id;
@@ -1445,7 +1445,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           const fields = await form(req);
           try {
             if (!await editProfile(db, viewer.id, token, (fields.get('username') ?? '').trim(),
-              (fields.get('name') ?? '').trim(), fields.has('visible'))) throw new HttpError(400, 'Revise o apelido, o usuário e a sessão.');
+              (fields.get('name') ?? '').trim(), fields.has('visible'), fields.has('feed_people'))) throw new HttpError(400, 'Revise o apelido, o usuário e a sessão.');
           } catch (error) {
             if (isUniqueViolation(error)) throw new HttpError(409, 'Usuário indisponível.');
             throw error;
@@ -1453,7 +1453,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           return redirect(res, '/profile');
         }
         if (method === 'GET') {
-          const { rows: [me] } = await db.query<Profile>('SELECT username,name,public_code,discoverable FROM account WHERE id=$1', [viewer.id]);
+          const { rows: [me] } = await db.query<Profile>('SELECT username,name,public_code,discoverable,feed_people FROM account WHERE id=$1', [viewer.id]);
           const q = url.searchParams.get('q')?.trim();
           if (q) limitAuth('profile:' + viewer.id);
           return html(profilePage(me, q ? await findProfile(db, q, url.searchParams.get('by') === 'code') ?? null : undefined));
@@ -1549,7 +1549,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         const view = (tab: ReturnType<typeof parseTab>, result: Awaited<ReturnType<typeof listPosts>>, message = '', error = false,
           composer?: { topic: string; body: string; language: string; code: string; kind: string }, status = 200) =>
           html(postsPage(viewer.id, moderator, tab, tab === 'topicos' ? (url.searchParams.get('topic') ?? '') : '', result, suspended, message, error,
-            composer, !desktopKey), status);
+            composer, !desktopKey, invite), status);
+        const invite = method === 'GET' && path === '/posts' && await feedPeopleUndecided(db, viewer.id);
         const maskedNote = url.searchParams.has('masked') ? ' Trechos que pareciam segredo ou dado pessoal foram mascarados.' : '';
         if (path === '/posts/events' && method === 'GET') {
           const inbox = url.searchParams.get('inbox') === '1';
@@ -1671,6 +1672,13 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         }
         if (method === 'POST') {
           const fields = await form(req, 131_072);
+          if (path === '/posts/discovery') {
+            const choice = fields.get('choice');
+            if (choice !== 'on' && choice !== 'dismiss') throw new HttpError(400, 'Escolha inválida.');
+            const saved = choice === 'on' ? await setPreference(db, viewer.id, token, 'feed_people', true) : await declineFeedPeople(db, viewer.id, token);
+            if (!saved) throw new HttpError(403, 'Sessão inválida.');
+            return redirect(res, '/posts');
+          }
           if (path === '/posts/notifications/read') {
             if (!await markNoticesRead(db, viewer.id, token, fields.get('id') ?? '')) throw new HttpError(404, 'Aviso indisponível.');
             return redirect(res, '/posts/notifications');

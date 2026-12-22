@@ -126,8 +126,14 @@ export function postArticle(item: PostItem, viewer: string, moderator: boolean, 
 
 const fresh = '<p class="feed-fresh" role="status" hidden><a href="">Atualizar</a></p>';
 
+// Convite para contas anteriores à opção: nada vem marcado, não bloqueia nada, e a resposta (inclusive "Agora não") fica registrada.
+const discoveryInvite = `<section class="discovery-invite" aria-labelledby="invite-title"><h2 id="invite-title">Quer aparecer no Feed?</h2>
+  <p>Aparecer na busca por nome, nas listas de seguidores e receber menções. Ativar também permite que encontrem seu perfil pelo usuário ou código. Hoje está desligado; dá para mudar em <a href="/settings/privacy#preferences">Privacidade</a>.</p>
+  <div class="post-tools"><form method="post" action="/posts/discovery"><input type="hidden" name="choice" value="on"><button class="secondary">Ativar</button></form>
+  <form method="post" action="/posts/discovery"><input type="hidden" name="choice" value="dismiss"><button class="secondary">Agora não</button></form></div></section>`;
+
 export function feedPage(viewer: string, moderator: boolean, tab: Tab, topic: string, result: { items: PostItem[]; next: string | null },
-  suspendedUntil: Date | null, message = '', error = false, composer: Composer = { topic: '', body: '', language: '', code: '', kind: '' }, links = true) {
+  suspendedUntil: Date | null, message = '', error = false, composer: Composer = { topic: '', body: '', language: '', code: '', kind: '' }, links = true, invite = false) {
   const title = tab === 'salvos' ? 'Salvos' : 'Feed';
   const query = (extra: Record<string, string>) => '/posts?' + new URLSearchParams(extra).toString();
   const nav = tab === 'salvos' ? '' : `<nav class="post-tabs" aria-label="Abas do Feed">${tabs.map(([key, label]) =>
@@ -147,6 +153,7 @@ export function feedPage(viewer: string, moderator: boolean, tab: Tab, topic: st
     <h1>${title}</h1>
     <p class="feed-info">Rede de devs do TalkByte: visível para quem tem conta neste servidor. Separada de workspaces, comunidades e das Fontes (RSS). Ordem cronológica, sem recomendação.</p>
     ${status(message, error)}
+    ${invite ? discoveryInvite : ''}
     ${suspendedUntil ? `<p class="error" role="status">Sua conta está suspensa do Feed até ${dateFormatter.format(suspendedUntil)}. Você pode ler e apagar o que publicou.</p>` : ''}
     ${nav}${topics}
     ${tab === 'salvos' || suspendedUntil ? '' : `<form class="post-compose composer-card" method="post" action="/posts" enctype="multipart/form-data">

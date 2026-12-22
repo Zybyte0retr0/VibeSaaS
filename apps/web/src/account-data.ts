@@ -231,7 +231,7 @@ export function exportPlan(options: ExportOptions = {}) {
 export async function* exportChunks(db: Database, account: string, options: ExportOptions = {}): AsyncGenerator<string> {
   const plan = exportPlan(options);
   const { rows: [profile] } = await db.query(`
-    SELECT id, email, name, username, public_code, discoverable, theme, home_page, registered_at, preferred_workspace
+    SELECT id, email, name, username, public_code, discoverable, feed_people, theme, home_page, registered_at, preferred_workspace
     FROM account WHERE id = $1`, [account]);
   const { rows: [dev] } = await db.query(
     'SELECT headline, bio, languages, updated_at FROM dev_profile WHERE account_id = $1', [account]);
@@ -421,7 +421,7 @@ export function eraseDueAccount(db: Database, account: string, sweepLock = false
     const unusable = `${randomBytes(16).toString('hex')}:${randomBytes(64).toString('hex')}`;
     await tx.query(`UPDATE account SET email = 'removida-' || gen_random_uuid() || '@talkbyte.invalid', name = $2, password = $3,
       username = 'removida-' || substr(replace(gen_random_uuid()::text, '-', ''), 1, 12), public_code = talkbyte_public_code(),
-      discoverable = false, processing_blocked_at = NULL, removed_at = clock_timestamp(), preferred_workspace = NULL, theme = 'classic', home_page = 'workspace',
+      discoverable = false, feed_people = false, processing_blocked_at = NULL, removed_at = clock_timestamp(), preferred_workspace = NULL, theme = 'classic', home_page = 'workspace',
       deletion_requested_at = NULL, deletion_due_at = NULL, deletion_retry_at = NULL, deletion_block_kind = NULL, deletion_block_name = NULL WHERE id = $1`,
     [account, removedName, unusable]);
     return { ok: true };

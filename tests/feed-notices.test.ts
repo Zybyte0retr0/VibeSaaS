@@ -18,6 +18,7 @@ import { feedLive } from '../apps/web/src/feed-live.ts';
 import { feedPreferences, listNotifications, markNoticesRead, saveFeedPreferences, unreadCount } from '../apps/web/src/feed-notices.ts';
 import { listBlocked, listConnections, searchPeople, searchPosts, setFeedBlock } from '../apps/web/src/feed-people.ts';
 import { mentionNames } from '../apps/web/src/mentions.ts';
+import { consentHistory, setPreference } from '../apps/web/src/privacy.ts';
 import { orderedMigrations } from '../apps/web/src/migration-plan.ts';
 import { linkify } from '../apps/web/src/post-views.ts';
 import {
@@ -50,10 +51,11 @@ async function postgres(): Promise<Opened> {
   } };
 }
 
-async function person(db: Database, name: string, discoverable = true) {
+// `open` = perfil encontrável e com `feed_people` aceito (o que a maioria dos casos precisa).
+async function person(db: Database, name: string, open = true) {
   const { rows: [row] } = await db.query<{ id: string; username: string }>(
-    `INSERT INTO account (name, email, password, username, discoverable) VALUES ($1,$2,'fixture',$3,$4) RETURNING id, username`,
-    [name, `${name.toLowerCase()}-${randomBytes(3).toString('hex')}@example.test`, `${name.toLowerCase()}-${randomBytes(2).toString('hex')}`, discoverable]);
+    `INSERT INTO account (name, email, password, username, discoverable, feed_people) VALUES ($1,$2,'fixture',$3,$4,$4) RETURNING id, username`,
+    [name, `${name.toLowerCase()}-${randomBytes(3).toString('hex')}@example.test`, `${name.toLowerCase()}-${randomBytes(2).toString('hex')}`, open]);
   return { ...row, name, token: await createSession(db, row.id, 'totp') };
 }
 type Person = Awaited<ReturnType<typeof person>>;
@@ -352,6 +354,202 @@ function suite(label: string, open: () => Promise<Opened>, skip = false) {
   });
 }
 
+/** Conta que só aceitou a finalidade antiga (`discoverable` v1): é o que existe antes da 1072. */
+async function onlyExact(db: Database, name: string) {
+  const who = await person(db, name, false);
+  await db.query('UPDATE account SET discoverable=true WHERE id=$1', [who.id]);
+  await db.query("INSERT INTO consent_record (account_id, purpose, version, granted, source) VALUES ($1,'discoverable','v1',true,'signup')", [who.id]);
+  const { rows: [row] } = await db.query<{ public_code: string }>('SELECT public_code FROM account WHERE id=$1', [who.id]);
+  return { ...who, code: row.public_code };
+}
+
+function consent(label: string, open: () => Promise<Opened>, skip = false) {
+  test(`${label}: quem só aceitou ser achado por usuário ou código não entra em busca por nome, listas nem menções até aceitar`, { skip, timeout: 90000 }, async () => {
+    const { db, close } = await open();
+    try {
+      const [ana, beto] = [await person(db, 'Ana'), await person(db, 'Beto')];
+      const vera = await onlyExact(db, 'Veridiana');
+      const found = (term: string) => searchPeople(db, ana.id, term).then(result => result.items.map(item => item.account_id));
+      const listed = (viewer: Person) => listConnections(db, viewer.id, beto.id, 'followers').then(result => result.items.map(item => item.account_id));
+      const mentioned = async () => {
+        const before = (await inbox(db, vera)).filter(item => item.kind === 'mention').length;
+        await publish(db, ana, `oi @${vera.username}`);
+        return (await inbox(db, vera)).filter(item => item.kind === 'mention').length > before;
+      };
+      await follow(db, vera, beto);
+
+      // Parte do nome ou do usuário: igual a quem não existe.
+      for (const term of ['Veridiana', 'eridi', vera.username.slice(0, -1)]) {
+        assert.deepEqual(await searchPeople(db, ana.id, term), await searchPeople(db, ana.id, 'ninguem-assim'), term);
+      }
+      // Exato continua como antes.
+      for (const term of [vera.username, '@' + vera.username, vera.code, vera.code.toLowerCase()]) assert.deepEqual(await found(term), [vera.id], term);
+      assert((await getDevProfile(db, ana.id, vera.username))?.username);
+      assert.deepEqual(await listed(ana), []);
+      assert.deepEqual(await listed(beto), [vera.id], 'o dono do perfil vê os próprios seguidores');
+      assert.equal(await mentioned(), false);
+
+      assert(await setPreference(db, vera.id, vera.token, 'feed_people', true));
+      assert.deepEqual(await found('eridi'), [vera.id]);
+      assert.deepEqual(await listed(ana), [vera.id]);
+      assert.equal(await mentioned(), true);
+
+      // Retirar vale na hora; o resto da opção antiga continua.
+      assert(await setPreference(db, vera.id, vera.token, 'feed_people', false));
+      assert.deepEqual(await found('eridi'), []);
+      assert.deepEqual(await found(vera.username), [vera.id]);
+      assert.deepEqual(await listed(ana), []);
+      assert.equal(await mentioned(), false);
+
+      // Ligar a nova sem a primeira liga as duas; desligar a primeira desliga as duas. Tudo fica no histórico.
+      const state = async () => (await db.query<{ discoverable: boolean; feed_people: boolean }>('SELECT discoverable, feed_people FROM account WHERE id=$1', [vera.id])).rows[0];
+      assert(await setPreference(db, vera.id, vera.token, 'discoverable', false));
+      assert(await setPreference(db, vera.id, vera.token, 'feed_people', true));
+      assert.deepEqual(await state(), { discoverable: true, feed_people: true });
+      assert(await setPreference(db, vera.id, vera.token, 'discoverable', false));
+      assert.deepEqual(await state(), { discoverable: false, feed_people: false });
+      assert.deepEqual(await found(vera.username), []);
+      assert.deepEqual(await found(vera.code), []);
+      await assert.rejects(db.query('UPDATE account SET feed_people=true WHERE id=$1', [vera.id]), /account_feed_people_check/);
+      const history = (await consentHistory(db, vera.id)).filter(row => row.purpose === 'feed_people');
+      assert.deepEqual(history.map(row => [row.granted, row.version]), [[false, 'v1'], [true, 'v1'], [false, 'v1'], [true, 'v1']]);
+
+      // Bloqueio de tratamento (art. 18, IV) esconde mesmo com as duas ligadas.
+      assert(await setPreference(db, vera.id, vera.token, 'feed_people', true));
+      await db.query('UPDATE account SET processing_blocked_at=now() WHERE id=$1', [vera.id]);
+      assert.deepEqual(await found('eridi'), []);
+      assert.deepEqual(await found(vera.username), []);
+      assert.deepEqual(await listed(ana), []);
+      assert.equal(await mentioned(), false);
+
+      // Exportação leva a escolha; exclusão da conta apaga tudo.
+      let data = '';
+      for await (const chunk of exportChunks(db, vera.id)) data += chunk;
+      assert.match(data, /"feed_people":true/);
+      assert.match(data, /"purpose":"feed_people"/);
+      await db.query("UPDATE account SET processing_blocked_at=NULL, deletion_requested_at=now() - interval '40 days', deletion_due_at=now() - interval '1 day' WHERE id=$1", [vera.id]);
+      assert.equal((await eraseDueAccount(db, vera.id)).ok, true);
+      assert.deepEqual(await state(), { discoverable: false, feed_people: false });
+    } finally { await close(); }
+  });
+}
+
+consent('PGlite', pglite);
+consent('PostgreSQL', postgres, !socket);
+
+test('PostgreSQL: menção que começa durante a retirada espera e não avisa; a confirmada antes avisa', { skip: !socket, timeout: 90000 }, async () => {
+  const { db, close } = await postgres();
+  const limit = process.env.TALKBYTE_FEED_POSTS_PER_HOUR;
+  process.env.TALKBYTE_FEED_POSTS_PER_HOUR = '200';
+  try {
+    const [ana, beto] = [await person(db, 'Ana'), await person(db, 'Beto')];
+    // Retirada em andamento (mesma trava de setPreference), ainda sem commit.
+    let release!: () => void;
+    const hold = new Promise<void>(resolve => { release = resolve; });
+    let locked!: () => void;
+    const ready = new Promise<void>(resolve => { locked = resolve; });
+    const withdrawal = db.transaction(async tx => {
+      await tx.query('SELECT 1 FROM account WHERE id=$1 FOR UPDATE', [beto.id]);
+      await tx.query('UPDATE account SET feed_people=false WHERE id=$1', [beto.id]);
+      locked();
+      await hold;
+    });
+    await ready;
+    let done = false;
+    const mention = publish(db, ana, `oi @${beto.username}`).then(id => { done = true; return id; });
+    await new Promise(resolve => setTimeout(resolve, 500));
+    assert.equal(done, false, 'a menção espera a retirada');
+    release();
+    await Promise.all([withdrawal, mention]);
+    assert.deepEqual(await inbox(db, beto), []);
+
+    // Corridas reais: depois que a retirada confirma, nenhuma menção nova gera aviso.
+    for (let round = 0; round < 8; round++) {
+      await setPreference(db, beto.id, beto.token, 'feed_people', true);
+      await Promise.all([publish(db, ana, `rodada @${beto.username}`), setPreference(db, beto.id, beto.token, 'feed_people', false)]);
+      const before = (await inbox(db, beto)).length;
+      await publish(db, ana, `depois @${beto.username}`);
+      assert.equal((await inbox(db, beto)).length, before);
+    }
+  } finally {
+    if (limit === undefined) delete process.env.TALKBYTE_FEED_POSTS_PER_HOUR; else process.env.TALKBYTE_FEED_POSTS_PER_HOUR = limit;
+    await close();
+  }
+});
+
+test('cadastro, perfil, central de privacidade e convite do Feed para conta antiga', { timeout: 120000 }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'tb-consent-'));
+  const db = await openDatabase('memory://', { keyDir: dir });
+  const server = createTalkByteServer(db);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const address = server.address();
+  assert(address && typeof address !== 'string');
+  const origin = `http://127.0.0.1:${address.port}`;
+  const post = (path: string, fields: Record<string, string>, cookie = '', from = origin) => fetch(origin + path, {
+    method: 'POST', body: new URLSearchParams(fields), redirect: 'manual', headers: { Origin: from, Cookie: cookie, 'Content-Type': 'application/x-www-form-urlencoded' }
+  });
+  const get = (path: string, cookie = '') => fetch(origin + path, { headers: { Cookie: cookie }, redirect: 'manual' }).then(response => response.text());
+  const register = async (name: string, extra: Record<string, string> = {}) => {
+    const response = await post('/register', { name, email: `${name.toLowerCase()}@example.test`, username: `${name.toLowerCase()}-dev`, age: '1', password: 'test-only-passphrase', ...extra });
+    assert.equal(response.status, 303);
+    const cookie = response.headers.get('set-cookie')!.split(';')[0];
+    const { rows: [row] } = await db.query<{ id: string }>('SELECT id FROM account WHERE email=$1', [`${name.toLowerCase()}@example.test`]);
+    return { cookie, id: row.id };
+  };
+  const state = async (id: string) => (await db.query<{ discoverable: boolean; feed_people: boolean }>('SELECT discoverable, feed_people FROM account WHERE id=$1', [id])).rows[0];
+  try {
+    assert.match(await get('/register'), /<input type="checkbox" name="feed_people" {2}aria-describedby/);
+    const plain = await register('Plana', { visible: '1' });
+    assert.deepEqual(await state(plain.id), { discoverable: true, feed_people: false });
+    assert.doesNotMatch(await get('/posts', plain.cookie), /Quer aparecer no Feed/, 'quem viu a caixa no cadastro não recebe convite');
+    const both = await register('Dupla', { feed_people: '1' });
+    assert.deepEqual(await state(both.id), { discoverable: true, feed_people: true });
+
+    // Perfil: marcar só a segunda liga as duas; desmarcar a primeira desliga as duas.
+    const profile = (fields: Record<string, string>) => post('/profile', { username: 'plana-dev', name: 'Plana', ...fields }, plain.cookie);
+    assert.equal((await profile({ visible: '1', feed_people: '1' })).status, 303);
+    assert.deepEqual(await state(plain.id), { discoverable: true, feed_people: true });
+    await profile({ feed_people: '1' });
+    assert.deepEqual(await state(plain.id), { discoverable: false, feed_people: false });
+    await profile({ feed_people: '1' });
+    assert.deepEqual(await state(plain.id), { discoverable: true, feed_people: true });
+    await profile({ visible: '1' });
+    assert.deepEqual(await state(plain.id), { discoverable: true, feed_people: false });
+    // Corrigir apelido na central não mexe nas opções.
+    await profile({ visible: '1', feed_people: '1' });
+    await post('/settings/privacy/correct', { name: 'Plana', username: 'plana-dev' }, plain.cookie);
+    assert.deepEqual(await state(plain.id), { discoverable: true, feed_people: true });
+    const center = await get('/settings/privacy', plain.cookie);
+    assert.match(center, /Aparecer na busca por nome, nas listas de seguidores e receber menções no Feed/);
+    await post('/settings/privacy/preference', { purpose: 'feed_people', choice: 'off' }, plain.cookie);
+    assert.deepEqual(await state(plain.id), { discoverable: true, feed_people: false });
+
+    // Conta antiga (sem escolha registrada): convite discreto, sem nada marcado; "Agora não" fica lembrado.
+    const old = await register('Antiga', { visible: '1' });
+    const yes = await register('Aceita');
+    await db.query("SELECT set_config('talkbyte.erasing','on',false)");
+    await db.query("DELETE FROM consent_record WHERE purpose='feed_people' AND account_id IN ($1,$2)", [old.id, yes.id]);
+    await db.query("SELECT set_config('talkbyte.erasing','off',false)");
+    const invited = await get('/posts', old.cookie);
+    assert.match(invited, /Quer aparecer no Feed/);
+    assert.doesNotMatch(invited, /type="checkbox"[^>]*checked/);
+    assert.equal((await post('/posts/discovery', { choice: 'on' }, old.cookie, 'http://evil.test')).status, 403);
+    assert.equal((await post('/posts/discovery', { choice: 'talvez' }, old.cookie)).status, 400);
+    assert.equal((await post('/posts/discovery', { choice: 'dismiss' }, old.cookie)).status, 303);
+    assert.doesNotMatch(await get('/posts', old.cookie), /Quer aparecer no Feed/);
+    assert.deepEqual(await state(old.id), { discoverable: true, feed_people: false });
+    assert.equal((await post('/posts/discovery', { choice: 'on' }, yes.cookie)).status, 303);
+    assert.deepEqual(await state(yes.id), { discoverable: true, feed_people: true });
+    assert.doesNotMatch(await get('/posts', yes.cookie), /Quer aparecer no Feed/);
+  } finally {
+    server.close();
+    server.closeAllConnections();
+    await db.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 suite('PGlite', pglite);
 suite('PostgreSQL', postgres, !socket);
 
@@ -391,7 +589,8 @@ test('1072 sobre um banco já em 1071 preserva dados e preferências; instalaç�
       await old.exec(sql);
       await old.query('INSERT INTO talkbyte_migration(version) VALUES ($1)', [version]);
     }
-    await old.exec(`INSERT INTO account(email, name, password) VALUES ('velha@example.test', 'Velha', 'fixture');
+    await old.exec(`INSERT INTO account(email, name, password, discoverable) VALUES ('velha@example.test', 'Velha', 'fixture', true);
+      INSERT INTO consent_record (account_id, purpose, version, granted, source) SELECT id, 'discoverable', 'v1', true, 'signup' FROM account;
       INSERT INTO notification_pref (account_id, limit_restored) SELECT id, false FROM account;
       INSERT INTO post (author_id, topic, body) SELECT id, 'ia', 'antes' FROM account;`);
     await old.close();
@@ -401,6 +600,8 @@ test('1072 sobre um banco já em 1071 preserva dados e preferências; instalaç�
       const { rows: [row] } = await db.query<{ limit_restored: boolean; feed_comments: boolean; feed_mentions: boolean }>('SELECT * FROM notification_pref');
       assert.deepEqual([row.limit_restored, row.feed_comments, row.feed_mentions], [false, true, true]);
       assert.equal((await db.query('SELECT 1 FROM post')).rows.length, 1);
+      assert.deepEqual((await db.query('SELECT discoverable, feed_people FROM account')).rows, [{ discoverable: true, feed_people: false }]);
+      await db.query("INSERT INTO consent_record (account_id, purpose, version, granted, source) SELECT id, 'feed_people', 'v1', false, 'settings' FROM account");
       assert.equal((await db.query('SELECT 1 FROM talkbyte_migration WHERE version=1072')).rows.length, 1);
       const indexes = (await db.query<{ indexname: string }>(`SELECT indexname FROM pg_indexes WHERE indexname IN
         ('feed_notification_once','feed_notification_unread','post_body_trgm','account_name_trgm')`)).rows;
@@ -433,7 +634,7 @@ test('rotas: contador, busca, bloqueio, limite de taxa e canal ao vivo só com n
   });
   const get = (path: string, cookie = '') => fetch(origin + path, { headers: { Cookie: cookie }, redirect: 'manual' });
   const register = async (name: string) => {
-    const response = await post('/register', { name, email: `${name.toLowerCase()}@example.test`, username: `${name.toLowerCase()}-dev`, visible: '1', age: '1', password: 'test-only-passphrase' });
+    const response = await post('/register', { name, email: `${name.toLowerCase()}@example.test`, username: `${name.toLowerCase()}-dev`, visible: '1', feed_people: '1', age: '1', password: 'test-only-passphrase' });
     assert.equal(response.status, 303);
     const cookie = response.headers.get('set-cookie')!.split(';')[0];
     const { rows: [row] } = await db.query<{ id: string }>('SELECT id FROM account WHERE email=$1', [`${name.toLowerCase()}@example.test`]);

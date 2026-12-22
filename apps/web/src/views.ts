@@ -73,8 +73,12 @@ function identityFields(me?: Profile) {
     <small id="username-help">Identificador único de 3 a 30 caracteres em minúsculas. Comece com uma letra. Use a–z, 0–9, hífen ou sublinhado. Para evitar confusão, tratamos o e 0 como iguais, assim como i, l e 1.</small>
     ${me ? '' : '<small><strong>Código público</strong> · Geramos 11 letras e números ao criar sua conta. Copie o código no perfil.</small>'}
     <label class="discovery"><input type="checkbox" name="visible" ${me?.discoverable ? 'checked' : ''}>
-      Permitir que outras contas encontrem meu perfil pelo usuário, nome ou código
+      Permitir que outras contas encontrem meu perfil pelo usuário ou código
     </label>
+    <label class="discovery"><input type="checkbox" name="feed_people" ${me?.feed_people ? 'checked' : ''} aria-describedby="feed-people-help">
+      Aparecer na busca por nome, nas listas de seguidores e receber menções no Feed
+    </label>
+    <small id="feed-people-help">Marcar esta também liga a opção acima. Desmarcar a de cima desliga as duas.</small>
   </div>`;
 }
 

@@ -6,7 +6,7 @@ Origem e destino padrão das tabelas abaixo são os serviços internos do TalkBy
 
 | Armazenamento | Campos | Categoria | Finalidade | Classificação | Retenção e evento |
 |---|---|---|---|---|---|
-| account | id, email, name, password, username, public_code, discoverable, preferred_workspace, theme, registered_at, home_page, read_baseline, removed_at, deletion_requested_at, deletion_due_at, deletion_retry_at, deletion_block_kind, deletion_block_name, presence_hidden, processing_blocked_at | Conta | Identificação, perfil e preferências | Restrito, inclui material de autenticação ou metadados | Exclusão efetiva → anonimização |
+| account | id, email, name, password, username, public_code, discoverable, preferred_workspace, theme, registered_at, home_page, read_baseline, removed_at, deletion_requested_at, deletion_due_at, deletion_retry_at, deletion_block_kind, deletion_block_name, presence_hidden, processing_blocked_at, feed_people | Conta | Identificação, perfil e preferências | Restrito, inclui material de autenticação ou metadados | Exclusão efetiva → anonimização |
 | account_block | blocker_id, blocked_id, created_at | Conta | Identificação, perfil e preferências | Restrito, potencialmente pessoal | Prazo e descarte a validar |
 | account_code_miss | id, account_id, kind, at | Segurança | Autenticação, recuperação e prevenção de abuso | Restrito, inclui material de autenticação ou metadados | 7 dias → exclusão |
 | account_feed_suspension | account_id, until, reason, created_by, created_at | Moderação | Relatos e sanções | Restrito, potencialmente pessoal | Prazo e descarte a validar |

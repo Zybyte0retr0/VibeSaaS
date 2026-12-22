@@ -50,7 +50,7 @@ export function notificationsPage(view: {
         ${check('comments', view.feed.comments, 'Comentários e respostas', 'Quando comentam na sua publicação ou respondem ao seu comentário.')}
         ${check('reactions', view.feed.reactions, 'Curtidas e reações', 'Um aviso por pessoa e publicação.')}
         ${check('follows', view.feed.follows, 'Novos seguidores', 'Quando alguém começa a seguir você.')}
-        ${check('mentions', view.feed.mentions, 'Menções', 'Quando escrevem @seu-usuario. Só para perfis que podem ser encontrados.')}
+        ${check('mentions', view.feed.mentions, 'Menções', 'Quando escrevem @seu-usuario. Só chega se você ativou “Aparecer na busca por nome, nas listas de seguidores e receber menções no Feed” em Privacidade.')}
       </fieldset>
       <button>Salvar avisos do Feed</button>
     </form>
