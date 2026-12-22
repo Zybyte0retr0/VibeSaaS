@@ -317,6 +317,8 @@ select { font: inherit; background: var(--panel); color: var(--text); border: 1p
 .ai-chat label { flex: 1 1 100%; }
 .ai-chat li { padding: var(--space-3); border-bottom: 1px solid var(--border); }
 .ai-chat p { color: var(--muted); }
+.ai-chat form + h3, .ai-chat form + section, .ai-chat p + h3, .ai-chat section h3 { margin-top: var(--space-5, 1.5rem); }
+.ai-chat form button { margin-bottom: var(--space-2, .5rem); }
 @media (max-width: 45rem) { .ai-grid { grid-template-columns: minmax(0, 1fr); } }
 input[type=checkbox] { width: 1.2rem; height: 1.2rem; accent-color: var(--accent); }
 
