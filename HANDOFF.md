@@ -1,5 +1,13 @@
 # Handoff do TalkByte
 
+## Preview 12 em rascunho (`desktop/preview-12`)
+
+Base `ba56ce9` (`main`). Versão `0.1.0-preview.12`; o instalador do Windows é montado no Linux (regra do dono: nada de runner Windows). **Não publicar** sem o sim do dono para a versão e o SHA.
+
+- Testado no Electron Linux empacotado (DEB e AppImage, perfil descartável, Xvfb): cadastro, envio, evento ao vivo pelo SharedWorker (`/mux/events` recebe a credencial da janela), Feed com print, comunidade com sala ao vivo, telas principais, fechar e reabrir, e atualização de perfis das Previews 4 e 7 (pedem a declaração de idade e mantêm o histórico). Nenhuma correção no app foi necessária.
+- No app desktop, celular, Bridge e passkeys não funcionam: o servidor local só aceita a própria janela. Chat por IA, avisos de limite e Bridge contínuo exigem o servidor web.
+- Pendente: instalar no Windows real (DESKTOP-H3QSG3C), celular real e modelo real. Claude Code e Codex não estão incluídos.
+
 ## Feed como rede social de devs (`claude/feed-social`)
 
 Migração **1071** (aditiva; 1065 e 1066 seguem reservadas a #132 e #133). A aba Feed (`/posts`) ganhou tipos de publicação (Projeto, Erro, Pedido de conselho), print de tela, reações, edição, denúncia de comentário e aviso ao vivo; o leitor RSS/Atom virou a subaba **Fontes** (`/feed`, sem mudança de função).

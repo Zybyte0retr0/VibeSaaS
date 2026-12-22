@@ -1,5 +1,11 @@
 # Alterações
 
+## 0.1.0-preview.12 · Instaladores com a `main` de 22/12 (`desktop/preview-12`, rascunho, não publicada)
+
+- **O que muda para quem usa**: instaladores Windows x64, DEB e AppImage com tudo o que entrou na `main` desde a Preview 7 (entradas abaixo). Conta criada em prévia antiga precisa declarar 18 anos ou mais no primeiro login; o histórico é mantido. Cada prévia instala em pasta própria e usa o mesmo perfil.
+- **Técnico**: o instalador do Windows passa a ser montado em `ubuntu-latest` (runtime win32 oficial com SHA-256, `makensis` do pacote `nsis`), sem runner Windows; o conteúdo do EXE é extraído e comparado ao bundle. O workflow atualiza o mesmo rascunho em nova execução, sem duplicar.
+- **Limites do app**: sem assinatura; sem teste em Windows nativo; o servidor do app só atende o próprio app (celular, Bridge e passkeys exigem o servidor web); o app nega permissão de notificação.
+
 ## Ainda sem versão · Feed como rede social de devs (migração 1071, `claude/feed-social`)
 
 - **O que muda para quem usa**: publicar como Projeto, Erro (com log) ou Pedido de conselho, anexar um print (PNG, JPEG ou WebP até 5 MB), reagir, editar o que escreveu, denunciar comentários e ver aviso de novidades sem recarregar. O leitor RSS/Atom agora é a subaba **Fontes**.

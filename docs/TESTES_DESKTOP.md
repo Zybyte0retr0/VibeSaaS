@@ -1,4 +1,4 @@
-# Preview 7 · Reinício offline e rolagem
+# Preview 12 · Testes do desktop
 
 ## Ambiente isolado no Linux
 
@@ -8,7 +8,7 @@ Para validar a janela do Electron, use um DEB x64 do mesmo commit, já conferido
 
 ```bash
 destino="$(mktemp -d)"
-dpkg-deb -x TalkByte-0.1.0-preview.7-linux-amd64.deb "$destino"
+dpkg-deb -x TalkByte-0.1.0-preview.12-linux-amd64.deb "$destino"
 unshare -Urn bash -ec 'ip link set lo up; exec unshare --user --map-user="$1" --map-group="$2" node tests/desktop-offline.mjs "$3"' \
   teste "$(id -u)" "$(id -g)" "$destino/opt/talkbyte-preview/TalkByte"
 ```
@@ -36,6 +36,8 @@ powershell -ExecutionPolicy Bypass -File scripts\desktop\windows-local.ps1 -Fuma
 ```
 
 O roteiro cria um perfil temporário vazio dentro da pasta temporária do sistema e o entrega ao app por `--talkbyte-test-profile=<dir>` (ou `TALKBYTE_TEST_PROFILE`); o processo principal só o aceita se o diretório existir, estiver vazio e ficar dentro de `os.tmpdir()` (após `realpath`), e então redireciona `appData` e `userData` para ele. O perfil do usuário (`%APPDATA%\TalkByte`) não é tocado, nem o bloqueio de instância única, e o diretório é apagado ao fim. Sem o argumento, nada muda. A janela abre de verdade e fecha sozinha. Limitação: o canal de depuração por pipe do Electron no Windows ainda não foi validado; se o roteiro ficar parado ou falhar logo na abertura, envie a saída.
+
+O instalador do Windows publicado em rascunho é montado em Linux com o runtime win32 oficial; a CI extrai o EXE e compara com o bundle. Nenhum runner Windows é usado, então instalar, abrir e remover no Windows é teste manual.
 
 ## Feed e navegação
 
