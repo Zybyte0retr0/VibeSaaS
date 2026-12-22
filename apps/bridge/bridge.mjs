@@ -1,5 +1,5 @@
 import { createRegistry } from './adapters/registry.mjs';
-import { describeJob, executeRemoteAgent } from './adapters/remote-agent.mjs';
+import { describeJob, serveRemoteAgent } from './adapters/remote-agent.mjs';
 import { createOllamaAdapter } from './adapters/ollama.mjs';
 import { createLocalAgentSession } from './adapters/local-session.mjs';
 import { assertUnpaired, readDevice, trustedOrigin, writeDevice } from './private-device.mjs';
@@ -146,28 +146,35 @@ async function remoteAgent(model) {
     method: 'POST', headers: { Authorization: `Bearer ${token}` },
     body: new URLSearchParams(fields), redirect: 'error', signal: AbortSignal.timeout(1000)
   });
+  const stopping = new AbortController();
+  const stop = () => stopping.abort();
+  // Com o readline aberto o Ctrl+C chega por ele; fora dele, pelo processo.
+  terminal.on('SIGINT', stop);
+  // Entrada encerrada (Ctrl+D): parar, em vez de recusar sozinho os próximos pedidos.
+  terminal.once('close', stop);
+  process.on('SIGINT', stop);
+  process.on('SIGTERM', stop);
+  console.log(`Bridge ligado ao modelo ${JSON.stringify(model)}. Cada mensagem pede aprovação neste terminal. Ctrl+C encerra.`);
   try {
-    const deadline = Date.now() + 60_000;
-    while (Date.now() < deadline) {
-      await connection.reportLimit(submit);
-      const result = await executeRemoteAgent({
-        request: submit, adapter, model,
-        approve: async job => {
-          const remaining = job.expiresAt - Date.now();
-          if (remaining <= 0) return false;
-          const reply = await terminal.question(describeJob(job, model),
-            { signal: AbortSignal.timeout(remaining) }).catch(() => '');
-          return reply.trim().toLowerCase() === 's';
-        }
-      });
-      if (result !== 'idle') {
-        console.log(`Sessão encerrada: ${result}.`);
-        return;
+    await serveRemoteAgent({
+      request: submit, adapter, model, signal: stopping.signal, reportLimit: connection.reportLimit, log: message => console.log(message),
+      approve: async job => {
+        const remaining = job.expiresAt - Date.now();
+        if (remaining <= 0) return false;
+        // Nada digitado antes do pedido aparecer vale como resposta.
+        terminal.write(null, { ctrl: true, name: 'u' });
+        const reply = await terminal.question(describeJob(job, model),
+          { signal: AbortSignal.any([AbortSignal.timeout(remaining), stopping.signal]) }).catch(() => '');
+        // Encerrando: não aprova nem recusa; o pedido vence sozinho e nada vai ao modelo.
+        stopping.signal.throwIfAborted();
+        return reply.trim().toLowerCase() === 's';
       }
-      await setTimeout(500);
-    }
+    });
+    console.log('Bridge encerrado.');
   } finally {
     terminal.close();
+    process.off('SIGINT', stop);
+    process.off('SIGTERM', stop);
   }
 }
 

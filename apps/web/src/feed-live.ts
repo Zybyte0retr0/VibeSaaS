@@ -3,6 +3,7 @@
 // logout, revogação emergencial, expiração ou exclusão encerram o fluxo.
 import type { ServerResponse } from 'node:http';
 import { hashToken } from './auth.ts';
+import { maxChannels, virtualResponses } from './stream-mux.ts';
 import type { Database } from './database.ts';
 import { visiblePost } from './posts.ts';
 
@@ -92,7 +93,10 @@ export function feedLive(db: Database, everyMs = feedLiveMs) {
     /** `post` vazio = lista. `after` = maior publicação já vista (na lista); vem da página ou de Last-Event-ID. */
     async open(res: ServerResponse, account: string, token: string, post: string, after: string): Promise<'ok' | 'cursor' | 'busy' | 'denied'> {
       if (!/^\d{1,18}$/.test(after) || (post && !/^\d{1,18}$/.test(post))) return 'cursor';
-      if (open.size >= total || [...open].filter(item => item.account === account).length >= perAccount) return 'busy';
+      // No fluxo único, uma reabertura pode chegar antes de o servidor soltar os canais antigos: a folga evita derrubar abas. Cada canal
+      // ainda custa consultas, por isso há teto.
+      const limit = virtualResponses.has(res) ? maxChannels : perAccount;
+      if (open.size >= total || [...open].filter(item => item.account === account).length >= limit) return 'busy';
       // Cursor do futuro (banco restaurado ou valor forjado) é trazido para o maior que existe.
       const { rows: [row] } = await db.query<{ after: string }>(
         'SELECT least($1::bigint, (SELECT coalesce(max(id), 0) FROM post))::text AS after', [after]);

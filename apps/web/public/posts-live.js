@@ -1,13 +1,14 @@
 // Feed: aviso de novidades ao vivo. Só nós de texto; o conteúdo novo vem de uma recarga pedida pela pessoa.
 (() => {
   const root = document.querySelector('[data-feed-live]');
-  if (!root || !('EventSource' in window)) return;
+  if (!root || !window.LiveSource) return;
   const post = root.dataset.post ?? '';
   const notice = root.querySelector('.feed-fresh');
   const link = notice?.querySelector('a');
   const query = new URLSearchParams({ after: root.dataset.after ?? '0' });
   if (post) query.set('post', post);
-  const source = new EventSource('/posts/events?' + query);
+  // Canal do fluxo único (mux.js), que também solta e reabre ao sair e voltar para a página.
+  const source = new LiveSource('/posts/events?' + query);
   const show = text => {
     if (!notice || !link) return;
     link.textContent = text;
@@ -37,5 +38,4 @@
   });
   source.addEventListener('gone', () => { source.close(); show('Esta publicação não está mais disponível. Atualizar'); });
   source.addEventListener('revoked', () => source.close());
-  addEventListener('pagehide', () => source.close());
 })();

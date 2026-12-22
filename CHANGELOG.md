@@ -4,7 +4,13 @@
 
 - **O que muda para quem usa**: publicar como Projeto, Erro (com log) ou Pedido de conselho, anexar um print (PNG, JPEG ou WebP até 5 MB), reagir, editar o que escreveu, denunciar comentários e ver aviso de novidades sem recarregar. O leitor RSS/Atom agora é a subaba **Fontes**.
 - **Privacidade e segurança**: imagem conferida pelos bytes e reconstruída sem EXIF, GPS ou sobras; servida só a quem vê a publicação, com CSP `sandbox`. Segredos e dados pessoais óbvios são mascarados no texto (não no print). Reações e prints entram na exportação e na exclusão da conta.
-- **Técnico**: `post.kind`, `edited_at`, `post_reaction`, `post_image`, fila `post_image_purge`, `post_report.comment_id` e `excerpt_seen`; `feed-images.ts`, `feed-live.ts`, `posts-live.js`; rotas `/posts/events`, `/posts/images/:id`, `react`, `edit` e `comments/:id/(edit|report)`. `TALKBYTE_FEED_EDITS_PER_HOUR` (30).
+- **Técnico**: `post.kind`, `edited_at`, `post_reaction`, `post_image`, fila `post_image_purge`, `post_report.comment_id` e `excerpt_seen`; `feed-images.ts`, `feed-live.ts`, `posts-live.js`; rotas `/posts/events`, `/posts/images/:id`, `react`, `edit` e `comments/:id/(edit|report)`. `TALKBYTE_FEED_EDITS_PER_HOUR` (30). O aviso ao vivo usa o fluxo único `/mux/events` (depende do PR #138).
+
+## Ainda sem versão · Várias abas e Bridge contínuo (`claude/abas-e-bridge-continuo`)
+
+- **O que muda para quem usa**: várias abas do TalkByte no mesmo navegador continuam atualizando ao mesmo tempo, sem travar envios e páginas. O `talkbyte-bridge start MODELO` passa a atender um pedido depois do outro, com aprovação a cada mensagem, reconexão sozinha e saída limpa com Ctrl+C (antes encerrava após o primeiro pedido ou 60 s).
+- **Corrigido**: três abas de chat por IA esgotavam as 6 conexões HTTP/1.1 e a quarta nem carregava; o teto de 4 fluxos por conta derrubava a quinta aba; texto digitado antes do pedido de aprovação podia valer como resposta.
+- **Técnico**: `GET /mux/events` (`stream-mux.ts`), `public/mux.js` (SharedWorker), `serveRemoteAgent`. Sem migração, sem dependência nova, protocolo v2 igual. Contrato em `docs/REMOTE_PROTOCOL.md`.
 
 ## Ainda sem versão · Vários adaptadores no mesmo computador (migração 1070, `claude/varios-adaptadores`)
 

@@ -36,7 +36,7 @@ talkbyte-bridge doctor --network
 talkbyte-bridge start --once
 ```
 
-Use HTTPS fora de loopback. O código é solicitado interativamente. Os comandos `review-status` e `review-session` permitem confirmar verificações solicitadas no navegador. `start` envia heartbeat em primeiro plano. `start MODELO` anuncia um modelo Ollama já instalado e solicita aprovação antes de execução remota. Use Ctrl+C para encerrar o processo. Nenhum serviço em segundo plano é criado.
+Use HTTPS fora de loopback. O código é solicitado interativamente. Os comandos `review-status` e `review-session` permitem confirmar verificações solicitadas no navegador. `start` envia heartbeat em primeiro plano. `start MODELO` anuncia um modelo Ollama já instalado e continua atendendo, pedindo aprovação a cada mensagem, até Ctrl+C; se a conexão cair, tenta de novo com espera crescente. Use Ctrl+C para encerrar o processo. Nenhum serviço em segundo plano é criado.
 
 `doctor` mostra dados locais de plataforma, memória disponível, Node.js, pareamento e disponibilidade de provedores. Se solicitado, `--network` consulta apenas a rota pública `/health` sem usar o token. O Bridge não envia os dados de máquina do relatório.
 

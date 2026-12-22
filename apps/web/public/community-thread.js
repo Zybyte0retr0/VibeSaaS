@@ -144,7 +144,7 @@ if (history?.dataset.threadEvents) {
   const open = history.dataset.open === '1';
   history.scrollTop = history.scrollHeight;
   let lastId = BigInt(new URL(history.dataset.threadEvents, location.href).searchParams.get('after'));
-  const stream = new EventSource(history.dataset.threadEvents);
+  const stream = new LiveSource(history.dataset.threadEvents);
   let stopped = false;
   setupPresence(stream);
   stream.addEventListener('message', event => {

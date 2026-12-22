@@ -6,11 +6,14 @@
 4. Execute `talkbyte-bridge start --once` e confirme o heartbeat. Solicite um diagnóstico no Remote Control e execute `talkbyte-bridge review-session` para conferir o fluxo de aprovação sem um modelo de IA.
 5. Para geração, execute `talkbyte-bridge start MODELO` com um modelo Ollama autorizado e já instalado. Abra **Remote Control → Geração remota com Ollama**, escolha o dispositivo e o modelo anunciado, e envie um prompt curto sem dados pessoais.
 6. Confirme no terminal apenas após revisar dispositivo, modelo, prompt e prazo. No navegador, confira os eventos e o encerramento.
+   O processo continua ligado: envie mais duas mensagens, recuse uma com `n` e confira que cada uma pediu aprovação. Pare o servidor por alguns segundos e confira as novas tentativas com espera crescente e a reconexão. Encerre com Ctrl+C.
 7. Em outra sessão, cancele durante a resposta. Separe o momento em que o Bridge fecha a conexão HTTP da confirmação de que o processo de inferência realmente parou. Se o provedor não confirmar, registre a parada como desconhecida.
 8. Em uma última sessão, revogue o dispositivo durante a resposta, confira que o backend recusa novos eventos e tente um heartbeat com a credencial revogada. Use um código novo caso precise parear novamente.
 9. Registre somente versões, sistema, modelo, tipo de teste e tempos observados. Credenciais, prompts e respostas privadas ficam fora dos logs do teste.
 
 A infraestrutura de revogação também é coberta pela suíte HTTP com transporte de teste. A validação de modelo real requer um provedor local autorizado. O procedimento não baixa modelos.
+
+Os adaptadores dos rascunhos #132 e #133 precisam repetir os passos 5 a 8 depois de adotar o laço descrito em [REMOTE_PROTOCOL](REMOTE_PROTOCOL.md#bridge-contínuo).
 
 ## Relatório local Ollama
 

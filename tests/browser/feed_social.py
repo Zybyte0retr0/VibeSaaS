@@ -6,6 +6,7 @@ Rode com: python tests/browser/csp_guard.py tests/browser/feed_social.py
 FEED_SHOTS=<pasta> guarda capturas (só dados fictícios).
 """
 import base64
+import json
 import os
 import shutil
 import subprocess
@@ -20,6 +21,13 @@ import { openDatabase } from './dist/apps/web/src/database.js';
 import { createTalkByteServer } from './dist/apps/web/src/server.js';
 const db = await openDatabase('memory://', { keyDir: process.env.FEED_DATA });
 const app = createTalkByteServer(db);
+const seen = { direct: 0, mux: 0 };
+app.prependListener('request', req => {
+  const url = new URL(req.url ?? '/', 'http://local.invalid');
+  if (url.pathname === '/posts/events') seen.direct++;
+  if (url.pathname === '/mux/events' && url.searchParams.getAll('u').some(path => path.startsWith('/posts/events?'))) seen.mux++;
+});
+process.stdin.on('data', () => console.log(JSON.stringify(seen)));
 app.listen(0, '127.0.0.1', () => console.log(app.address().port));
 """
 SHOTS = os.environ.get("FEED_SHOTS")
@@ -68,7 +76,7 @@ def loaded(page, selector=".post-image img"):
 
 
 with tempfile.TemporaryDirectory() as data, subprocess.Popen(
-        ["node", "--input-type=module", "-e", SERVER], cwd=ROOT, stdout=subprocess.PIPE, text=True,
+        ["node", "--input-type=module", "-e", SERVER], cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
         env={**os.environ, "FEED_DATA": data}) as app, sync_playwright() as pw:
     try:
         origin = f"http://127.0.0.1:{int(app.stdout.readline())}"
@@ -167,6 +175,10 @@ with tempfile.TemporaryDirectory() as data, subprocess.Popen(
         beto.get_by_role("link", name="Fontes", exact=True).click()
         no_horizontal_scroll(beto)
         shot(beto, "fontes-390")
+        # O aviso ao vivo veio pelo fluxo único; nenhuma página abriu /posts/events por conta própria.
+        app.stdin.write("seen\n"); app.stdin.flush()
+        seen = json.loads(app.stdout.readline())
+        assert seen["mux"] > 0 and seen["direct"] == 0, seen
         assert not external, external
         print(f"Chromium {browser.version}: Feed social a 1280 e 390 px aprovado.")
         browser.close()

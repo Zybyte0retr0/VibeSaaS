@@ -59,7 +59,7 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT, s
         def api(name, username):
             context = browser.new_context(base_url=origin)
             response = context.request.post("/register", form={
-                "name": name, "username": username, "email": f"{username}@example.test", "password": "synthetic-dashboard-1"},
+                "name": name, "username": username, "email": f"{username}@example.test", "password": "synthetic-dashboard-1", "age": "1"},
                 headers={"Origin": origin}, max_redirects=0)
             assert response.status == 303, response.status
             return context

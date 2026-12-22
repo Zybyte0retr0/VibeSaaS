@@ -6,8 +6,18 @@ Migração **1071** (aditiva; 1065 e 1066 seguem reservadas a #132 e #133). A ab
 
 - Visibilidade: quem tem conta no servidor. Sem vínculo com workspaces ou comunidades; bloqueio, suspensão e bloqueio de dados valem também para prints, reações e o fluxo ao vivo.
 - Prints: `<dados>/feed-images` (ao lado do banco). **Backup do banco não leva os arquivos**; copie a pasta junto.
-- O fluxo `/posts/events` é próprio e pequeno (`feed-live.ts`), separado do LiveHub. Se `claude/abas-e-bridge-continuo` (fluxo único por aba) entrar, avaliar levar este aviso para ele.
+- O aviso ao vivo (`feed-live.ts`, separado do LiveHub) é um canal do fluxo único `/mux/events`; a branch contém os commits do PR #138, que entra primeiro. Teto por conta: 16 canais do Feed pelo fluxo único e 6 conexões diretas.
 - Pendente: teste do dono no Windows; app desktop mostra endereços como texto.
+
+## Várias abas e Bridge contínuo (`claude/abas-e-bridge-continuo`)
+
+Sem migração. Contratos em [REMOTE_PROTOCOL](docs/REMOTE_PROTOCOL.md#fluxo-único-por-navegador-muxevents) e [Bridge contínuo](docs/REMOTE_PROTOCOL.md#bridge-contínuo).
+
+- Causa confirmada no Chromium sobre a `main`: três abas de chat por IA abriam 6 `EventSource` e esgotavam a origem (HTTP/1.1); a quarta aba não carregava.
+- Feito: `/mux/events` (cada canal roda a rota de sempre), SharedWorker com um fluxo para todas as abas, um por aba sem ele; `start MODELO` contínuo com aprovação a cada mensagem, espera exponencial e Ctrl+C.
+- Limitações: sem SharedWorker (ex.: parte dos navegadores de celular) continua um fluxo por aba, então 6 ou mais abas ainda travam; abrir ou fechar uma aba reabre o fluxo compartilhado (os canais retomam do cursor; um aviso de digitação pode se perder); os estados dos chats continuam por consulta a cada 5 s na aba visível. Falta testar no Windows, no celular, no app desktop e com modelo real.
+- Próximo: #132 e #133 adotam `serveRemoteAgent` (passos em REMOTE_PROTOCOL).
+- Achados antigos, não corrigidos: ver o PR.
 
 ## Integração revisada dos rascunhos #112–#115 (fase 8)
 

@@ -304,10 +304,13 @@ for (const [engine, open] of [['PGlite', pglite], ...(socket ? [['PostgreSQL', p
       const page = await (await phone.get('/agent' + ana.scope + '&room=limits')).text();
       const notices = await reader(await phone.get(page.match(/data-alerts="([^"]+)"/)![1].replaceAll('&amp;', '&') + '&after=0'));
       const events = await reader(await phone.get((await (await phone.get('/' + ana.scope)).text()).match(/data-events="([^"]+)"/)![1].replaceAll('&amp;', '&')));
+      // O fluxo único usa a mesma revalidação do vínculo.
+      const query = new URLSearchParams({ s: '1', u: (await (await phone.get('/' + ana.scope)).text()).match(/data-events="([^"]+)"/)![1].replaceAll('&amp;', '&'), c: '' });
+      const mux = await reader(await phone.get('/mux/events?' + query));
       const [{ id }] = await h.phones(ana);
       const started = Date.now();
       assert.equal((await ana.pc.post('/settings/phones/revoke', { id })).status, 200);
-      await Promise.all([agent.ended(), notices.ended(), events.ended()]);
+      await Promise.all([agent.ended(), notices.ended(), events.ended(), mux.ended()]);
       assert(Date.now() - started < 3000, 'streams encerrados em poucos segundos');
       assert.equal(await h.sessionAlive(phone), false);
       assert.equal((await phone.get(sent.events)).status, 401);
