@@ -5,8 +5,8 @@ import type { Database } from './database.ts';
 import { enforceStartLimit } from './limits.ts';
 import { liveHub, type AgentConn } from './live-hub.ts';
 
-export type Adapter = 'ollama' | 'claude-code';
-const adapters: readonly string[] = ['ollama', 'claude-code'];
+export type Adapter = 'ollama' | 'claude-code' | 'codex';
+const adapters: readonly string[] = ['ollama', 'claude-code', 'codex'];
 export const validAdapter = (value: string): value is Adapter => adapters.includes(value);
 
 const active = new Set(['pending', 'running', 'cancelling']);

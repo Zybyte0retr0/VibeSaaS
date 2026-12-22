@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { claudeCodeModels, resolveClaudeCommand } from './adapters/claude-code.mjs';
+import { codexModels, resolveCodexCommand } from './adapters/codex.mjs';
 import { createOllamaAdapter } from './adapters/ollama.mjs';
 
 const run = promisify(execFile);
@@ -28,7 +29,7 @@ async function probeCli(provider) {
     const value = process.env[key];
     if (value) env[key] = value;
   }
-  const binary = provider.id === 'claude-code' ? resolveClaudeCommand() : provider.binary;
+  const binary = provider.id === 'claude-code' ? resolveClaudeCommand() : provider.id === 'codex' ? resolveCodexCommand() : provider.binary;
   const { stdout } = await run(binary, ['--version'], { ...limits, env });
   return versionFromOutput(stdout);
 }
@@ -63,6 +64,17 @@ async function describeClaude(inspectVersion) {
   };
 }
 
+// Codex: a versão reconhecida é a única evidência. Login e uso reais só aparecem na execução aprovada no terminal.
+async function describeCodex(inspectVersion) {
+  const base = await describeCli(providers.codex, inspectVersion);
+  if (base.availability !== 'installed') return base;
+  return {
+    ...base, models: [...codexModels()], capabilities: ['version-probe', 'text-streaming'],
+    operations: ['agent.text.generate'], events: ['text', 'completed'], cancellation: 'process-kill',
+    restrictions: ['uses-own-login', 'read-only-sandbox', 'approvals-denied', 'no-tools', 'no-project-access', 'verified-with-simulated-binary']
+  };
+}
+
 async function describeOllama(ollama) {
   const base = {
     id: 'ollama', name: 'Ollama', category: 'local-model', contract: 'loopback-http',
@@ -93,7 +105,7 @@ async function describeOllama(ollama) {
 
 export async function inspectProviders({ ollama = createOllamaAdapter(), inspectVersion = probeCli } = {}) {
   const [local, codex, claude] = await Promise.all([
-    describeOllama(ollama), describeCli(providers.codex, inspectVersion), describeClaude(inspectVersion)
+    describeOllama(ollama), describeCodex(inspectVersion), describeClaude(inspectVersion)
   ]);
   return {
     version: 1,

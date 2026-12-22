@@ -1,12 +1,14 @@
 import { createClaudeCodeAdapter } from './claude-code.mjs';
+import { createCodexAdapter } from './codex.mjs';
 import { createOllamaAdapter } from './ollama.mjs';
 
 // Execução de texto do protocolo v2 só para adaptadores revisados e instalados aqui. Nenhum outro id recebe concessão.
-const executable = new Set(['ollama', 'claude-code']);
+const executable = new Set(['ollama', 'claude-code', 'codex']);
 
 // Only factories explicitly installed by trusted Bridge code can be selected.
 // A discovery or quota adapter never receives an execution grant.
-export function createRegistry(entries = [{ id: 'ollama', create: createOllamaAdapter }, { id: 'claude-code', create: createClaudeCodeAdapter }]) {
+export function createRegistry(entries = [{ id: 'ollama', create: createOllamaAdapter }, { id: 'claude-code', create: createClaudeCodeAdapter },
+  { id: 'codex', create: createCodexAdapter }]) {
   const providers = new Map();
   for (const { id, create } of entries) {
     if (typeof id !== 'string' || !/^[a-z][a-z0-9-]{0,31}$/.test(id) || providers.has(id) || typeof create !== 'function') {
@@ -22,7 +24,7 @@ export function createRegistry(entries = [{ id: 'ollama', create: createOllamaAd
       if (!(await adapter.models()).includes(model)) throw new Error('Modelo indisponível.');
       return {
         provider: id, model,
-        // O protocolo v2 só autoriza adaptadores revisados (Ollama, Claude Code). O adaptador deve declarar o próprio id.
+        // O protocolo v2 só autoriza adaptadores revisados (Ollama, Claude Code, Codex). O adaptador deve declarar o próprio id.
         execution: executable.has(id) && adapter.id === id && typeof adapter.streamText === 'function' ? adapter : undefined,
         async reportLimit(request) {
           if (typeof adapter.readLimit !== 'function') return false;

@@ -105,6 +105,10 @@ O Bridge escapa como `\uXXXX` os controles C1, bidi e de largura zero do texto r
 
 O servidor confere `talkbyte_device_allows(dispositivo, operação, modelo)` antes de abrir a tarefa, de entregar o prompt, de emitir a concessão de despacho e de consumi-la, e antes de aprovar o diagnóstico e o pedido de status. Operações: `diagnostic` (`bridge.probe` e `bridge.status`) e `generate` (`agent.text.generate`). Falha de autorização impede o envio: a tarefa pendente termina em `denied` com motivo `policy_denied`. O protocolo v2 e a concessão de uso único não mudam; o Bridge não precisa ser atualizado. Não há noção de subagente no protocolo.
 
+## Provedor Codex (migração 1066)
+
+O protocolo v2 não mudou. `node apps/bridge/desktop.mjs start-codex [MODELO]` anuncia o provedor `codex` pelo mesmo campo opcional `adapter` (`agent/next`, `grant`, `dispatch`) do Claude Code. A migração 1066 só acrescenta `codex` à lista fechada de provedores (CHECKs e `talkbyte_device_allows`). Todas as regras do Claude Code valem: provedor vindo do anúncio, entrega só ao Bridge do mesmo provedor, concessão de uso único, `cancelled` só com o processo observado e `cancelled_unconfirmed` sem confirmação. No Bridge, qualquer pedido de aprovação do Codex é negado e a sessão termina como `failed`, sem texto enviado.
+
 ## Provedor Claude Code (migração 1065)
 
 O protocolo v2 não mudou. O Bridge pode anunciar o provedor `claude-code` com `node apps/bridge/desktop.mjs start-claude [MODELO]` (modelos `default`, `sonnet`, `opus`, `haiku`). Um campo opcional `adapter` entra em `agent/next`, `grant` e `dispatch`, e o envelope da tarefa devolve `adapter` quando não é o Ollama. Sem o campo vale `ollama`, então Bridge e servidor antigos continuam compatíveis. O servidor grava o provedor no job a partir do anúncio do dispositivo (nunca de campo do formulário), entrega o prompt só ao Bridge do mesmo provedor e exige o mesmo `adapter` ao conceder e despachar. A concessão continua de uso único e a falha de autorização impede o envio.

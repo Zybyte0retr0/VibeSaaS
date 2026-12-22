@@ -48,6 +48,7 @@ const help = `TalkByte Bridge
   pair ORIGEM NOME      Pareia usando o código solicitado no terminal.
   start [MODELO]        Sem modelo, envia heartbeat. Com modelo, espera sessão no Ollama.
   start-claude [MODELO] Espera sessão no Claude Code (CLI logada na sua conta). MODELO: default, sonnet, opus ou haiku.
+  start-codex [MODELO]  Espera sessão no Codex (CLI logada na sua conta). MODELO: default ou os de TALKBYTE_CODEX_MODELS.
   start --once          Envia um heartbeat e retorna.
   review-status         Revisa uma solicitação de status.
   review-session        Revisa uma sessão de diagnóstico.
@@ -90,7 +91,7 @@ async function main([command, ...args]) {
     };
     return console.log(JSON.stringify(report, null, 2));
   }
-  if (['pair', 'start', 'start-claude'].includes(command) && privilegeState() === 'elevated') console.error(elevatedWarning);
+  if (['pair', 'start', 'start-claude', 'start-codex'].includes(command) && privilegeState() === 'elevated') console.error(elevatedWarning);
   if (command === 'pair' && args.length === 2) process.exitCode = await bridge([command, ...args]);
   else if (command === 'start' && args.length <= 1) {
     const [model] = args;
@@ -98,6 +99,9 @@ async function main([command, ...args]) {
   } else if (command === 'start-claude' && args.length <= 1) {
     if (privilegeState() === 'elevated') throw new Error('Não execute o Claude Code com privilégios elevados. Abra um terminal comum.');
     process.exitCode = await bridge(['agent-remote-claude', ...args]);
+  } else if (command === 'start-codex' && args.length <= 1) {
+    if (privilegeState() === 'elevated') throw new Error('Não execute o Codex com privilégios elevados. Abra um terminal comum.');
+    process.exitCode = await bridge(['agent-remote-codex', ...args]);
   } else if (['review-status', 'review-session'].includes(command) && !args.length) {
     process.exitCode = await bridge([command]);
   } else throw new Error('Comando ou argumentos inválidos. Use --help.');

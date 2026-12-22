@@ -181,8 +181,9 @@ try {
   else if (command === 'agent-detect') console.log(JSON.stringify(await createOllamaAdapter().detect()));
   else if (command === 'agent-local') await localAgent(origin);
   else if (command === 'agent-remote') await remoteAgent(origin);
+  else if (command === 'agent-remote-codex') await remoteAgent(origin || 'default', 'codex');
   else if (command === 'agent-remote-claude') await remoteAgent(origin || 'default', 'claude-code');
-  else throw new Error('Use pair, connect, review-status, review-session, agent-detect, agent-local, agent-remote ou agent-remote-claude.');
+  else throw new Error('Use pair, connect, review-status, review-session, agent-detect, agent-local, agent-remote, agent-remote-claude ou agent-remote-codex.');
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;

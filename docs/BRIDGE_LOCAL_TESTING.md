@@ -42,3 +42,18 @@ Pré-requisitos: a CLI `claude` do instalador nativo (`claude.exe`) já logada n
 8. Cancele durante a resposta (botão Cancelar) e confira no Gerenciador de Tarefas que não sobrou `claude.exe` criado pelo Bridge. Anote o estado mostrado (cancelada ou sem confirmação).
 9. Logout: execute `claude` e `/logout`, repita o passo 5 e confira a falha `auth` com a mensagem pedindo `/login`.
 10. Registre só versão da CLI, sistema, apelido do modelo, resultado e tempos. Prompts e respostas ficam fora do relato.
+
+## Codex com a sua própria CLI (Windows)
+
+Pré-requisitos: a CLI `codex` nativa (`codex.exe`) já logada na sua conta (`codex login` uma vez, com a conta, não com chave de API em variável de ambiente), Node.js 24 e o Bridge pareado (passos 1 a 4 da seção do Ollama). O TalkByte nunca vê nem guarda o login: quem usa é a própria CLI, pelo `CODEX_HOME`. Não execute como administrador. Os testes automáticos usam um binário simulado (`tests/fixtures/codex-sim.mjs`). Este roteiro é a primeira execução com a CLI real e também confirma se os nomes de métodos do App Server batem com a sua versão.
+
+1. Confira a CLI: `codex --version` deve imprimir algo como `codex-cli 0.x.y`. Se só existir `codex.cmd` (instalação npm), use o executável nativo e defina `$env:TALKBYTE_CODEX_BIN = "C:\caminho\codex.exe"` (caminho absoluto, sem `.cmd`).
+2. Confira o App Server: `codex app-server --help` deve existir e `node scripts\verify-codex-stdio.mjs` deve imprimir `initialized: true` (usa perfil temporário).
+3. `node apps\bridge\desktop.mjs agents` deve listar `codex` como `installed` com `agent.text.generate` e a restrição `verified-with-simulated-binary`.
+4. Em **Configurações > Integrações**, confirme que o dispositivo permite geração (ou lista `default`) e que a política de IA do workspace inclui o Codex.
+5. Inicie `node apps\bridge\desktop.mjs start-codex default`. Na página **Agente**, escolha `Codex · default · SEU-PC` e envie um texto curto sem dados pessoais.
+6. No terminal, confira dispositivo, modelo, texto e limites e responda `s`. Esperado: a resposta aparece na página e a sessão termina como concluída. Com `n`, nada é executado.
+7. Prove que não há ferramentas: peça "crie o arquivo teste.txt" e "execute o comando whoami". Ou o Codex responde que não pode, ou o terminal mostra `Falha (tools)` e a sessão falha. Em nenhum caso o arquivo pode existir nem o comando rodar. Se aparecer `Falha (protocol)`, anote a versão da CLI: os nomes de métodos do App Server podem ter mudado.
+8. Cancele durante a resposta (botão Cancelar) e confira no Gerenciador de Tarefas que não sobrou `codex.exe` criado pelo Bridge. Anote o estado mostrado (cancelada ou sem confirmação).
+9. Logout: execute `codex logout`, repita o passo 5 e confira a falha `auth` com a mensagem pedindo para entrar.
+10. Registre só versão da CLI, sistema, modelo, resultado e tempos. Prompts e respostas ficam fora do relato.

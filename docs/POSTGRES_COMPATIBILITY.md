@@ -134,6 +134,10 @@ Registro de exclusões fora do banco: aponte `TALKBYTE_DELETION_LEDGER_FILE` par
 
 Três tabelas (`channel_reaction`, `thread_reaction`, `direct_reaction`) com chave `(mensagem, conta, código)`, `CHECK` de código em lista fechada, chaves estrangeiras em cascata e um gatilho `AFTER UPDATE OF deleted_at` por mensagem que apaga as reações. Aditiva. `toggleReaction` segue sessão, taxa (advisory), associações `FOR SHARE`, sala `FOR UPDATE`, linha `FOR UPDATE`, sob `READ COMMITTED`; consultas sem interpolação (`ANY($1::bigint[])`). Ensaio: `tests/reactions-hub.test.ts` com `TALKBYTE_TEST_SOCKET`.
 
+## Migração 1066 · provedor Codex
+
+Aditiva, sem tabela nem coluna nova: recria `agent_job_adapter_check` e `workspace_ai_policy_providers_check` com a lista `('ollama','claude-code','codex')` (o limite de 5 itens da política não muda) e substitui `talkbyte_device_allows(uuid, text, text, text)` por `CREATE OR REPLACE` com a mesma assinatura e a nova lista. A forma de três argumentos (1065) continua delegando com `'ollama'`. Linhas existentes seguem válidas. Idempotência: rodar o ensaio de esquema duas vezes não reaplica a versão. Sem mudança de RLS nem de `compliance/lgpd/fields.json` (nenhum campo novo).
+
 ## Migração 1065 · provedor Claude Code
 
 Aditiva, sem tabela nem coluna nova: recria `agent_job_adapter_check` (`adapter IN ('ollama','claude-code')`) e `workspace_ai_policy_providers_check` com a mesma lista, e cria `talkbyte_device_allows(uuid, text, text, text)` (o 4º argumento é o provedor; fora da lista fechada, a geração é negada). A forma de três argumentos passa a delegar com `'ollama'` (`CREATE OR REPLACE`, mesma assinatura e retorno). Linhas existentes seguem válidas e o padrão de `adapter` continua `ollama`. Idempotência: rodar o ensaio de esquema duas vezes não reaplica a versão. Nenhuma mudança de RLS: a função é `SECURITY INVOKER` e lê as mesmas tabelas da 1061.
