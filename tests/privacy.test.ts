@@ -6,7 +6,7 @@ import { eraseDueAccount } from '../apps/web/src/account-data.ts';
 import { hashToken } from '../apps/web/src/auth.ts';
 import { openDatabase } from '../apps/web/src/database.ts';
 import { exportChunks } from '../apps/web/src/account-data.ts';
-import { deviceLabel, registerLegalDocument } from '../apps/web/src/privacy.ts';
+import { deviceLabel, registerLegalDocument, consentPurposes } from '../apps/web/src/privacy.ts';
 import { createTalkByteServer } from '../apps/web/src/server.ts';
 import { enableFactor } from './lifecycle-seed.ts';
 
@@ -73,7 +73,7 @@ test('preferências: mudam o comportamento, entram no histórico e não vazam en
     await post('/settings/privacy/preference', { purpose: 'presence', choice: 'off' }, ana.cookie);
     const { rows } = await db.query<{ purpose: string; granted: boolean; version: string }>('SELECT purpose, granted, version FROM consent_record WHERE account_id=$1 ORDER BY id', [ana.id]);
     assert.deepEqual(rows.map(row => [row.purpose, row.granted]), [['discoverable', true], ['age_declaration', true], ['discoverable', false], ['presence', false]]);
-    assert(rows.filter(row => row.purpose !== 'age_declaration').every(row => row.version === 'v1'));
+    assert(rows.filter(row => row.purpose !== 'age_declaration').every(row => row.version === consentPurposes[row.purpose as keyof typeof consentPurposes].version));
     // Rotas antigas também alimentam o histórico.
     await post('/settings/presence', { presence: 'visible' }, ana.cookie);
     await post('/profile', { username: 'ana-dev', name: 'Ana', visible: '1' }, ana.cookie);

@@ -26,7 +26,7 @@ export const isOfficer = (account: string) => officers().has(account.toLowerCase
 // ---- Preferências e histórico imutável ----------------------------------------------------------------------------------
 
 export const consentPurposes = {
-  discoverable: { version: 'v1', label: 'Ser encontrado na busca de perfis', detail: 'Outras contas autenticadas encontram seu perfil pelo nome de usuário ou código exato. Desligado por padrão.' },
+  discoverable: { version: 'v2', label: 'Ser encontrado na busca de perfis', detail: 'Outras contas autenticadas encontram seu perfil pelo código ou usuário exato e, na busca do Feed, por parte do usuário ou do nome. Você também passa a aparecer em listas de seguidores e pode receber menções. Desligado por padrão.' },
   presence: { version: 'v1', label: 'Aparecer online e digitando', detail: 'Membros da mesma sala veem que você está online ou digitando. Nada fica gravado.' }
 } as const;
 export type Purpose = keyof typeof consentPurposes;

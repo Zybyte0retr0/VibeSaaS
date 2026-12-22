@@ -1,5 +1,14 @@
 # Handoff do TalkByte
 
+## Feed, parte 2: avisos, menções, busca e pessoas (`claude/feed-social-2`)
+
+Migração **1072** (aditiva). `/posts/notifications` com contador ao vivo (também no item Feed da navegação), menções `@usuario`, `/posts/search`, listas de seguidores e seguindo, bloqueio pelo Feed em `/posts/block` e `/posts/blocked`, preferências em `/settings/notifications`.
+
+- **Mudança de comportamento:** no Feed o bloqueio vale nos dois sentidos, inclusive para bloqueios feitos nas Comunidades. Comunidades continuam como antes.
+- **Decidir com o dono:** a busca de pessoas do Feed aceita parte do usuário ou do nome de quem permitiu ser encontrado; a busca de identidade continua exata. O texto do consentimento foi atualizado para `v2`; quem consentiu na `v1` continua marcado. A frase de CLAUDE.md sobre correspondência exata não foi alterada.
+- Contratos: [PROJECT_STATE](docs/PROJECT_STATE.md) e [migração 1072](docs/POSTGRES_COMPATIBILITY.md#migração-1072--avisos-do-feed). Retenção: `TALKBYTE_RETENTION_FEED_NOTICE_DAYS` (90, piso 7).
+- Pendente: teste do dono no Windows e em celular.
+
 ## Feed como rede social de devs (`claude/feed-social`)
 
 Migração **1071** (aditiva; 1065 e 1066 seguem reservadas a #132 e #133). A aba Feed (`/posts`) ganhou tipos de publicação (Projeto, Erro, Pedido de conselho), print de tela, reações, edição, denúncia de comentário e aviso ao vivo; o leitor RSS/Atom virou a subaba **Fontes** (`/feed`, sem mudança de função).

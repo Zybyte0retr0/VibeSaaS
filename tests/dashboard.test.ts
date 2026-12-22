@@ -313,6 +313,8 @@ function suite(label: string, open: () => Promise<Opened>, skip = false) {
       // Quem saiu deixa de ver.
       await db.query("UPDATE community_member SET state='left' WHERE community_id=$1 AND account_id=$2", [id, beto.id]);
       assert.doesNotMatch(await (await get('/dashboard', beto.cookie)).text(), /Dev com SI/);
+      // No Feed o bloqueio vale nos dois sentidos (feed-notices.test.ts): desfeito aqui para o Caio poder interagir abaixo.
+      await setBlock(db, ana.id, ana.token, caio.id, false);
 
       // Feed: Ana publica; Beto e Caio curtem e comentam. Em alta = contagem de outras pessoas na janela.
       await post('/posts', { topic: 'ia', body: 'Publicação <script>x</script> da Ana', language: '', code: '' }, ana.cookie);

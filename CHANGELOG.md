@@ -1,5 +1,12 @@
 # Alterações
 
+## Ainda sem versão · Feed, parte 2: avisos, menções, busca e pessoas (migração 1072, `claude/feed-social-2`)
+
+- **O que muda para quem usa**: avisos de comentário, resposta, curtida, reação, novo seguidor e menção, com contador ao vivo; `@usuario` vira link; busca de publicações e pessoas; listas de seguidores e seguindo; bloquear e desbloquear pelo Feed.
+- **Muda o que já existia**: bloqueio no Feed vale nos dois sentidos; contagens ignoram quem está bloqueado; o consentimento de ser encontrado (`v2`) passa a citar busca por nome, listas e menções.
+- **Privacidade e segurança**: aviso não copia texto; some com conteúdo removido, suspensão ou bloqueio; nome não encontrável não é avisado nem revelado; avisos entram na exportação e na exclusão e saem após 90 dias.
+- **Técnico**: `feed_notification`, quatro colunas em `notification_pref`, índices; `feed-notices.ts`, `feed-people.ts`, `feed-visibility.ts`, `mentions.ts`; evento `unread` em `/posts/events` (`inbox=1`); rotas `/posts/notifications`, `/posts/notifications/read`, `/posts/search`, `/posts/u/:usuario/(followers|following)`, `/posts/block`, `/posts/blocked`, `/settings/notifications/feed`.
+
 ## Ainda sem versão · Feed como rede social de devs (migração 1071, `claude/feed-social`)
 
 - **O que muda para quem usa**: publicar como Projeto, Erro (com log) ou Pedido de conselho, anexar um print (PNG, JPEG ou WebP até 5 MB), reagir, editar o que escreveu, denunciar comentários e ver aviso de novidades sem recarregar. O leitor RSS/Atom agora é a subaba **Fontes**.

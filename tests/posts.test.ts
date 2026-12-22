@@ -427,7 +427,7 @@ function suite(label: string, open: () => Promise<Opened>, skip = false) {
       assert.deepEqual(own.items.map(item => item.id), [post]);
       assert(!JSON.stringify(own).includes('Item de RSS'));
       const { rows } = await db.query<{ table_name: string }>(`SELECT table_name FROM information_schema.columns
-        WHERE table_schema='public' AND table_name LIKE 'feed\\_%' AND column_name IN ('topic','code','post_id')`);
+        WHERE table_schema='public' AND table_name LIKE 'feed\\_%' AND table_name <> 'feed_notification' AND column_name IN ('topic','code','post_id')`);
       assert.deepEqual(rows, []);
     } finally {
       await close();

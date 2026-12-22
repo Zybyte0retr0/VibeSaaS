@@ -409,6 +409,14 @@
       "180 dias → exclusão"
     ],
     [
+      "feed_notification",
+      "id, account_id, actor_id, kind, post_id, comment_id, created_at, read_at",
+      "Conteúdo",
+      "Avisos do Feed: quem interagiu, o que e onde, sem copiar texto",
+      "Restrito, potencialmente pessoal",
+      "90 dias (configurável); desfazer a interação, bloquear ou excluir a conta → exclusão"
+    ],
+    [
       "feed_source",
       "id, account_id, name, category",
       "Conteúdo",
@@ -514,7 +522,7 @@
     ],
     [
       "notification_pref",
-      "account_id, limit_restored, limit_estimated",
+      "account_id, limit_restored, limit_estimated, feed_comments, feed_reactions, feed_follows, feed_mentions",
       "Conta",
       "Tipos de notificação escolhidos",
       "Restrito, potencialmente pessoal",

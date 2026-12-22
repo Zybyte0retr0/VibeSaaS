@@ -67,7 +67,7 @@ import { blocksPage, catalogPage, joinPage, membersPage, moderationPage, roomPag
 import { workspaceEvents, currentStream } from './workspace-events.ts';
 import { insertWorkspace, maxOwnedWorkspaces, selectWorkspace, WorkspaceLimit } from './workspaces.ts';
 import { findProfile, editProfile, insertAccount, normalizeUsername, PublicCodeExhausted, validNickname, type Profile } from './identity.ts';
-import { profilePage, settingsPage, workspacesPage } from './views.ts';
+import { profilePage, settingsPage, workspacesPage, unreadBadge, unreadMarker } from './views.ts';
 import {
   PrivacyError, acceptLegal, consentHistory, decideRequest, deviceLabel, escalateRequest, getMine, isOfficer, isPurpose, legalBody, legalDocuments,
   listMine, listSessions, officerCounts, openPublicRequest, openRequest, overview as privacyOverview, preferences as privacyPreferences, queue as privacyQueue,
@@ -83,6 +83,9 @@ import { decideLink, issueCode, listPhones, ownComputers, ownLinks, pendingFor, 
 import { linkPage, phonesPage, type PhonesView } from './device-link-views.ts';
 import { AgentNotices } from './agent-notices.ts';
 import { notificationsPage } from './notification-views.ts';
+import { feedPreferences, listNotifications, markNoticesRead, saveFeedPreferences, unreadCount } from './feed-notices.ts';
+import { listBlocked, listConnections, searchPeople, searchPosts, setFeedBlock } from './feed-people.ts';
+import { blockedPage, connectionsPage, noticesPage, feedSearchPage } from './feed-people-views.ts';
 import { WebPush, type PushOptions } from './web-push.ts';
 import { agentPage, aiNav, type ChatEntry } from './agent-views.ts';
 import { chatMessages, listChats, setRetention } from './agent-chats.ts';
@@ -316,6 +319,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
   const publicPrivacyLimit = new Limiter(5, 3_600_000);
   // Busca de mensagens: 30 por minuto por conta (processo único, como os demais limites em memória).
   const searchLimit = new Limiter(30, 60_000);
+  const feedSearchLimit = new Limiter(30, 60_000);
   const reactLimit = new Limiter(60, 60_000);
   // Verificação da cadeia da trilha: relê a tabela inteira, então 4 por minuto por responsável.
   const verifyLimit = new Limiter(4, 60_000);
@@ -540,7 +544,11 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         // Avisos da conta (exclusão agendada, 2FA recém-ativada) no topo de toda página de sessão.
         const banners = accountBanners(viewer?.notice);
         if (banners) content = content.replace('<p class="network-status" data-connection-status role="status"></p>', marker => marker + banners);
-        res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8' }).end(content);
+        const send = (body: string) => void res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8' }).end(body);
+        // Contador de avisos do Feed: uma contagem curta por índice, só nas páginas que têm o lugar dele.
+        if (!viewer || !content.includes(unreadMarker)) return send(content);
+        return unreadCount(db, viewer.id).then(count => send(content.replaceAll(unreadMarker, unreadBadge(count))),
+          () => send(content));
       };
       // Canal público de privacidade (LGPD): vale sem login. Só tipo, texto curto e contato opcional; limite de taxa por IP.
       if (path === '/privacidade' || path.startsWith('/privacidade/')) {
@@ -920,7 +928,13 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         if (method !== 'GET') throw new HttpError(405, 'Método não permitido.');
         return html(notificationsPage({ account: noticeAccount(viewer.id), preferences: await notices.preferences(viewer.id),
           push: { enabled: push.enabled, key: push.enabled ? await push.publicKey() : '' }, devices: await push.list(viewer.id),
-          saved: url.searchParams.has('saved') }));
+          saved: url.searchParams.has('saved'), feed: await feedPreferences(db, viewer.id) }));
+      }
+      if (method === 'POST' && path === '/settings/notifications/feed') {
+        const fields = await form(req);
+        if (!await saveFeedPreferences(db, viewer.id, token, { comments: fields.has('comments'), reactions: fields.has('reactions'),
+          follows: fields.has('follows'), mentions: fields.has('mentions') })) throw new HttpError(403, 'Sessão inválida.');
+        return redirect(res, '/settings/notifications?saved=1');
       }
       if (method === 'POST' && path === '/settings/push/subscribe') {
         const endpoint = (await form(req)).get('endpoint') ?? '';
@@ -1538,8 +1552,9 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             composer, !desktopKey), status);
         const maskedNote = url.searchParams.has('masked') ? ' Trechos que pareciam segredo ou dado pessoal foram mascarados.' : '';
         if (path === '/posts/events' && method === 'GET') {
-          const opened = await feedEvents.open(res, viewer.id, token, url.searchParams.get('post') ?? '',
-            String(req.headers['last-event-id'] ?? url.searchParams.get('after') ?? ''));
+          const inbox = url.searchParams.get('inbox') === '1';
+          const opened = await feedEvents.open(res, viewer.id, token, inbox ? '' : url.searchParams.get('post') ?? '',
+            inbox ? '0' : String(req.headers['last-event-id'] ?? url.searchParams.get('after') ?? ''), inbox);
           if (opened === 'cursor') throw new HttpError(400, 'Cursor inválido.');
           if (opened === 'busy') throw new HttpError(429, 'Muitas abas do Feed abertas. Feche uma e tente de novo.', 30);
           if (opened === 'denied') throw new HttpError(404, 'Publicação indisponível.');
@@ -1612,7 +1627,43 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             }
           }
         }
-        if (path === '/posts/people' && method === 'GET') return html(peoplePage(moderator, await listFollowing(db, viewer.id)));
+        const myUsername = async () => (await db.query<{ username: string }>('SELECT username FROM account WHERE id=$1', [viewer.id])).rows[0].username;
+        const people = async (message = '', error = false, status = 200) =>
+          html(peoplePage(moderator, await listFollowing(db, viewer.id), await myUsername(), message, error), status);
+        if (path === '/posts/people' && method === 'GET') return people();
+        if (path === '/posts/blocked' && method === 'GET') return html(blockedPage(moderator, await listBlocked(db, viewer.id),
+          url.searchParams.has('done') ? 'Pessoa bloqueada.' : ''));
+        if (path === '/posts/notifications' && method === 'GET') {
+          return html(noticesPage(moderator, await listNotifications(db, viewer.id, url.searchParams.get('before') ?? '')));
+        }
+        const connections = method === 'GET' ? path.match(/^\/posts\/u\/([a-z][a-z0-9_-]{2,29})\/(followers|following)$/) : null;
+        if (connections) {
+          const profile = await getDevProfile(db, viewer.id, connections[1]);
+          if (!profile) throw new HttpError(404, 'Perfil indisponível.');
+          const side = connections[2] as 'followers' | 'following';
+          return html(connectionsPage(moderator, profile, side,
+            await listConnections(db, viewer.id, profile.account_id, side, url.searchParams.get('before') ?? '')));
+        }
+        if (path === '/posts/search' && method === 'GET') {
+          const type = url.searchParams.get('type') === 'people' ? 'people' as const : 'posts' as const;
+          const query = { type, q: url.searchParams.get('q') ?? '', topic: url.searchParams.get('topic') ?? '', kind: url.searchParams.get('kind') ?? '' };
+          const before = url.searchParams.get('before') ?? '';
+          const show = (result: Parameters<typeof feedSearchPage>[3], message = '', status = 200) =>
+            html(feedSearchPage(viewer.id, moderator, query, result, message, !desktopKey), status);
+          // Sem termo, as publicações ainda podem ser filtradas por tópico ou tipo.
+          const filtered = type === 'posts' && !query.q.trim() && (query.topic || query.kind);
+          if (!query.q.trim() && !filtered) return show(null);
+          const cleaned = filtered ? { term: '' } : cleanTerm(query.q);
+          if ('error' in cleaned) return show(null, cleaned.error, 400);
+          if (!feedSearchLimit.take(viewer.id)) throw new HttpError(429, 'Muitas buscas. Aguarde um minuto e tente de novo.', 60);
+          try {
+            if (type === 'people') return show({ type, ...await searchPeople(db, viewer.id, cleaned.term, before) });
+            return show({ type, ...await searchPosts(db, viewer.id, { term: cleaned.term, topic: query.topic, kind: query.kind }, before) });
+          } catch (error) {
+            if (error instanceof SearchTimeout) return show(null, 'A busca demorou demais. Use um termo mais específico.', 503);
+            throw error;
+          }
+        }
         if (path === '/posts/moderation' && method === 'GET') {
           const queue = await postQueue(db, viewer.id, token);
           if (!queue) throw new HttpError(404, 'Página indisponível.');
@@ -1620,6 +1671,18 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         }
         if (method === 'POST') {
           const fields = await form(req, 131_072);
+          if (path === '/posts/notifications/read') {
+            if (!await markNoticesRead(db, viewer.id, token, fields.get('id') ?? '')) throw new HttpError(404, 'Aviso indisponível.');
+            return redirect(res, '/posts/notifications');
+          }
+          if (path === '/posts/block') {
+            const action = fields.get('action');
+            if (action !== 'block' && action !== 'unblock') throw new HttpError(400, 'Ação inválida.');
+            limitAuth('feedblock:' + viewer.id);
+            await setFeedBlock(db, viewer.id, token, fields.get('account') ?? '', action === 'block').catch(fail);
+            const to = /^\/posts(?:\/people)?$/.test(fields.get('back') ?? '') ? fields.get('back')! : '/posts/blocked';
+            return redirect(res, action === 'block' && to === '/posts/blocked' ? to + '?done=1' : to);
+          }
           if (path === '/posts/follow') {
             const account = fields.get('account') ?? undefined;
             const action = fields.get('action');
@@ -1629,7 +1692,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
               await setFollow(db, viewer.id, token, { id: account, who: fields.get('who') ?? '' }, action === 'follow');
             } catch (error) {
               if (!(error instanceof PostError) || account !== undefined) return fail(error);
-              return html(peoplePage(moderator, await listFollowing(db, viewer.id), error.message, true), error.status);
+              return people(error.message, true, error.status);
             }
             return redirect(res, destination);
           }

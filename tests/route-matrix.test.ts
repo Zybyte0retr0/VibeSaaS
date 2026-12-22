@@ -115,6 +115,14 @@ export const ROUTES: Entry[] = [
   get('/settings/alerts', ['/settings/alerts']),
   get('/settings/notifications', ['/settings/notifications'], { alsoGet: true }),
   post('/settings/notifications', [], { alsoGet: true }),
+  post('/settings/notifications/feed', ['/settings/notifications/feed']),
+  // Feed, parte 2: avisos, busca, listas de pessoas e bloqueio
+  get('/posts/notifications', ['/posts/notifications']),
+  post('/posts/notifications/read', ['/posts/notifications/read'], { body: () => ({ id: 'all' }) }),
+  get('/posts/search', ['/posts/search']),
+  get('/posts/blocked', ['/posts/blocked']),
+  post('/posts/block', ['/posts/block'], { body: f => ({ account: f.fake, action: 'block' }) }),
+  { ...get('', ['re:/^\\/posts\\/u\\/([a-z][a-z0-9_-]{2,29})\\/(followers|following)$/'], { cross: true }), path: () => '/posts/u/nao-existe/followers' },
   post('/settings/push/subscribe', ['/settings/push/subscribe'], { body: () => ({ endpoint: 'x' }) }),
   post('/settings/push/remove', ['/settings/push/remove'], { body: f => ({ id: f.fake }) }),
   // Fluxo único: sem canais é 400 para qualquer um; cada canal passa pela própria rota, com as mesmas autorizações (stream-mux.test.ts).

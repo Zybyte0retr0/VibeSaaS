@@ -26,6 +26,10 @@ export const escapeHtml = (value: string) => value.replace(/[&<>"']/g, character
 
 export const brand = '<a class="brand" href="/"><span>&gt;_</span>TalkByte</a>';
 
+// Lugar do contador de avisos do Feed. O servidor preenche na resposta; o texto escapado nunca reproduz esta marcação.
+export const unreadMarker = '<span class="nav-badge" data-feed-unread hidden></span>';
+export const unreadBadge = (count: number) => count > 0 ? `<span class="nav-badge" data-feed-unread>${count >= 100 ? '99+' : count}</span>` : unreadMarker;
+
 export function page(title: string, content: string, script: string | string[] = '') {
   const scripts = [script].flat().filter(Boolean);
   return (theme: Theme) => `<!doctype html>
@@ -69,7 +73,7 @@ function identityFields(me?: Profile) {
     <small id="username-help">Identificador único de 3 a 30 caracteres em minúsculas. Comece com uma letra. Use a–z, 0–9, hífen ou sublinhado. Para evitar confusão, tratamos o e 0 como iguais, assim como i, l e 1.</small>
     ${me ? '' : '<small><strong>Código público</strong> · Geramos 11 letras e números ao criar sua conta. Copie o código no perfil.</small>'}
     <label class="discovery"><input type="checkbox" name="visible" ${me?.discoverable ? 'checked' : ''}>
-      Permitir que outras contas encontrem meu perfil pelo usuário ou código
+      Permitir que outras contas encontrem meu perfil pelo usuário, nome ou código
     </label>
   </div>`;
 }
@@ -199,7 +203,7 @@ export const jump = '<a class="mobile-jump" href="#main-content">Ir para a conve
 export type TopDestination = 'dashboard' | 'direct' | 'posts' | 'communities' | 'skills';
 export function topNav(access?: Access, current?: TopDestination) {
   const item = (href: string, key: keyof typeof paths, label: string, id: TopDestination) =>
-    `<a href="${href}" title="${label}"${id === current ? ' aria-current="page"' : ''}>${icon(key)}<span class="label">${label}</span></a>`;
+    `<a href="${href}" title="${label}"${id === current ? ' aria-current="page"' : ''}>${icon(key)}<span class="label">${label}</span>${id === 'posts' ? unreadMarker : ''}</a>`;
   return `<nav class="top-nav" aria-label="Atalhos principais">
     ${item('/dashboard', 'dash', 'Dashboard', 'dashboard')}${access && permits(access.role, 'write') ? item(`/direct?workspace=${access.workspace_id}`, 'dm', 'Mensagens diretas', 'direct') : ''}
     ${item('/posts', 'news', 'Feed', 'posts')}${item('/communities', 'group', 'Comunidades', 'communities')}${item('/skills', 'bolt', 'Skills', 'skills')}

@@ -1072,3 +1072,15 @@ article[data-pinned] > .message > strong::after, .community-history article[data
 .posts-page .post-comments li > * { margin-block: 0; }
 .posts-page .post-replies { margin-left: var(--space-3); }
 .post-edit { margin-top: var(--space-2); }
+
+/* Feed, parte 2 (1072): contador, avisos, busca e pessoas. */
+.nav-badge { display: inline-block; min-width: 1.4em; padding: 0 .35em; border: 1px solid var(--highlight); border-radius: 999px; background: var(--selected); color: var(--highlight); font-size: var(--fs-xs); font-weight: 700; line-height: 1.4; text-align: center; }
+.nav-badge[hidden] { display: none; }
+.top-nav a { position: relative; }
+.top-nav .nav-badge { position: absolute; top: .1rem; right: -.35rem; pointer-events: none; }
+.posts-page .community-list { list-style: none; margin: var(--space-3) 0; padding: 0; display: grid; gap: var(--space-3); }
+.posts-page .community-list li { grid-template-columns: minmax(0, 1fr); justify-items: start; min-width: 0; overflow-wrap: anywhere; }
+.notice-inbox .unread-card { border-color: var(--highlight); box-shadow: inset 3px 0 0 var(--highlight); }
+.people-links { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
+.post-block button { max-width: 100%; }
+.posts-page .mention { font-weight: 600; }
