@@ -91,6 +91,20 @@ No `POST /api/chat`, o Bridge acrescenta o seletor de origem `:local` à referê
 
 Use uma instalação local confiável com suporte ao seletor. A consulta do catálogo e a inferência são separadas. A proteção contra uma troca para a nuvem nesse intervalo depende do servidor respeitar `:local`. O digest é validado quanto ao formato. Não há garantia de imutabilidade dos pesos locais. O Bridge não baixa modelos.
 
+## Vínculo celular e computador (A2, migração 1069)
+
+Não muda o protocolo do Bridge. Um **aparelho ligado** é uma sessão comum da conta, identificada pela família da sessão, que só alcança os computadores aprovados (`talkbyte_phone_sees`). O vínculo nunca amplia o acesso.
+
+| Passo | Rota | Regra |
+| --- | --- | --- |
+| Gerar | `POST /settings/phones/code` (`device`) | dono do computador, fora de um aparelho ligado; 8 caracteres de um alfabeto de 32, 5 minutos, um por computador; só o SHA-256 é gravado; 10 por conta em 10 minutos. O QR leva `ORIGEM/link#c=CÓDIGO` (o fragmento não vai ao servidor) |
+| Resgatar | `POST /link` (`code`, `label`) | mesma conta, outro navegador; comparação em tempo constante; 5 erros da conta apagam os códigos vivos; 10 tentativas por conta em 5 minutos; devolve o cookie do aparelho (90 dias, só o hash no banco) |
+| Responder | `POST /settings/phones/decide` (`id`, `decision`) | só o navegador que gerou o código, em até 5 minutos, uma vez. Recusar encerra as sessões do aparelho |
+| Acompanhar | `GET /link/status`, `GET /settings/phones/status` | `{pending: [id]}` |
+| Revogar | `POST /settings/phones/revoke` (`id`) | qualquer navegador da conta que não seja aparelho ligado, ou o próprio aparelho |
+
+A cada requisição e a cada retomada de SSE o servidor relê o escopo. No aparelho ligado: `/agent*` mostra, aceita envio, cancelamento, histórico, cursor e avisos só dos computadores aprovados (antes do Permitir, nenhum); `/devices`, `/remote`, `/settings/integrations`, gerar e decidir vínculos respondem 403. Revogar o aparelho, o computador (ou a revogação emergencial) encerra sessões e fluxos, apaga inscrições push do aparelho e termina como `revoked` (`link_revoked`) o que o aparelho pediu; uma inferência já despachada pode continuar no modelo. A aprovação de cada pedido continua no terminal do computador.
+
 ## Registro local e sala de limites
 
 `apps/bridge/adapters/registry.mjs` aceita fábricas revisadas no código do Bridge. A execução v2 permanece restrita ao adaptador Ollama. Integrações com `readLimit(model)` podem enviar uma observação oficial normalizada via POST autenticado em `/api/bridge/v1/agent/limit`.

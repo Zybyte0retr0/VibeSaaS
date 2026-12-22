@@ -47,3 +47,8 @@ O navegador só permite push em `localhost` ou HTTPS: para o celular é preciso 
 - Em caso de exposição, revogue antes de investigar, revise os acessos e confirme que o material anterior perdeu validade.
 
 Os scripts Bash e PowerShell chamam o mesmo assistente Node e aceitam um diretório opcional.
+
+## Celular na rede local
+
+O servidor escuta em `127.0.0.1` por padrão. Para o celular da mesma rede alcançá-lo, inicie com `HOST=0.0.0.0` só naquela execução e abra no computador o endereço de rede (`http://IP-DO-COMPUTADOR:3000`) antes de gerar o código em Configurações → Aparelhos ligados. O sistema pode pedir liberação no firewall; a decisão é sua. Sem HTTPS, senha e textos passam sem cifra pela rede: use apenas rede própria e não exponha a porta à internet. O Bridge no mesmo computador continua em `http://127.0.0.1:3000`.
+

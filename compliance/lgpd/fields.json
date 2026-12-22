@@ -130,7 +130,7 @@
     ],
     [
       "agent_job",
-      "id, owner_id, workspace_id, device_id, adapter, operation, model, state, sequence, output_bytes, created_at, expires_at, finished_at, end_reason, dispatch_hash, dispatch_expires_at, dispatched_at, owner_instance, lease_until, epoch, chat_id",
+      "id, owner_id, workspace_id, device_id, adapter, operation, model, state, sequence, output_bytes, created_at, expires_at, finished_at, end_reason, dispatch_hash, dispatch_expires_at, dispatched_at, owner_instance, lease_until, epoch, chat_id, phone_id",
       "Bridge",
       "Vínculos, aprovação e estado de execução",
       "Restrito, inclui material de autenticação ou metadados",
@@ -313,6 +313,22 @@
       "Revogação invalida vínculo e preserva registro"
     ],
     [
+      "device_link",
+      "id, phone_id, workspace_id, device_id, issuer_family, created_at, expires_at, approved_at",
+      "Dispositivos e vínculos",
+      "Ligar o celular a um computador aprovado pelo dono",
+      "Restrito, inclui material de autenticação ou metadados",
+      "Até revogar o aparelho ou o computador, excluir a conta ou o workspace; pedido sem resposta vence em 5 minutos"
+    ],
+    [
+      "device_link_code",
+      "id, owner_id, workspace_id, device_id, issuer_family, code_hash, expires_at, misses",
+      "Autenticação",
+      "Código de vínculo de uso único (somente o hash)",
+      "Restrito, inclui material de autenticação ou metadados",
+      "5 minutos; apagado no uso, após 5 erros ou pela retenção"
+    ],
+    [
       "device_pairing",
       "token_hash, workspace_id, expires_at",
       "Bridge",
@@ -327,6 +343,22 @@
       "Permissões por dispositivo do Bridge: operações, modelos e pausa",
       "Restrito, configuração da conta",
       "Apagado junto com o dispositivo (cascata) e com a conta"
+    ],
+    [
+      "device_phone",
+      "id, owner_id, phone_hash, label, created_at, last_used_at",
+      "Dispositivos e vínculos",
+      "Lista de aparelhos ligados, último uso e revogação",
+      "Restrito, inclui material de autenticação ou metadados",
+      "Até revogar, excluir a conta ou 90 dias sem uso"
+    ],
+    [
+      "device_phone_session",
+      "family, phone_id",
+      "Autenticação",
+      "Saber quais sessões são do aparelho ligado, para restringir e encerrar",
+      "Restrito, inclui material de autenticação ou metadados",
+      "Enquanto a sessão existir; removido pela retenção"
     ],
     [
       "direct_conversation",

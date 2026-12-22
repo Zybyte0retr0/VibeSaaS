@@ -104,6 +104,11 @@ const sections: Section[] = [
     FROM agent_chat_message m JOIN agent_chat c ON c.id = m.chat_id
     WHERE c.owner_id = $1 AND m.expires_at > clock_timestamp() AND m.id > $2::uuid ORDER BY m.id LIMIT ${pageSize}` },
   // A4: avisos de limite (só metadados), preferências e aparelhos inscritos (nunca o endereço de push).
+  { name: 'linked_phones', start: nil, sql: `
+    SELECT p.id::text AS k, p.label, p.created_at, p.last_used_at,
+      (SELECT json_agg(json_build_object('computer', d.name, 'approved_at', l.approved_at) ORDER BY l.created_at)
+        FROM device_link l JOIN device d ON d.id = l.device_id WHERE l.phone_id = p.id) AS computers
+    FROM device_phone p WHERE p.owner_id = $1 AND p.id > $2::uuid ORDER BY p.id LIMIT ${pageSize}` },
   { name: 'limit_notices', start: nil, sql: `
     SELECT n.id::text AS k, d.name AS device, n.provider, n.model, n.kind, n.window_kind AS window, n.cycle::text AS cycle, n.reset_at, n.created_at, n.read_at
     FROM limit_notice n JOIN device d ON d.id = n.device_id WHERE n.owner_id = $1 AND n.id > $2::uuid ORDER BY n.id LIMIT ${pageSize}` },
@@ -193,7 +198,7 @@ export const exportLabels: Record<string, string> = {
   legal_acceptances: 'Aceites de documentos', channel_messages: 'Mensagens de canais', thread_replies: 'Respostas em threads',
   direct_messages: 'Mensagens diretas que escrevi', community_messages: 'Mensagens em comunidades', community_replies: 'Respostas em fios de comunidades', posts: 'Publicações', comments: 'Comentários',
   likes: 'Curtidas', saved_posts: 'Publicações salvas', following: 'Quem eu sigo', followers: 'Quem me segue', blocked: 'Pessoas bloqueadas',
-  communities: 'Comunidades', ai_chats: 'Chats de IA', ai_chat_messages: 'Mensagens de chats de IA com histórico ligado', limit_notices: 'Avisos de limite', limit_meters: 'Últimos estados de cota informados', notification_preferences: 'Preferências de notificação', push_devices: 'Aparelhos com notificação push', skills: 'Skills', trusted_devices: 'Dispositivos lembrados', passkeys: 'Passkeys (só metadados)',
+  communities: 'Comunidades', ai_chats: 'Chats de IA', ai_chat_messages: 'Mensagens de chats de IA com histórico ligado', limit_notices: 'Avisos de limite', linked_phones: 'Aparelhos ligados (celular)', limit_meters: 'Últimos estados de cota informados', notification_preferences: 'Preferências de notificação', push_devices: 'Aparelhos com notificação push', skills: 'Skills', trusted_devices: 'Dispositivos lembrados', passkeys: 'Passkeys (só metadados)',
   feed_sources: 'Fontes do Feed', feed_favorites: 'Favoritos do Feed'
 };
 export type ExportMode = 'access' | 'portability';
@@ -372,7 +377,7 @@ export function eraseDueAccount(db: Database, account: string, sweepLock = false
       'DELETE FROM account_trusted_device WHERE account_id = $1', 'DELETE FROM account_login_challenge WHERE account_id = $1',
       'DELETE FROM account_passkey WHERE account_id = $1', 'DELETE FROM account_passkey_challenge WHERE account_id = $1',
       'DELETE FROM security_alert WHERE account_id = $1', 'DELETE FROM account_seen_device WHERE account_id = $1', 'DELETE FROM account_stepup_grant WHERE account_id = $1',
-      'DELETE FROM limit_notice WHERE owner_id = $1', 'DELETE FROM notification_pref WHERE account_id = $1', 'DELETE FROM push_subscription WHERE account_id = $1',
+      'DELETE FROM limit_notice WHERE owner_id = $1', 'DELETE FROM device_phone WHERE owner_id = $1', 'DELETE FROM device_link_code WHERE owner_id = $1', 'DELETE FROM notification_pref WHERE account_id = $1', 'DELETE FROM push_subscription WHERE account_id = $1',
       'DELETE FROM feed_entry WHERE account_id = $1', 'DELETE FROM feed_import WHERE account_id = $1',
       'DELETE FROM feed_source WHERE account_id = $1', 'DELETE FROM data_block WHERE account_id = $1'
     ]) await tx.query(sql, [account]);

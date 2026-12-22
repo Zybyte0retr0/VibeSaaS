@@ -68,6 +68,8 @@ Em 13/12/2026, lint, tipos e build passaram. A suíte padrão teve 58 aprovaçõ
 
 ## A · Conversas de IA e avisos
 
+**Celular ligado ao computador (A2, migração 1069, `claude/celular-computador`).** Código e QR locais, Permitir no computador, lista com revogação e escopo por computador nos chats e avisos. Verificado com dados sintéticos (PGlite, PostgreSQL 16 e Chromium a 1280 e 390 px, com o endereço de rede da máquina). Só rede local, aprovação no terminal, sem celular físico. O vínculo restringe e não substitui a autenticação.
+
 **Avisos de limite (A4, migração 1068, `claude/avisos-limite`).** Persistentes por conta, sala ao vivo por SSE, preferências, lembrete estimado opcional e Web Push sem corpo (desligado por padrão). Verificado com sinais sintéticos (PGlite, PostgreSQL 16 e Chromium 1280/390 px). Sem fonte real de cota, sem teste de push real e sem notificação nativa no desktop. O parágrafo abaixo descreve a base anterior.
 
 Registro local de adaptadores e conversas privadas por dispositivo e modelo. A sala de limites recebe sinais do Bridge e notifica por consentimento na página. Sem cota real integrada, execução v2 apenas Ollama. O texto continua volátil.

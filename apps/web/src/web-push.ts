@@ -119,7 +119,7 @@ export class WebPush {
   }
 
   // Melhor esforço, sem fila: a sala é a fonte do aviso. No máximo um envio por aparelho por minuto.
-  async dispatch(account: string) {
+  async dispatch(account: string, device?: string) {
     const box = this.db.secrets;
     if (!this.enabled || !box || box.degraded) return 0;
     const { rows } = await this.db.query<{ id: string; sealed: string }>(`
@@ -127,8 +127,9 @@ export class WebPush {
       WHERE p.account_id = $1 AND (p.last_sent_at IS NULL OR p.last_sent_at < clock_timestamp() - interval '60 seconds')
         AND EXISTS (SELECT 1 FROM session s WHERE s.account_id = p.account_id AND s.family = p.session_family
           AND s.expires_at > clock_timestamp())
+        AND ($2::uuid IS NULL OR talkbyte_phone_sees(p.session_family, $2::uuid))
       RETURNING p.id, p.sealed
-    `, [account]);
+    `, [account, device ?? null]);
     let sent = 0;
     await Promise.all(rows.map(async row => {
       let gone = false;

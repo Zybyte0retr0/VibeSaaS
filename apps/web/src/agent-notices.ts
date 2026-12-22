@@ -54,8 +54,8 @@ async function insertNotice(tx: Queryable, owner: string, sample: Sample, kind: 
 export class AgentNotices {
   private readonly db: Database;
   // Chamado depois do commit, só quando a preferência da conta pede alerta.
-  private readonly alert: (owner: string) => void;
-  constructor(db: Database, alert: (owner: string) => void = () => {}) {
+  private readonly alert: (owner: string, device: string) => void;
+  constructor(db: Database, alert: (owner: string, device: string) => void = () => {}) {
     this.db = db;
     this.alert = alert;
   }
@@ -116,7 +116,7 @@ export class AgentNotices {
           signal.window === 'unknown' ? prior.window_kind : signal.window, prior.reset_at);
       return { accepted: true, owner: added && (await this.preferences(found.owner, tx)).restored ? found.owner : '' };
     });
-    if (result.owner) this.alert(result.owner);
+    if (result.owner) this.alert(result.owner, device);
     return result.accepted;
   }
 
@@ -146,7 +146,7 @@ export class AgentNotices {
         return due.length > 0 && (await this.preferences(row.owner, tx)).estimated
           && insertNotice(tx, row.owner, row, 'estimated', row.window, row.reset);
       });
-      if (added) { created++; this.alert(row.owner); }
+      if (added) { created++; this.alert(row.owner, row.device); }
     }
     return created;
   }
@@ -163,28 +163,30 @@ export class AgentNotices {
   }
 
   // Avisos de computadores revogados não aparecem. O teto por conta já limita a lista.
-  async list(owner: string): Promise<Notice[]> {
+  // `tokenHash`: sessão que lê; um aparelho ligado só vê os computadores aprovados (talkbyte_phone_sees).
+  async list(owner: string, tokenHash = ''): Promise<Notice[]> {
     const { rows } = await this.db.query<Omit<Notice, 'at' | 'resetAt'> & { at: Date; reset: Date | null }>(`
       SELECT n.id, n.seq::float8 AS seq, d.name AS device, n.provider, n.model, n.kind, n.window_kind AS window,
         n.reset_at AS reset, n.created_at AS at, n.read_at IS NULL AS unread
       FROM limit_notice n JOIN device d ON d.id = n.device_id AND d.revoked_at IS NULL
-      WHERE n.owner_id = $1 ORDER BY n.seq DESC LIMIT $2::int
-    `, [owner, maxNoticesPerAccount]);
+      WHERE n.owner_id = $1 AND talkbyte_phone_sees((SELECT family FROM session WHERE token_hash = $3), n.device_id)
+      ORDER BY n.seq DESC LIMIT $2::int
+    `, [owner, maxNoticesPerAccount, tokenHash]);
     return rows.map(({ at, reset, ...row }) => ({ ...row, at: at.getTime(), resetAt: reset?.getTime() ?? null }));
   }
 
-  async unread(owner: string) {
+  async unread(owner: string, tokenHash = '') {
     const { rows: [row] } = await this.db.query<{ total: number }>(`
       SELECT count(*)::int AS total FROM limit_notice n JOIN device d ON d.id = n.device_id AND d.revoked_at IS NULL
-      WHERE n.owner_id = $1 AND n.read_at IS NULL
-    `, [owner]);
+      WHERE n.owner_id = $1 AND n.read_at IS NULL AND talkbyte_phone_sees((SELECT family FROM session WHERE token_hash = $2), n.device_id)
+    `, [owner, tokenHash]);
     return row.total;
   }
 
   // Cursor de retomada do fluxo ao vivo: nunca pode passar do último aviso desta conta.
-  async cursorValid(owner: string, cursor: number) {
-    const { rows: [row] } = await this.db.query<{ last: number }>(
-      'SELECT COALESCE(max(seq), 0)::float8 AS last FROM limit_notice WHERE owner_id = $1', [owner]);
+  async cursorValid(owner: string, cursor: number, tokenHash = '') {
+    const { rows: [row] } = await this.db.query<{ last: number }>(`SELECT COALESCE(max(seq), 0)::float8 AS last FROM limit_notice
+      WHERE owner_id = $1 AND talkbyte_phone_sees((SELECT family FROM session WHERE token_hash = $2), device_id)`, [owner, tokenHash]);
     return cursor <= row.last;
   }
 
@@ -196,7 +198,8 @@ export class AgentNotices {
         UPDATE limit_notice n SET read_at = COALESCE(n.read_at, clock_timestamp()) FROM device d
         WHERE d.id = n.device_id AND d.revoked_at IS NULL AND n.owner_id = $1
           AND (n.id::text = $2 OR ($2 = 'all' AND n.seq <= $3::bigint))
-      `, [owner, id, upto]);
+          AND talkbyte_phone_sees((SELECT family FROM session WHERE token_hash = $4), n.device_id)
+      `, [owner, id, upto, tokenHash]);
       return id === 'all' || Boolean(result.affectedRows);
     }).catch(denyConflict(false));
   }

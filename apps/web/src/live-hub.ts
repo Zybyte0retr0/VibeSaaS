@@ -262,7 +262,7 @@ export class LiveHub {
         JOIN session s ON s.token_hash = t.token_hash AND s.expires_at > clock_timestamp() AND s.account_id = t.account
         CROSS JOIN LATERAL (
           SELECT count(*)::int AS total FROM limit_notice x JOIN device d ON d.id = x.device_id AND d.revoked_at IS NULL
-          WHERE x.owner_id = t.account AND x.read_at IS NULL
+          WHERE x.owner_id = t.account AND x.read_at IS NULL AND talkbyte_phone_sees(s.family, x.device_id)
         ) c
         LEFT JOIN LATERAL (
           SELECT x.seq::float8 AS seq, x.id, x.kind, d.name AS device, x.provider, x.model, x.window_kind AS window, x.reset_at AS reset,
@@ -270,7 +270,7 @@ export class LiveHub {
             CASE WHEN x.kind = 'restored' THEN COALESCE(p.limit_restored, true) ELSE COALESCE(p.limit_estimated, false) END AS alert
           FROM limit_notice x JOIN device d ON d.id = x.device_id AND d.revoked_at IS NULL
           LEFT JOIN notification_pref p ON p.account_id = x.owner_id
-          WHERE x.owner_id = t.account AND x.seq > t.after ORDER BY x.seq LIMIT ${pageSize}
+          WHERE x.owner_id = t.account AND x.seq > t.after AND talkbyte_phone_sees(s.family, x.device_id) ORDER BY x.seq LIMIT ${pageSize}
         ) e ON true
         ORDER BY t.n, e.seq`, [part.map(conn => conn.tokenHash), part.map(conn => conn.account), part.map(conn => conn.cursor)]);
       part.forEach((conn, index) => {

@@ -132,8 +132,8 @@
     const approval = element('div', 'ai-approval');
     approval.dataset.approval = '';
     const until = new Date(data.expiresAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-    approval.append(element('h3', '', 'Aprove no computador'),
-      element('p', '', 'No terminal do Bridge, confira o pedido e responda s para enviar ao modelo. Sem resposta, nada é enviado. O pedido vence às ' + until + '.'));
+    approval.append(element('h3', '', 'Aprove no computador ' + composer.dataset.computer),
+      element('p', '', 'No terminal do Bridge, confira o pedido e responda s para enviar ao modelo ' + composer.dataset.model + '. Sem resposta, nada é enviado. O pedido vence às ' + until + '.'));
     const status = element('p', 'ai-status', labels.get('pending'));
     status.setAttribute('role', 'status');
     status.dataset.status = '';

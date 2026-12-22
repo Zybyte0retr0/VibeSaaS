@@ -89,7 +89,7 @@ export function agentPage(view: AgentView) {
 
   const composer = !chat || chat.revoked ? (chat ? '<p class="ai-note">O computador deste chat foi revogado. O histórico guardado continua aqui até vencer ou você apagar.</p>' : '') : `
     <p class="ai-note" data-offline${online ? ' hidden' : ''}>IA offline. Inicie o Bridge deste computador com este modelo para enviar mensagens.</p>
-    <form class="ai-composer" action="/agent/start${scope}" method="post" data-composer${online ? '' : ' hidden'}>
+    <form class="ai-composer" action="/agent/start${scope}" method="post" data-computer="${escapeHtml(chat.device_name)}" data-model="${escapeHtml(chat.model)}" data-composer${online ? '' : ' hidden'}>
       <input type="hidden" name="selection" value="${chat.device_id}|${escapeHtml(chat.model)}">
       <input type="hidden" name="chat" value="${chat.id}">
       <label>Nova mensagem<textarea name="prompt" maxlength="4096" rows="3" required aria-describedby="prompt-guard"></textarea></label>
