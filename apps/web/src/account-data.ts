@@ -95,6 +95,14 @@ const sections: Section[] = [
     FROM community_reply r JOIN community c ON c.id = r.community_id
     JOIN community_room rm ON rm.community_id = r.community_id AND rm.id = r.room_id
     WHERE r.author_id = $1 AND r.id > $2::bigint ORDER BY r.id LIMIT ${pageSize}` },
+  { name: 'ai_chats', start: nil, sql: `
+    SELECT c.id::text AS k, c.id, d.name AS device, c.adapter, c.model, c.retention_days, c.created_at
+    FROM agent_chat c JOIN device d ON d.id = c.device_id WHERE c.owner_id = $1 AND c.id > $2::uuid ORDER BY c.id LIMIT ${pageSize}` },
+  // Só existe texto quando a pessoa ligou o histórico do chat; vencidas não saem.
+  { name: 'ai_chat_messages', start: nil, sql: `
+    SELECT m.id::text AS k, m.chat_id, m.attempt_id, m.role, m.body, m.created_at, m.expires_at
+    FROM agent_chat_message m JOIN agent_chat c ON c.id = m.chat_id
+    WHERE c.owner_id = $1 AND m.expires_at > clock_timestamp() AND m.id > $2::uuid ORDER BY m.id LIMIT ${pageSize}` },
   { name: 'posts', start: '0', sql: `
     SELECT id::text AS k, id::text AS id, topic, body, code_language, code, created_at, removed_at
     FROM post WHERE author_id = $1 AND id > $2::bigint ORDER BY id LIMIT ${pageSize}` },
@@ -162,15 +170,15 @@ export const exportSections = sections.map(section => section.name);
 
 // LGPD-039: portabilidade (art. 18, V) cobre só o que a pessoa forneceu ou produziu. Registros de segurança, de consentimento, de
 // solicitações, de moderação e as listas feitas por terceiros (seguidores, participação em workspaces) saem do modo "portability".
-export const portableSections: readonly string[] = ['channel_messages', 'thread_replies', 'direct_messages', 'community_messages', 'community_replies', 'posts', 'comments',
-  'likes', 'saved_posts', 'following', 'blocked', 'skills', 'feed_sources', 'feed_favorites'];
+export const portableSections: readonly string[] = ['channel_messages', 'thread_replies', 'direct_messages', 'community_messages', 'community_replies', 'ai_chat_messages', 'posts',
+  'comments', 'likes', 'saved_posts', 'following', 'blocked', 'skills', 'feed_sources', 'feed_favorites'];
 export const exportLabels: Record<string, string> = {
   workspaces: 'Workspaces de que participo', devices: 'Dispositivos do Bridge', sessions: 'Sessões', security_alerts: 'Alertas de segurança',
   consent_history: 'Histórico de consentimentos', privacy_requests: 'Solicitações de privacidade', processing_blocks: 'Bloqueios de tratamento',
   legal_acceptances: 'Aceites de documentos', channel_messages: 'Mensagens de canais', thread_replies: 'Respostas em threads',
   direct_messages: 'Mensagens diretas que escrevi', community_messages: 'Mensagens em comunidades', community_replies: 'Respostas em fios de comunidades', posts: 'Publicações', comments: 'Comentários',
   likes: 'Curtidas', saved_posts: 'Publicações salvas', following: 'Quem eu sigo', followers: 'Quem me segue', blocked: 'Pessoas bloqueadas',
-  communities: 'Comunidades', skills: 'Skills', trusted_devices: 'Dispositivos lembrados', passkeys: 'Passkeys (só metadados)',
+  communities: 'Comunidades', ai_chats: 'Chats de IA', ai_chat_messages: 'Mensagens de chats de IA com histórico ligado', skills: 'Skills', trusted_devices: 'Dispositivos lembrados', passkeys: 'Passkeys (só metadados)',
   feed_sources: 'Fontes do Feed', feed_favorites: 'Favoritos do Feed'
 };
 export type ExportMode = 'access' | 'portability';
@@ -195,7 +203,7 @@ export async function* exportChunks(db: Queryable, account: string, options: Exp
     FROM profile_notice WHERE target_id = $1 ORDER BY created_at, id LIMIT 100`, [account]);
   yield '{"format":"talkbyte-export-1","generated_at":' + JSON.stringify(new Date().toISOString()) +
     ',"scope":' + JSON.stringify('Somente dados desta conta. Fora do arquivo: senha e hashes, tokens e chaves (inclusive os dos dispositivos lembrados), credenciais de dispositivos, ' +
-      'prompts e respostas de IA (voláteis, não são guardados) e dados de outras pessoas além do nome público.') +
+      'prompts e respostas de IA (voláteis; só entram os dos chats em que você ligou o histórico) e dados de outras pessoas além do nome público.') +
     ',"mode":' + JSON.stringify(plan.mode) + ',"sections_included":' + JSON.stringify(plan.names) + ',"sections_omitted":' + JSON.stringify(plan.omitted) +
     ',"account":' + JSON.stringify(profile ?? null) + ',"dev_profile":' + JSON.stringify(dev ?? null) +
     (plan.mode === 'access' ? ',"profile_notices":' + JSON.stringify(notices) : '');
@@ -329,6 +337,7 @@ export function eraseDueAccount(db: Database, account: string, sweepLock = false
     await tx.query('DELETE FROM workspace WHERE owner_id = $1', [account]);
     await tx.query('DELETE FROM community WHERE owner_id = $1', [account]);
     await tx.query('DELETE FROM agent_job WHERE owner_id = $1', [account]);
+    await tx.query('DELETE FROM agent_chat WHERE owner_id = $1', [account]);
     // Conversa direta: fica legível para a outra pessoa (direct_read_access), sem resposta. Só some quando as duas pontas foram removidas.
     await tx.query(`DELETE FROM direct_conversation c WHERE (c.first_id = $1 OR c.second_id = $1) AND EXISTS (
       SELECT 1 FROM account o WHERE o.id = CASE WHEN c.first_id = $1 THEN c.second_id ELSE c.first_id END AND o.removed_at IS NOT NULL)`, [account]);

@@ -113,8 +113,24 @@
       "Prazo e descarte a validar"
     ],
     [
+      "agent_chat",
+      "id, owner_id, workspace_id, device_id, adapter, model, retention_days, created_at",
+      "Bridge",
+      "Um chat por conexão de IA e a preferência de histórico do dono",
+      "Restrito, potencialmente pessoal",
+      "Exclusão da conta, do workspace ou do dispositivo"
+    ],
+    [
+      "agent_chat_message",
+      "id, chat_id, attempt_id, role, body, created_at, expires_at",
+      "Mensagens",
+      "Histórico de chat com IA, só quando o dono liga",
+      "Restrito, potencialmente pessoal",
+      "7, 30 ou 90 dias escolhidos pelo dono; desligar o histórico ou excluir a conta → exclusão"
+    ],
+    [
       "agent_job",
-      "id, owner_id, workspace_id, device_id, adapter, operation, model, state, sequence, output_bytes, created_at, expires_at, finished_at, end_reason, dispatch_hash, dispatch_expires_at, dispatched_at, owner_instance, lease_until, epoch",
+      "id, owner_id, workspace_id, device_id, adapter, operation, model, state, sequence, output_bytes, created_at, expires_at, finished_at, end_reason, dispatch_hash, dispatch_expires_at, dispatched_at, owner_instance, lease_until, epoch, chat_id",
       "Bridge",
       "Vínculos, aprovação e estado de execução",
       "Restrito, inclui material de autenticação ou metadados",

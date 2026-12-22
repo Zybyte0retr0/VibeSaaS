@@ -77,6 +77,8 @@ import { loadDashboard, touchVisit } from './dashboard.ts';
 import { dashboardPage } from './dashboard-views.ts';
 import { isHomePage, markAllRead, markRead, setHomePage, type HomePage } from './read-state.ts';
 import { AgentNotices } from './agent-notices.ts';
+import { agentPage, aiNav, type ChatEntry } from './agent-views.ts';
+import { chatMessages, listChats, setRetention } from './agent-chats.ts';
 import { DatabaseUnavailable } from './database.ts';
 import { createFeedSource, exportFeedFavorites, importFeed, InvalidFeed, listFeed, parseAtom, parseRss, removeFeedSource, setFeedFavorite } from './feed.ts';
 import { cancelRemoteSession, createRemoteSession, isRemoteAction, listRemoteSessions, remoteDeviceSession, transitionRemoteSession } from './remote-sessions.ts';
@@ -103,7 +105,7 @@ import { ResourceLimit } from './limits.ts';
 import { acceptInvite, changeMember, createInvite, listCollaboration, maxGuestDays, revokeAccess, setGuestExpiry } from "./collaboration.ts";
 import { ExportDenied, getPolicy, panelCounts, panelReport, setPolicy, workspaceExportChunks, workspaceTrail } from './workspace-policy.ts';
 import { twoFactorBlockedPage, workspacePrivacyPage, type Flash } from './workspace-policy-views.ts';
-import { agentPage, agePage, accessPage, authPage as authPageBase, loginCodePage as loginCodePageBase, devicesPage, feedPage, remotePage, workspacePage, type Channel, type Message } from './views.ts';
+import { agePage, accessPage, authPage as authPageBase, loginCodePage as loginCodePageBase, devicesPage, feedPage, remotePage, workspacePage, type Channel, type Message } from './views.ts';
 
 const publicDirectory = new URL(
   import.meta.url.endsWith('.ts') ? '../public/' : '../../../../apps/web/public/',
@@ -220,6 +222,17 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
   const logo = existsSync(logoFile);
   const agents = new AgentSessions(db);
   const notices = new AgentNotices();
+  // Chats de IA do dono com o estado de agora: o que o Bridge anuncia, o que está em execução e o último aviso de limite.
+  async function aiChats(account: string, workspace: string): Promise<ChatEntry[]> {
+    const announced = (await listDevices(db, workspace, account)).filter(device => !device.revoked_at).flatMap(device => {
+      const model = agents.model(device.id);
+      return model ? [{ device: device.id, model, adapter: agents.adapter(device.id) ?? 'ollama' }] : [];
+    });
+    return (await listChats(db, account, workspace, announced)).map(chat => ({ ...chat, state:
+      chat.revoked ? 'revoked' as const
+        : !announced.some(item => item.device === chat.device_id && item.model === chat.model && item.adapter === chat.adapter) ? 'offline' as const
+          : notices.limited(chat.device_id, chat.adapter, chat.model) ? 'limited' as const : chat.busy ? 'busy' as const : 'online' as const }));
+  }
   const bindStream = workspaceEvents(db);
   const communityStream = communityEvents(db);
   const streams = new Map<string, number>();
@@ -690,6 +703,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       if (method === 'POST' && path === '/logout') {
         // Sair encerra a família inteira do token (o atual e o antigo que ainda esteja na janela de tolerância da rotação).
         await db.query("DELETE FROM session WHERE family = (SELECT family FROM session WHERE token_hash = $1) RETURNING pg_notify('talkbyte_access',scope_version::text)", [hashToken(token)]);
+        if (viewer) agents.forgetOwner(viewer.id);
         res.setHeader('Set-Cookie', sessionCookie('', 0, secure));
         return redirect(res, '/login');
       }
@@ -1884,6 +1898,9 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       if (path === '/agent' || path.startsWith('/agent/')) {
         if (!permits(access.role, 'manage')) throw new HttpError(404, 'Página indisponível.');
         const location = `/agent?workspace=${workspaceId}`;
+        if (method === 'GET' && path === '/agent/chats') {
+          return jsonReply(res, 200, (await aiChats(accountId, workspaceId)).map(({ id, state }) => ({ id, state })));
+        }
         if (path === '/agent/limits' || path === '/agent/read' || (method === 'GET' && path === '/agent')) {
           const paired = (await listDevices(db, workspaceId, accountId)).filter(device => !device.revoked_at);
           const visible = new Set(paired.map(device => device.id));
@@ -1897,16 +1914,33 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             return;
           }
           if (path !== '/agent') throw new HttpError(404, 'Página indisponível.');
-          const devices = paired.flatMap(device => {
-            const model = agents.model(device.id);
-            return model ? [{ id: device.id, name: device.name, model }] : [];
-          });
-          const job = await agents.forOwner(url.searchParams.get('session') ?? '', accountId, workspaceId);
-          const selected = job ? job.device + '|' + job.model : url.searchParams.get('room');
-          return html(agentPage(location, devices, await agents.history(accountId, workspaceId), alerts, selected, revision, job?.id, /^\d{1,3}$/.test(url.searchParams.get('masked') ?? '') ? Number(url.searchParams.get('masked')) : 0, url.searchParams.has('blocked')));
+          const chats = await aiChats(accountId, workspaceId);
+          const room = url.searchParams.get('room');
+          let job = await agents.forOwner(url.searchParams.get('session') ?? '', accountId, workspaceId);
+          const asked = url.searchParams.get('chat');
+          const [roomDevice, roomModel] = (room ?? '').split('|');
+          const chat = room === 'limits' ? undefined
+            : asked !== null ? chats.find(item => item.id === asked)
+              : job ? chats.find(item => item.id === job!.chat)
+                : room !== null ? chats.find(item => item.device_id === roomDevice && item.model === roomModel && item.state !== 'offline')
+                  ?? chats.find(item => item.device_id === roomDevice && item.model === roomModel)
+                  : chats.find(item => item.state !== 'offline' && item.state !== 'revoked') ?? chats[0];
+          if (asked !== null && room !== 'limits' && !chat) throw new HttpError(404, 'Chat indisponível.');
+          // A tentativa só aparece no chat a que pertence.
+          if (job && job.chat !== chat?.id) job = undefined;
+          const hidden = !job || job.state === 'revoked' || job.state === 'interrupted';
+          return html(agentPage({
+            viewer, access, revision, chats, chat, alerts, limits: room === 'limits',
+            messages: chat?.retention_days ? await chatMessages(db, accountId, workspaceId, chat.id) : [],
+            attempt: job && { id: job.id, state: job.state, expiresAt: job.expiresAt, sent: hidden ? undefined : agents.sentOf(job.id) },
+            recent: chat ? (await agents.history(accountId, workspaceId)).filter(item => item.chat_id === chat.id) : [],
+            masked: /^\d{1,3}$/.test(url.searchParams.get('masked') ?? '') ? Number(url.searchParams.get('masked')) : 0,
+            blocked: url.searchParams.has('blocked'), saved: url.searchParams.get('saved') ?? undefined
+          }));
         }
         if (method === 'POST' && path === '/agent/start') {
           const fields = await form(req);
+          const json = req.headers.accept === 'application/json';
           const [id, model, extra] = (fields.get('selection') ?? '').split('|');
           const prompt = (fields.get('prompt') ?? '').trim();
           if (extra !== undefined || !uuid.test(id) || !model || !validLocalModel(model) ||
@@ -1914,36 +1948,68 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
               !(await listDevices(db, workspaceId, accountId)).some(device => device.id === id && !device.revoked_at)) {
             throw new HttpError(400, 'Dispositivo, modelo ou solicitação indisponível.');
           }
+          // Enviado de dentro de um chat: o chat precisa ser do dono e a conexão anunciada agora precisa ser exatamente a dele.
+          const chatId = fields.get('chat');
+          if (chatId !== null && !(await aiChats(accountId, workspaceId)).some(item => item.id === chatId && item.device_id === id &&
+              item.model === model && item.state !== 'offline' && item.state !== 'revoked')) {
+            throw new HttpError(409, 'Este chat não está online agora.');
+          }
           const denial = await deviceDenial(db, id, 'generate', model);
           if (denial) throw new HttpError(403, denial === 'workspace' ? 'A política de IA deste workspace não permite este uso. Fale com o dono do workspace.' : 'Este dispositivo está desativado ou não tem permissão para este modelo. Veja Integrações em Configurações.');
           // LGPD-102/103: credenciais bloqueiam o envio; dados pessoais são mascarados por padrão (só "enviar sem mascarar" deixa passar).
           const findings = scanText(prompt);
           if (hasSecret(findings)) {
             // Volta ao chat com o aviso (sem eco do texto) em vez de uma página de erro solta.
+            if (json) return jsonReply(res, 422, { blocked: true });
             return redirect(res, `${location}&room=${encodeURIComponent(id + '|' + model)}&blocked=${labelsOf(findings, 'secret').length}`);
           }
           const personal = findings.filter(item => item.class === 'personal');
           const masked = personal.length > 0 && fields.get('unmasked') !== '1';
-          const job = await agents.create(accountId, workspaceId, id, model, masked ? maskPersonal(prompt, findings) : prompt);
+          const sent = masked ? maskPersonal(prompt, findings) : prompt;
+          const job = await agents.create(accountId, workspaceId, id, model, sent, hashToken(token));
           if (!job) throw new HttpError(409, 'Limite de sessões atingido ou dispositivo indisponível.');
+          if (json) {
+            const created = (await agents.forOwner(job, accountId, workspaceId))!;
+            return jsonReply(res, 201, { session: job, sent, masked: masked ? personal.length : 0, expiresAt: created.expiresAt,
+              events: `/agent/events?workspace=${workspaceId}&v=${revision}&chat=${created.chat}&session=${job}` });
+          }
           return redirect(res, `${location}&session=${job}${masked ? `&masked=${personal.length}` : ''}`);
         }
         if (method === 'POST' && path === '/agent/cancel') {
-          const id = (await form(req)).get('id') ?? '';
+          const fields = await form(req);
+          const id = fields.get('id') ?? '';
+          const chat = fields.get('chat');
+          if (chat !== null && (await agents.forOwner(id, accountId, workspaceId))?.chat !== chat) throw new HttpError(404, 'Sessão indisponível.');
           if (!await agents.cancel(id, accountId, workspaceId)) throw new HttpError(404, 'Sessão indisponível.');
+          if (req.headers.accept === 'application/json') return jsonReply(res, 200, { ok: true });
           return redirect(res, `${location}&session=${id}`);
+        }
+        if (method === 'POST' && path === '/agent/history') {
+          const fields = await form(req);
+          const chat = fields.get('chat') ?? '';
+          const days = fields.get('days') ?? '';
+          if (!uuid.test(chat) || !/^(off|7|30|90)$/.test(days)) throw new HttpError(400, 'Preferência de histórico inválida.');
+          if (!await setRetention(db, { account: accountId, workspace: workspaceId, tokenHash: hashToken(token) }, chat, days === 'off' ? null : Number(days))) {
+            throw new HttpError(404, 'Chat indisponível.');
+          }
+          return redirect(res, `${location}&chat=${chat}&saved=1`);
         }
         if (method === 'GET' && path === '/agent/events') {
           const id = url.searchParams.get('session') ?? '';
           const cursor = req.headers['last-event-id'] ?? '0';
           const job = await agents.forOwner(id, accountId, workspaceId);
-          if (!job || typeof cursor !== 'string' || !/^\d{1,4}$/.test(cursor)) {
+          const chat = url.searchParams.get('chat');
+          // O cursor é conferido a cada reconexão: não pode passar do último evento desta tentativa, e o chat precisa ser o dela.
+          if (!job || typeof cursor !== 'string' || !/^\d{1,4}$/.test(cursor) || Number(cursor) > job.events[job.events.length - 1].sequence ||
+              (chat !== null && job.chat !== chat)) {
             throw new HttpError(404, 'Sessão indisponível.');
           }
           const current = streams.get(accountId) ?? 0;
           if (current >= 4) throw new HttpError(429, 'Limite de conexões atingido.');
           streams.set(accountId, current + 1);
+          const leave = agents.watch(id);
           res.once('close', () => {
+            leave();
             const remaining = (streams.get(accountId) ?? 1) - 1;
             if (remaining) streams.set(accountId, remaining);
             else streams.delete(accountId);
@@ -2278,7 +2344,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         // Abrir o canal marca as mensagens exibidas como lidas (o cursor só avança).
         if (messages.length) await markRead(db, workspaceId, accountId, token, 'channel', active.id, messages[messages.length - 1].id);
         await attachReactions(db, 'channel', messages, accountId);
-        html(workspacePage(signedInViewer, access!, channels, active, messages, error, revision, pins), status);
+        html(workspacePage(signedInViewer, access!, channels, active, messages, error, revision, pins,
+          permits(access!.role, 'manage') ? aiNav(`/agent?workspace=${access!.workspace_id}`, await aiChats(accountId, access!.workspace_id)) : ''), status);
       }
 
       if (method === 'GET' && path === '/search') {

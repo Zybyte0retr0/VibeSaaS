@@ -48,7 +48,7 @@ Execute `node apps/bridge/bridge.mjs agent-remote MODELO` em terminal local com 
 
 `POST /api/bridge/v1/agent/next` anuncia disponibilidade por dez segundos e consulta a fila. `state` acompanha cancelamento, expiração ou perda de autorização a cada 250 ms, com timeout de rede de um segundo. `event` recebe aprovações, resultados e texto ordenado. O SSE retoma a partir de `Last-Event-ID`. O Bridge informa o resultado observável do cancelamento. Um dispositivo revogado perde acesso imediatamente no backend. O Bridge interrompe o transporte após detectar o bloqueio.
 
-Há uma sessão ativa por conta e por dispositivo, com até 128 sessões recentes por processo. Prompts têm até 4 KiB, o adaptador limita a geração a 256 tokens, contexto 2048 e 60 segundos, e o servidor limita texto a 64 KiB e até 512 eventos antes da transição final. A sessão expira após 90 segundos. O prompt é descartado no início ou encerramento. Eventos de resposta ficam em memória por até cinco minutos após o prazo da sessão. Reiniciar o backend perde a fila e o histórico recente. Dados não são gravados no banco ou em logs pela aplicação.
+Há uma sessão ativa por dispositivo e até quatro por conta, com até 128 sessões recentes por processo. Prompts têm até 4 KiB, o adaptador limita a geração a 256 tokens, contexto 2048 e 60 segundos, e o servidor limita texto a 64 KiB e até 512 eventos antes da transição final. A sessão expira após 90 segundos. O prompt de despacho é descartado no início ou encerramento. Eventos de resposta (e a cópia mostrada ao dono no chat) ficam em memória por até cinco minutos após o prazo da sessão, e somem 30 segundos depois que ninguém acompanha uma sessão terminada ou no logout. Reiniciar o backend perde a fila e o texto recente. O texto só é gravado no banco quando o dono liga o histórico daquele chat; nunca vai a logs nem à auditoria.
 
 Validação atual usa transporte de teste, sem inferência de modelo. Abortamento do transporte não garante interrupção do processo de inferência do Ollama. Testar essa diferença com modelo autorizado permanece pendente.
 
@@ -104,3 +104,7 @@ O Bridge escapa como `\uXXXX` os controles C1, bidi e de largura zero do texto r
 ## Permissões por dispositivo (fase 8)
 
 O servidor confere `talkbyte_device_allows(dispositivo, operação, modelo)` antes de abrir a tarefa, de entregar o prompt, de emitir a concessão de despacho e de consumi-la, e antes de aprovar o diagnóstico e o pedido de status. Operações: `diagnostic` (`bridge.probe` e `bridge.status`) e `generate` (`agent.text.generate`). Falha de autorização impede o envio: a tarefa pendente termina em `denied` com motivo `policy_denied`. O protocolo v2 e a concessão de uso único não mudam; o Bridge não precisa ser atualizado. Não há noção de subagente no protocolo.
+
+## Chats de IA (A3)
+
+Não muda o protocolo do Bridge. Cada tentativa é ligada a um chat (dono, dispositivo, adaptador, modelo). `GET /agent/events` confere sessão, papel e dono a cada conexão; recusa (404) `Last-Event-ID` malformado ou além do último evento e `chat` diferente do da tentativa. O cliente ignora eventos já aplicados e, diante de lacuna, reabre e recebe desde o início. Trecho de texto descartado aparece como indisponível, nunca é pulado em silêncio nem pedido de novo ao modelo. A aprovação continua só no computador; o navegador mostra o pedido pendente.

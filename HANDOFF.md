@@ -8,6 +8,15 @@ Aproveitado: RLS opcional por papel (`row-security.ts`, `scripts/setup/*.sql`, `
 
 Pendências: validar a RLS em PostgreSQL de produção antes de ativar (LGPD-060 segue parcial; escritas de edição e exclusão, comunidades e retenção ficam fora); medir a latência do LiveHub com RLS ligada; quem integrar as migrações 1053+ precisa atualizar `compliance/lgpd/fields.json` (`node scripts/data-dictionary.mjs`); teste manual no Windows pelo roteiro do PR. Nenhuma prévia ou release sem o sim explícito do dono.
 
+## Chat individual por IA (A3, `claude/chats-ia`)
+
+A3 do [plano mestre](docs/MASTER_PLAN.md) reimplementada sobre a `main`, com migração **1067** (1065 e 1066 ficam para os rascunhos #132 e #133). O rascunho #53 foi usado só como referência e continua aberto; A1 (#51) e A2 (#52) não foram trazidos.
+
+- Chat = (dono, computador, adaptador, modelo). O adaptador vem de `agent_job.adapter`, lido da própria linha da tentativa; o #132 só precisa continuar chamando `advertise(..., adapter)` (mesma assinatura) para os chats do Claude Code e do Codex aparecerem. Ao integrar o #132/#133: resolver o conflito em `agent-sessions.ts` (manter `attachChat`, o teto por conta e o `tokenHash`), somar o adaptador em `agent-views.ts` se o identificador for outro.
+- Limitações: um anúncio por computador (dois processos do Bridge no mesmo computador se alternam); aprovação só no terminal do computador (aprovar pela web depende da A2); parar não comprova que o modelo parou; texto volátil e anúncios vivem na memória de um processo (várias instâncias PostgreSQL não compartilham).
+- Restaurar um backup antigo traz de volta mensagens que o dono apagou desligando o histórico (o registro de exclusões não cobre chats de IA); o vencimento continua valendo.
+- Pendente: teste com Ollama real no computador do dono.
+
 ## Histórico da base
 
 O histórico detalhado das rodadas anteriores está no git (`git log -- HANDOFF.md`) e no [CHANGELOG](CHANGELOG.md).

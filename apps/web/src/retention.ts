@@ -117,6 +117,9 @@ function jobs(config: RetentionConfig): Job[] {
     { name: 'stepup_grant', lock: 26, params: [1], sql: `DELETE FROM account_stepup_grant WHERE (family, purpose) IN (
       SELECT family, purpose FROM account_stepup_grant WHERE expires_at < clock_timestamp() - make_interval(days => $1::int)
       ORDER BY expires_at${limit} FOR UPDATE SKIP LOCKED)` },
+    // Histórico de chat de IA que o dono ligou (7, 30 ou 90 dias): o vencimento é por mensagem.
+    { name: 'agent_chat_message', lock: 28, params: [1], sql: `DELETE FROM agent_chat_message WHERE id IN (
+      SELECT id FROM agent_chat_message WHERE expires_at < clock_timestamp() AND $1::int > 0 ORDER BY expires_at${limit} FOR UPDATE SKIP LOCKED)` },
     { name: 'run_log', lock: 19, params: [config.runLogDays], sql: `DELETE FROM retention_run WHERE id IN (
       SELECT id FROM retention_run WHERE at < clock_timestamp() - make_interval(days => $1::int) ORDER BY at${limit} FOR UPDATE SKIP LOCKED)` }
   ];

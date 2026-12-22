@@ -1,5 +1,11 @@
 # Alterações
 
+## Ainda sem versão · Chat individual por IA (migração 1067, `claude/chats-ia`)
+
+- **O que muda para quem usa**: seção **IAs** na lateral com um chat por conexão (computador, provedor e modelo), ícone, computador e estado (online, ocupado, offline, limite atingido, revogado). Conversa com resposta ao vivo, cartão de aprovação no computador, parar e estado da tentativa; dá para enviar várias mensagens sem recarregar. Histórico por chat, desligado por padrão, por 7, 30 ou 90 dias. Computadores diferentes respondem ao mesmo tempo.
+- **Privacidade**: sem histórico, nenhum texto é gravado; o texto em memória some 30 s depois que ninguém acompanha a tentativa terminada e no logout. Com histórico, só o envio e a resposta completa, só para o dono; entram na exportação, saem na exclusão da conta e vencem pelo agendador de retenção. Nada vai à auditoria nem aos avisos.
+- **Técnico**: 1067 (`agent_chat`, `agent_chat_message`, `agent_job.chat_id`; o índice `agent_job_active_owner` sai e o teto passa a 4 execuções por conta, mantida uma por computador). `agent-chats.ts`, `agent-views.ts`, `GET /agent/chats`, `POST /agent/history`; `/agent/events` recusa cursor além do último evento e chat que não é o da tentativa. Protocolo v2 e Bridge sem mudança. Porta a etapa A3 do rascunho #53 sobre a `main` (sem merge do branch).
+
 ## Ainda sem versão · Acabamento das comunidades (21/12/2026, migrações 1063 e 1064, `claude/acabamento-comunidades`)
 
 - **O que muda para quem usa**: Reações nas mensagens das salas e nas respostas de fio das comunidades (as mesmas seis do canal), ao vivo, só com contagens; denúncia de respostas de fio (mesma fila de moderação); título do canal inteiro em 390 px; tabelas de privacidade, auditoria e poderes do administrador empilhadas em tela estreita.

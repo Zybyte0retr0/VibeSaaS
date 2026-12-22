@@ -33,6 +33,12 @@ export class AgentNotices {
     return true;
   }
 
+  // Última observação do Bridge (até 24 horas) diz que a cota desta IA acabou.
+  limited(device: string, provider: string, model: string, now = Date.now()) {
+    const entry = this.meters.get(JSON.stringify([device, provider, model]));
+    return Boolean(entry && entry.state === 'limited' && entry.observedAt >= now - 86400000);
+  }
+
   list(devices: Set<string>) {
     return this.notices.filter(item => devices.has(item.device) && item.at > Date.now() - 86400000);
   }

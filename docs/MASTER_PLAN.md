@@ -440,7 +440,7 @@ Do mais difícil para o mais fácil. Cada etapa tem uma migração própria quan
 | 1 | C · Workspaces: interface (dados e acesso já feitos) | PR #49 | — | Alta |
 | 2 | A1 · Gateway de IAs e adaptadores Claude e Codex | Etapa 1 | 1010 | Muito alta |
 | 3 | A2 · Vínculo desktop–celular e controle remoto | Etapa 2 | 1011 | Muito alta |
-| 4 | A3 · Chat individual por IA | Etapa 3 | 1012 | Alta |
+| 4 | A3 · Chat individual por IA · **feito** (porte do #53 sobre a `main`) | Etapa 3 | 1067 | Alta |
 | 5 | A4 · Avisos de limite e notificações | Etapa 4 | 1013 | Alta |
 | 6 | D · Comunidades e Dev com SI · **feito** | Etapa 5 | 1016 | Alta |
 | 7 | G · Feed do X | Etapa 6 | 1015 | Alta (depende de custo) |
@@ -516,6 +516,8 @@ O Codex pode adiantar partes da etapa 10 no PR #49, como já fez com o Temas 1. 
 ---
 
 ### Etapa 4 · A3 · Chat individual por IA
+
+**Feita** na branch `claude/chats-ia` (migração 1067), portando o rascunho #53 sobre a `main` sem depender da A1 nem da A2: a conexão é computador × adaptador × modelo anunciado pelo Bridge, e o protocolo continua o v2. O texto abaixo é o plano original (a 1012 citada não vale mais).
 
 **Objetivo.** Seção "IAs" na lateral com um chat por conexão (seção 4.1).
 

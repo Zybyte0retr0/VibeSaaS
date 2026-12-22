@@ -22,7 +22,7 @@ A fronteira experimental de inferência só conecta ao endpoint fixo do Ollama e
 
 Geração remota aceita apenas texto para um modelo anunciado pelo Bridge. A identidade do dispositivo é conferida a cada chamada e o navegador precisa da sessão do proprietário. Aprovação depende do terminal local, e o backend guarda os eventos somente em RAM por prazo limitado. O provedor deve ser administrado pelo operador, e o aborto da conexão não comprova que a inferência terminou no provedor. Evite enviar dados sensíveis em ambientes de teste.
 
-Na v6.5, locks e restrições do banco serializam operações de um mesmo dispositivo e limitam uma sessão ativa por proprietário e dispositivo. O histórico contém metadados, inclusive nomes de modelo, por sete dias. A recuperação pressupõe um backend por banco. A aplicação continua sem confirmação de parada do cálculo no provedor após fechar o transporte.
+Na v6.5, locks e restrições do banco serializam operações de um mesmo dispositivo e limitam uma sessão ativa por proprietário e dispositivo (desde a migração 1067: uma por dispositivo e até quatro por proprietário). O histórico contém metadados, inclusive nomes de modelo, por sete dias. A recuperação pressupõe um backend por banco. A aplicação continua sem confirmação de parada do cálculo no provedor após fechar o transporte.
 
 ## Auditoria crítica v7.2
 
@@ -41,3 +41,7 @@ Cenário: amigo ou invasor que sabe a senha. Controles: exclusão só agendada p
 ## Situação conferida em 14/12/2026
 
 Auditoria crítica v7.2: revalidação antes do despacho, 403 no Chromium e concessão vinculada à tentativa estão **corrigidos** (`remote-agent.mjs`, `tests/agent-adapter.test.ts`, `tests/browser/auth_forms.py`, migração 1005). **Abertos**: `interruptAgentJobs` sem identidade de instância (parcial; só um processo por banco), teste de TLS do Feed em rede autorizada (parcial), limite de login por IP atrás de proxy, ausência de MFA e recuperação de conta e retenção/criptografia em repouso. Fila em [HANDOFF](../HANDOFF.md#próximas-correções-auditoria-14122026).
+
+## Chats de IA (migração 1067)
+
+Só o dono do workspace lê os próprios chats; o ID de chat ou de tentativa de outra conta responde 404. Histórico desligado por padrão. Ligado, o texto (já mascarado, salvo envio explícito sem máscara) fica no banco sem cifra em repouso, como as demais mensagens: quem tem acesso ao banco ou aos backups lê. Desligar apaga na hora e impede gravação tardia da tentativa em curso; um backup antigo restaurado traz as linhas apagadas até vencerem.
