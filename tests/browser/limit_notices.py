@@ -92,7 +92,11 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT, s
 
         send("NOTICE")
         expect(items).to_have_count(1)
-        expect(items.first).to_contain_text("limite restabelecido (confirmado)")
+        expect(items.first.get_by_role("heading", name="Limite semanal restabelecido · confirmado")).to_be_visible()
+        assert items.first.locator("time[datetime]").count() == 2
+        assert items.first.evaluate("node => getComputedStyle(node).listStyleType") == "none"
+        expect(page.locator("[data-alerts]")).to_have_text("Novo aviso de limite.")
+        assert page.locator("[data-alerts]").bounding_box()["width"] <= 1, "aviso ao leitor de tela não aparece na sala"
         expect(items.first).to_contain_text("PC de casa")
         expect(counter).to_have_text("1")
         page.wait_for_function("window.__alerts.length === 1")
@@ -133,6 +137,12 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT, s
         send("NOTICE")
         expect(items).to_have_count(3)
         no_overflow(page, "sala 390")
+        assert not page.evaluate("document.documentElement.scrollHeight > document.documentElement.clientHeight"), "a sala rola por dentro, não a página"
+        # Foco por teclado visível no botão do cartão não lido.
+        items.first.get_by_role("button", name="Marcar como lido").focus()
+        page.keyboard.press("Shift+Tab"); page.keyboard.press("Tab")
+        assert items.first.get_by_role("button", name="Marcar como lido").evaluate("node => node.matches(':focus-visible') && getComputedStyle(node).outlineStyle !== 'none'")
+        shot(page, "390-foco")
         shot(page, "390-sala")
         page.get_by_role("button", name="Menu").click()
         expect(page.get_by_role("navigation", name="IAs").get_by_role("link", name="Avisos de limites")).to_be_visible()

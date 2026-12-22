@@ -311,12 +311,12 @@ for (const [label, open, skip] of [['PGlite', pglite, false], ['PostgreSQL', pos
       const id = /^id: (\d+)$/m.exec(mine.text())![1];
 
       const room = await (await get(`/agent${ana.scope}&room=limits`, ana.cookie)).text();
-      assert.match(room, /limite restabelecido/);
+      assert.match(room, /Limite restabelecido · confirmado/);
       assert.match(room, /&lt;b&gt;PC&lt;\/b&gt;/);
       assert.match(room, /<b data-unread aria-label="não lidos">1<\/b>/);
       // Lateral do workspace também traz o contador.
       assert.match(await (await get('/' + ana.scope, ana.cookie)).text(), /data-unread aria-label="não lidos">1</);
-      assert.doesNotMatch(await (await get(`/agent${bia.scope}&room=limits`, bia.cookie)).text(), /limite restabelecido/);
+      assert.doesNotMatch(await (await get(`/agent${bia.scope}&room=limits`, bia.cookie)).text(), /Limite restabelecido · confirmado/);
 
       // Retomada: o cursor é conferido contra a própria conta.
       assert.equal((await stream(ana, id)).response.status, 200);

@@ -2,22 +2,29 @@
 import type { Notice, NoticePreferences } from './agent-notices.ts';
 import { brand, dateFormatter, escapeHtml, page } from './views.ts';
 
-const windows: Record<string, string> = { session: 'janela de sessão', daily: 'limite diário', weekly: 'limite semanal', monthly: 'limite mensal' };
+const windows: Record<string, string> = { session: 'de sessão', daily: 'diário', weekly: 'semanal', monthly: 'mensal' };
 
-// Mesmo texto montado no navegador para avisos que chegam ao vivo (public/limits.js).
-export function noticeText(item: Notice) {
-  return [item.provider, item.model, item.device,
-    item.kind === 'restored' ? 'limite restabelecido (confirmado)' : 'Estimado: o horário de reset informado passou, sem confirmação',
-    ...(Object.hasOwn(windows, item.window) ? [windows[item.window]] : []),
-    ...(item.resetAt ? ['reset informado ' + dateFormatter.format(new Date(item.resetAt))] : []),
-    dateFormatter.format(new Date(item.at))].join(' · ');
+// Mesma estrutura montada no navegador para avisos que chegam ao vivo (public/limits.js).
+export function noticeTitle(item: Pick<Notice, 'kind' | 'window'>) {
+  const limit = Object.hasOwn(windows, item.window) ? `Limite ${windows[item.window]}` : 'Limite';
+  return item.kind === 'restored' ? `${limit} restabelecido · confirmado` : `Lembrete: ${limit.toLowerCase()} · estimado`;
+}
+
+const time = (at: number) => `<time datetime="${new Date(at).toISOString()}">${escapeHtml(dateFormatter.format(new Date(at)))}</time>`;
+
+function noticeCard(item: Notice, scope: string) {
+  return `<li class="ai-message notice-card" data-notice="${item.id}" data-unread-item="${item.unread}">
+    <h2>${escapeHtml(noticeTitle(item))}</h2>
+    <p class="notice-source">${escapeHtml(`${item.provider} · ${item.model} · ${item.device}`)}</p>
+    ${item.kind === 'estimated' ? '<p class="notice-source">O horário de reset informado passou, sem confirmação.</p>' : ''}
+    <p class="notice-times"><span>Avisado em ${time(item.at)}</span>${item.resetAt ? `<span>Reset informado ${time(item.resetAt)}</span>` : ''}</p>
+    ${item.unread ? `<form action="/agent/read${scope}" method="post"><input type="hidden" name="id" value="${item.id}"><button class="secondary">Marcar como lido</button></form>` : '<p class="notice-read">Lido</p>'}
+  </li>`;
 }
 
 export function noticeList(items: Notice[], scope: string) {
-  return `<ul class="ai-notices" data-notice-list>${items.map(item => `<li data-notice="${item.id}" data-unread-item="${item.unread}">
-    <span>${escapeHtml(noticeText(item))}</span>
-    ${item.unread ? `<form action="/agent/read${scope}" method="post"><input type="hidden" name="id" value="${item.id}"><button class="secondary">Marcar como lido</button></form>` : '<span>Lido</span>'}</li>`).join('')
-    || '<li data-notice-empty>Nenhum retorno de limite informado.</li>'}</ul>`;
+  return `<ul class="ai-notices" role="list" aria-label="Avisos de limite" data-notice-list>${items.map(item => noticeCard(item, scope)).join('')
+    || '<li class="notice-empty" data-notice-empty>Nenhum retorno de limite informado.</li>'}</ul>`;
 }
 
 export function notificationsPage(view: {
@@ -27,7 +34,7 @@ export function notificationsPage(view: {
   const check = (name: string, checked: boolean, title: string, detail: string) =>
     `<label class="discovery"><input type="checkbox" name="${name}" value="1"${checked ? ' checked' : ''}> ${title}</label><p><small>${detail}</small></p>`;
   return page('Notificações', `<main id="main-content" class="access-panel settings" tabindex="-1">
-    <header>${brand}<nav aria-label="Navegação"><a href="/settings">Voltar às configurações</a> · <a href="/notices">Avisos de limites</a></nav></header>
+    <header>${brand}<nav class="header-links" aria-label="Navegação"><a href="/settings">Voltar às configurações</a><a href="/notices">Avisos de limites</a></nav></header>
     <h1>Notificações</h1>
     <form method="post" action="/settings/notifications">
       <fieldset><legend>Tipos de aviso</legend>

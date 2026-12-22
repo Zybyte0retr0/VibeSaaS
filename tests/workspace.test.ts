@@ -751,7 +751,7 @@ test('geração remota transmite, cancela e revoga com o adaptador em transporte
         assert.equal(inbox[0].unread, true);
         assert.equal((await app.get(notices, other)).status, 404);
         const room = await (await app.get('/agent' + scope + '&room=limits', owner)).text();
-        assert.match(room, /limite restabelecido/);
+        assert.match(room, /Limite restabelecido · confirmado/);
         assert.doesNotMatch(room, /name="prompt"|data-agent-events/);
         assert.equal((await app.post('/agent/read' + scope, { id: inbox[0].id }, owner)).status, 303);
         assert.equal((await (await app.get(notices, owner)).json())[0].unread, false);

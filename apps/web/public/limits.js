@@ -9,8 +9,8 @@
   const pushStatus = document.querySelector('[data-push-status]');
   const consentKey = 'talkbyte.browser-notices';
   const lastKey = 'talkbyte.last-notice';
-  const windows = { session: 'janela de sessão', daily: 'limite diário', weekly: 'limite semanal', monthly: 'limite mensal' };
-  const format = value => new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(value));
+  const windows = { session: 'de sessão', daily: 'diário', weekly: 'semanal', monthly: 'mensal' };
+  const format = value => new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' }).format(new Date(value));
 
   const supported = () => window.isSecureContext && 'Notification' in window;
   const consented = () => {
@@ -100,13 +100,29 @@
   function addToList(item) {
     if (!list || list.querySelector(`[data-notice="${CSS.escape(item.id)}"]`)) return;
     list.querySelector('[data-notice-empty]')?.remove();
-    const row = document.createElement('li');
+    const make = (tag, className, text = '') => {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      node.textContent = text;
+      return node;
+    };
+    const time = (label, value) => {
+      const node = make('span', '', label + ' ');
+      const at = make('time', '', format(value));
+      at.dateTime = new Date(value).toISOString();
+      node.append(at);
+      return node;
+    };
+    const row = make('li', 'ai-message notice-card');
     row.dataset.notice = item.id;
-    const text = document.createElement('span');
-    text.textContent = [item.provider, item.model, item.device,
-      item.kind === 'restored' ? 'limite restabelecido (confirmado)' : 'Estimado: o horário de reset informado passou, sem confirmação',
-      ...(Object.hasOwn(windows, item.window) ? [windows[item.window]] : []),
-      ...(item.resetAt ? ['reset informado ' + format(item.resetAt)] : []), format(item.at)].join(' · ');
+    row.dataset.unreadItem = 'true';
+    const limit = Object.hasOwn(windows, item.window) ? 'Limite ' + windows[item.window] : 'Limite';
+    row.append(make('h2', '', item.kind === 'restored' ? limit + ' restabelecido · confirmado' : 'Lembrete: ' + limit.toLowerCase() + ' · estimado'),
+      make('p', 'notice-source', [item.provider, item.model, item.device].join(' · ')));
+    if (item.kind !== 'restored') row.append(make('p', 'notice-source', 'O horário de reset informado passou, sem confirmação.'));
+    const times = make('p', 'notice-times');
+    times.append(time('Avisado em', item.at), ...(item.resetAt ? [time('Reset informado', item.resetAt)] : []));
+    row.append(times);
     const form = document.createElement('form');
     form.method = 'post';
     form.action = '/agent/read' + url.search.replace(/&.*$/, '');
@@ -118,7 +134,7 @@
     button.className = 'secondary';
     button.textContent = 'Marcar como lido';
     form.append(id, button);
-    row.append(text, ' ', form);
+    row.append(form);
     list.prepend(row);
     const upto = document.querySelector('[data-upto]');
     if (upto) upto.value = String(item.seq);
@@ -144,7 +160,9 @@
       cursor = Number(event.lastEventId);
       setUnread(item.unread);
       addToList(item);
-      status.textContent = 'Novo aviso de limite. Abra Avisos de limites para consultar.';
+      // Na própria sala o cartão novo já aparece: o texto fica só para o leitor de tela.
+      status.classList.toggle('sr-only', Boolean(list));
+      status.textContent = list ? 'Novo aviso de limite.' : 'Novo aviso de limite. Abra Avisos de limites para consultar.';
       if (item.alert) void alertOnce(item.id);
     });
     source.addEventListener('state', event => setUnread(JSON.parse(event.data).unread));
@@ -164,6 +182,7 @@
       setUnread(items.filter(item => item.unread).length);
       cursor = Math.min(cursor, items[0]?.seq ?? 0);
     } catch {
+      status.classList.remove('sr-only');
       status.textContent = 'Não foi possível atualizar os avisos.';
     }
     open();
