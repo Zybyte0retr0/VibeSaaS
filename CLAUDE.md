@@ -4,6 +4,22 @@
 
 A sessão principal (Opus) só planeja, revisa e decide. Para ler ou procurar no código, use o subagente leitor. Para escrever código e rodar testes, use o subagente programador, passando o plano detalhado. Definições em `.claude/agents/`.
 
+## Estratégia de Uso de Modelos (Haiku -> Opus -> Sonnet)
+
+Sempre siga este fluxo de trabalho:
+
+1. **Leitura e Descoberta (Haiku):**
+   - Sempre que precisar explorar o repositório, ler múltiplos arquivos, reler documentação extensa ou localizar símbolos/trechos, **delegue primeiro ao subagente `reader` (Haiku)**.
+   - Não leia arquivos grandes diretamente no contexto principal sem antes pedir um resumo ao `reader`.
+
+2. **Planejamento e Arquitetura (Opus / Plan Mode):**
+   - Com o resumo factual retornado pelo `reader`, use o **Plan Mode (Opus)** para desenhar a solução, mapear dependências, definir contratos/interfaces e dividir em etapas pequenas.
+   - O plano deve listar exatamente quais arquivos serão criados ou alterados e como validar cada etapa.
+
+3. **Implementação e Edição (Sonnet):**
+   - Após o plano aprovado, execute as edições de código, testes e ajustes diretamente no modo de execução (**Sonnet**).
+   - Se durante a codificação surgir dúvida sobre outro módulo ou doc antigo, acione novamente o subagente `reader` em vez de inflar o contexto principal.
+
 ## Ordem atual · 14/12/2026
 
 A `main` contém a pilha #17–#50 (workspaces, sete temas, CRITICAL-01/02/09/10/13/14) e, após o PR desta etapa, Comunidades (migração 1016). Leia [HANDOFF.md](HANDOFF.md#5-próximo-passo-exato) antes de começar.
