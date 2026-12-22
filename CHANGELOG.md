@@ -1,5 +1,10 @@
 # Alterações
 
+## Ainda sem versão · Endereços aceitos e HTTPS (`claude/seg-origem`)
+
+- **O que muda para quem usa**: o servidor só responde pelos endereços que reconhece; quem acessa pela rede usando um nome precisa listá-lo em `TALKBYTE_ALLOWED_HOSTS`. Sem HTTPS na rede há aviso no console e em Aparelhos ligados. Exposição em endereço público sem HTTPS não inicia.
+- **Técnico**: `host-guard.ts`, resposta 421, regras de partida em `main.ts`. Sem migração nem dependência.
+
 ## Ainda sem versão · Feed como rede social de devs (migração 1071, `claude/feed-social`)
 
 - **O que muda para quem usa**: publicar como Projeto, Erro (com log) ou Pedido de conselho, anexar um print (PNG, JPEG ou WebP até 5 MB), reagir, editar o que escreveu, denunciar comentários e ver aviso de novidades sem recarregar. O leitor RSS/Atom agora é a subaba **Fontes**.

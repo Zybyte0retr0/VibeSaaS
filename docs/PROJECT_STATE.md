@@ -1,5 +1,7 @@
 # Estado do projeto
 
+Host e origem (`claude/seg-origem`): o `Host` é validado antes da autenticação (421); a partida recusa origem pública `http` fora da rede local e escuta pública sem `https`. Acesso pela rede por nome usa `TALKBYTE_ALLOWED_HOSTS`.
+
 Feed como rede social de devs (migração 1071, `claude/feed-social`): tipos Projeto, Erro e Pedido de conselho, um print por publicação (`feed-images.ts`, sem dependência: PNG, JPEG e WebP reconstruídos sem metadados, até 5 MB e 40 megapixels), reações, edição própria, denúncia de comentário com o trecho visto, máscara de segredos e dados pessoais no texto e aviso ao vivo por SSE (`feed-live.ts`, só contagens, sessão conferida a cada passada, canal do fluxo único `/mux/events`; teto por conta de 16 canais pelo fluxo único e 6 conexões diretas). Visibilidade: contas do servidor; nenhuma consulta lê tabelas de workspace ou comunidade. Testes: `tests/feed-social.test.ts`, `tests/browser/feed_social.py`. Limites: os prints ficam em `<dados>/feed-images` e não entram no backup do banco; rotação EXIF é perdida (foto de celular pode aparecer deitada); vários processos sobre o mesmo PostgreSQL precisariam de pasta compartilhada; JPEG e WebP são conferidos pela estrutura, não decodificados.
 
 

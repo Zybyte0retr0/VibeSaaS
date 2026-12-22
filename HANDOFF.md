@@ -1,5 +1,12 @@
 # Handoff do TalkByte
 
+## Host e origem (`claude/seg-origem`)
+
+Sem migração. `host-guard.ts` valida o `Host` de toda requisição (421) e as regras de partida; `main.ts` recusa origem pública `http` fora da rede local e escuta pública sem `https` (escape `TALKBYTE_ALLOW_PUBLIC_HTTP=1`). Variável opcional nova `TALKBYTE_ALLOWED_HOSTS`. Contrato em [REMOTE_PROTOCOL](docs/REMOTE_PROTOCOL.md#cabeçalho-host-todas-as-rotas).
+
+- Mudança de comportamento: acesso na rede **por nome** (ou por IP de outro equipamento, como o portproxy do WSL) passa a exigir `TALKBYTE_ALLOWED_HOSTS`.
+- O app desktop e o uso local não mudam. Falta testar no Windows, em celular físico, WSL e atrás de um proxy real.
+
 ## Feed como rede social de devs (`claude/feed-social`)
 
 Migração **1071** (aditiva; 1065 e 1066 seguem reservadas a #132 e #133). A aba Feed (`/posts`) ganhou tipos de publicação (Projeto, Erro, Pedido de conselho), print de tela, reações, edição, denúncia de comentário e aviso ao vivo; o leitor RSS/Atom virou a subaba **Fontes** (`/feed`, sem mudança de função).
