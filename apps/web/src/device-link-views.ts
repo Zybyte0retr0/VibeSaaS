@@ -43,7 +43,7 @@ export function phonesPage(view: PhonesView) {
     <header>${brand}<nav aria-label="Navegação"><a href="/settings">Configurações</a> <a href="/">Voltar ao workspace</a></nav></header>
     <h1>Aparelhos ligados</h1>
     <p>Um celular ligado entra com a sua conta e passa a ver só os chats de IA e os avisos dos computadores que você permitir. Cada pedido à IA continua sendo aprovado no terminal do computador.</p>
-    ${view.cleartext ? '<p role="note" class="warning">Este endereço não usa HTTPS: pela rede, senha e textos passam sem cifra. Use só numa rede sua.</p>' : ''}
+    ${view.cleartext ? '<p role="note" class="notice">Este endereço não usa HTTPS: pela rede, senha e textos passam sem cifra. Use só numa rede sua.</p>' : ''}
     ${view.notice ? `<p role="status" class="notice">${esc(view.notice)}</p>` : ''}
     ${view.error ? `<p role="alert" class="error">${esc(view.error)}</p>` : ''}
     ${view.pending.length ? `<section class="privacy-zone pair-request" id="pending" aria-labelledby="pending-title"><h2 id="pending-title">Permitir este celular?</h2>
