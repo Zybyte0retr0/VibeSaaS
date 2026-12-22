@@ -99,6 +99,7 @@ Origem e destino padrão das tabelas abaixo são os serviços internos do TalkBy
 | skill_version | id, skill_id, version, author_id, description, license, targets, sha256, total_bytes, created_at | Conteúdo | Publicações, importação e compartilhamento | Restrito, potencialmente pessoal | Prazo e descarte a validar |
 | talkbyte_migration | version, applied_at | Operação | Controle de esquema e expurgo | Técnico | Prazo e descarte a validar |
 | thread_reaction | reply_id, account_id, code, created_at | Mensagens | Comunicação e leitura (reação à mensagem) | Restrito, potencialmente pessoal | Prazo e descarte a validar |
+| username_quarantine | visual_key, account_id, expires_at | Conta | Impedir que outra conta assuma o nome de usuário antigo após uma troca | Pessoal | 90 dias, anonimização ou exclusão da conta → exclusão |
 | workspace | id, owner_id, name | Organização | Acesso, projetos e colaboração | Restrito, potencialmente pessoal | Prazo e descarte a validar |
 | workspace_ai_policy | workspace_id, ai_enabled, providers, models, updated_at | Integrações | Política de IA permitida do workspace, definida pelo dono | Interno, configuração do workspace | Apagado junto com o workspace (cascata) |
 | workspace_policy | workspace_id, message_retention_days, retention_announced_at, retention_effective_at, require_two_factor, updated_at, updated_by | Organização | Acesso, projetos e colaboração | Restrito, potencialmente pessoal | Prazo e descarte a validar |

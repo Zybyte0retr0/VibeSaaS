@@ -1,5 +1,10 @@
 # Alterações
 
+## Ainda sem versão · Validação do que entra no servidor (migração 1076, `claude/seg-entradas`)
+
+- **O que muda para quem usa**: nomes que passariam por oficiais (admin, suporte, talkbyte, moderação) não podem ser escolhidos; o nome de usuário antigo fica reservado por 90 dias depois de uma troca (até 5); nomes de exibição, workspace, comunidade e perfil recusam caracteres invisíveis ou de direção, e passam a aceitar emoji compostos; comentários do Feed têm até 4 links; print até 10.000 pixels por lado e 20 megapixels, sem animação; skill com caractere de direção ganha um aviso.
+- **Técnico**: `text-safety.ts`; PNG conferido pelo conteúdo descompactado; envio grande recusado assim que passa do limite; `Object.hasOwn` nos motivos de denúncia. Contas existentes não mudam.
+
 ## Ainda sem versão · Feed como rede social de devs (migração 1071, `claude/feed-social`)
 
 - **O que muda para quem usa**: publicar como Projeto, Erro (com log) ou Pedido de conselho, anexar um print (PNG, JPEG ou WebP até 5 MB), reagir, editar o que escreveu, denunciar comentários e ver aviso de novidades sem recarregar. O leitor RSS/Atom agora é a subaba **Fontes**.

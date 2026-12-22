@@ -1,5 +1,9 @@
 # Handoff do TalkByte
 
+## Validação de entradas (`claude/seg-entradas`)
+
+Migração **1076** (`username_quarantine`). `text-safety.ts` é a única regra de caracteres invisíveis em nomes. Pendências: o corpo de publicação e de comentário ainda remove o ZWJ e quebra emoji compostos (`text()` em `posts.ts`, área do Feed); o nome de conta excluída continua livre na hora (decisão do dono); os domínios de push do Google não foram reconferidos na documentação oficial (acesso bloqueado nesta sessão).
+
 ## Feed como rede social de devs (`claude/feed-social`)
 
 Migração **1071** (aditiva; 1065 e 1066 seguem reservadas a #132 e #133). A aba Feed (`/posts`) ganhou tipos de publicação (Projeto, Erro, Pedido de conselho), print de tela, reações, edição, denúncia de comentário e aviso ao vivo; o leitor RSS/Atom virou a subaba **Fontes** (`/feed`, sem mudança de função).

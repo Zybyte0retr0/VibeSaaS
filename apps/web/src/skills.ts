@@ -375,7 +375,7 @@ export function diffVersions(from: SkillFile[], to: SkillFile[]): FileDiff[] {
 // ---------------------------------------------------------------- denúncia e moderação
 
 export async function reportSkill(db: Database, reporter: string, token: string, skill: string, reason: string) {
-  if (!(reason in reportReasons)) throw new SkillError(400, 'Motivo inválido.');
+  if (!Object.hasOwn(reportReasons, reason)) throw new SkillError(400, 'Motivo inválido.');
   if (!uuidPattern.test(skill)) throw unavailable();
   return run(db, async tx => {
     await session(tx, reporter, token);

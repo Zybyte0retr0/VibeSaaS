@@ -48,6 +48,7 @@ import { deviceLinkMigration } from './device-link-migration.ts';
 import { multiAdapterMigration } from './multi-adapter-migration.ts';
 import { feedSocialMigration } from './feed-social-migration.ts';
 import { communityReactionMigration, communityReplyReportMigration } from './community-reaction-migration.ts';
+import { usernameQuarantineMigration } from './username-quarantine-migration.ts';
 
 // Keep the same migration order in PGlite and the PostgreSQL schema check.
 // Installed versions are a set: v70-core can already have 1005 without 1003/1004.
@@ -124,7 +125,8 @@ export const orderedMigrations = [
   limitNoticesMigration,
   deviceLinkMigration,
   multiAdapterMigration,
-  feedSocialMigration
+  feedSocialMigration,
+  usernameQuarantineMigration
 ];
 if (new Set(orderedMigrations.map(item => item.version)).size !== orderedMigrations.length) {
   throw new Error('Identificadores de migração duplicados.');

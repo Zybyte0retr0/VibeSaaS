@@ -113,6 +113,10 @@ export const visiblePost = `p.removed_at IS NULL
 // Para a tela avisar que algo foi escondido.
 export const masksSomething = (...texts: string[]) => texts.some(item => maskForFeed(item).masked > 0);
 
+const maxLinks = 4;
+// Endereços colados sem espaço viram vários links na tela: contam um a um.
+const linkTotal = (body: string) => Math.max(countLinks(body), body.match(/https?:\/\//gi)?.length ?? 0);
+
 // Valida e mascara. O limite vale depois da máscara (o marcador pode ser maior que o trecho escondido).
 function prepare(input: PostInput) {
   const bodyMask = maskForFeed(input.body.replace(/\r\n?/g, '\n'));
@@ -126,7 +130,7 @@ function prepare(input: PostInput) {
       snippet === undefined || (snippet && !(postLanguages as readonly string[]).includes(language))) {
     throw new PostError(400, 'Escolha um tópico, escreva até 2000 caracteres e, se houver código, uma linguagem e até 8000 caracteres.');
   }
-  if (countLinks(body) > 4) throw new PostError(400, 'Use no máximo 4 links por publicação.');
+  if (linkTotal(body) > maxLinks) throw new PostError(400, 'Use no máximo 4 links por publicação.');
   return { kind, body, code: snippet || null, language: snippet ? language : null };
 }
 
@@ -190,6 +194,7 @@ export async function editComment(db: Database, account: string, token: string, 
   const mask = maskForFeed(raw.replace(/\r\n?/g, '\n'));
   const body = text(mask.text, 2000);
   if (!body) throw new PostError(400, 'O comentário deve ter de 1 a 2000 caracteres.');
+  if (linkTotal(body) > maxLinks) throw new PostError(400, 'Use no máximo 4 links por comentário.');
   return run(db, async tx => {
     await session(tx, account, token);
     await editAllowance(tx, account);
@@ -358,6 +363,7 @@ export async function addComment(db: Database, account: string, token: string, p
   const mask = maskForFeed(raw.replace(/\r\n?/g, '\n'));
   const body = text(mask.text, 2000);
   if (!body) throw new PostError(400, 'O comentário deve ter de 1 a 2000 caracteres.');
+  if (linkTotal(body) > maxLinks) throw new PostError(400, 'Use no máximo 4 links por comentário.');
   if (parent !== undefined && !/^\d{1,18}$/.test(parent)) throw new PostError(404, 'Comentário indisponível.');
   const limit = commentLimit();
   return run(db, async tx => {
@@ -425,7 +431,7 @@ export async function removeComment(db: Database, actor: string, token: string, 
 
 // Denúncia de publicação ou, com `comment`, de um comentário dela. O trecho visto fica na denúncia.
 async function report(db: Database, reporter: string, token: string, post: string, reason: string, comment?: string) {
-  if (!(reason in reportReasons)) throw new PostError(400, 'Motivo inválido.');
+  if (!Object.hasOwn(reportReasons, reason)) throw new PostError(400, 'Motivo inválido.');
   return run(db, async tx => {
     await session(tx, reporter, token);
     await tx.query("SELECT pg_advisory_xact_lock(hashtext('talkbyte.post.report'), hashtext($1))", [reporter]);
