@@ -983,8 +983,12 @@ test('Feed cadastra, atualiza e remove fontes sem expor dados a outra conta', as
     assert.equal((await app.post('/feed/remove-source', { id }, second)).status, 404);
     assert.match(await (await app.post('/feed', { rss, source: id }, first)).text(), /21 novas publicações/);
     assert.match(await (await app.post('/feed', { rss, source: id }, first)).text(), /0 novas publicações/);
-    assert.match(await (await app.get('/feed', first)).text(), /Próxima página/);
-    assert.match(await (await app.get('/feed?page=2', first)).text(), /Página anterior/);
+    const home = await (await app.get('/feed', first)).text();
+    const next = home.match(/href="(\/feed\?[^"]*after=[^"]*)">Próxima página/)?.[1].replaceAll('&amp;', '&');
+    assert(next);
+    assert.match(await (await app.get(next, first)).text(), /Página anterior/);
+    // Link antigo com número de página abre o começo.
+    assert.match(await (await app.get('/feed?page=2', first)).text(), /Próxima página/);
     assert.match(await (await app.get('/feed?q=Artigo%2020', first)).text(), /Artigo 20/);
     assert.doesNotMatch(await (await app.get('/feed?q=Artigo%2020', first)).text(), /Artigo 12/);
 
