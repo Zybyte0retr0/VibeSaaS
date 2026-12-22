@@ -55,6 +55,17 @@ async function behave(mode, extra) {
   } else if (mode === 'commanditem') {
     write({ method: 'item/started', params: { threadId: 'th-1', item: { type: 'commandExecution', id: 'cmd-1', command: 'id' } } });
     delta('não deveria sair'); done();
+  } else if (mode === 'startedkill') {
+    // item/started de comando SEM pedido de aprovação; o processo fica vivo (com neto) para provar o kill imediato.
+    const grandchild = spawn('sleep', ['600'], { stdio: 'ignore' });
+    if (extra) writeFileSync(extra, `${process.pid} ${grandchild.pid}`);
+    write({ method: 'item/started', params: { threadId: 'th-1', item: { type: 'commandExecution', id: 'cmd-1', command: 'id' } } });
+    setInterval(() => {}, 1000);
+    await pause(600_000);
+  } else if (mode === 'searchitem') {
+    write({ method: 'item/started', params: { threadId: 'th-1', item: { type: 'webSearch', id: 'w-1' } } });
+    write({ method: 'item/started', params: { threadId: 'th-1', item: { type: 'fileChange', id: 'f-1' } } });
+    delta('não deveria sair'); done();
   } else if (mode === 'mcpitem') {
     write({ method: 'item/started', params: { threadId: 'th-1', item: { type: 'mcpToolCall', id: 'm-1' } } });
     delta('não deveria sair'); done();

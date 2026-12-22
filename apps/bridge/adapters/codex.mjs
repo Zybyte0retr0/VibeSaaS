@@ -10,7 +10,7 @@ import { createCodexHandshake } from './codex-contract.mjs';
 // logada na conta do próprio usuário. Escolha registrada: o App Server é o contrato documentado e verificado neste repositório
 // (inicialização em scripts/verify-codex-stdio.mjs); só ele entrega deltas de texto, pedidos de aprovação que o Bridge pode negar e
 // `turn/interrupt`. `codex exec --json` só entrega a mensagem pronta e não traz pedidos de aprovação para negar.
-// Sem ferramentas: sandbox somente leitura, política de aprovação "never", pasta temporária vazia, e qualquer pedido de aprovação
+// Sem ferramentas: sandbox somente leitura, política de aprovação "untrusted" (pergunta antes de quase tudo; o Bridge nega), pasta temporária vazia, e qualquer pedido de aprovação
 // ou item que não seja texto é NEGADO e encerra a sessão (falha fechada). Nunca usa chave de API do TalkByte nem lê credenciais.
 const probe = promisify(execFile);
 const clientVersion = '0.1.0';
@@ -208,7 +208,7 @@ export function createCodexAdapter({
           await send(result.notification);
           phase = 'thread';
           await send({ id: 2, method: 'thread/start', params: {
-            ...(model === 'default' ? {} : { model }), cwd, approvalPolicy: 'never', sandbox: 'read-only', ephemeral: true
+            ...(model === 'default' ? {} : { model }), cwd, approvalPolicy: 'untrusted', sandbox: 'read-only', ephemeral: true
           } });
           return;
         }
@@ -256,7 +256,7 @@ export function createCodexAdapter({
           threadId = id;
           phase = 'turn';
           await send({ id: 3, method: 'turn/start', params: {
-            threadId, input: [{ type: 'text', text: prompt }], cwd, approvalPolicy: 'never', sandboxPolicy: { type: 'readOnly' },
+            threadId, input: [{ type: 'text', text: prompt }], cwd, approvalPolicy: 'untrusted', sandboxPolicy: { type: 'readOnly' },
             ...(model === 'default' ? {} : { model })
           } });
         } else if (phase === 'turn' && value.id === 3) {

@@ -63,10 +63,10 @@ test('sem ferramentas: sandbox, aprovação nunca, diretório vazio, ambiente m�
   assert.match(seen.cwd, /talkbyte-codex-/);
   assert.deepEqual(seen.args, ['app-server', '--listen', 'stdio://'], 'o prompt nunca vai para os argumentos');
   assert.equal(seen.thread.sandbox, 'read-only');
-  assert.equal(seen.thread.approvalPolicy, 'never');
+  assert.equal(seen.thread.approvalPolicy, 'untrusted');
   assert.equal(seen.thread.ephemeral, true);
   assert.equal(seen.thread.cwd, seen.cwd);
-  assert.equal(seen.turn.approvalPolicy, 'never');
+  assert.equal(seen.turn.approvalPolicy, 'untrusted');
   assert.deepEqual(seen.turn.sandboxPolicy, { type: 'readOnly' });
   assert.equal('model' in seen.thread || 'model' in seen.turn, false, 'default não envia modelo');
   assert.match(seen.turn.input[0].text, /^MODE:inspect/);
@@ -127,6 +127,21 @@ test('item que não é texto (comando, ferramenta MCP) também falha fechada', a
     assert.equal(error?.code, 'tools', mode);
     assert.deepEqual(events, []);
   }
+});
+
+test('item/started de comando sem pedido de aprovação mata o processo e o neto na hora, sem esperar a conclusão', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'talkbyte-sim-'));
+  try {
+    const file = join(folder, 'pids');
+    const started = Date.now();
+    const error = await failed(run(`MODE:startedkill:${file}`));
+    assert.equal(error?.code, 'tools');
+    assert(Date.now() - started < 2500, 'falhou logo, sem esperar o tempo limite');
+    const [pid, grandchild] = (await readFile(file, 'utf8')).split(' ').map(Number);
+    assert.equal(alive(pid), false, 'processo já encerrado quando o erro foi lançado');
+    assert(await gone(grandchild), 'processo filho encerrado');
+    assert.equal((await failed(run('MODE:searchitem')))?.code, 'tools', 'busca na web e patch também');
+  } finally { await rm(folder, { recursive: true, force: true }); }
 });
 
 test('erros do provedor viram códigos fixos, sem repetir texto privado', async () => {
