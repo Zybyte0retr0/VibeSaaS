@@ -1,6 +1,6 @@
 // Fumaça do app empacotado com o Bridge: liga o computador, aprova e recusa na janela do aplicativo, recebe a resposta, recebe um
 // aviso de limite com notificação e encerra sem deixar processo. Ollama FALSO em 127.0.0.1:11434 (a porta precisa estar livre);
-// nenhum modelo real, nenhuma rede externa, perfil temporário vazio.
+// nenhum modelo real, perfil temporário vazio. Falha se o app pedir qualquer endereço fora do loopback.
 // Uso: xvfb-run -a node tests/desktop-bridge-smoke.mjs <executável TalkByte> [pasta-para-prints]
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -33,6 +33,13 @@ const ollama = createServer((req, res) => {
 ollama.listen(11434, '127.0.0.1');
 await once(ollama, 'listening');
 
+// Proxy de vigia: o Chromium não usa proxy para loopback, então tudo que chegar aqui é um pedido a terceiros. É recusado e anotado.
+const outside = [];
+const proxy = createServer((req, res) => { outside.push(req.url); res.writeHead(403).end(); });
+proxy.on('connect', (req, socket) => { outside.push(req.url); socket.on('error', () => {}); socket.end('HTTP/1.1 403 Forbidden\r\n\r\n'); });
+proxy.listen(0, '127.0.0.1');
+await once(proxy, 'listening');
+
 const home = windows ? undefined : await mkdtemp(join(tmpdir(), 'tb-smoke-'));
 // No Linux o HOME temporário já isola o perfil (XDG_CONFIG_HOME) e permite reabrir o app com os mesmos dados. No Windows, onde
 // isso não vale, usa o perfil de teste do app, que só aceita diretório vazio (por isso a reabertura não é ensaiada lá).
@@ -57,6 +64,7 @@ async function alive() {
 
 function launch() {
   const app = spawn(executable, ['--remote-debugging-pipe', ...(windows ? ['--talkbyte-test-profile=' + profile] : []), '--force-device-scale-factor=2',
+    `--proxy-server=http://127.0.0.1:${proxy.address().port}`,
     ...(root ? ['--no-sandbox'] : [])], { cwd: home ?? process.cwd(), env, stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
   const pending = new Map();
   const state = { app, exited: once(app, 'exit'), key: '', problems: [] };
@@ -249,9 +257,14 @@ try {
   if (state && state.app.exitCode === null && !state.app.signalCode) { state.app.kill('SIGKILL'); await state.exited; }
   ollama.close();
   ollama.closeAllConnections();
+  proxy.close();
+  proxy.closeAllConnections();
   if (home) await rm(home, { recursive: true, force: true });
   if (windows) await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
 }
+// Vale para a execução inteira, inclusive a inicialização das duas aberturas.
+if (outside.length) failure ??= new Error('pedidos fora do loopback: ' + [...new Set(outside)].join(', '));
+else console.log('ok     nenhum pedido fora do loopback');
 if (failure) console.log('FALHOU ' + failure.message + (state?.problems.length ? ' · ' + state.problems.join('; ') : ''));
 console.log(failure ? 'FALHOU' : 'PASSOU');
 process.exit(failure ? 1 : 0);

@@ -3,13 +3,21 @@ import { existsSync, readdirSync, readFileSync, realpathSync, statSync, writeFil
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { app, BrowserWindow, dialog, ipcMain, utilityProcess } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, session, utilityProcess } from 'electron';
 import { confirmationDocument, confirmationStyle, createBridgeSupervisor, decisionUrl, parseAction, parseSettings, trustedSender }
   from './dist/apps/web/src/desktop-bridge.js';
 import { launchBackend, bounded, StartupFailure } from './dist/apps/web/src/desktop-host.js';
 import { testProfile } from './dist/apps/web/src/desktop-profile.js';
 
 app.setName('TalkByte');
+// O corretor ortográfico do Chromium baixa dicionários de um servidor do Google. O app local não fala com terceiros: em toda
+// sessão o endereço de download vira um loopback que o Chromium recusa (porta 9). No Windows o corretor nativo do sistema
+// continua ligado; nos demais não há corretor nativo, então o corretor é desligado.
+function noThirdParty(target) {
+  target.setSpellCheckerDictionaryDownloadURL('http://127.0.0.1:9/');
+  if (process.platform !== 'win32') target.setSpellCheckerEnabled(false);
+}
+app.on('session-created', noThirdParty);
 // Notificações do Windows usam este identificador.
 app.setAppUserModelId('TalkByte');
 // Só para testes automatizados (--talkbyte-test-profile=<dir> ou TALKBYTE_TEST_PROFILE): diretório vazio dentro do
@@ -228,5 +236,6 @@ if (!app.requestSingleInstanceLock()) {
     void shutdown();
   });
   app.on('window-all-closed', () => void shutdown());
-  app.whenReady().then(start).catch(error => recover(error instanceof StartupFailure ? error.message : 'screen'));
+  // A sessão padrão pode já existir quando o evento é registrado: aplica também nela, antes de abrir qualquer janela.
+  app.whenReady().then(() => noThirdParty(session.defaultSession)).then(start).catch(error => recover(error instanceof StartupFailure ? error.message : 'screen'));
 }

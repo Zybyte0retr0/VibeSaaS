@@ -45,7 +45,7 @@ Linux, com o `bundle/` preparado como acima e a porta 11434 livre:
 xvfb-run -a node tests/desktop-bridge-smoke.mjs "$PWD/bundle/talkbyte" /tmp/prints
 ```
 
-Cobre: recusar e aceitar o pareamento, recusar e aprovar mensagem, aviso de limite com notificação de texto fixo, fechar e matar o processo principal sem órfão, reabrir ainda ligado. No Windows o roteiro para antes da reabertura e não foi executado ainda.
+Cobre: recusar e aceitar o pareamento, recusar e aprovar mensagem, aviso de limite com notificação de texto fixo, fechar e matar o processo principal sem órfão, reabrir ainda ligado, e nenhum pedido fora do loopback em toda a execução (um proxy de vigia anota e recusa). No Windows o roteiro para antes da reabertura e não foi executado ainda.
 
 ## Feed e navegação
 
