@@ -47,12 +47,14 @@ jobs:
       - name: Check the installer payload against the win32 bundle
         if: matrix.platform == 'win32'
         run: |
-          set -euo pipefail
-          7z x -y -ounpacked packages/*-win-x64.exe >/dev/null
+          set -euxo pipefail
+          7z x -y -ounpacked packages/*-win-x64.exe
           rm -rf 'unpacked/$PLUGINSDIR'
           rm -f unpacked/Uninstall.exe 'unpacked/$R0' 'unpacked/[NSIS].nsi'
           diff -r bundle unpacked
-          file unpacked/TalkByte.exe | grep -q 'PE32+.*x86-64.*MS Windows'
+          type=$(file -b unpacked/TalkByte.exe)
+          echo "$type"
+          [[ $type == PE32+* && $type == *x86-64* && $type == *Windows* ]]
           test ! -e unpacked/chrome-sandbox
           echo "Arquivos conferidos: $(find unpacked -type f | wc -l)"
       - name: Debian and AppImage
