@@ -5,7 +5,7 @@ import { cancelDeletion, exportChunks, type ExportOptions, Limiter, requestDelet
 import { accountBanners, deviceLinks, dangerSection, dateText, securitySection, stepUpControl, type SecurityFlash } from './account-views.ts';
 import { SecretKeyError, SecretUnavailable } from './secret-box.ts';
 import { challengeCookieName, challengeLive, challengeMaxAge, completeChallenge, listTrustedDevices, loginCookie, readCookie, removeTrustedDevices, startChallenge, trustedCookieName, trustedMaxAge, twoFactorActive, useTrustedDevice } from './login.ts';
-import { changePassword, checkPassword, confirmTwoFactor, disableTwoFactor, maxPasswordLength, minPasswordLength, isRecoveryShape, requireFactor, requireStrongFactor, startTwoFactor, twoFactorState } from './two-factor.ts';
+import { changePassword, checkPassword, confirmTwoFactor, regenerateRecovery, disableTwoFactor, maxPasswordLength, minPasswordLength, isRecoveryShape, requireFactor, requireStrongFactor, startTwoFactor, twoFactorState } from './two-factor.ts';
 import { lockSession } from './access-lock.ts';
 import {
   completeWithPasskey, listPasskeys, loginOptions, loginWithPasskey, passkeySupport, pendingHasPasskey, registerPasskey, registrationOptions,
@@ -100,9 +100,10 @@ import { directPage, threadPage } from './views.ts';
 import { readChannelThread, sendChannelReply, streamChannelThread } from './threads.ts';
 import { createChannel, sendChannelMessage } from './messages.ts';
 import { createSession, getViewer, hashPassword, hashToken, rotateSeconds, verifyPassword, permits, roles, type AuthMethod, type InviteRole } from './auth.ts';
+import { needsRehash, PasswordBusy, upgradePassword } from './password.ts';
 import type { Database, Queryable } from './database.ts';
 import { AgentSessions, renewMs, streamAgentSession, validLocalModel } from './agent-sessions.ts';
-import { getBridgeIdentity, heartbeat, listDevices, newPairing, pairDevice, revokeDevices } from './bridge.ts';
+import { getBridgeIdentity, heartbeat, listDevices, newPairing, pairDevice, revokeDevices, revokeReusedToken, rotateDeviceToken, touchDevice } from './bridge.ts';
 import { openStream, validCursor } from './live.ts';
 import { streamMux, virtualRequests, virtualResponses } from './stream-mux.ts';
 import { createGate, liveHub } from './live-hub.ts';
@@ -296,6 +297,15 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
     deviceMisses.set(ip, entry);
     return new HttpError(401, 'Dispositivo indisponível.');
   }
+  // Token já trocado, reapresentado fora da janela: revoga o dispositivo antes de recusar (bridge.ts).
+  async function bridgeRefused(req: IncomingMessage, credential: string | undefined) {
+    const reused = credential ? await revokeReusedToken(db, credential) : undefined;
+    if (reused) {
+      agents.forgetDevice(reused.device, reused.jobs);
+      await log({ action: 'device.reuse_detected', actor: reused.owner, targetKind: 'device', targetRef: reused.device, result: 'denied' });
+    }
+    return deviceRefused(req);
+  }
   function limitAuth(ip: string) {
     const now = Date.now();
     for (const [key, entry] of attempts) if (entry.until <= now) attempts.delete(key);
@@ -319,7 +329,6 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
   const reactLimit = new Limiter(60, 60_000);
   // Verificação da cadeia da trilha: relê a tabela inteira, então 4 por minuto por responsável.
   const verifyLimit = new Limiter(4, 60_000);
-  const dummyPassword = hashPassword('dummy-password-for-timing');
   // Cada requisição ganha um id de correlação (também no cabeçalho X-Request-Id) e o contexto que a trilha de auditoria usa.
   const handle = (req: IncomingMessage, res: ServerResponse) => {
     const correlation = randomUUID();
@@ -348,7 +357,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       // Só com origem pública https: em http o cabeçalho seria ignorado e, em loopback, indevido.
       if (secure) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
       const bridgeApi = [
-        '/api/bridge/v1/pair', '/api/bridge/v1/heartbeat',
+        '/api/bridge/v1/pair', '/api/bridge/v1/heartbeat', '/api/bridge/v1/rotate',
         '/api/bridge/v1/requests/next', '/api/bridge/v1/requests/decide',
         '/api/bridge/v1/sessions/next', '/api/bridge/v1/sessions/transition'
       ].includes(path);
@@ -388,7 +397,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         deviceGate(req);
         const credential = req.headers.authorization?.match(/^Bearer ([\w-]{43})$/)?.[1];
         const device = credential && await getBridgeIdentity(db, credential);
-        if (!device) throw deviceRefused(req);
+        if (!device) throw await bridgeRefused(req, credential);
+        if (device.stale) await touchDevice(db, device.id);
         if (path.endsWith('/limit')) {
           if (!await notices.report(device.id, fields)) throw new HttpError(400, 'Observação de limite recusada.');
           res.writeHead(204).end();
@@ -456,7 +466,20 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         }
         deviceGate(req);
         const credential = req.headers.authorization?.match(/^Bearer ([\w-]{43})$/)?.[1];
-        if (!credential || !await heartbeat(db, credential)) throw deviceRefused(req);
+        if (!credential || !await heartbeat(db, credential)) throw await bridgeRefused(req, credential);
+        if (path === '/api/bridge/v1/rotate') {
+          const next = (await form(req)).get('next') ?? undefined;
+          if (next !== undefined && !/^[\w-]{43}$/.test(next)) throw new HttpError(400, 'Credencial inválida.');
+          const rotation = await rotateDeviceToken(db, credential, next);
+          if (!rotation) throw deviceRefused(req);
+          if (rotation === 'stale') throw new HttpError(409, 'Troca de credencial recusada.');
+          if (next !== undefined && rotation.applied) {
+            const identity = await getBridgeIdentity(db, next);
+            await log({ action: 'device.rotate', actor: identity?.owner_id, targetKind: 'device', targetRef: identity?.id });
+          }
+          res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(rotation));
+          return;
+        }
         if (path === '/api/bridge/v1/sessions/next') {
           const active = await remoteDeviceSession(db, credential);
           if (active) res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(active));
@@ -645,7 +668,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             const { rows: [account] } = await db.query<{ id: string; password: string }>(
               'SELECT id, password FROM account WHERE email = $1', [email]
             );
-            const matches = await verifyPassword(password, account?.password ?? await dummyPassword);
+            const matches = await verifyPassword(password, account?.password);
             // Dispositivo lembrado (cookie tb_td_ da conta, só com 2FA) e passkey não esperam: a espera vale só para aparelhos sem essa prova.
             let known = false;
             if (account && matches && await twoFactorActive(db, account.id)) {
@@ -662,6 +685,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
               return html(authPage(mode, 'E-mail ou senha inválidos. Depois de muitos erros seguidos, aguarde alguns minutos antes de tentar de novo.'), 401);
             }
             if (!gate.blocked) await clearMisses(db, loginId);
+            if (needsRehash(account.password)) await upgradePassword(db, account.id, password, account.password);
             accountId = account.id;
           }
           // Conta com verificação em duas etapas: sem sessão até o segundo fator. Um dispositivo lembrado (cookie por conta) dispensa o código.
@@ -703,7 +727,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           const recovery = fields.get('mode') === 'recovery';
           const code = (fields.get('code') ?? '').trim();
           const shaped = recovery ? isRecoveryShape(code) : /^\d{6}$/.test(code.replace(/\s/g, ''));
-          if (!shaped) return html(loginCodePage(recovery, recovery ? 'Digite os 10 caracteres do código de recuperação.' : 'Digite os 6 dígitos do aplicativo.', offer), 400);
+          if (!shaped) return html(loginCodePage(recovery, recovery ? 'Digite o código de recuperação completo (16 caracteres; os antigos têm 10).' : 'Digite os 6 dígitos do aplicativo.', offer), 400);
           const { rows: [challenged] } = await db.query<{ account_id: string }>('SELECT account_id::text FROM account_login_challenge WHERE token_hash = $1', [hashToken(pending)]);
           const result = await completeChallenge(db, pending, code, fields.get('remember') === '1', req.headers['user-agent']);
           if (!result.ok) {
@@ -1062,6 +1086,17 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         await rotateNow();
         return await renderSettings({ flash: { notice: 'Verificação em duas etapas desativada.' } });
       }
+      if (method === 'POST' && path === '/settings/2fa/recovery') {
+        const fields = await form(req);
+        if (!await secure2fa('recovery', fields)) return;
+        const result = await regenerateRecovery(db, viewer.id, token, fields.get('code') ?? '');
+        if (!result.ok) {
+          if (result.reason === 'session') throw new HttpError(403, 'Sessão inválida.');
+          return await renderSettings({ flash: { error: { area: 'recovery', message: codeMessage(result.reason) } } }, result.reason === 'limited' ? 429 : 400);
+        }
+        await log({ action: 'twofactor.recovery', actor: viewer.id, targetKind: 'account', targetRef: viewer.id });
+        return await renderSettings({ flash: { codes: result.codes, regenerated: true } });
+      }
       // Passkeys (Configurações, Segurança). Criar e remover reconfirmam a senha digitada agora e, com 2FA ativa, um código.
       if (method === 'POST' && path === '/settings/passkeys/options') {
         if (!passkey.available) return jsonReply(res, 400, { error: passkey.reason });
@@ -1069,7 +1104,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         const password = fields.get('password') ?? '';
         let sure = false;
         try { sure = Boolean(password) && password.length <= 128 && await confirmPassword(password); } catch (error) {
-          if (error instanceof HttpError && error.status === 429) return jsonReply(res, 429, { error: error.message });
+          if ((error instanceof HttpError && error.status === 429) || error instanceof PasswordBusy) return jsonReply(res, error.status, { error: error.message });
           throw error;
         }
         if (!sure) return jsonReply(res, 403, { error: 'Senha incorreta.' });
@@ -2825,7 +2860,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         res.writeHead(403, { 'Content-Type': 'text/html; charset=utf-8' }).end(factorRequiredPage(error.role, error.gap)('classic'));
         return;
       }
-      const known = error instanceof HttpError || error instanceof ResourceLimit;
+      const known = error instanceof HttpError || error instanceof ResourceLimit || error instanceof PasswordBusy;
       const status = known ? error.status : 500;
       if (status === 500) console.error('Falha interna ao processar requisição.');
       if (known && error.retryAfter) res.setHeader('Retry-After', String(error.retryAfter));

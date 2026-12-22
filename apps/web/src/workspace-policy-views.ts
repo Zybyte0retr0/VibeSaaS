@@ -62,7 +62,7 @@ export type PanelView = { access: Access; revision: string; policy: Policy; coun
   aiPolicy: AiPolicy; notices: WorkspaceNotice[]; incidents?: { open: number; overdue: number; soon: number }; report: PanelReport };
 
 const reauth = (area: string) => `<label>Sua senha<input type="password" name="password" required maxlength="128" autocomplete="current-password"></label>
-        <label>Código da verificação em duas etapas (se a sua conta usa)<input name="code" inputmode="numeric" maxlength="16" autocomplete="one-time-code" spellcheck="false" aria-describedby="${area}-code-help"></label>
+        <label>Código da verificação em duas etapas (se a sua conta usa)<input name="code" inputmode="numeric" maxlength="24" autocomplete="one-time-code" spellcheck="false" aria-describedby="${area}-code-help"></label>
         <small id="${area}-code-help">Sem 2FA ativa na sua conta, deixe o código em branco.</small>`;
 
 const roleNames = { owner: 'Dono', administrator: 'Administradores', member: 'Membros', guest: 'Convidados' } as const;

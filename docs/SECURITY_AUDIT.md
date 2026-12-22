@@ -215,7 +215,7 @@ Riscos aceitos e pendentes:
 - ~~A 2FA não protege o login.~~ Resolvido pela 1038 (seção "2FA no login" abaixo).
 - **Quem sabe a senha pode ativar a própria 2FA** e depois agendar a exclusão. Contramedidas: banner de 7 dias em todas as sessões, desativação só com senha nesse período e cancelamento sempre só com senha. O dono precisa abrir o app dentro da carência para ver o aviso.
 - Troca de senha (`POST /settings/password`): senha atual (com o limite de 5 erros em 15 min, agora no banco em `account_code_miss`, `kind='password'`, valendo entre processos), força mínima do cadastro, código se houver 2FA fora dos 7 dias iniciais; trava todas as sessões (ordem `token_hash`, como a exclusão) e derruba as outras. Não cancela exclusão agendada. Testes em `account-security` e, no PostgreSQL, 12 tentativas simultâneas (5 erros, 7 bloqueios) e troca x exclusão vencida.
-- A exportação de dados passa a exigir também o código quando há 2FA ativa. A verificação de senha segura a trava da conta durante o scrypt (uma tentativa por vez por conta); um dono de sessão pode ocupar conexões do pool com tentativas simultâneas, limitado pelo bloqueio após 5 erros.
+- A exportação de dados passa a exigir também o código quando há 2FA ativa. Desde a migração 1077 a verificação de senha registra a tentativa numa transação curta e calcula o scrypt fora dela, sem segurar conexão; o limite de 5 erros continua valendo para tentativas simultâneas.
 
 ### Cabeçalhos HTTP e cookies · `claude/chips-headers`
 
@@ -433,3 +433,14 @@ Aceito e documentado: (1) quem sabe a senha consegue gastar as 5 tentativas de c
 - **Autorização**: a imagem passa pela mesma regra de visibilidade da publicação a cada pedido.
 - **Máscara**: só padrões óbvios no texto; não é garantia e não lê o print.
 - **Residual**: sem decodificação completa de JPEG e WebP (um arquivo malformado chega ao decodificador do navegador de quem vê); limite de envio em memória por processo.
+
+## Credenciais: armazenamento e validade (migração 1077)
+
+| Item | Controle | Teste |
+|---|---|---|
+| Senha | scrypt N=2^17, r=8, p=1 (OWASP), parâmetros no hash; formato antigo regravado no login com `UPDATE` condicional; um cálculo de cada formato em toda conferência (tempo uniforme) | `password` |
+| Carga do scrypt | No máximo 2 cálculos simultâneos (1 com menos de 6 GB), fila de 16 com 10 s; excedente recebe 503 com `Retry-After` | `password` |
+| Recuperação da 2FA | 16 caracteres (80 bits), SHA-256 com sal; antigos de 10 valem com aviso; gerar novos exige senha e segundo fator | `credentials` |
+| Token do Bridge | Rotação de 7 dias, janela de 5 min, reuso revoga e alerta, 90 dias de inatividade | `bridge-rotation`, `credentials-postgres` |
+
+Medido em 4 núcleos: um cálculo leva cerca de 450 ms e 128 MiB (cerca de 100 ms no formato antigo); cada conferência faz os dois. Limites: muitas tentativas de várias origens podem encher a fila e fazer logins legítimos receberem 503 (os limites de taxa por IP e conta continuam valendo); senhas de contas que nunca mais entram ficam no formato antigo; quem copiar o token do Bridge e usá-lo antes de qualquer troca só é detectado quando o computador legítimo voltar a usar o seu.

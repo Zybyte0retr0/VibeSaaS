@@ -1,5 +1,10 @@
 # Alterações
 
+## Ainda sem versão · Credenciais: senhas, códigos de recuperação e token do Bridge (migração 1077, `claude/seg-credenciais`)
+
+- **O que muda para quem usa**: o login demora cerca de meio segundo a mais por proteger melhor a senha; códigos de recuperação novos têm 16 caracteres (os antigos valem, com aviso para gerar novos em Configurações); o Bridge troca a própria credencial sozinho e ela vence após 90 dias sem contato. Atualize o Bridge e reinicie os processos abertos.
+- **Técnico**: `password.ts` (scrypt 2^17 versionado, fila), `POST /settings/2fa/recovery`, `POST /api/bridge/v1/rotate`, `device_retired_token`, alerta `bridge_reuse`. Sem variável de ambiente nova.
+
 ## Ainda sem versão · Feed como rede social de devs (migração 1071, `claude/feed-social`)
 
 - **O que muda para quem usa**: publicar como Projeto, Erro (com log) ou Pedido de conselho, anexar um print (PNG, JPEG ou WebP até 5 MB), reagir, editar o que escreveu, denunciar comentários e ver aviso de novidades sem recarregar. O leitor RSS/Atom agora é a subaba **Fontes**.

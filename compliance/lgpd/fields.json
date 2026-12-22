@@ -66,7 +66,7 @@
     ],
     [
       "account_recovery_code",
-      "account_id, salt, hash, used_at",
+      "account_id, salt, hash, used_at, bits",
       "Segurança",
       "Autenticação, recuperação e prevenção de abuso",
       "Restrito, inclui material de autenticação ou metadados",
@@ -306,7 +306,7 @@
     ],
     [
       "device",
-      "id, workspace_id, name, token_hash, last_seen_at, revoked_at",
+      "id, workspace_id, name, token_hash, last_seen_at, revoked_at, token_issued_at, active_at, rotation_seen_at, revoke_reason",
       "Bridge",
       "Vínculos, aprovação e estado de execução",
       "Restrito, inclui material de autenticação ou metadados",
@@ -359,6 +359,14 @@
       "Saber quais sessões são do aparelho ligado, para restringir e encerrar",
       "Restrito, inclui material de autenticação ou metadados",
       "Enquanto a sessão existir; removido pela retenção"
+    ],
+    [
+      "device_retired_token",
+      "token_hash, device_id, retired_at, accept_until",
+      "Bridge",
+      "Janela da troca de credencial e detecção de reuso (somente o hash)",
+      "Restrito, inclui material de autenticação ou metadados",
+      "No máximo 20 por dispositivo; apagado junto com o dispositivo (cascata)"
     ],
     [
       "direct_conversation",

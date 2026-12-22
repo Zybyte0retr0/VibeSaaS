@@ -1,5 +1,12 @@
 # Handoff do TalkByte
 
+## Credenciais (`claude/seg-credenciais`)
+
+Migração **1077**. Senha: scrypt versionado (`password.ts`), regravado no login. Códigos de recuperação de 16 caracteres. Token do Bridge com rotação e validade ([contrato](docs/REMOTE_PROTOCOL.md#validade-e-rotação-do-token-do-bridge-migração-1077)).
+
+- #132/#133: `bridge.mjs` agora obtém origem e token de `openCredential` (não use `readDevice` direto para autenticar pedidos).
+- Pendente: teste no Windows (DPAPI, troca do arquivo) e tempo de login no PC do dono. A tela Integrações não mostra "expirado" (só Dispositivos).
+
 ## Feed como rede social de devs (`claude/feed-social`)
 
 Migração **1071** (aditiva; 1065 e 1066 seguem reservadas a #132 e #133). A aba Feed (`/posts`) ganhou tipos de publicação (Projeto, Erro, Pedido de conselho), print de tela, reações, edição, denúncia de comentário e aviso ao vivo; o leitor RSS/Atom virou a subaba **Fontes** (`/feed`, sem mudança de função).

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { denyConflict, lockSession } from './access-lock.ts';
 import { hashToken } from './auth.ts';
 import type { Database, Queryable } from './database.ts';
+import { bridgeAlertKind } from './credential-migration.ts';
 import { loginAlertKind } from './login-limit-migration.ts';
 import { securityAlertKinds } from './security-alert-migration.ts';
 import { revokeLoginTrust } from './two-factor.ts';
@@ -13,7 +14,7 @@ import { revokeLoginTrust } from './two-factor.ts';
 // já existem na lista de sessões e na trilha. Para saber se um aparelho é novo guarda-se só um SHA-256 do par rótulo + prefixo.
 // Ordem de travas: sessão (FOR SHARE) -> trava consultiva da conta ('talkbyte.account.devices') -> linhas.
 
-export type AlertKind = typeof securityAlertKinds[number] | typeof loginAlertKind;
+export type AlertKind = typeof securityAlertKinds[number] | typeof loginAlertKind | typeof bridgeAlertKind;
 export const maxSeenDevices = 50;
 
 export const alertTitles: Record<AlertKind, string> = {
@@ -27,7 +28,8 @@ export const alertTitles: Record<AlertKind, string> = {
   deletion_request: 'A exclusão da conta foi agendada',
   emergency_revoke: 'Uma revogação emergencial encerrou todas as sessões e credenciais',
   login_limit: 'Muitas senhas erradas na conta: novos acessos de aparelhos desconhecidos ficam em espera por alguns minutos',
-  token_reuse: 'Um token de sessão antigo foi reutilizado; as sessões desse navegador foram encerradas'
+  token_reuse: 'Um token de sessão antigo foi reutilizado; as sessões desse navegador foram encerradas',
+  bridge_reuse: 'Uma credencial antiga do Bridge foi reutilizada; o computador foi desconectado. Se você não reconhece o uso, confira-o e pareie de novo'
 };
 
 export async function raiseAlert(db: Queryable, account: string, kind: AlertKind, detail: string | null) {

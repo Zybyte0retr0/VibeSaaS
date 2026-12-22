@@ -29,7 +29,7 @@ export function emergencyPage(state: { error?: string; done?: EmergencyCounts; s
   const phraseAll = expectedPhrase();
   // Código do aplicativo e/ou passkey (finalidade 'emergency' do /settings/stepup, passkey.js). Só passkey: sem campo de código nem envio comum.
   const codeField = factors.totp
-    ? `<label>Código da sua verificação em duas etapas${factors.passkey ? ' (deixe em branco para usar a passkey)' : ''}<input name="code" ${factors.passkey ? '' : 'required '}maxlength="16" autocomplete="one-time-code" spellcheck="false"></label>`
+    ? `<label>Código da sua verificação em duas etapas${factors.passkey ? ' (deixe em branco para usar a passkey)' : ''}<input name="code" ${factors.passkey ? '' : 'required '}maxlength="24" autocomplete="one-time-code" spellcheck="false"></label>`
     : factors.passkey ? '<p>Sua conta confirma esta ação com a passkey: o PIN, a biometria ou a chave de segurança do aparelho.</p>' : '';
   const passkeyButton = factors.passkey
     ? `<button type="button" class="${factors.totp ? 'secondary' : ''}" data-passkey="stepup" data-purpose="emergency" hidden>Revogar agora com passkey</button>

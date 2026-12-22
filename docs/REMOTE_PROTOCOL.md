@@ -167,6 +167,17 @@ Qualquer outro campo recusa o envio: nenhum texto de prompt ou resposta entra. B
 
 Os avisos são da conta dona do computador, ficam no banco por 7 dias (`TALKBYTE_RETENTION_LIMIT_NOTICE_DAYS`, máximo de 200 por conta) e saem da sala quando o computador é revogado. Rotas, sempre com sessão: `GET /agent/limits` (`[{id, unread, seq}]`), `POST /agent/read` (`id` de um aviso, ou `id=all&upto=seq`), `GET /agent/limits/events?after=seq` (SSE; cursor obrigatório, `Last-Event-ID` tem precedência e não pode passar do último aviso da conta; eventos `notice` e `state`; até três fluxos por conta) e `GET /notices` (leva à sala). Preferências e push em `/settings/notifications`, `/settings/push/subscribe` e `/settings/push/remove`. O lembrete `estimated` é opcional, desligado por padrão, conferido a cada 30 s e nunca afirma que o limite voltou.
 
+## Validade e rotação do token do Bridge (migração 1077)
+
+- **Quando troca**: 7 dias depois da emissão. O Bridge pergunta ao conectar e depois de hora em hora, pela própria conexão de saída: `POST /api/bridge/v1/rotate` (Bearer, formulário). Sem `next`, responde `{"due": bool, "applied": false}`. Com `next` (43 caracteres base64url, gerado no computador), o servidor passa a aceitar `next` no lugar do atual e responde `applied: true`. O servidor guarda só o SHA-256.
+- **Queda no meio**: o Bridge grava `next` no `device.json` antes de enviar. No uso seguinte, se houver `next`, ele é testado primeiro; recusado com 401, o pedido é reenviado com o token antigo. Repetir o mesmo `next` é inofensivo. `409`: quem apresentou um token já substituído não escolhe o próximo.
+- **Sobreposição**: o token anterior continua valendo por 5 minutos, para pedidos em voo e outros processos. Ele é relido quando o arquivo muda.
+- **Reuso**: um token trocado que reaparece depois da janela revoga o dispositivo (e as tarefas), registra `device.reuse_detected` e cria o alerta `bridge_reuse` para o dono. O servidor lembra os 20 últimos tokens de cada dispositivo.
+- **Inatividade**: 90 dias sem nenhum pedido autenticado e o token deixa de valer (`401`); a tela Dispositivos avisa 30 dias antes e marca como expirado. É preciso revogar e parear de novo. A contagem dos dispositivos já pareados começa na aplicação da migração.
+- **Bridge antigo**: continua funcionando com o token fixo (vale a regra dos 90 dias) e aparece com o aviso para atualizar. Servidor antigo: o Bridge novo recebe recusa em `/rotate` e segue com o token que tem.
+- **Cuidados**: depois de atualizar o Bridge, encerre e abra de novo **todos** os processos abertos: um processo antigo não relê o arquivo e, depois de uma troca, seu token velho revoga o dispositivo. O mesmo vale para uma cópia do `device.json` em outro lugar ou um backup dele restaurado. Voltar o banco do servidor a um backup anterior à última troca exige novo pareamento (sem revogação automática).
+- **Releitura do pedido pendente** (`agent/next`): é proposital. Só o token do computador lê; o envio ao modelo depende da concessão, de uso único, e a primeira concessão tira o pedido da fila (`tests/credentials.test.ts`).
+
 ## Endurecimento do cliente (auditoria 14/12/2026)
 
 O Bridge escapa como `\uXXXX` os controles C1, bidi e de largura zero do texto remoto antes de mostrá-lo para aprovação, recusa jobs com `expiresAt` além de 10 minutos e, com `NODE_TLS_REJECT_UNAUTHORIZED=0`, não envia a credencial por HTTPS. O formato do protocolo v2 não mudou.

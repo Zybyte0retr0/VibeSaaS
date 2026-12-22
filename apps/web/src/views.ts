@@ -142,7 +142,7 @@ export function loginCodePage(recovery: boolean, error = '', passkey?: PasskeyUi
         ${error ? `<p class="error" id="code-error" role="alert">${escapeHtml(error)}</p>` : ''}
         <input type="hidden" name="mode" value="${recovery ? 'recovery' : 'totp'}">
         ${recovery
-    ? `<label>Código de recuperação (10 letras e números)<input name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" required maxlength="12" pattern="[A-Za-z2-7 \\-]{10,12}"${error ? ' aria-describedby="code-error"' : ''}></label>
+    ? `<label>Código de recuperação (letras e números)<input name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" required maxlength="24" pattern="[A-Za-z2-7 \\-]{10,24}"${error ? ' aria-describedby="code-error"' : ''}></label>
         <small>Cada código vale uma vez e é consumido ao entrar.</small>`
     : `<label>Código de 6 dígitos do aplicativo<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" required maxlength="7"${error ? ' aria-describedby="code-error"' : ''}></label>`}
         <label><input type="checkbox" name="remember" value="1">Lembrar este dispositivo por 30 dias</label>
@@ -574,6 +574,17 @@ function revoke(kind: 'invite' | 'member', id: string, query: string) {
   </form>`;
 }
 
+// Situação da credencial do Bridge (bridge.ts): só texto fixo e datas.
+function credentialNotice(device: Device) {
+  if (device.revoke_reason === 'token_reuse') return '<small class="error">Desconectado por segurança: uma credencial antiga foi reutilizada. Pareie de novo.</small>';
+  if (device.revoked_at) return '';
+  if (device.expired) return '<small class="error">Sem contato há mais de 90 dias: a credencial deixou de valer. Revogue e pareie de novo.</small>';
+  const notices = [];
+  if (device.expiresSoon) notices.push(`<small class="error">A credencial deixa de valer em ${dateFormatter.format(device.expiresSoon)} se o Bridge não se conectar antes.</small>`);
+  if (device.outdated) notices.push('<small>Este Bridge ainda não troca a credencial sozinho. Atualize o Bridge neste computador.</small>');
+  return notices.join('');
+}
+
 export function devicesPage(access: Access, devices: Device[], requests: BridgeRequest[], pair?: { code: string; expires: number }, desktop = false) {
   const query = `?workspace=${access.workspace_id}`;
   return page('Dispositivos', `<main id="main-content" tabindex="-1" class="access-panel devices">
@@ -599,13 +610,15 @@ export function devicesPage(access: Access, devices: Device[], requests: BridgeR
     </section>
     <h2>Seus dispositivos</h2>
     <p>O vínculo permite pedir diagnósticos e tarefas com aprovação local. Último contato não garante conexão.
+    O Bridge troca a própria credencial sozinho; sem contato por 90 dias, ela deixa de valer.
     Revogar bloqueia o acesso ao servidor, sem confirmar a parada do modelo local.</p>
     <form class="revoke-all" action="/devices/revoke${query}" method="post" data-confirm="Revogar todos os dispositivos e códigos de pareamento deste workspace?">
       <button class="secondary danger" name="all" value="workspace">Revogar todos os dispositivos e códigos deste workspace</button>
     </form>
     ${devices.length ? '' : '<p>Nenhum dispositivo vinculado.</p>'}
     <ul>${devices.map(device => `<li>${icon('screen')}<div class="device-name"><strong>${escapeHtml(device.name)}</strong>
-      <small>${device.revoked_at ? 'Revogado' : 'Vinculado'} · Último contato ${dateFormatter.format(device.last_seen_at)}</small>
+      <small>${device.revoked_at ? 'Revogado' : device.expired ? 'Expirado' : 'Vinculado'} · Último contato ${dateFormatter.format(device.last_seen_at)}</small>
+      ${credentialNotice(device)}
       ${device.revoked_at ? '' : `<small>${device.remote === 'running' ? 'Diagnóstico remoto ativo' : device.remote ? 'Diagnóstico aguardando aprovação' : 'Sem diagnóstico ativo'}
       ${device.jobs.map(job => ` · ${escapeHtml(job.adapter)} · ${job.state === 'running' ? 'Tarefa em execução' : job.state === 'pending' ? 'Aguardando aprovação' : 'Cancelamento solicitado'}`).join('')}
       ${device.deadline ? ` · Próximo vencimento ${dateFormatter.format(device.deadline)}` : ''}</small>`}</div>
@@ -846,7 +859,7 @@ export function settingsPage(selected: Theme, saved: boolean, logo = false, opti
             <label><input type="checkbox" name="section" value="${name}"> ${escapeHtml(exportLabels[name] ?? name)}${portableSections.includes(name) ? '' : ' <small>(só no acesso completo)</small>'}</label>`).join('')}
           </fieldset></details>
         <label>Senha atual<input type="password" name="password" autocomplete="current-password" required maxlength="128"${options.exportError ? ' aria-describedby="export-error"' : ''}></label>
-        ${options.exportCode ? `<label>Código do aplicativo ou de recuperação<input name="code" autocomplete="one-time-code" required maxlength="16" spellcheck="false"></label>
+        ${options.exportCode ? `<label>Código do aplicativo ou de recuperação<input name="code" autocomplete="one-time-code" required maxlength="24" spellcheck="false"></label>
         ${options.exportStepUp ?? ''}` : ''}
         <button>Baixar meus dados</button>
         ${options.exportError ? `<p id="export-error" class="error" role="alert">${escapeHtml(options.exportError)}</p>` : ''}

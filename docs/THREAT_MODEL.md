@@ -5,7 +5,7 @@ Os ativos desta fase são e-mails, hashes de senha, sessões, canais e mensagens
 | Ameaça | Controle implementado | Risco residual |
 | --- | --- | --- |
 | Acesso de outra conta a um canal | Consultas escopadas pelo workspace autenticado, teste HTTP de leitura e escrita | Revisar isolamento no banco antes de adicionar papéis e serviços |
-| Comprometimento de senhas e sessões | scrypt com salt, identificadores aleatórios de sessão, hash da sessão no banco, expiração e logout revogável | Autenticação sem MFA ou recuperação. Use TLS fora do loopback |
+| Comprometimento de senhas e sessões | scrypt com salt (N=2^17, formato versionado), identificadores aleatórios de sessão, hash da sessão no banco, expiração e logout revogável | Autenticação sem MFA ou recuperação. Use TLS fora do loopback |
 | Força bruta | Limite por IP e validação de tamanho | Limite em memória e local ao processo. Atrás de proxy, o IP do proxy compartilha o limite |
 | CSRF e XSS | Origem exata em POST, cookie SameSite e HttpOnly, saída escapada, CSP | Preservar os controles ao adicionar JavaScript, uploads e APIs |
 | Segredos no Git | Exclusões preventivas e Gitleaks | Rotacionar credenciais expostas e tratar o histórico conforme a política do repositório |

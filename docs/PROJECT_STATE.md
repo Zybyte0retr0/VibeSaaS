@@ -1,5 +1,7 @@
 # Estado do projeto
 
+Credenciais (migração 1077, `claude/seg-credenciais`): senhas em scrypt N=2^17 versionado com fila; códigos de recuperação de 80 bits com geração de novos; token do Bridge com rotação automática, janela de 5 minutos, revogação por reuso e validade de 90 dias sem contato. Verificado com PGlite e PostgreSQL 16 local; falta Windows (DPAPI e substituição atômica) e desktop em PC modesto. Ver REMOTE_PROTOCOL e SECURITY_AUDIT.
+
 Feed como rede social de devs (migração 1071, `claude/feed-social`): tipos Projeto, Erro e Pedido de conselho, um print por publicação (`feed-images.ts`, sem dependência: PNG, JPEG e WebP reconstruídos sem metadados, até 5 MB e 40 megapixels), reações, edição própria, denúncia de comentário com o trecho visto, máscara de segredos e dados pessoais no texto e aviso ao vivo por SSE (`feed-live.ts`, só contagens, sessão conferida a cada passada, canal do fluxo único `/mux/events`; teto por conta de 16 canais pelo fluxo único e 6 conexões diretas). Visibilidade: contas do servidor; nenhuma consulta lê tabelas de workspace ou comunidade. Testes: `tests/feed-social.test.ts`, `tests/browser/feed_social.py`. Limites: os prints ficam em `<dados>/feed-images` e não entram no backup do banco; rotação EXIF é perdida (foto de celular pode aparecer deitada); vários processos sobre o mesmo PostgreSQL precisariam de pasta compartilhada; JPEG e WebP são conferidos pela estrutura, não decodificados.
 
 
