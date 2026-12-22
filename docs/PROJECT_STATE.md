@@ -1,5 +1,7 @@
 # Estado do projeto
 
+Feed como rede social de devs (migração 1071, `claude/feed-social`): tipos Projeto, Erro e Pedido de conselho, um print por publicação (`feed-images.ts`, sem dependência: PNG, JPEG e WebP reconstruídos sem metadados, até 5 MB e 40 megapixels), reações, edição própria, denúncia de comentário com o trecho visto, máscara de segredos e dados pessoais no texto e aviso ao vivo por SSE (`feed-live.ts`, só contagens, sessão conferida a cada passada, até 6 fluxos por conta). Visibilidade: contas do servidor; nenhuma consulta lê tabelas de workspace ou comunidade. Testes: `tests/feed-social.test.ts`, `tests/browser/feed_social.py`. Limites: os prints ficam em `<dados>/feed-images` e não entram no backup do banco; rotação EXIF é perdida (foto de celular pode aparecer deitada); vários processos sobre o mesmo PostgreSQL precisariam de pasta compartilhada; JPEG e WebP são conferidos pela estrutura, não decodificados.
+
 
 Vários adaptadores no mesmo computador (migração 1070, `claude/varios-adaptadores`): anúncio, execução ativa e campo de protocolo por adaptador; antes o computador tinha um anúncio e uma execução só. Só o Ollama é executável na `main`. Verificado com um segundo adaptador simulado (PGlite, PostgreSQL local e Chromium 1280/390 px); falta #132/#133 sobre esta base, modelo real e Windows. Ver HANDOFF.
 

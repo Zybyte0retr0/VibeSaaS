@@ -41,9 +41,11 @@ import {
   reportCommunity, reportDecisions, sendCommunityMessage, setBlock, setVisibility, toggleCommunityReaction, type ModerationAction, type ReportDecision
 } from './communities.ts';
 import {
-  PostError, addComment, createPost, decideReport as decidePostReport, getPost, isModerator, listFollowing, listPosts, moderationQueue as postQueue,
+  PostError, addComment, createPost, decideReport as decidePostReport, editComment, editPost, reportComment, masksSomething, setReaction, visibleImage, getPost, isModerator, listFollowing, listPosts, moderationQueue as postQueue,
   parseTab, removeComment, removePost, reportDecisions as postDecisions, reportPost, setFollow, setLike, setSave, suspensionOf
 } from './posts.ts';
+import { feedLive } from './feed-live.ts';
+import { InvalidImage, maxImageBytes, readImage, sanitizeImage } from './feed-images.ts';
 import { getDevProfile, listAuthorPosts, saveDevProfile } from './devprofile.ts';
 import { appealDecisions, appealNotice, appealQueue, decideAppeal, listNotices } from './profile-appeals.ts';
 import { decideProfileReport, profileDecisions, profileQueue, reportProfile } from './profile-reports.ts';
@@ -131,6 +133,7 @@ const assets = new Map([
   ['/pwa/icon-512.png', ['pwa/icon-512.png', 'image/png']],
   ['/panels.js', ['panels.js', 'text/javascript']],
   ['/live.js', ['live.js', 'text/javascript']],
+  ['/posts-live.js', ['posts-live.js', 'text/javascript']],
   ['/limits.js', ['limits.js', 'text/javascript']],
   ['/link.js', ['link.js', 'text/javascript']],
   ['/agent.js', ['agent.js', 'text/javascript']],
@@ -177,6 +180,21 @@ async function form(req: IncomingMessage, limit = 32_768) {
     chunks.push(chunk);
   }
   return new URLSearchParams(Buffer.concat(chunks).toString('utf8'));
+}
+
+// Publicação com print: multipart lido pelo próprio Node (sem dependência). O excesso é descartado sem acumular na memória.
+async function uploadForm(req: IncomingMessage) {
+  const chunks: Buffer[] = [];
+  const limit = maxImageBytes + 200_000;
+  let size = 0;
+  for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+    size += chunk.length;
+    if (size <= limit) chunks.push(chunk);
+    else if (size > limit * 4) break;
+  }
+  if (size > limit) throw new HttpError(413, 'A imagem deve ter até 5 MB.');
+  return new Response(Buffer.concat(chunks), { headers: { 'Content-Type': req.headers['content-type']! } }).formData()
+    .catch(() => { throw new HttpError(400, 'Formulário inválido.'); });
 }
 
 // Formulário de skills: corpo maior só nesta rota e UTF-8 estrito (byte inválido é recusado, nunca trocado).
@@ -285,6 +303,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
   }
 
   const exportLimit = new Limiter(3, 3_600_000);
+  const feedEvents = feedLive(db);
+  const uploadLimit = new Limiter(20, 600_000);
   // Código de vínculo: limites por conta, além das tentativas contadas no banco (device-link.ts).
   const linkIssueLimit = new Limiter(10, 600_000);
   const linkRedeemLimit = new Limiter(10, 300_000);
@@ -1499,22 +1519,53 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
               ? target.pathname + target.search : fallback;
           } catch { return fallback; }
         };
+        // No app desktop não há navegador externo: os endereços ficam como texto.
         const view = (tab: ReturnType<typeof parseTab>, result: Awaited<ReturnType<typeof listPosts>>, message = '', error = false,
-          composer?: { topic: string; body: string; language: string; code: string }, status = 200) =>
-          html(postsPage(viewer.id, moderator, tab, tab === 'topicos' ? (url.searchParams.get('topic') ?? '') : '', result, suspended, message, error, composer), status);
+          composer?: { topic: string; body: string; language: string; code: string; kind: string }, status = 200) =>
+          html(postsPage(viewer.id, moderator, tab, tab === 'topicos' ? (url.searchParams.get('topic') ?? '') : '', result, suspended, message, error,
+            composer, !desktopKey), status);
+        const maskedNote = url.searchParams.has('masked') ? ' Trechos que pareciam segredo ou dado pessoal foram mascarados.' : '';
+        if (path === '/posts/events' && method === 'GET') {
+          const opened = await feedEvents.open(res, viewer.id, token, url.searchParams.get('post') ?? '',
+            String(req.headers['last-event-id'] ?? url.searchParams.get('after') ?? ''));
+          if (opened === 'cursor') throw new HttpError(400, 'Cursor inválido.');
+          if (opened === 'busy') throw new HttpError(429, 'Muitas abas do Feed abertas. Feche uma e tente de novo.', 30);
+          if (opened === 'denied') throw new HttpError(404, 'Publicação indisponível.');
+          return;
+        }
+        const imageMatch = method === 'GET' ? path.match(/^\/posts\/images\/([0-9a-f-]{36})$/) : null;
+        if (imageMatch) {
+          const found = await visibleImage(db, viewer.id, imageMatch[1]);
+          const data = found && await readImage(db, imageMatch[1]);
+          if (!found || !data) throw new HttpError(404, 'Imagem indisponível.');
+          // Tipo decidido no envio pelos bytes; CSP própria: mesmo aberto direto, o arquivo não executa nada.
+          res.writeHead(200, {
+            'Content-Type': found.mime, 'Content-Length': String(data.length), 'X-Content-Type-Options': 'nosniff',
+            'Content-Security-Policy': "default-src 'none'; sandbox; frame-ancestors 'none'",
+            'Content-Disposition': `inline; filename="print.${found.mime.slice(6)}"`
+          }).end(data);
+          return;
+        }
         if (path === '/posts') {
           if (method === 'GET') {
             const tab = parseTab(url.searchParams.get('tab'));
             return view(tab, await listPosts(db, viewer.id, tab, url.searchParams.get('topic') ?? '', url.searchParams.get('before') ?? ''),
-              url.searchParams.has('published') ? 'Publicado.' : '');
+              url.searchParams.has('published') ? 'Publicado.' + maskedNote : '');
           }
           if (method === 'POST') {
-            const fields = await form(req, 131_072);
-            const composer = { topic: fields.get('topic') ?? '', body: fields.get('body') ?? '', language: fields.get('language') ?? '', code: fields.get('code') ?? '' };
+            const multipart = req.headers['content-type']?.split(';')[0] === 'multipart/form-data';
+            if (multipart && !uploadLimit.take(viewer.id)) throw new HttpError(429, 'Muitos envios seguidos. Aguarde alguns minutos.', 600);
+            const fields = multipart ? await uploadForm(req) : await form(req, 131_072);
+            const field = (name: string) => { const value = fields.get(name); return typeof value === 'string' ? value : ''; };
+            const composer = { topic: field('topic'), body: field('body'), language: field('language'), code: field('code'), kind: field('kind') };
             try {
-              await createPost(db, viewer.id, token, composer);
-              return redirect(res, '/posts?published=1');
+              const file = multipart ? fields.get('image') as File | string | null : null;
+              // Campo de arquivo vazio chega com tamanho zero.
+              const image = file && typeof file !== 'string' && file.size ? sanitizeImage(Buffer.from(await file.arrayBuffer())) : undefined;
+              await createPost(db, viewer.id, token, composer, image);
+              return redirect(res, `/posts?published=1${masksSomething(composer.body, composer.code) ? '&masked=1' : ''}`);
             } catch (error) {
+              if (error instanceof InvalidImage) return view('recentes', await listPosts(db, viewer.id, 'recentes'), error.message, true, composer, error.status);
               if (!(error instanceof PostError) || error.status === 429) return fail(error);
               return view('recentes', await listPosts(db, viewer.id, 'recentes'), error.message, true, composer, error.status);
             }
@@ -1603,16 +1654,35 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             await decidePostReport(db, viewer.id, token, decision[1], choice, Number(fields.get('hours') ?? 0)).catch(fail);
             return redirect(res, '/posts/moderation?decided=1');
           }
+          const commentAction = path.match(/^\/posts\/comments\/(\d{1,18})\/(edit|report)$/);
+          if (commentAction) {
+            const [, comment, verb] = commentAction;
+            if (verb === 'edit') {
+              const owner = await editComment(db, viewer.id, token, comment, fields.get('body') ?? '').catch(fail);
+              return redirect(res, `/posts/${owner}?edited=1${masksSomething(fields.get('body') ?? '') ? '&masked=1' : ''}`);
+            }
+            const post = await reportComment(db, viewer.id, token, comment, fields.get('reason') ?? '').catch(fail);
+            return redirect(res, `/posts/${post}?reported=1`);
+          }
           const commentRemoval = path.match(/^\/posts\/comments\/(\d{1,18})\/remove$/);
           if (commentRemoval) {
             const owner = await removeComment(db, viewer.id, token, commentRemoval[1]).catch(fail);
             return redirect(res, `/posts/${owner}`);
           }
-          const action = path.match(/^\/posts\/(\d{1,18})\/(like|unlike|save|unsave|report|remove|comments)$/);
+          const action = path.match(/^\/posts\/(\d{1,18})\/(like|unlike|save|unsave|report|remove|comments|react|edit)$/);
           if (!action) throw new HttpError(404, 'Página indisponível.');
           const [, id, verb] = action;
           if (verb === 'like' || verb === 'unlike') await setLike(db, viewer.id, token, id, verb === 'like').catch(fail);
           else if (verb === 'save' || verb === 'unsave') await setSave(db, viewer.id, token, id, verb === 'save').catch(fail);
+          else if (verb === 'react') {
+            if (!reactLimit.take(viewer.id)) throw new HttpError(429, 'Muitas reações seguidas. Aguarde um minuto.', 60);
+            await setReaction(db, viewer.id, token, id, fields.get('code') ?? '').catch(fail);
+          } else if (verb === 'edit') {
+            await editPost(db, viewer.id, token, id, { topic: fields.get('topic') ?? '', body: fields.get('body') ?? '',
+              language: fields.get('language') ?? '', code: fields.get('code') ?? '', kind: fields.get('kind') ?? '',
+              removeImage: fields.get('remove_image') === '1' }).catch(fail);
+            return redirect(res, `/posts/${id}?edited=1${masksSomething(fields.get('body') ?? '', fields.get('code') ?? '') ? '&masked=1' : ''}`);
+          }
           else if (verb === 'report') {
             await reportPost(db, viewer.id, token, id, fields.get('reason') ?? '').catch(fail);
             return redirect(res, `/posts/${id}?reported=1`);
@@ -1628,14 +1698,16 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
               if (!found) return fail(error);
               return html(postPage(viewer.id, moderator, found.post, found.comments, suspended, error.message, true), 400);
             }
-            return redirect(res, `/posts/${id}#comentarios`);
+            return redirect(res, `/posts/${id}${masksSomething(fields.get('body') ?? '') ? '?masked=1' : ''}#comentarios`);
           }
           return redirect(res, back(`/posts/${id}`));
         }
         const single = method === 'GET' ? path.match(/^\/posts\/(\d{1,18})$/) : null;
         const found = single && await getPost(db, viewer.id, single[1]);
         if (!found) throw new HttpError(404, 'Publicação indisponível.');
-        return html(postPage(viewer.id, moderator, found.post, found.comments, suspended, url.searchParams.has('reported') ? 'Denúncia enviada. Quem denuncia não é exibido.' : ''));
+        const note = url.searchParams.has('reported') ? 'Denúncia enviada. Quem denuncia não é exibido.'
+          : url.searchParams.has('edited') ? 'Edição salva.' + maskedNote : maskedNote.trim();
+        return html(postPage(viewer.id, moderator, found.post, found.comments, suspended, note, false, !desktopKey));
       }
 
       if (path === '/skills' || path.startsWith('/skills/')) {
@@ -2790,6 +2862,6 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
   // Lembretes estimados de limite (só para quem ligou): conferidos a cada 30 s.
   const reminders = setInterval(() => void notices.sweep().catch(() => console.error('Falha ao verificar lembretes de limite.')), 30_000);
   reminders.unref();
-  server.once('close', () => { clearInterval(cleanup); clearInterval(lease); clearInterval(reminders); stopRetention(); });
+  server.once('close', () => { feedEvents.close(); clearInterval(cleanup); clearInterval(lease); clearInterval(reminders); stopRetention(); });
   return server;
 }

@@ -1,5 +1,11 @@
 # Alterações
 
+## Ainda sem versão · Feed como rede social de devs (migração 1071, `claude/feed-social`)
+
+- **O que muda para quem usa**: publicar como Projeto, Erro (com log) ou Pedido de conselho, anexar um print (PNG, JPEG ou WebP até 5 MB), reagir, editar o que escreveu, denunciar comentários e ver aviso de novidades sem recarregar. O leitor RSS/Atom agora é a subaba **Fontes**.
+- **Privacidade e segurança**: imagem conferida pelos bytes e reconstruída sem EXIF, GPS ou sobras; servida só a quem vê a publicação, com CSP `sandbox`. Segredos e dados pessoais óbvios são mascarados no texto (não no print). Reações e prints entram na exportação e na exclusão da conta.
+- **Técnico**: `post.kind`, `edited_at`, `post_reaction`, `post_image`, fila `post_image_purge`, `post_report.comment_id` e `excerpt_seen`; `feed-images.ts`, `feed-live.ts`, `posts-live.js`; rotas `/posts/events`, `/posts/images/:id`, `react`, `edit` e `comments/:id/(edit|report)`. `TALKBYTE_FEED_EDITS_PER_HOUR` (30).
+
 ## Ainda sem versão · Vários adaptadores no mesmo computador (migração 1070, `claude/varios-adaptadores`)
 
 - **O que muda para quem usa**: o servidor passa a manter cada adaptador de IA de um computador separado, com o próprio estado online e a própria execução. Desligar um não derruba o outro. Com apenas o Ollama instalado, nada muda na tela.

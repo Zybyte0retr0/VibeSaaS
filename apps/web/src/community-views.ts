@@ -17,7 +17,7 @@ function header() {
   return `<header class="feed-title">${brand}${topNav(undefined, 'communities')}</header>
     ${toolsDetails(`<nav aria-label="Mais ferramentas">
       <a href="/community-blocks">${icon('close')}Bloqueados</a>
-      <a href="/feed">${icon('rss')}Leitor RSS</a>
+      <a href="/feed">${icon('rss')}Fontes (RSS)</a>
       <a href="/">${icon('chat')}Workspace</a>
     </nav>`)}`;
 }
@@ -185,7 +185,7 @@ function sidebar(viewer: Viewer, community: Community, membership: Membership, r
         `<li>${reportReasons[item.reason]} · ${item.state === 'open' ? 'em análise' : 'concluída'}</li>`).join('')}</ul></details>` : ''}
       ${toolsDetails(`<nav aria-label="Mais ferramentas">
         <a href="/community-blocks">${icon('close')}Bloqueados</a>
-        <a href="/feed">${icon('rss')}Leitor RSS</a>
+        <a href="/feed">${icon('rss')}Fontes (RSS)</a>
         <a href="/">${icon('chat')}Workspace</a>
       </nav>`)}
       </div>

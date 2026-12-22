@@ -1,5 +1,14 @@
 # Handoff do TalkByte
 
+## Feed como rede social de devs (`claude/feed-social`)
+
+Migração **1071** (aditiva; 1065 e 1066 seguem reservadas a #132 e #133). A aba Feed (`/posts`) ganhou tipos de publicação (Projeto, Erro, Pedido de conselho), print de tela, reações, edição, denúncia de comentário e aviso ao vivo; o leitor RSS/Atom virou a subaba **Fontes** (`/feed`, sem mudança de função).
+
+- Visibilidade: quem tem conta no servidor. Sem vínculo com workspaces ou comunidades; bloqueio, suspensão e bloqueio de dados valem também para prints, reações e o fluxo ao vivo.
+- Prints: `<dados>/feed-images` (ao lado do banco). **Backup do banco não leva os arquivos**; copie a pasta junto.
+- O fluxo `/posts/events` é próprio e pequeno (`feed-live.ts`), separado do LiveHub. Se `claude/abas-e-bridge-continuo` (fluxo único por aba) entrar, avaliar levar este aviso para ele.
+- Pendente: teste do dono no Windows; app desktop mostra endereços como texto.
+
 ## Integração revisada dos rascunhos #112–#115 (fase 8)
 
 Atualizado em 21/12/2026. Branch `claude/codex-integracao`, a partir de `codex/lgpd-streams` (topo da pilha #112–#115), sobre a `main` em `d53d9e0`. Os rascunhos ficam intactos. Revisão em `docs/SECURITY_AUDIT.md`. Sem migrações novas (a última é a 1052).

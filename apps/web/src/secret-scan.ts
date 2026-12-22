@@ -60,21 +60,41 @@ const personalRules: [string, string, RegExp, ((match: string) => boolean)?][] =
   ['phone', 'telefone', /(?:\+55\s?)?\(\d{2}\)\s?9?\d{4}-?\d{4}(?!\d)|\+55\s?\d{2}\s?9?\d{4}-?\d{4}(?!\d)/g]
 ];
 
-export function scanText(text: string): Finding[] {
+// `accept` descarta achados antes de resolver sobreposições: um achado recusado não pode esconder outro que começa dentro dele.
+export function scanText(text: string, accept: (item: Finding) => boolean = () => true): Finding[] {
   const found: Finding[] = [];
   const add = (kind: string, label: string, cls: FindingClass, start: number, end: number) => found.push({ kind, label, class: cls, start, end });
   for (const [kind, label, rule] of secretRules) for (const m of text.matchAll(rule)) add(kind, label, 'secret', m.index, m.index + m[0].length);
   for (const [kind, label, rule, check] of personalRules) {
     for (const m of text.matchAll(rule)) if (!check || check(m[0])) add(kind, label, 'personal', m.index, m.index + m[0].length);
   }
-  found.sort((a, b) => a.start - b.start || b.end - a.end);
+  const accepted = found.filter(accept);
+  accepted.sort((a, b) => a.start - b.start || b.end - a.end);
   const kept: Finding[] = [];
-  for (const item of found) {
+  for (const item of accepted) {
     const last = kept[kept.length - 1];
     if (last && item.start < last.end) continue;
     kept.push(item);
   }
   return kept;
+}
+
+// Máscara do Feed: tudo aqui fica visível a outras contas, então segredos e dados pessoais óbvios saem do texto antes de gravar.
+// Para não estragar código (`token: string`), a atribuição só conta quando o valor está entre aspas ou tem algum número; número de cartão
+// só com 15 ou 16 dígitos iniciados em 3 a 6 (carimbos de tempo em log passam).
+export function maskForFeed(text: string) {
+  const findings = scanText(text, item => {
+    const raw = text.slice(item.start, item.end);
+    if (item.kind === 'assigned_secret') return /[:=]\s*(?:["']|\S*\d)/.test(raw);
+    if (item.kind === 'card') return /^[3-6]\d{14,15}$/.test(digitsOf(raw));
+    return true;
+  });
+  let out = '', last = 0;
+  for (const item of findings) {
+    out += text.slice(last, item.start) + `[oculto: ${item.label}]`;
+    last = item.end;
+  }
+  return { text: out + text.slice(last), masked: findings.length };
 }
 
 export const hasSecret = (findings: Finding[]) => findings.some(item => item.class === 'secret');

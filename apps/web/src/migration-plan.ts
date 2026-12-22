@@ -46,6 +46,7 @@ import { limitNoticesMigration } from './limit-notices-migration.ts';
 import { agentChatMigration } from './agent-chat-migration.ts';
 import { deviceLinkMigration } from './device-link-migration.ts';
 import { multiAdapterMigration } from './multi-adapter-migration.ts';
+import { feedSocialMigration } from './feed-social-migration.ts';
 import { communityReactionMigration, communityReplyReportMigration } from './community-reaction-migration.ts';
 
 // Keep the same migration order in PGlite and the PostgreSQL schema check.
@@ -122,7 +123,8 @@ export const orderedMigrations = [
   agentChatMigration,
   limitNoticesMigration,
   deviceLinkMigration,
-  multiAdapterMigration
+  multiAdapterMigration,
+  feedSocialMigration
 ];
 if (new Set(orderedMigrations.map(item => item.version)).size !== orderedMigrations.length) {
   throw new Error('Identificadores de migração duplicados.');

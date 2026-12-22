@@ -213,7 +213,7 @@ export function toolsDetails(inner: string) {
 export function workspaceTools(access: Access) {
   return toolsDetails(`<nav aria-label="Mais ferramentas">
         <a href="/workspaces">${icon('grid')}Workspaces</a>
-        <a href="/feed">${icon('rss')}Leitor RSS</a>
+        <a href="/feed">${icon('rss')}Fontes (RSS)</a>
         ${permits(access.role, 'manage') ? `<a href="/devices?workspace=${access.workspace_id}">${icon('devices')}Dispositivos</a>
         <a href="/remote?workspace=${access.workspace_id}">${icon('remote')}Remote Control</a>
         <a href="/agent?workspace=${access.workspace_id}">${icon('bolt')}Chats de IA</a>` : ''}
@@ -664,9 +664,10 @@ export function feedPage(data: Awaited<ReturnType<typeof listFeed>>, filter: Fee
   const pageUrl = (page: number) => '/feed?' + new URLSearchParams({
     q: filter.query, category: filter.category, favorites: filter.favorite ? '1' : '0', page: String(page)
   });
-  return page('Feed', `<main id="main-content" tabindex="-1" class="access-panel feed">
-    <header>${brand}<nav aria-label="Navegação"><a href="/">← Workspace</a></nav></header>
-    <div class="feed-title"><h1>Feed</h1><a href="/feed/favorites.json">Exportar favoritos em JSON</a></div>
+  return page('Fontes', `<main id="main-content" tabindex="-1" class="access-panel feed">
+    <header class="feed-title">${brand}<nav aria-label="Feed"><a href="/posts">Feed</a><a href="/posts/saved">Salvos</a><a href="/posts/people">Pessoas</a>
+      <a href="/posts/profile">Meu perfil</a><a href="/feed" aria-current="page">Fontes</a><a href="/">Voltar ao workspace</a></nav></header>
+    <div class="feed-title"><h1>Fontes (RSS e Atom)</h1><a href="/feed/favorites.json">Exportar favoritos em JSON</a></div>
     <p class="feed-info">Biblioteca privada · Só você vê estas importações. Os horários indicam quando os itens foram importados.</p>
     <div class="feed-grid">
     <section class="reading">
