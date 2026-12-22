@@ -1,5 +1,10 @@
 # Alterações
 
+## Ainda sem versão · Proteções para conta comprometida (migração 1074, `claude/seg-conta-comprometida`)
+
+- **O que muda para quem usa**: parear um Bridge, convidar ou promover um administrador pede a senha (e, com 2FA, código ou passkey). Trocar a senha revoga computadores do Bridge, pareamentos, aparelhos ligados, avisos push, outras sessões, dispositivos lembrados e convites de administrador pendentes: **os computadores precisam ser pareados de novo**; há a opção de remover também as passkeys. Com 2FA ativa, desativar a 2FA e trocar a senha pedem sempre o segundo fator (acabou a janela de 7 dias). Ligar ou desligar a 2FA e criar ou remover passkey encerram as outras sessões.
+- **Técnico**: `reauth.ts`, `revocation.ts` (comum à revogação emergencial), `lockAccountSessions`/`endOtherSessions`; finalidades `twofactor_disable`, `bridge_pair`, `admin_grant` e alertas `bridge_pair`, `admin_invite`, `admin_promotion` (1074). `newPairing`, `createInvite` e `changeMember` conferem a reautenticação no próprio módulo.
+
 ## Ainda sem versão · Feed como rede social de devs (migração 1071, `claude/feed-social`)
 
 - **O que muda para quem usa**: publicar como Projeto, Erro (com log) ou Pedido de conselho, anexar um print (PNG, JPEG ou WebP até 5 MB), reagir, editar o que escreveu, denunciar comentários e ver aviso de novidades sem recarregar. O leitor RSS/Atom agora é a subaba **Fontes**.

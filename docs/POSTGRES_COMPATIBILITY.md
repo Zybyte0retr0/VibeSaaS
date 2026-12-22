@@ -146,6 +146,10 @@ Três tabelas (`channel_reaction`, `thread_reaction`, `direct_reaction`) com cha
 
 1055: `community_reply` (chaves compostas para a mensagem, a sala e o vínculo do autor, `CHECK` de texto e remoção, `changed_at` do cursor) e o índice único `community_message(room_id, id)`. 1056: colunas anuláveis `pinned_at`, `pinned_by` (e `pin_changed_at` nas salas) em `message` e `community_message`, com índices parciais. Ambas aditivas. Respostas: sessão, taxa (advisory por conta, junto da cota de mensagens), associação, sala `FOR UPDATE`, mensagem-mãe `FOR SHARE`. Fixar: sessão, taxa, associação, canal ou sala `FOR UPDATE`, mensagem `FOR UPDATE`, sob `READ COMMITTED`; o papel `talkbyte_chat` só lê (a coluna nova entra no `SELECT` já concedido). Ensaio: `tests/community-threads.test.ts` com `TALKBYTE_TEST_SOCKET`.
 
+## Migração 1074 · reautenticação
+
+Aditiva: recria as restrições `CHECK` de `account_stepup_grant.purpose` e `security_alert.kind` com os novos valores. Sem tabela, coluna ou dado alterado. Ensaio de corrida em `tests/reauth-postgres.test.ts`.
+
 ## Migração 1071 · Feed social
 
 Aditiva: colunas `post.kind`, `post.edited_at`, `post_comment.edited_at`, `post_report.comment_id` e `excerpt_seen`; tabelas `post_reaction`, `post_image` e `post_image_purge`; três gatilhos (imagem apagada entra na fila; publicação removida perde o print e o trecho da denúncia; comentário removido perde o trecho). Troca o índice único `post_report_open` por `post_report_open_target` (inclui o comentário). Sem GRANT novo: os papéis de `row-security.ts` não leem o Feed. Travas: sessão → taxa advisory por conta (publicação, edição, reação, denúncia) → suspensão → publicação → comentário. `READ COMMITTED`. A criação do índice trava `post_report` por instantes.

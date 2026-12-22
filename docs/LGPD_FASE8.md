@@ -45,7 +45,7 @@ Os rascunhos #112–#115 criavam prévias 8 a 11 e testavam o instalador no Wind
 
 LGPD-083 permanece PARCIAL. O proprietário acessa os dispositivos por Configurações. A faixa consulta o estado a cada dez segundos em abas visíveis. O último contato não atesta transporte ativo. A revogação em lote serializa com o pareamento, invalida códigos pendentes e bloqueia novas operações por token. Não comprova parada da inferência. O esquema não registra data de vínculo nem modelo físico. Validar os adaptadores e o transporte com ferramentas autorizadas antes de declarar cobertura completa.
 
-A faixa de sete dias de 2FA agora integra o alerta da ativação atual quando ele está visível. Marcar como visto preserva o aviso durante a carência. O teste HTTP cobre a confirmação, a sessão secundária e os códigos. A verificação manual automatizada com Chromium usou conta sintética, larguras 390 e 1280 e outro login com código de recuperação.
+A faixa de sete dias de 2FA agora integra o alerta da ativação atual quando ele está visível. Marcar como visto preserva o aviso por sete dias (desde `claude/seg-conta-comprometida` a faixa é só informativa: não há janela que dispense o código). O teste HTTP cobre a confirmação, a sessão secundária e os códigos. A verificação manual automatizada com Chromium usou conta sintética, larguras 390 e 1280 e outro login com código de recuperação.
 
 ## Evidências e governança
 

@@ -4,6 +4,7 @@ import { hashToken, roles, type InviteRole, type Role } from './auth.ts';
 import { accessLockError, denyConflict, lockSession } from './access-lock.ts';
 import type { Database, Queryable } from './database.ts';
 import { lockRate, maxActiveInvites, ResourceLimit } from './limits.ts';
+import { ownsWorkspace, proveFactor, provePassword, ReauthError, type Proof, type ReauthReason } from './reauth.ts';
 
 export type Invite = {
   id: string;
@@ -49,9 +50,21 @@ function manages(actor: Role | undefined, role: InviteRole) {
   return roles.includes(role) && (actor === 'owner' || (actor === 'administrator' && role !== 'administrator'));
 }
 
-export function createInvite(db: Database, workspace: string, actor: string, token: string, role: InviteRole, guestDays: number | null = null) {
-  if (guestDays !== null && (role !== 'guest' || !Number.isInteger(guestDays) || guestDays < 1 || guestDays > maxGuestDays)) return Promise.resolve(undefined);
-  return sessionWrite(db, actor, token, async tx => {
+// Conceder o papel de administrador (convite ou promoção) exige senha e, com 2FA, o segundo fator: lança ReauthError. O segundo fator
+// é conferido depois da sessão travada e antes da taxa e das associações. Os demais papéis seguem sem pergunta.
+export async function createInvite(db: Database, workspace: string, actor: string, token: string, role: InviteRole,
+  guestDays: number | null = null, proof?: Proof): Promise<string | undefined> {
+  if (guestDays !== null && (role !== 'guest' || !Number.isInteger(guestDays) || guestDays < 1 || guestDays > maxGuestDays)) return;
+  const privileged = role === 'administrator';
+  if (privileged) {
+    if (!await ownsWorkspace(db, workspace, actor)) return;
+    await provePassword(db, actor, proof);
+  }
+  const outcome = await sessionWrite(db, actor, token, async (tx): Promise<string | { denied: ReauthReason } | undefined> => {
+    if (privileged) {
+      const denied = await proveFactor(db, tx, actor, token, proof, 'admin_grant');
+      if (denied) return { denied };
+    }
     // Sessão → taxa (advisory por workspace) → associação: dois convites paralelos não passam juntos do teto.
     await lockRate(tx, 'invite.create', workspace);
     if (!manages(await authority(tx, workspace, actor), role)) return;
@@ -65,6 +78,8 @@ export function createInvite(db: Database, workspace: string, actor: string, tok
       [workspace, actor, role, hashToken(code), guestDays ?? 0]);
     return code;
   }, workspace);
+  if (typeof outcome === 'object') throw new ReauthError(outcome.denied);
+  return outcome;
 }
 
 export function acceptInvite(db: Database, account: string, token: string, code: string) {
@@ -95,10 +110,19 @@ export function acceptInvite(db: Database, account: string, token: string, code:
   });
 }
 
-export function changeMember(db: Database, workspace: string, actor: string, token: string,
-  id: string, action: InviteRole | 'remove' | 'leave') {
-  return sessionWrite(db, actor, token, async tx => {
+export async function changeMember(db: Database, workspace: string, actor: string, token: string,
+  id: string, action: InviteRole | 'remove' | 'leave', proof?: Proof): Promise<boolean | undefined> {
+  const privileged = action === 'administrator';
+  if (privileged) {
+    if (actor === id || !await ownsWorkspace(db, workspace, actor)) return false;
+    await provePassword(db, actor, proof);
+  }
+  const outcome = await sessionWrite(db, actor, token, async (tx): Promise<boolean | { denied: ReauthReason }> => {
     if ((actor === id) !== (action === 'leave')) return false;
+    if (privileged) {
+      const denied = await proveFactor(db, tx, actor, token, proof, 'admin_grant');
+      if (denied) return { denied };
+    }
     const manager = action === 'leave' ? undefined : await authority(tx, workspace, actor);
     if (action !== 'leave' && manager !== 'owner' && manager !== 'administrator') return false;
     const { rows: [member] } = await tx.query<{role: InviteRole; access_version: string}>(`
@@ -118,6 +142,8 @@ export function changeMember(db: Database, workspace: string, actor: string, tok
     await invalidate(tx, member.access_version);
     return true;
   }, workspace);
+  if (typeof outcome === 'object') throw new ReauthError(outcome.denied);
+  return outcome;
 }
 
 // Define ou tira a validade de um convidado (dono e administrador; nunca de outros papéis). days = null remove o prazo.

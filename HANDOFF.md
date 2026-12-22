@@ -1,5 +1,12 @@
 # Handoff do TalkByte
 
+## Proteções para conta comprometida (`claude/seg-conta-comprometida`)
+
+Migração **1074** (só amplia duas listas fechadas; 1072 é do PR #141 e 1073 está reservada). Reautenticação para parear Bridge e conceder o papel de administrador; troca de senha com revogação ampla (`revocation.ts`); sem janela de 7 dias na 2FA; mudança de 2FA ou passkey encerra as outras sessões. Contratos em [SECURITY_AUDIT](docs/SECURITY_AUDIT.md#proteções-para-conta-comprometida--claudeseg-conta-comprometida-migração-1074).
+
+- Pendências: teste do dono no Windows; decidir se um celular ligado (sessão restrita) deve poder trocar a senha (hoje pode, com senha e 2FA, e o vínculo é desfeito); definir um caminho de suporte para quem encontrar uma 2FA ativada por terceiro.
+- Fora deste PR: expiração e rotação do token do Bridge, limites de taxa, origem e convidado vencido.
+
 ## Feed como rede social de devs (`claude/feed-social`)
 
 Migração **1071** (aditiva; 1065 e 1066 seguem reservadas a #132 e #133). A aba Feed (`/posts`) ganhou tipos de publicação (Projeto, Erro, Pedido de conselho), print de tela, reações, edição, denúncia de comentário e aviso ao vivo; o leitor RSS/Atom virou a subaba **Fontes** (`/feed`, sem mudança de função).

@@ -1,10 +1,11 @@
-import { accessLockError, denyConflict, lockSession } from './access-lock.ts';
+import { denyConflict, lockSession } from './access-lock.ts';
 import { hashToken } from './auth.ts';
 import { recordAuditStrict } from './audit.ts';
 import type { Database, Queryable } from './database.ts';
 import { addEvent, codePattern } from './incidents.ts';
 import { requireActiveFactor } from './privileged.ts';
 import { isOfficer, PrivacyError } from './privacy.ts';
+import { revokeCredentials } from './revocation.ts';
 
 // Revogação emergencial (LGPD, seção 13): para responsáveis de privacidade com 2FA, quando uma conta (ou a plataforma) pode estar comprometida.
 // Encerra TODAS as sessões, apaga os dispositivos lembrados e os desafios de login pendentes, revoga as credenciais dos dispositivos do Bridge
@@ -23,35 +24,15 @@ const accountPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 export const expectedPhrase = (account?: string) => account ? `REVOGAR ${account.slice(0, 8)}` : 'REVOGAR TODAS';
 
-/** Corpo comum à tela e ao script. `keep` = hash do token da sessão a preservar (a do responsável). */
+/** Corpo comum à tela e ao script. `keep` = hash do token da sessão a preservar (a do responsável). O que é revogado está em revocation.ts. */
 export async function revokeEverything(tx: Queryable, scope: { account?: string; passkeys: boolean; keep?: string }): Promise<EmergencyCounts> {
   const account = scope.account ?? null;
-  if (account) await tx.query("SELECT pg_advisory_xact_lock(hashtext('talkbyte.account.trusted'), hashtext($1))", [account]);
-  const sessions = await tx.query(`DELETE FROM session WHERE ($1::uuid IS NULL OR account_id = $1::uuid) AND ($2::text IS NULL OR token_hash <> $2::text)
-    RETURNING pg_notify('talkbyte_access', scope_version::text), (rotated_to IS NULL) AS live`, [account, scope.keep ?? null]).catch(accessLockError);
-  const trusted = await tx.query('DELETE FROM account_trusted_device WHERE ($1::uuid IS NULL OR account_id = $1::uuid) RETURNING id', [account]);
-  const challenges = await tx.query('DELETE FROM account_login_challenge WHERE ($1::uuid IS NULL OR account_id = $1::uuid) RETURNING token_hash', [account]);
-  await tx.query('DELETE FROM account_stepup_grant WHERE ($1::uuid IS NULL OR account_id = $1::uuid)', [account]);
+  const done = await revokeCredentials(tx, scope);
   // Alerta persistente (LGPD seção 3): quem tinha sessão aberta vê, no próximo acesso, que houve uma revogação emergencial.
   await tx.query("INSERT INTO security_alert (account_id, kind) SELECT id, 'emergency_revoke' FROM account WHERE removed_at IS NULL AND ($1::uuid IS NULL OR id = $1::uuid)", [account]);
-  await tx.query("DELETE FROM account_passkey_challenge WHERE purpose IN ('login','second','stepup') OR ($1::uuid IS NOT NULL AND account_id = $1::uuid)", [account]);
-  const devices = await tx.query<{ id: string }>(`UPDATE device SET revoked_at = clock_timestamp() FROM workspace
-    WHERE device.workspace_id = workspace.id AND device.revoked_at IS NULL AND ($1::uuid IS NULL OR workspace.owner_id = $1::uuid) RETURNING device.id::text AS id`, [account]);
-  if (devices.rows.length) {
-    const ids = devices.rows.map(row => row.id);
-    await tx.query(`WITH changed AS (
-        UPDATE agent_job SET state = 'revoked', sequence = sequence + 1, finished_at = now(), end_reason = 'device_revoked'
-        WHERE device_id = ANY($1::uuid[]) AND state IN ('pending', 'running', 'cancelling') RETURNING id, sequence, state, end_reason
-      ) INSERT INTO agent_job_event (session_id, sequence, state, kind, reason) SELECT id, sequence, state, 'state', end_reason FROM changed`, [ids]);
-  }
-  const pairings = await tx.query(`DELETE FROM device_pairing WHERE ($1::uuid IS NULL OR workspace_id IN (SELECT id FROM workspace WHERE owner_id = $1::uuid)) RETURNING token_hash`, [account]);
-  // Aparelhos ligados (migração 1069): com os computadores revogados, nenhum vínculo ou código continua.
-  await tx.query('DELETE FROM device_link_code WHERE ($1::uuid IS NULL OR owner_id = $1::uuid)', [account]);
-  await tx.query('DELETE FROM device_phone WHERE ($1::uuid IS NULL OR owner_id = $1::uuid)', [account]);
-  let passkeys = 0;
-  if (scope.passkeys && account) passkeys = (await tx.query('DELETE FROM account_passkey WHERE account_id = $1::uuid RETURNING id', [account])).rows.length;
-  const count = (result: { rows: unknown[]; affectedRows?: number }) => result.affectedRows ?? result.rows.length;
-  return { sessions: (sessions.rows as { live?: boolean }[]).filter(row => row.live !== false).length, trusted: count(trusted), challenges: count(challenges), devices: devices.rows.length, pairings: count(pairings), passkeys };
+  // Numa conta só, os desafios de login sem dono (entrada por passkey em curso) também caem: nenhum pode sobreviver à emergência.
+  await tx.query("DELETE FROM account_passkey_challenge WHERE purpose IN ('login','second','stepup')");
+  return { ...done, devices: done.devices.length };
 }
 
 export const summary = (counts: EmergencyCounts) =>

@@ -206,7 +206,7 @@ export const ROUTES: Entry[] = [
   get('/remote/events', ['/remote/events'], { need: 'manage', workspace: true, sse: true }),
   get('/devices', ['/devices', '^/devices/'], { need: 'manage', workspace: true }),
   post('/devices/pair-state', ['/devices/pair-state'], { need: 'manage', workspace: true }),
-  post('/devices/pair', ['/devices/pair'], { need: 'manage', workspace: true }),
+  post('/devices/pair', ['/devices/pair'], { need: 'manage', workspace: true, body: () => ({ password: 'test-only-passphrase' }) }),
   post('/devices/status', ['/devices/status'], { need: 'manage', workspace: true, body: f => ({ id: f.fake }) }),
   post('/devices/cancel-request', ['/devices/cancel-request'], { need: 'manage', workspace: true, body: f => ({ id: f.fake }) }),
   post('/devices/revoke', ['/devices/revoke'], { need: 'manage', workspace: true, body: f => ({ id: f.fake }) }),

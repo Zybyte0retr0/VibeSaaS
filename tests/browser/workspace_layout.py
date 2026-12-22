@@ -244,6 +244,7 @@ with (
         p.goto(origin + "/devices")
         assert p.evaluate("document.documentElement.scrollWidth <= innerWidth")
         capture("devices")
+        p.get_by_label("Sua senha atual").fill("synthetic-auth-form")
         p.get_by_role("button", name="Gerar código de pareamento").click()
         p.locator("[data-pair] time").wait_for()
         assert p.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -252,6 +253,7 @@ with (
         assert app.stdout.readline().strip() == "expired"
         p.get_by_text("Código expirado.").wait_for(timeout=9000)
         assert p.locator("[name=pairing-code]").input_value() == ""
+        p.get_by_label("Sua senha atual").fill("synthetic-auth-form")
         p.get_by_text("Gerar novo código").click()
         p.locator("[data-pair] time").wait_for()
         p.context.set_offline(True)

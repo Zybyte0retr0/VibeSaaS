@@ -1,18 +1,18 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { accessLockError, denyConflict, lockSession } from './access-lock.ts';
+import { denyConflict, endOtherSessions, lockAccountSessions, lockSession } from './access-lock.ts';
 import { hashPassword, hashToken, verifyPassword } from './auth.ts';
 import type { Database, Queryable } from './database.ts';
+import { revokeCredentials } from './revocation.ts';
 import { SecretKeyError, type SecretBox } from './secret-box.ts';
 import { totpContext } from './secrets-migration.ts';
 import { consumeStepUp, type StepUpPurpose } from './stepup.ts';
 
 // Verificação em duas etapas (TOTP, RFC 6238: HMAC-SHA-1, 6 dígitos, passo de 30 s, janela de ±1 passo) e códigos de recuperação.
 // Protege o LOGIN (login.ts: desafio pendente depois da senha) e AÇÕES SENSÍVEIS (exclusão da conta, exportação, troca de senha,
-// desativação depois da carência). Sem e-mail de recuperação, o dono sem código perde a conta: por isso os 8 códigos de recuperação
+// desativação). Sem e-mail de recuperação, o dono sem código perde a conta: por isso os 8 códigos de recuperação
 // e a ativação só com a senha digitada na hora. Trocar a senha ou desativar a 2FA apaga os dispositivos lembrados.
-// Ordem de travas: sessão (FOR SHARE) -> trava consultiva por conta -> linhas da conta/TOTP.
+// Ativar ou desativar encerra as outras sessões da conta. Ordem de travas: sessão (FOR SHARE, ou todas as da conta FOR UPDATE) -> trava consultiva por conta -> linhas da conta/TOTP.
 
-export const graceDays = 7;
 export const missLimit = 5;
 export const missWindowMinutes = 15;
 export const recoveryCodeCount = 8;
@@ -137,18 +137,17 @@ export async function checkFactor(box: SecretBox, tx: Queryable, account: string
 }
 
 export type TwoFactorState = {
-  status: 'off' | 'pending' | 'on'; enabledAt?: Date; recent: boolean; recoveryLeft: number;
+  status: 'off' | 'pending' | 'on'; enabledAt?: Date; recoveryLeft: number;
 };
 
 export async function twoFactorState(db: Queryable, account: string): Promise<TwoFactorState> {
-  const { rows: [row] } = await db.query<{ enabled_at: Date | null; recent: boolean; fresh: boolean; left: number }>(`
-    SELECT t.enabled_at, t.enabled_at > clock_timestamp() - make_interval(days => $2::int) AS recent,
-      t.created_at > clock_timestamp() - make_interval(mins => $3::int) AS fresh,
+  const { rows: [row] } = await db.query<{ enabled_at: Date | null; fresh: boolean; left: number }>(`
+    SELECT t.enabled_at, t.created_at > clock_timestamp() - make_interval(mins => $2::int) AS fresh,
       (SELECT count(*)::int FROM account_recovery_code c WHERE c.account_id = t.account_id AND c.used_at IS NULL) AS left
-    FROM account_totp t WHERE t.account_id = $1`, [account, graceDays, pendingMinutes]);
-  if (!row) return { status: 'off', recent: false, recoveryLeft: 0 };
-  if (!row.enabled_at) return { status: row.fresh ? 'pending' : 'off', recent: false, recoveryLeft: 0 };
-  return { status: 'on', enabledAt: row.enabled_at, recent: row.recent, recoveryLeft: row.left };
+    FROM account_totp t WHERE t.account_id = $1`, [account, pendingMinutes]);
+  if (!row) return { status: 'off', recoveryLeft: 0 };
+  if (!row.enabled_at) return { status: row.fresh ? 'pending' : 'off', recoveryLeft: 0 };
+  return { status: 'on', enabledAt: row.enabled_at, recoveryLeft: row.left };
 }
 
 export type StartResult = { ok: true; secret: string; uri: string } | { ok: false; reason: 'session' | 'enabled' };
@@ -173,7 +172,7 @@ export type ConfirmResult = { ok: true; codes: string[] } | { ok: false; reason:
 export function confirmTwoFactor(db: Database, account: string, token: string, code: string, nowMs = Date.now()): Promise<ConfirmResult> {
   const box = boxOf(db);
   return db.transaction(async (tx): Promise<ConfirmResult> => {
-    if (!await lockSession(tx, account, hashToken(token))) return { ok: false, reason: 'session' };
+    if (!await lockAccountSessions(tx, account, hashToken(token))) return { ok: false, reason: 'session' };
     const factor = await checkFactor(box, tx, account, code, 'pending', nowMs);
     if (factor !== 'ok') return { ok: false, reason: factor === 'off' ? 'none' : factor === 'limited' ? 'limited' : 'code' };
     const codes = Array.from({ length: recoveryCodeCount }, () => base32Encode(randomBytes(7)).slice(0, 10));
@@ -183,31 +182,25 @@ export function confirmTwoFactor(db: Database, account: string, token: string, c
       await tx.query('INSERT INTO account_recovery_code (account_id, salt, hash) VALUES ($1,$2,$3)', [account, salt, recoveryHash(salt, item)]);
     }
     await tx.query('UPDATE account_totp SET enabled_at = clock_timestamp() WHERE account_id = $1', [account]);
+    await endOtherSessions(tx, account, hashToken(token));
     return { ok: true, codes: codes.map(displayRecovery) };
   }).catch(denyConflict<ConfirmResult>({ ok: false, reason: 'session' }));
 }
 
 export type DisableResult = { ok: true } | { ok: false; reason: 'session' | 'code' | 'limited' | 'none' };
 
-// Nos 7 primeiros dias basta a senha (já conferida pelo chamador): quem tomou a conta com a senha não consegue travar o dono
-// fora com uma 2FA própria. Depois disso, exige código TOTP ou de recuperação.
+// A senha já foi conferida pelo chamador. Sempre exige o segundo fator (código do aplicativo, de recuperação ou a passkey).
 export function disableTwoFactor(db: Database, account: string, token: string, code: string, nowMs = Date.now()): Promise<DisableResult> {
   const box = boxOf(db);
   return db.transaction(async (tx): Promise<DisableResult> => {
-    if (!await lockSession(tx, account, hashToken(token))) return { ok: false, reason: 'session' };
-    await tx.query("SELECT pg_advisory_xact_lock(hashtext('talkbyte.account.2fa'), hashtext($1))", [account]);
-    const { rows: [row] } = await tx.query<{ enabled: boolean; recent: boolean }>(`
-      SELECT enabled_at IS NOT NULL AS enabled, enabled_at > clock_timestamp() - make_interval(days => $2::int) AS recent
-      FROM account_totp WHERE account_id = $1 FOR UPDATE`, [account, graceDays]);
-    if (!row?.enabled) return { ok: false, reason: 'none' };
-    if (!row.recent) {
-      const factor = await checkFactor(box, tx, account, code, 'enabled', nowMs);
-      if (factor !== 'ok') return { ok: false, reason: factor === 'limited' ? 'limited' : factor === 'off' ? 'none' : 'code' };
-    }
+    if (!await lockAccountSessions(tx, account, hashToken(token))) return { ok: false, reason: 'session' };
+    const factor = await checkFactorOrStepUp(box, tx, account, hashToken(token), code, 'twofactor_disable', nowMs);
+    if (factor !== 'ok') return { ok: false, reason: factor === 'limited' ? 'limited' : factor === 'off' ? 'none' : 'code' };
     await tx.query('DELETE FROM account_totp WHERE account_id = $1', [account]);
     await tx.query('DELETE FROM account_recovery_code WHERE account_id = $1', [account]);
     await tx.query('DELETE FROM account_code_miss WHERE account_id = $1', [account]);
     await revokeLoginTrust(tx, account);
+    await endOtherSessions(tx, account, hashToken(token));
     return { ok: true };
   }).catch(denyConflict<DisableResult>({ ok: false, reason: 'session' }));
 }
@@ -267,28 +260,34 @@ export function requireStrongFactor(db: Database, account: string, token: string
 
 export const minPasswordLength = 12;
 export const maxPasswordLength = 128;
-export type ChangeResult = { ok: true; revoked: number; deletionDue: Date | null } | { ok: false; reason: 'session' | 'code' | 'limited' };
+export type ChangeResult = { ok: true; revoked: number; deletionDue: Date | null; devices: { id: string; jobs: string[] }[]; passkeysRemoved: number; passkeysLeft: number }
+  | { ok: false; reason: 'session' | 'code' | 'limited' };
 
-// A senha atual já foi conferida pelo chamador. Com 2FA ativa e fora dos 7 dias iniciais, exige código. Derruba TODAS as outras
-// sessões (a atual fica) e não mexe no agendamento de exclusão. Trava as sessões na mesma ordem da exclusão (token_hash).
-export function changePassword(db: Database, account: string, token: string, newPassword: string, code: string, nowMs = Date.now()): Promise<ChangeResult> {
+// A senha atual já foi conferida pelo chamador. Com 2FA ativa, exige o segundo fator. Na mesma transação revoga tudo o que dá acesso à
+// conta (revocation.ts), os avisos push e os convites de administrador pendentes criados por ela. A sessão atual fica; passkeys só saem
+// se a pessoa marcar. Não mexe no agendamento de exclusão. Trava as sessões na mesma ordem da exclusão (token_hash).
+export function changePassword(db: Database, account: string, token: string, newPassword: string, code: string, nowMs = Date.now(),
+  options: { removePasskeys?: boolean } = {}): Promise<ChangeResult> {
   const box = boxOf(db);
   return hashPassword(newPassword).then(hash => db.transaction(async (tx): Promise<ChangeResult> => {
     const own = hashToken(token);
-    const { rows: sessions } = await tx.query<{ token_hash: string; valid: boolean }>(`
-      SELECT token_hash, expires_at > clock_timestamp() AS valid FROM session WHERE account_id = $1 ORDER BY token_hash FOR UPDATE`, [account]).catch(accessLockError);
-    if (!sessions.some(item => item.token_hash === own && item.valid)) return { ok: false, reason: 'session' };
-    const { rows: [fa] } = await tx.query<{ needed: boolean }>(`SELECT (enabled_at IS NOT NULL AND
-      enabled_at <= clock_timestamp() - make_interval(days => $2::int)) AS needed FROM account_totp WHERE account_id = $1`, [account, graceDays]);
-    if (fa?.needed) {
+    if (!await lockAccountSessions(tx, account, own)) return { ok: false, reason: 'session' };
+    const { rows: [fa] } = await tx.query('SELECT 1 FROM account_totp WHERE account_id = $1 AND enabled_at IS NOT NULL', [account]);
+    if (fa) {
       const factor = await checkFactorOrStepUp(box, tx, account, own, code, 'password', nowMs);
       if (factor === 'bad' || factor === 'limited') return { ok: false, reason: factor === 'bad' ? 'code' : 'limited' };
     }
     const { rows: [row] } = await tx.query<{ due: Date | null }>(
       'UPDATE account SET password = $2 WHERE id = $1 AND removed_at IS NULL RETURNING deletion_due_at AS due', [account, hash]);
     if (!row) return { ok: false, reason: 'session' };
-    await revokeLoginTrust(tx, account);
-    const gone = await tx.query("DELETE FROM session WHERE account_id = $1 AND token_hash <> $2 RETURNING pg_notify('talkbyte_access', scope_version::text)", [account, own]);
-    return { ok: true, revoked: gone.affectedRows ?? gone.rows.length, deletionDue: row.due };
-  })).catch(error => { if (error && typeof error === 'object' && 'code' in error && error.code === '40001') return { ok: false as const, reason: 'session' as const }; throw error; });
+    const revoked = await revokeCredentials(tx, { account, keep: own, passkeys: Boolean(options.removePasskeys) });
+    await tx.query('DELETE FROM push_subscription WHERE account_id = $1', [account]);
+    await tx.query(`UPDATE invitation SET revoked_at = clock_timestamp()
+      WHERE creator_id = $1 AND role = 'administrator' AND used_at IS NULL AND revoked_at IS NULL`, [account]);
+    const { rows: [left] } = await tx.query<{ n: number }>('SELECT count(*)::int AS n FROM account_passkey WHERE account_id = $1', [account]);
+    return { ok: true, revoked: revoked.sessions, deletionDue: row.due, devices: revoked.devices, passkeysRemoved: revoked.passkeys, passkeysLeft: left?.n ?? 0 };
+  })).catch(denyConflict<ChangeResult>({ ok: false, reason: 'session' })).catch(error => {
+    if (error && typeof error === 'object' && 'code' in error && error.code === '40001') return { ok: false as const, reason: 'session' as const };
+    throw error;
+  });
 }

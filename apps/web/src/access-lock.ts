@@ -10,6 +10,21 @@ export async function lockSession(tx: Queryable, account: string, tokenHash: str
   return rows.length === 1;
 }
 
+// Para quem vai encerrar as outras sessões: trava TODAS as da conta, na ordem de token_hash (a mesma da exclusão), antes de qualquer
+// outra trava da conta. Falso se a própria sessão já não vale.
+export async function lockAccountSessions(tx: Queryable, account: string, tokenHash: string) {
+  const { rows } = await tx.query<{ token_hash: string; valid: boolean }>(`
+    SELECT token_hash, expires_at > clock_timestamp() AS valid FROM session WHERE account_id = $1 ORDER BY token_hash FOR UPDATE`, [account]).catch(accessLockError);
+  return rows.some(row => row.token_hash === tokenHash && row.valid);
+}
+
+// Depois de lockAccountSessions. Fica a família da sessão atual (a rotação mantém o token antigo dela por uma janela curta); o resto sai
+// e os fluxos ao vivo dessas sessões são avisados.
+export async function endOtherSessions(tx: Queryable, account: string, tokenHash: string) {
+  await tx.query(`DELETE FROM session WHERE account_id = $1 AND family IS DISTINCT FROM (SELECT family FROM session WHERE token_hash = $2)
+    RETURNING pg_notify('talkbyte_access', scope_version::text)`, [account, tokenHash]);
+}
+
 // Let the transaction roll back before returning the usual denial to the caller.
 class AccessConflict extends Error {}
 

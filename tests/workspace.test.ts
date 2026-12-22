@@ -150,7 +150,7 @@ test('convites de uso único, papéis e revogação entre três contas', async (
     const scope = `?workspace=${workspace}`;
     const room = `/${scope}&channel=${channel}`;
     async function invite(role: string) {
-      const res = await app.post('/access/invites' + scope, { role }, owner);
+      const res = await app.post('/access/invites' + scope, { role, ...(role === 'administrator' ? { password: account.password } : {}) }, owner);
       assert.equal(res.status, 201);
       const code = (await res.text()).match(/name="invite-code" readonly value="([\w-]+)"/)?.[1];
       assert(code);
@@ -266,7 +266,7 @@ test('mensagens diretas são privadas, paginadas e encerram o SSE após revogaç
     const scope = `?workspace=${workspace}`;
     assert.match(home, /Mensagens diretas/);
     for (const [cookie, role] of [[member, 'member'], [admin, 'administrator'], [guest, 'guest']]) {
-      const invite = await app.post('/access/invites' + scope, { role }, owner);
+      const invite = await app.post('/access/invites' + scope, { role, ...(role === 'administrator' ? { password: account.password } : {}) }, owner);
       assert.equal(invite.status, 201);
       const code = (await invite.text()).match(/name="invite-code" readonly value="([\w-]+)"/)?.[1];
       assert(code);
@@ -394,7 +394,7 @@ test('threads de canal paginam respostas, respeitam papéis e encerram o SSE ao 
     const channel = home.match(/name="channel" value="([\w-]+)"/)?.[1];
     assert(workspace && channel);
     for (const [cookie, role] of [[member, 'member'], [guest, 'guest']]) {
-      const invite = await app.post(`/access/invites?workspace=${workspace}`, { role }, owner);
+      const invite = await app.post(`/access/invites?workspace=${workspace}`, { role, ...(role === 'administrator' ? { password: account.password } : {}) }, owner);
       const code = (await invite.text()).match(/name="invite-code" readonly value="([\w-]+)"/)?.[1];
       assert(code);
       assert.equal((await app.post('/invites/accept', { code }, cookie)).status, 303);
@@ -510,9 +510,9 @@ test('Bridge local pareia e confirma ou recusa uma solicitação antes da revoga
     assert(workspace);
     const scope = `?workspace=${workspace}`;
     assert.equal((await app.get('/devices' + scope, outsider)).status, 404);
-    assert.equal((await app.post('/devices/pair' + scope, {}, outsider)).status, 404);
+    assert.equal((await app.post('/devices/pair' + scope, { password: 'test-only-passphrase' }, outsider)).status, 404);
 
-    const page = await app.post('/devices/pair' + scope, {}, owner);
+    const page = await app.post('/devices/pair' + scope, { password: 'test-only-passphrase' }, owner);
     assert.equal(page.status, 201);
     const pairCode = (await page.text()).match(/name="pairing-code" readonly value="([\w-]+)"/)?.[1];
     assert(pairCode);
@@ -522,7 +522,7 @@ test('Bridge local pareia e confirma ou recusa uma solicitação antes da revoga
     const waiting = await (await app.post(state, { code: pairCode }, owner)).json();
     assert(waiting.remaining > 0 && waiting.remaining <= 600);
     assert.deepEqual(Object.keys(waiting), ['remaining']);
-    const another = await app.post('/devices/pair' + scope, {}, owner);
+    const another = await app.post('/devices/pair' + scope, { password: 'test-only-passphrase' }, owner);
     const expired = (await another.text()).match(/name="pairing-code" readonly value="([\w-]+)"/)?.[1];
     assert(expired);
     await db.query("UPDATE device_pairing SET expires_at=now()-interval '1 second' WHERE token_hash=$1", [hashToken(expired)]);
@@ -636,7 +636,7 @@ test('migração registra o esquema legado sem perder o workspace existente', as
       assert.equal(legacyAccount.discoverable, false);
       const { rows: versions } = await updated.query<{ version: number }>('SELECT version FROM talkbyte_migration');
       assert.deepEqual(versions.map(item => item.version).sort((a, b) => a - b),
-        [...migrations.map((_, index) => index + 1), 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1016, 1018, 1019, 1020, 1021, 1022, 1024, 1026, 1027, 1028, 1029, 1030, 1031, 1032, 1033, 1034, 1035, 1036, 1037, 1038, 1039, 1040, 1041, 1042, 1043, 1044, 1045, 1046, 1047, 1048, 1049, 1050, 1051, 1052, 1053, 1054, 1055, 1056, 1060, 1061, 1062, 1063, 1064, 1067, 1068, 1069, 1070, 1071]);
+        [...migrations.map((_, index) => index + 1), 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1016, 1018, 1019, 1020, 1021, 1022, 1024, 1026, 1027, 1028, 1029, 1030, 1031, 1032, 1033, 1034, 1035, 1036, 1037, 1038, 1039, 1040, 1041, 1042, 1043, 1044, 1045, 1046, 1047, 1048, 1049, 1050, 1051, 1052, 1053, 1054, 1055, 1056, 1060, 1061, 1062, 1063, 1064, 1067, 1068, 1069, 1070, 1071, 1074]);
     } finally {
       await updated.close();
     }
@@ -655,7 +655,7 @@ for (const all of [false, true]) test(`sessão remota ordena eventos e bloqueia 
     const workspace = home.match(/\/devices\?workspace=([\w-]+)/)?.[1];
     assert(workspace);
     const scope = `?workspace=${workspace}`;
-    const page = await app.post('/devices/pair' + scope, {}, owner);
+    const page = await app.post('/devices/pair' + scope, { password: 'test-only-passphrase' }, owner);
     const code = (await page.text()).match(/name="pairing-code" readonly value="([\w-]+)"/)?.[1];
     assert(code);
     const pair = await app.api('/api/bridge/v1/pair', { code, name: 'Estação de teste' });
@@ -721,7 +721,7 @@ test('geração remota transmite, cancela e revoga com o adaptador em transporte
     const workspace = home.match(/\/devices\?workspace=([\w-]+)/)?.[1];
     assert(workspace);
     const scope = `?workspace=${workspace}`;
-    const page = await app.post('/devices/pair' + scope, {}, owner);
+    const page = await app.post('/devices/pair' + scope, { password: 'test-only-passphrase' }, owner);
     const code = (await page.text()).match(/name="pairing-code" readonly value="([\w-]+)"/)?.[1];
     assert(code);
     const pairing = await app.api('/api/bridge/v1/pair', { code, name: 'Estação de teste' });
@@ -848,7 +848,7 @@ test('auditoria sobrevive ao reinício sem retomar a geração ou persistir cont
     const workspace = home.match(/\/devices\?workspace=([\w-]+)/)?.[1];
     assert(workspace);
     const scope = `?workspace=${workspace}`;
-    const page = await app.post('/devices/pair' + scope, {}, owner);
+    const page = await app.post('/devices/pair' + scope, { password: 'test-only-passphrase' }, owner);
     const code = (await page.text()).match(/name="pairing-code" readonly value="([\w-]+)"/)?.[1];
     assert(code);
     const pairing = await app.api('/api/bridge/v1/pair', { code, name: 'Estação de teste' });
@@ -1045,7 +1045,7 @@ test('concessão de despacho é vinculada, curta e consumida uma única vez pelo
     assert(workspace);
     const scope = '?workspace=' + workspace;
     async function pair(name: string) {
-      const page = await app.post('/devices/pair' + scope, {}, owner);
+      const page = await app.post('/devices/pair' + scope, { password: 'test-only-passphrase' }, owner);
       const code = (await page.text()).match(/name="pairing-code" readonly value="([\w-]+)"/)?.[1];
       assert(code);
       return (await app.api('/api/bridge/v1/pair', { code, name })).json();
@@ -1236,7 +1236,7 @@ test('admin limitado, troca de papel, saída e readmissão invalidam os contexto
     const space = (await current(owner)).active!.workspace_id;
     const scope = '?workspace=' + space;
     const invite = async (who: string, role: string) => {
-      const response = await app.post('/access/invites' + scope, { role }, who);
+      const response = await app.post('/access/invites' + scope, { role, ...(role === 'administrator' ? { password: account.password } : {}) }, who);
       assert.equal(response.status, 201);
       return (await response.text()).match(/name="invite-code" readonly value="([\w-]+)"/)![1];
     };

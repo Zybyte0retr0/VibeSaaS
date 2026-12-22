@@ -1072,3 +1072,9 @@ article[data-pinned] > .message > strong::after, .community-history article[data
 .posts-page .post-comments li > * { margin-block: 0; }
 .posts-page .post-replies { margin-left: var(--space-3); }
 .post-edit { margin-top: var(--space-2); }
+
+/* Reautenticação para conceder o papel de administrador: o bloco só aparece com essa opção escolhida. Sem suporte a :has, fica sempre visível. */
+.grant-form .reauth { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-3); flex: 1 1 100%; }
+.grant-form .reauth > p { flex: 1 1 100%; margin: 0; }
+.grant-form:not(:has(option[value=administrator]:checked)) .reauth { display: none; }
+.pair-panel form .error, .pair-panel form [data-passkey-status] { flex: 1 1 100%; margin: 0; }
