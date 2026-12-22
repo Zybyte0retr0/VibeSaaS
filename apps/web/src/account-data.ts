@@ -1,3 +1,4 @@
+import { Limiter } from './rate-limit.ts';
 import { randomBytes } from 'node:crypto';
 import { hashToken } from './auth.ts';
 import { accessLockError, denyConflict, lockSession } from './access-lock.ts';
@@ -18,25 +19,7 @@ import { purgeImages, readImage } from './feed-images.ts';
 export const removedName = 'Conta removida';
 
 // Janela deslizante simples por chave (processo único, como os demais limites do servidor).
-export class Limiter {
-  private hits = new Map<string, number[]>();
-  private max: number;
-  private windowMs: number;
-  constructor(max: number, windowMs: number) { this.max = max; this.windowMs = windowMs; }
-  private live(key: string, now: number) {
-    const list = (this.hits.get(key) ?? []).filter(at => at > now - this.windowMs);
-    if (list.length) this.hits.set(key, list); else this.hits.delete(key);
-    return list;
-  }
-  blocked(key: string, now = Date.now()) { return this.live(key, now).length >= this.max; }
-  take(key: string, now = Date.now()) {
-    const list = this.live(key, now);
-    if (list.length >= this.max) return false;
-    this.hits.set(key, [...list, now]);
-    return true;
-  }
-  reset(key: string) { this.hits.delete(key); }
-}
+export { Limiter };
 
 // ---- Exportação ---------------------------------------------------------------------------------------------------------
 

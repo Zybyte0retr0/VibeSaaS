@@ -1,5 +1,10 @@
 # Alterações
 
+## Ainda sem versão · Limites de taxa e de conexões (`claude/seg-abuso`)
+
+- **O que muda para quem usa**: envios, edições, fixações, curtidas, salvos, seguidores e favoritos têm limite folgado por conta; quem passar recebe o aviso com o tempo de espera e não perde o texto. Senha certa e computador já pareado não são mais bloqueados por erros de outras pessoas na mesma rede. Um convite apresentado por quem já é membro fica consumido.
+- **Técnico**: `rate-limit.ts` (janela deslizante com memória limitada, IPv6 por /64), valores em `limits.ts`; fluxos ao vivo conferem a sessão antes da fila e têm teto global (5.000 físicos, 20.000 canais). Sem migração. Limites em memória, por processo.
+
 ## Ainda sem versão · Feed como rede social de devs (migração 1071, `claude/feed-social`)
 
 - **O que muda para quem usa**: publicar como Projeto, Erro (com log) ou Pedido de conselho, anexar um print (PNG, JPEG ou WebP até 5 MB), reagir, editar o que escreveu, denunciar comentários e ver aviso de novidades sem recarregar. O leitor RSS/Atom agora é a subaba **Fontes**.

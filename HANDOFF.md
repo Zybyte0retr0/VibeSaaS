@@ -1,5 +1,15 @@
 # Handoff do TalkByte
 
+## Limites de taxa e de conexões (`claude/seg-abuso`)
+
+Sem migração. Valores em `apps/web/src/limits.ts` (`rates`, `streamCaps`); janela em `rate-limit.ts`, por processo (zera no reinício; com mais de um processo precisa ir para o banco).
+
+- Escritas por conta: envio 20/10 s e 60/min (canal, thread e direta juntos); alteração 20/10 s e 120/h, contando cada edição; fixar 10/10 s e 30/min; curtir, salvar, seguir e favorito 30/10 s e 120/min. Comunidades mantêm a cota de envio própria, agora sem perder o texto.
+- Antes do login, por endereço: senha 60/min e 900/h no total (teto de custo do scrypt) e 15 falhas/min; cadastro 30 contas/h e 15 recusas/10 min. Sem proxy declarado em `TALKBYTE_TRUSTED_PROXIES`, todos dividem o endereço do proxy.
+- Cadastro repetido continua 409: o cadastro abre a sessão na hora, então o resultado é sempre observável. Uniformizar exige confirmação por e-mail, que o produto não tem.
+- Pareamento: código de 256 bits, adivinhação inviável; respostas mantidas.
+- Pendente: teste do dono no Windows.
+
 ## Feed como rede social de devs (`claude/feed-social`)
 
 Migração **1071** (aditiva; 1065 e 1066 seguem reservadas a #132 e #133). A aba Feed (`/posts`) ganhou tipos de publicação (Projeto, Erro, Pedido de conselho), print de tela, reações, edição, denúncia de comentário e aviso ao vivo; o leitor RSS/Atom virou a subaba **Fontes** (`/feed`, sem mudança de função).
