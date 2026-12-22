@@ -105,6 +105,25 @@ Não muda o protocolo do Bridge. Um **aparelho ligado** é uma sessão comum da 
 
 A cada requisição e a cada retomada de SSE o servidor relê o escopo. No aparelho ligado: `/agent*` mostra, aceita envio, cancelamento, histórico, cursor e avisos só dos computadores aprovados (antes do Permitir, nenhum); `/devices`, `/remote`, `/settings/integrations`, gerar e decidir vínculos respondem 403. Revogar o aparelho, o computador (ou a revogação emergencial) encerra sessões e fluxos, apaga inscrições push do aparelho e termina como `revoked` (`link_revoked`) o que o aparelho pediu; uma inferência já despachada pode continuar no modelo. A aprovação de cada pedido continua no terminal do computador.
 
+## Vários adaptadores no mesmo computador (migração 1070)
+
+Processos do Bridge no mesmo computador usam a mesma credencial e se distinguem pelo adaptador. O servidor guarda um anúncio por computador e adaptador, cada um válido por 10 segundos a partir do próprio `agent/next`; um não sobrescreve nem renova o outro. Há no máximo uma execução ativa por computador e adaptador, e quatro por conta.
+
+`agent/next`, `agent/grant` e `agent/dispatch` aceitam o campo opcional `adapter`. Ausente significa `ollama`, então um Bridge antigo funciona como antes, e o envelope do Ollama não muda (nos outros o envelope traz `adapter`, que o Bridge confere). A tarefa só é entregue, concedida e despachada a quem informa o mesmo adaptador. `state` e `event` continuam identificados pela tarefa e pela credencial do computador. O servidor recusa (400) adaptador fora de `executableAdapters`, hoje só `ollama`.
+
+No envio pelo navegador o adaptador vem do chat, lido do banco, nunca de campo do formulário. Sem chat, só há envio se um único adaptador anuncia o modelo. Revogar o computador derruba todos os anúncios. Avisos de limite já eram separados por `provider`.
+
+Limitação: dois processos do mesmo adaptador no mesmo computador continuam com um anúncio só, o último.
+
+### Como os adaptadores Claude Code (#132) e Codex (#133) entram
+
+1. Somar o id a `executableAdapters` (`agent-sessions.ts`), no lugar de `validAdapter`/`Adapter` dos rascunhos.
+2. Manter `advertise(..., adapter)` e `announced()` desta base; descartar o mapa por computador e `adapter(device)`/`model(device)` dos rascunhos.
+3. O `INSERT` e os filtros `j.adapter` de `next`, concessão e despacho já existem. Falta passar o provedor a `talkbyte_device_allows` (quatro argumentos, 1065/1066) em `create`, `next`, concessão, despacho, recusa e `deviceDenial` (com o adaptador do chat).
+4. Em `remote-agent.mjs` o envio de `adapter` é igual ao dos rascunhos; ficar com o `describeJob` e o `report` deles.
+5. 1065 e 1066 não conflitam com a 1070. Elas continuam responsáveis pelo CHECK de `agent_job.adapter`.
+6. Retirar dos ensaios desta base o `ALTER TABLE` e a lista injetada.
+
 ## Registro local e sala de limites
 
 `apps/bridge/adapters/registry.mjs` aceita fábricas revisadas no código do Bridge. A execução v2 permanece restrita ao adaptador Ollama. Integrações com `readLimit(model)` podem enviar uma observação oficial normalizada via POST autenticado em `/api/bridge/v1/agent/limit`.

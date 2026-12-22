@@ -606,7 +606,7 @@ export function devicesPage(access: Access, devices: Device[], requests: BridgeR
     <ul>${devices.map(device => `<li>${icon('screen')}<div class="device-name"><strong>${escapeHtml(device.name)}</strong>
       <small>${device.revoked_at ? 'Revogado' : 'Vinculado'} · Último contato ${dateFormatter.format(device.last_seen_at)}</small>
       ${device.revoked_at ? '' : `<small>${device.remote === 'running' ? 'Diagnóstico remoto ativo' : device.remote ? 'Diagnóstico aguardando aprovação' : 'Sem diagnóstico ativo'}
-      ${device.job ? ` · ${escapeHtml(device.adapter ?? '')} · ${device.job === 'running' ? 'Tarefa em execução' : device.job === 'pending' ? 'Aguardando aprovação' : 'Cancelamento solicitado'}` : ''}
+      ${device.jobs.map(job => ` · ${escapeHtml(job.adapter)} · ${job.state === 'running' ? 'Tarefa em execução' : job.state === 'pending' ? 'Aguardando aprovação' : 'Cancelamento solicitado'}`).join('')}
       ${device.deadline ? ` · Próximo vencimento ${dateFormatter.format(device.deadline)}` : ''}</small>`}</div>
       ${device.revoked_at ? '' : `<form action="/devices/status${query}" method="post">
         <input type="hidden" name="id" value="${device.id}"><button>Solicitar confirmação</button>

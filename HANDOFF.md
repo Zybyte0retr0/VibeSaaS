@@ -8,6 +8,14 @@ Aproveitado: RLS opcional por papel (`row-security.ts`, `scripts/setup/*.sql`, `
 
 Pendências: validar a RLS em PostgreSQL de produção antes de ativar (LGPD-060 segue parcial; escritas de edição e exclusão, comunidades e retenção ficam fora); medir a latência do LiveHub com RLS ligada; quem integrar as migrações 1053+ precisa atualizar `compliance/lgpd/fields.json` (`node scripts/data-dictionary.mjs`); teste manual no Windows pelo roteiro do PR. Nenhuma prévia ou release sem o sim explícito do dono.
 
+## Vários adaptadores no mesmo computador (`claude/varios-adaptadores`)
+
+Corrige o anúncio único por computador, com migração **1070**. Contrato e roteiro de integração em [REMOTE_PROTOCOL](docs/REMOTE_PROTOCOL.md#vários-adaptadores-no-mesmo-computador-migração-1070).
+
+- Feito: um anúncio por computador e adaptador, com validade própria; uma execução ativa por computador e adaptador (teto de 4 por conta mantido); o adaptador do pedido vem do chat; `agent/next`, `grant` e `dispatch` aceitam o campo opcional `adapter`; Dispositivos e Integrações mostram uma linha por computador.
+- Na `main` só o Ollama é executável. O efeito com duas IAs aparece quando o #132 ou o #133 entrar; até lá foi ensaiado com um segundo adaptador simulado (`tests/multi-adapter.test.ts`, `tests/browser/multi_adapter.py`).
+- Limitações: dois processos do **mesmo** adaptador no mesmo computador (dois modelos do Ollama) continuam se substituindo; a política de IA do workspace ainda avalia todo pedido como Ollama (quem adiciona o provedor é o #132). Falta teste com modelo real e no Windows.
+
 ## Ligar o celular ao computador (A2, `claude/celular-computador`)
 
 A2 do [plano mestre](docs/MASTER_PLAN.md) reescrita sobre a `main`, com migração **1069** (1065 e 1066 seguem com os #132 e #133). O rascunho #52 serviu só de referência e continua aberto; não fazer merge dele.

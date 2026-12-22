@@ -20,11 +20,14 @@ export function describeJob(job, model) {
 }
 
 export async function executeRemoteAgent({ request, adapter, approve, model }) {
-  const next = await request('next', { model });
+  // O adaptador entra no fio só quando não é o Ollama: servidor e Bridge antigos continuam compatíveis.
+  const provider = adapter.id ?? 'ollama';
+  const tag = provider === 'ollama' ? {} : { adapter: provider };
+  const next = await request('next', { model, ...tag });
   if (next.status === 204) return 'idle';
   if (next.status !== 200) throw new Error('Consulta ao Bridge recusada.');
   const job = await next.json();
-  if (job.version !== 2 || job.operation !== 'agent.text.generate' || job.model !== model ||
+  if ((job.adapter ?? 'ollama') !== provider || job.version !== 2 || job.operation !== 'agent.text.generate' || job.model !== model ||
       typeof job.device !== 'string' || !/^[\w-]{1,64}$/.test(job.device) || !/^[\da-f-]{36}$/i.test(job.id) ||
       !Number.isFinite(job.expiresAt) || job.expiresAt - Date.now() > maximumLifetime ||
       typeof job.prompt !== 'string' || !job.prompt.trim() || Buffer.byteLength(job.prompt) > 4096) {
@@ -35,7 +38,7 @@ export async function executeRemoteAgent({ request, adapter, approve, model }) {
     return (await event('deny')).status === 204 ? 'denied' : 'unavailable';
   }
   const local = createLocalAgentSession(adapter, { ...job, approved: true });
-  const scope = { id: job.id, operation: job.operation, model };
+  const scope = { id: job.id, operation: job.operation, model, ...tag };
   const issued = await request('grant', scope);
   if (issued.status !== 200) return 'unavailable';
   const grant = await issued.json();

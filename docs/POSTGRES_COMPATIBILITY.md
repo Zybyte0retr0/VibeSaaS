@@ -146,6 +146,10 @@ Três tabelas (`channel_reaction`, `thread_reaction`, `direct_reaction`) com cha
 
 1055: `community_reply` (chaves compostas para a mensagem, a sala e o vínculo do autor, `CHECK` de texto e remoção, `changed_at` do cursor) e o índice único `community_message(room_id, id)`. 1056: colunas anuláveis `pinned_at`, `pinned_by` (e `pin_changed_at` nas salas) em `message` e `community_message`, com índices parciais. Ambas aditivas. Respostas: sessão, taxa (advisory por conta, junto da cota de mensagens), associação, sala `FOR UPDATE`, mensagem-mãe `FOR SHARE`. Fixar: sessão, taxa, associação, canal ou sala `FOR UPDATE`, mensagem `FOR UPDATE`, sob `READ COMMITTED`; o papel `talkbyte_chat` só lê (a coluna nova entra no `SELECT` já concedido). Ensaio: `tests/community-threads.test.ts` com `TALKBYTE_TEST_SOCKET`.
 
+## Migração 1070 · vários adaptadores
+
+Só índices: cria o índice único parcial `agent_job_active_adapter` (`device_id`, `adapter`) e remove `agent_job_active_device`. Sem coluna, CHECK, função ou GRANT novo. Os dados existentes já satisfazem o índice novo, mais amplo. A criação trava `agent_job` contra escrita pelo tempo da construção (tabela com retenção de 7 dias). Voltar à versão anterior do servidor funciona, mas sem o limite antigo de uma execução por computador no banco. Ensaio: `tests/multi-adapter.test.ts` com `TALKBYTE_TEST_SOCKET`.
+
 ## Migração 1069 · celular ligado
 
 Aditiva: cria `device_phone`, `device_phone_session`, `device_link`, `device_link_code`, a coluna `agent_job.phone_id` e a função SQL `talkbyte_phone_sees` (STABLE). Sem GRANT novo: as tabelas e a função só são lidas pela conexão normal, nunca pelos papéis de `row-security.ts`. Travas: sessão(ões), em ordem de `token_hash` → taxa advisory `talkbyte.device_link` da conta → workspace `FOR SHARE` → vínculo → computador `FOR SHARE`; a revogação do computador encerra antes os vínculos. `READ COMMITTED`. Retenção: travas 32 a 35. Ensaio: `tests/device-link.test.ts` com `TALKBYTE_TEST_SOCKET`.

@@ -20,6 +20,9 @@ type Session = { id: string; device: string; model: string; chat: string | null;
 type Payload = { owner: string; prompt: string; sent: string; until: number; text: Map<number, string>; done: boolean; viewers: number; leftAt?: number };
 
 export const maxActiveJobsPerOwner = 4;
+// Adaptadores com execução revisada. Lista fechada: cada um novo entra junto com o seu cliente no Bridge e a sua regra em
+// talkbyte_device_allows (que hoje trata todo pedido de geração como Ollama).
+export const executableAdapters: readonly string[] = ['ollama'];
 // Depois que a tentativa termina e ninguém mais a acompanha, o texto em memória some neste prazo (cobre uma reconexão rápida).
 export const volatileGraceMs = 30_000;
 
@@ -56,13 +59,24 @@ export async function interruptAgentJobs(db: Database, instance: string | undefi
 
 export class AgentSessions {
   private payloads = new Map<string, Payload>();
-  private workers = new Map<string, { model: string; until: number; owner?: string; adapter: string }>();
+  // Anúncios por computador e, dentro dele, por adaptador: um Bridge nunca sobrescreve nem derruba o do outro adaptador.
+  private workers = new Map<string, { owner?: string; connections: Map<string, { model: string; until: number }> }>();
 
   private lastRenew = Date.now();
 
   private db: Database;
   private graceMs: number;
-  constructor(db: Database, graceMs = volatileGraceMs) { this.db = db; this.graceMs = graceMs; }
+  private adapters: readonly string[];
+  // `adapters` só muda nos ensaios com um segundo adaptador simulado.
+  constructor(db: Database, graceMs = volatileGraceMs, adapters = executableAdapters) {
+    this.db = db;
+    this.graceMs = graceMs;
+    this.adapters = adapters;
+  }
+
+  accepts(adapter: string) {
+    return this.adapters.includes(adapter);
+  }
 
   // Instância só existe em PostgreSQL compartilhado; sem ela (PGlite) não há lease nem fencing.
   private get instance() { return this.db.instance ?? null; }
@@ -83,7 +97,10 @@ export class AgentSessions {
 
   private pruneMemory() {
     const now = Date.now();
-    for (const [device, worker] of this.workers) if (worker.until <= now) this.workers.delete(device);
+    for (const [device, worker] of this.workers) {
+      for (const [adapter, connection] of worker.connections) if (connection.until <= now) worker.connections.delete(adapter);
+      if (!worker.connections.size) this.workers.delete(device);
+    }
     for (const [id, payload] of this.payloads) {
       if (payload.until <= now) this.payloads.delete(id);
       else if (payload.done && !payload.viewers && payload.leftAt !== undefined && payload.leftAt + this.graceMs <= now) this.discard(payload);
@@ -157,35 +174,43 @@ export class AgentSessions {
     return this.payloads.get(id)?.sent || undefined;
   }
 
-  // Teto global de 64 anunciantes e, dentro dele, 16 por dono (N3): uma conta não esgota a vaga das outras.
+  // Teto global de 64 computadores anunciando e, dentro dele, 16 por dono (N3): uma conta não esgota a vaga das outras.
+  // Cada computador tem no máximo um anúncio por adaptador aceito.
   advertise(device: string, model: string, owner?: string, adapter = 'ollama') {
     this.pruneMemory();
-    if (!this.workers.has(device)) {
+    if (!this.accepts(adapter)) return false;
+    let worker = this.workers.get(device);
+    if (!worker) {
       if (this.workers.size >= 64) return false;
-      if (owner && [...this.workers.values()].filter(worker => worker.owner === owner).length >= 16) return false;
+      if (owner && [...this.workers.values()].filter(item => item.owner === owner).length >= 16) return false;
+      worker = { owner, connections: new Map() };
+      this.workers.set(device, worker);
     }
-    this.workers.set(device, { model, until: Date.now() + 10_000, owner, adapter });
+    worker.connections.set(adapter, { model, until: Date.now() + 10_000 });
     return true;
   }
 
-  model(device: string) {
+  // O que está anunciado agora no computador (nunca vem do formulário), em ordem de adaptador.
+  announced(device: string) {
     this.pruneMemory();
-    return this.workers.get(device)?.model;
+    return [...this.workers.get(device)?.connections ?? []].map(([adapter, { model }]) => ({ adapter, model }))
+      .sort((a, b) => a.adapter.localeCompare(b.adapter));
   }
 
-  // Provedor anunciado agora pelo Bridge do dispositivo (nunca vem do formulário).
-  adapter(device: string) {
-    this.pruneMemory();
-    return this.workers.get(device)?.adapter;
+  // Adaptador que atende o pedido. Sem indicação, só vale se um único adaptador anuncia o modelo: nunca escolhe no lugar do dono.
+  private connection(device: string, model: string, adapter?: string) {
+    const found = this.announced(device).filter(item => item.model === model && (adapter === undefined || item.adapter === adapter));
+    return found.length === 1 ? found[0].adapter : undefined;
   }
 
   // `phone`: aparelho ligado que pediu; o vínculo é reconferido e travado aqui, e revogar o aparelho encerra a tarefa.
-  async create(owner: string, workspace: string, device: string, model: string, prompt: string, tokenHash?: string, phone?: string) {
-    if (this.model(device) !== model || this.payloads.size >= 128) return;
+  async create(owner: string, workspace: string, device: string, model: string, prompt: string, tokenHash?: string, phone?: string, adapter?: string) {
+    const provider = this.connection(device, model, adapter);
+    if (!provider || this.payloads.size >= 128) return;
     let reserved: string | undefined;
     try {
       return await this.db.transaction(async tx => {
-        if (this.model(device) !== model || this.payloads.size >= 128) return;
+        if (this.connection(device, model, provider) !== provider || this.payloads.size >= 128) return;
         // Sessão antes de tudo: com o histórico ligado, o envio é gravado nesta transação.
         if (tokenHash !== undefined && !await lockSession(tx, owner, tokenHash, workspace)) return;
         if (phone !== undefined && !(await tx.query(
@@ -194,7 +219,7 @@ export class AgentSessions {
         await enforceStartLimit(tx, 'agent.start', owner,
           "SELECT count(*)::int AS total FROM agent_job WHERE owner_id=$1 AND created_at > clock_timestamp() - interval '1 hour'",
           'sessões do agente');
-        // Várias IAs respondem ao mesmo tempo (uma por computador), até o teto da conta; a trava de taxa serializa a contagem.
+        // Várias IAs respondem ao mesmo tempo (uma por computador e adaptador), até o teto da conta; a trava de taxa serializa a contagem.
         const { rows: [running] } = await tx.query<{ total: number }>(
           "SELECT count(*)::int AS total FROM agent_job WHERE owner_id = $1 AND state IN ('pending', 'running', 'cancelling') AND expires_at > clock_timestamp()", [owner]);
         if (running.total >= maxActiveJobsPerOwner) return;
@@ -207,13 +232,13 @@ export class AgentSessions {
             WHERE device.id = $3 AND workspace.id = $2 AND workspace.owner_id = $1 AND device.revoked_at IS NULL
             FOR UPDATE OF device
           ), new_job AS (
-            INSERT INTO agent_job (owner_id, workspace_id, device_id, model, owner_instance, lease_until)
-            SELECT $1, $2, id, $4, $5::text, CASE WHEN $5::text IS NULL THEN NULL ELSE clock_timestamp() + make_interval(secs => $6::int) END FROM permitted ON CONFLICT DO NOTHING
+            INSERT INTO agent_job (owner_id, workspace_id, device_id, model, adapter, owner_instance, lease_until)
+            SELECT $1, $2, id, $4, $7::text, $5::text, CASE WHEN $5::text IS NULL THEN NULL ELSE clock_timestamp() + make_interval(secs => $6::int) END FROM permitted ON CONFLICT DO NOTHING
             RETURNING id, sequence, state
           )
           INSERT INTO agent_job_event (session_id, sequence, state, kind)
           SELECT id, sequence, state, 'state' FROM new_job RETURNING session_id
-        `, [owner, workspace, device, model, this.instance, leaseMs / 1000]);
+        `, [owner, workspace, device, model, this.instance, leaseMs / 1000, provider]);
         if (!job) return;
         reserved = job.session_id;
         await attachChat(tx, reserved, prompt);
@@ -227,16 +252,16 @@ export class AgentSessions {
     }
   }
 
-  async next(device: string, model: string) {
+  async next(device: string, model: string, adapter = 'ollama') {
     const { rows: [job] } = await this.db.query<{ id: string; expires_at: Date }>(`
       SELECT j.id, j.expires_at FROM agent_job j JOIN device d ON d.id = j.device_id
-      WHERE j.device_id = $1 AND j.model = $2 AND j.state = 'pending'
+      WHERE j.device_id = $1 AND j.model = $2 AND j.adapter = $3 AND j.state = 'pending'
         AND j.expires_at > now() AND d.revoked_at IS NULL AND talkbyte_device_allows(j.device_id, 'generate', j.model)
-    `, [device, model]);
+    `, [device, model, adapter]);
     const prompt = job && this.payloads.get(job.id)?.prompt;
     if (job && prompt) return {
       id: job.id, device, model, prompt, expiresAt: job.expires_at.getTime(),
-      operation: 'agent.text.generate', version: 2
+      operation: 'agent.text.generate', version: 2, ...(adapter === 'ollama' ? {} : { adapter })
     };
   }
 
@@ -277,7 +302,7 @@ export class AgentSessions {
     return job?.state;
   }
 
-  async issueDispatchGrant(id: string, device: string, operation: string, model: string) {
+  async issueDispatchGrant(id: string, device: string, operation: string, model: string, adapter = 'ollama') {
     const token = randomBytes(32).toString('base64url');
     const { rows: [grant] } = await this.db.query<{ dispatch_expires_at: Date }>(`
       WITH permitted AS MATERIALIZED (
@@ -285,7 +310,7 @@ export class AgentSessions {
       ), issued AS (
         UPDATE agent_job j SET state = 'running', sequence = sequence + 1,
           dispatch_hash = $5, dispatch_expires_at = LEAST(expires_at, clock_timestamp() + interval '5 seconds')
-        FROM permitted d WHERE j.id = $1 AND j.device_id = d.id AND j.operation = $3 AND j.model = $4
+        FROM permitted d WHERE j.id = $1 AND j.device_id = d.id AND j.operation = $3 AND j.model = $4 AND j.adapter = $7
           AND j.state = 'pending' AND j.expires_at > clock_timestamp() AND talkbyte_device_allows(j.device_id, 'generate', j.model)
           AND ($6::text IS NULL OR (j.owner_instance = $6 AND j.lease_until > clock_timestamp()))
         RETURNING j.id, j.sequence, j.dispatch_expires_at
@@ -294,7 +319,7 @@ export class AgentSessions {
         SELECT id, sequence, 'running', 'state' FROM issued RETURNING session_id
       )
       SELECT dispatch_expires_at FROM issued JOIN audit ON issued.id = audit.session_id
-    `, [id, device, operation, model, hashToken(token), this.instance]);
+    `, [id, device, operation, model, hashToken(token), this.instance, adapter]);
     if (!grant) {
       // Negada pela política (dispositivo pausado, operação ou modelo fora da lista, IA desligada no workspace): a tarefa pendente
       // termina como negada e o texto sai da memória; nada é enviado ao modelo.
@@ -313,17 +338,17 @@ export class AgentSessions {
     return { token, expiresAt: grant.dispatch_expires_at.getTime() };
   }
 
-  async consumeDispatchGrant(id: string, device: string, operation: string, model: string, token: string) {
+  async consumeDispatchGrant(id: string, device: string, operation: string, model: string, token: string, adapter = 'ollama') {
     const result = await this.db.query(`
       WITH permitted AS MATERIALIZED (
         SELECT id FROM device WHERE id = $2 AND revoked_at IS NULL FOR UPDATE
       )
       UPDATE agent_job j SET dispatch_hash = NULL, dispatched_at = clock_timestamp()
-      FROM permitted d WHERE j.id = $1 AND j.device_id = d.id AND j.operation = $3 AND j.model = $4
+      FROM permitted d WHERE j.id = $1 AND j.device_id = d.id AND j.operation = $3 AND j.model = $4 AND j.adapter = $7
         AND j.state = 'running' AND j.dispatch_hash = $5 AND j.dispatched_at IS NULL
         AND j.dispatch_expires_at > clock_timestamp() AND j.expires_at > clock_timestamp() AND talkbyte_device_allows(j.device_id, 'generate', j.model)
         AND ($6::text IS NULL OR (j.owner_instance = $6 AND j.lease_until > clock_timestamp()))
-    `, [id, device, operation, model, hashToken(token), this.instance]);
+    `, [id, device, operation, model, hashToken(token), this.instance, adapter]);
     return result.affectedRows === 1;
   }
 

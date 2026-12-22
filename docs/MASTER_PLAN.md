@@ -650,6 +650,8 @@ O Codex pode adiantar partes da etapa 10 no PR #49, como já fez com o Temas 1. 
 
 ### Etapa 11 · Adaptadores extras
 
+**Base pronta** (`claude/varios-adaptadores`, migração 1070): anúncios, execução e protocolo separados por adaptador. Cada adaptador novo entra em `executableAdapters`, no registro do Bridge e em `talkbyte_device_allows`, conforme [REMOTE_PROTOCOL](REMOTE_PROTOCOL.md#vários-adaptadores-no-mesmo-computador-migração-1070).
+
 **Objetivo.** Cursor e v0, e depois outras ferramentas, pelo mesmo contrato.
 
 **Antes de codar.** Para cada ferramenta, confirmar na documentação oficial se existe interface não interativa, como é o login e se há custo. Sem interface oficial, a ferramenta fica na lista como "indisponível" com o motivo.

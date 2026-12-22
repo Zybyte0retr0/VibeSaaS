@@ -223,10 +223,10 @@ function isUniqueViolation(error: unknown) {
 
 // A logo da Cezbyte só é servida e mostrada se o arquivo existir quando o servidor inicia.
 const brandDirectory = new URL('brand/', publicDirectory);
-export function createTalkByteServer(db: Database, publicOrigin?: string, desktopKey?: string, brand = brandDirectory, trustedProxies?: TrustedProxies, pushOptions?: PushOptions) {
+export function createTalkByteServer(db: Database, publicOrigin?: string, desktopKey?: string, brand = brandDirectory, trustedProxies?: TrustedProxies, pushOptions?: PushOptions, adapters?: readonly string[]) {
   const logoFile = new URL('cezbyte.png', brand);
   const logo = existsSync(logoFile);
-  const agents = new AgentSessions(db);
+  const agents = new AgentSessions(db, undefined, adapters);
   const push = new WebPush(db, pushOptions);
   const notices = new AgentNotices(db, (owner, device) => void push.dispatch(owner, device).catch(() => console.error('Falha ao enviar notificação push.')));
   const noticeStreams = new Map<string, number>();
@@ -235,10 +235,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
   // Chats de IA do dono com o estado de agora: o que o Bridge anuncia, o que está em execução e o último aviso de limite.
   // Aparelho ligado: só os chats dos computadores aprovados.
   async function aiChats(account: string, workspace: string, phone?: PhoneScope): Promise<ChatEntry[]> {
-    const announced = (await listDevices(db, workspace, account)).filter(device => !device.revoked_at).flatMap(device => {
-      const model = agents.model(device.id);
-      return model ? [{ device: device.id, model, adapter: agents.adapter(device.id) ?? 'ollama' }] : [];
-    });
+    const announced = (await listDevices(db, workspace, account)).filter(device => !device.revoked_at)
+      .flatMap(device => agents.announced(device.id).map(item => ({ device: device.id, ...item })));
     const limited = await notices.limited(account);
     return (await listChats(db, account, workspace, announced)).filter(chat => !phone || phone.devices.includes(chat.device_id)).map(chat => ({ ...chat, state:
       chat.revoked ? 'revoked' as const
@@ -374,9 +372,11 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         }
         if (path.endsWith('/next')) {
           const model = fields.get('model') ?? '';
+          const adapter = fields.get('adapter') ?? 'ollama';
           if (!validLocalModel(model)) throw new HttpError(400, 'Modelo inválido.');
-          if (!agents.advertise(device.id, model, device.owner_id)) throw new HttpError(429, 'Limite de dispositivos atingido.');
-          const job = await agents.next(device.id, model);
+          if (!agents.accepts(adapter)) throw new HttpError(400, 'Adaptador inválido.');
+          if (!agents.advertise(device.id, model, device.owner_id, adapter)) throw new HttpError(429, 'Limite de dispositivos atingido.');
+          const job = await agents.next(device.id, model, adapter);
           if (!job) res.writeHead(204).end();
           else res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(job));
           return;
@@ -387,14 +387,15 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         if (path.endsWith('/grant') || path.endsWith('/dispatch')) {
           const operation = fields.get('operation') ?? '';
           const model = fields.get('model') ?? '';
-          if (operation !== 'agent.text.generate' || !validLocalModel(model)) throw new HttpError(400, 'Escopo inválido.');
+          const adapter = fields.get('adapter') ?? 'ollama';
+          if (operation !== 'agent.text.generate' || !validLocalModel(model) || !agents.accepts(adapter)) throw new HttpError(400, 'Escopo inválido.');
           if (path.endsWith('/grant')) {
-            const grant = await agents.issueDispatchGrant(id, device.id, operation, model);
+            const grant = await agents.issueDispatchGrant(id, device.id, operation, model, adapter);
             if (!grant) throw new HttpError(409, 'Concessão recusada.');
             res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(grant));
           } else {
             const token = fields.get('token') ?? '';
-            if (!/^[\w-]{43}$/.test(token) || !await agents.consumeDispatchGrant(id, device.id, operation, model, token)) {
+            if (!/^[\w-]{43}$/.test(token) || !await agents.consumeDispatchGrant(id, device.id, operation, model, token, adapter)) {
               throw new HttpError(409, 'Despacho recusado.');
             }
             res.writeHead(204).end();
@@ -919,7 +920,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         const owned = viewer.access.filter(item => item.role === 'owner').map(item => ({ id: item.workspace_id, name: item.workspace_name }));
         const renderIntegrations = async (flash?: { notice?: string; error?: string }, status = 200) => {
           const devices = await listIntegrations(db, viewer.id);
-          return html(integrationsPage({ devices, announced: new Map(devices.flatMap(device => { const model = agents.model(device.id); return model ? [[device.id, model] as const] : []; })), owned, flash }), status);
+          return html(integrationsPage({ devices, announced: new Map(devices.map(device => [device.id, agents.announced(device.id)] as const)), owned, flash }), status);
         };
         if (method === 'GET' && path === '/settings/integrations') {
           const ok = url.searchParams.get('ok');
@@ -2103,10 +2104,9 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           if (phone && !phone.devices.includes(id)) throw new HttpError(404, 'Este computador não está ligado a este aparelho.');
           // Enviado de dentro de um chat: o chat precisa ser do dono e a conexão anunciada agora precisa ser exatamente a dele.
           const chatId = fields.get('chat');
-          if (chatId !== null && !(await aiChats(accountId, workspaceId, phone)).some(item => item.id === chatId && item.device_id === id &&
-              item.model === model && item.state !== 'offline' && item.state !== 'revoked')) {
-            throw new HttpError(409, 'Este chat não está online agora.');
-          }
+          const chat = chatId === null ? undefined : (await aiChats(accountId, workspaceId, phone)).find(item => item.id === chatId &&
+              item.device_id === id && item.model === model && item.state !== 'offline' && item.state !== 'revoked');
+          if (chatId !== null && !chat) throw new HttpError(409, 'Este chat não está online agora.');
           const denial = await deviceDenial(db, id, 'generate', model);
           if (denial) throw new HttpError(403, denial === 'workspace' ? 'A política de IA deste workspace não permite este uso. Fale com o dono do workspace.' : 'Este dispositivo está desativado ou não tem permissão para este modelo. Veja Integrações em Configurações.');
           // LGPD-102/103: credenciais bloqueiam o envio; dados pessoais são mascarados por padrão (só "enviar sem mascarar" deixa passar).
@@ -2114,12 +2114,13 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           if (hasSecret(findings)) {
             // Volta ao chat com o aviso (sem eco do texto) em vez de uma página de erro solta.
             if (json) return jsonReply(res, 422, { blocked: true });
-            return redirect(res, `${location}&room=${encodeURIComponent(id + '|' + model)}&blocked=${labelsOf(findings, 'secret').length}`);
+            return redirect(res, `${location}&${chat ? `chat=${chat.id}` : `room=${encodeURIComponent(id + '|' + model)}`}&blocked=${labelsOf(findings, 'secret').length}`);
           }
           const personal = findings.filter(item => item.class === 'personal');
           const masked = personal.length > 0 && fields.get('unmasked') !== '1';
           const sent = masked ? maskPersonal(prompt, findings) : prompt;
-          const job = await agents.create(accountId, workspaceId, id, model, sent, hashToken(token), phone?.id);
+          // O adaptador é o do chat (lido do banco), nunca um campo do formulário.
+          const job = await agents.create(accountId, workspaceId, id, model, sent, hashToken(token), phone?.id, chat?.adapter);
           if (!job) throw new HttpError(409, 'Limite de sessões atingido ou dispositivo indisponível.');
           if (json) {
             const created = (await agents.forOwner(job, accountId, workspaceId))!;
