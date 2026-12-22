@@ -1,5 +1,11 @@
 # Alterações
 
+## Ainda sem versão · Convidado vencido (migração 1073, `claude/seg-convidado-vencido`)
+
+- **O que muda para quem usa**: o convidado perde o acesso no instante do prazo, não até 10 minutos depois. Mudar alguém para Convidado pede a validade em dias. A tela "Gerenciar acesso" avisa quem é convidado sem validade e quem já venceu.
+- **Corrigido**: páginas continuavam legíveis entre o vencimento e a varredura; rebaixar para convidado criava acesso sem prazo sem avisar.
+- **Técnico**: `guest-access-migration.ts` (view `workspace_access`), `changeMember(..., guestDays)`, seleção de workspace conferida pela view. Contagens de convidados do painel ignoram vencidos.
+
 ## Ainda sem versão · Feed como rede social de devs (migração 1071, `claude/feed-social`)
 
 - **O que muda para quem usa**: publicar como Projeto, Erro (com log) ou Pedido de conselho, anexar um print (PNG, JPEG ou WebP até 5 MB), reagir, editar o que escreveu, denunciar comentários e ver aviso de novidades sem recarregar. O leitor RSS/Atom agora é a subaba **Fontes**.

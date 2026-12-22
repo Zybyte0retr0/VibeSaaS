@@ -1,5 +1,14 @@
 # Handoff do TalkByte
 
+## Convidado vencido e prazo ao rebaixar (`claude/seg-convidado-vencido`)
+
+Migração **1073** (1072 é do PR #141, ainda aberto; o runtime aplica a ausente quando chegar). Só recria a view `workspace_access`; nenhum dado muda.
+
+- A leitura e a escrita de convidado acabam no instante do prazo (relógio do banco), sem esperar a varredura. A linha fica até a varredura, que registra `member.expire`; salvar novo prazo antes disso devolve o acesso.
+- Mudar um papel para Convidado exige prazo de 1 a 365 dias. Tirar o prazo continua sendo escolha explícita em "Salvar validade" (campo em branco) e o convite sem dias continua criando convidado sem prazo, como antes. Quem já é convidado sem prazo não muda; a tela de acesso lista esses convidados.
+- Limitações: até a varredura (10 min por padrão) um convite novo para a conta vencida ainda falha (renove o prazo ou espere) e a exportação da conta já não lista o workspace vencido.
+- Pendente: teste do dono no Windows; decidir se o convite de convidado deve passar a exigir prazo.
+
 ## Feed como rede social de devs (`claude/feed-social`)
 
 Migração **1071** (aditiva; 1065 e 1066 seguem reservadas a #132 e #133). A aba Feed (`/posts`) ganhou tipos de publicação (Projeto, Erro, Pedido de conselho), print de tela, reações, edição, denúncia de comentário e aviso ao vivo; o leitor RSS/Atom virou a subaba **Fontes** (`/feed`, sem mudança de função).

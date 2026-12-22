@@ -433,3 +433,14 @@ Aceito e documentado: (1) quem sabe a senha consegue gastar as 5 tentativas de c
 - **Autorização**: a imagem passa pela mesma regra de visibilidade da publicação a cada pedido.
 - **Máscara**: só padrões óbvios no texto; não é garantia e não lê o print.
 - **Residual**: sem decodificação completa de JPEG e WebP (um arquivo malformado chega ao decodificador do navegador de quem vê); limite de envio em memória por processo.
+
+## Convidado vencido e prazo ao rebaixar · `claude/seg-convidado-vencido` (migração 1073)
+
+| Ameaça | Controle | Teste |
+|---|---|---|
+| Leitura depois do prazo, antes da varredura | A view `workspace_access` filtra convidado vencido pelo relógio do banco; o dono vem de `workspace` e não vence | `tests/guest-expired.test.ts`, `tests/route-matrix.test.ts` (todas as rotas de workspace) |
+| Selecionar o workspace vencido | `selectWorkspace` confere a view depois da trava da associação | `tests/route-matrix.test.ts` |
+| Rebaixamento criar acesso sem prazo | `changeMember` para convidado exige 1 a 365 dias, no servidor | `tests/guest-expired.test.ts` |
+| Convidado sem prazo esquecido | Aviso na tela de acesso; nada muda sozinho | idem |
+
+Consultas que leem `membership` direto foram revistas: travas de associação são seguidas de checagem pela view; a varredura, a exclusão de conta e a lista do painel de acesso precisam enxergar a linha vencida; o canal de privacidade já filtrava o prazo. Residual: a linha vencida permanece até a varredura (convite novo falha nesse intervalo).
