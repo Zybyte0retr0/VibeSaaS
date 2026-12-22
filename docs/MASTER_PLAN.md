@@ -20,7 +20,7 @@ Cada etapa da seção 8 traz arquivos, dados, telas, testes e critério de pront
 | Desktop Windows e Linux (Electron, NSIS, DEB, AppImage) | Preview 7 em rascunho. Instalação nativa no Windows ainda não testada | PR #46 |
 | Compatibilidade Windows e Node 26 | `npm test` no Windows tinha 3 falhas de teste (caminho `\\` e token DPAPI), corrigidas; testes rodam sem flags experimentais no Node 24 e 26. Falta o dono repetir no Windows | `claude/windows-compat` |
 | Electron sólido no Windows | Bridge usa 127.0.0.1, `main.ts` sem APPDATA, DPAPI com erro claro, margem dos títulos da thread e roteiro `-Fumaca` (Linux passou; falta o dono rodar no Windows) | `claude/electron-solid` |
-| A · IAs e avisos | **Parcial.** Registro de adaptadores existe, mas só o Ollama executa. Claude e Codex têm apenas contratos experimentais. A sala de avisos guarda tudo em memória e some ao reiniciar | `apps/bridge/adapters`, `agent-notices.ts` |
+| A · IAs e avisos | **Parcial.** Registro de adaptadores existe, Ollama e Claude Code executam (Claude Code no #132, rascunho, só com binário simulado). Codex tem apenas contrato experimental. Avisos de limite persistentes (1068), sem fonte real de cota | `apps/bridge/adapters`, `agent-notices.ts` |
 | B · Identidade | **Feita.** Nome de usuário único, apelido com filtro, código de 11 caracteres, busca privada, migrações 1006 e 1007 | PR #48 (`0b33429`) |
 | C · Workspaces | **Em andamento.** Dados (migração 1008) e acesso (papéis, convites, revogação e fechamento de SSE) prontos. Falta a interface | PR #49 (`deaf531`, `5fbc2cc`) |
 | D, E, F, G | Não iniciadas | — |
@@ -258,7 +258,7 @@ Dois tipos de chat, **sempre separados**, no código, no banco e na tela.
 - Formato: "Limite do Codex voltou · PC de casa · 14:05". Sem saldo inventado.
 - Contador de não lidos, marcar como lido, e notificação no desktop e no celular, com consentimento.
 - Lembrete estimado (opcional): quando a própria ferramenta informar o horário de reset, o dono pode pedir um lembrete. Ele aparece com o rótulo "Estimado", diferente de "Confirmado", e nunca diz que o limite voltou.
-- Hoje os avisos vivem em memória (`agent-notices.ts`). A etapa 5 passa para o banco.
+- Os avisos ficam no banco desde a etapa 5 (migração 1068).
 
 ### 4.3 Notificações
 
@@ -439,8 +439,8 @@ Do mais difícil para o mais fácil. Cada etapa tem uma migração própria quan
 | --- | --- | --- | --- | --- |
 | 1 | C · Workspaces: interface (dados e acesso já feitos) | PR #49 | — | Alta |
 | 2 | A1 · Gateway de IAs e adaptadores Claude e Codex | Etapa 1 | 1010 | Muito alta |
-| 3 | A2 · Vínculo desktop–celular e controle remoto | Etapa 2 | 1011 | Muito alta |
-| 4 | A3 · Chat individual por IA | Etapa 3 | 1012 | Alta |
+| 3 | A2 · Vínculo desktop–celular e controle remoto · **feito na rede local** (sem aprovação pelo celular; D2 pendente) | Etapa 2 | 1069 | Muito alta |
+| 4 | A3 · Chat individual por IA · **feito** (porte do #53 sobre a `main`) | Etapa 3 | 1067 | Alta |
 | 5 | A4 · Avisos de limite e notificações | Etapa 4 | 1013 | Alta |
 | 6 | D · Comunidades e Dev com SI · **feito** | Etapa 5 | 1016 | Alta |
 | 7 | G · Feed do X | Etapa 6 | 1015 | Alta (depende de custo) |
@@ -490,13 +490,15 @@ O Codex pode adiantar partes da etapa 10 no PR #49, como já fez com o Temas 1. 
 
 **Testes.** Contrato com adaptador sintético que mente capacidades (o servidor recusa operação não anunciada). Eventos fora de ordem, repetidos e depois do fim. Concessão reutilizada. Revogação durante o streaming. Dois adaptadores no mesmo computador ao mesmo tempo. Sondas reais de `claude` e `codex` só no computador do dono, documentadas em `docs/BRIDGE_LOCAL_TESTING.md`.
 
-**Andamento (21/12/2026, migração 1065, `claude/adaptador-claude-code`).** Claude Code executa texto pelo Bridge (`apps/bridge/adapters/claude-code.mjs`, comando `start-claude`), com aprovação local, concessão de uso único, permissões por provedor no servidor e sem ferramentas; verificado só com binário simulado, falta o teste real do dono. A migração 1065 não criou `agent_connection`: o provedor ficou em `agent_job.adapter` e na regra `talkbyte_device_allows` de quatro argumentos. Codex, contrato único (`contract.mjs`) e a tela de detecção seguem pendentes.
+**Andamento (22/12/2026, migração 1065, `claude/adaptador-claude-code`, integrado aos chats, avisos, celular e vários adaptadores).** Claude Code executa texto pelo Bridge (`apps/bridge/adapters/claude-code.mjs`, comando `start-claude`), com aprovação local, concessão de uso único, permissões por provedor no servidor e sem ferramentas; verificado só com binário simulado, falta o teste real do dono. A migração 1065 não criou `agent_connection`: o provedor ficou em `agent_job.adapter` e na regra `talkbyte_device_allows` de quatro argumentos. Codex, contrato único (`contract.mjs`) e a tela de detecção seguem pendentes.
 
 **Pronto quando.** Adicionar um adaptador sintético novo não muda nenhum outro arquivo de adaptador. Claude Code e Codex respondem a um texto no computador do dono, com aprovação local, e o cancelamento é registrado com o estado certo. Nenhuma capacidade não verificada aparece como disponível.
 
 ---
 
 ### Etapa 3 · A2 · Vínculo desktop–celular e controle remoto
+
+**Feita em parte** na branch `claude/celular-computador` (migração 1069), reescrita sobre a `main` sem a A1: código e QR, Permitir no computador, lista e revogação, chats e avisos pelo celular ligado. **Fora desta entrega**: aprovar pelo celular (`approval_request`, sem adaptador com `approval.relay`), escolher projeto e acesso de outra rede (D2). O texto abaixo é o plano original (a 1011 citada não vale mais).
 
 **Objetivo.** Vincular o celular ao computador e mandar tarefas e aprovações pelo celular com segurança (seções 2 e 3.3).
 
@@ -518,6 +520,8 @@ O Codex pode adiantar partes da etapa 10 no PR #49, como já fez com o Temas 1. 
 ---
 
 ### Etapa 4 · A3 · Chat individual por IA
+
+**Feita** na branch `claude/chats-ia` (migração 1067), portando o rascunho #53 sobre a `main` sem depender da A1 nem da A2: a conexão é computador × adaptador × modelo anunciado pelo Bridge, e o protocolo continua o v2. O texto abaixo é o plano original (a 1012 citada não vale mais).
 
 **Objetivo.** Seção "IAs" na lateral com um chat por conexão (seção 4.1).
 
@@ -552,6 +556,8 @@ O Codex pode adiantar partes da etapa 10 no PR #49, como já fez com o Temas 1. 
 **Testes.** Evento repetido, atrasado, de ciclo antigo e de outra conta. Reinício do servidor (o aviso não some e não duplica). Permissão negada. Provedor sem fonte de limite (estado desconhecido, nenhum aviso). Payload do push sem conteúdo de chat. Lembrete estimado com o rótulo certo.
 
 **Pronto quando.** Um aviso por retorno confirmado, sobrevivendo a reinício, e a notificação chega no desktop e na PWA instalada sem texto privado.
+
+**Feito em 22/12/2026** (`claude/avisos-limite`), com a migração 1068 no lugar da 1013 e os medidores por computador, provedor e modelo (não há `agent_connection` na `main`). Entregue: sala persistente, contador, SSE, preferências dos dois tipos de aviso de limite, alerta do navegador, lembrete estimado opcional e Web Push sem corpo com chaves em `vapid.key`. Pendente: notificação nativa no Electron, interruptores de resposta concluída e menções, fonte oficial de cota e teste de push em celular.
 
 ---
 
@@ -645,6 +651,8 @@ O Codex pode adiantar partes da etapa 10 no PR #49, como já fez com o Temas 1. 
 ---
 
 ### Etapa 11 · Adaptadores extras
+
+**Base pronta** (`claude/varios-adaptadores`, migração 1070): anúncios, execução e protocolo separados por adaptador. Cada adaptador novo entra em `executableAdapters`, no registro do Bridge e em `talkbyte_device_allows`, conforme [REMOTE_PROTOCOL](REMOTE_PROTOCOL.md#vários-adaptadores-no-mesmo-computador-migração-1070).
 
 **Objetivo.** Cursor e v0, e depois outras ferramentas, pelo mesmo contrato.
 

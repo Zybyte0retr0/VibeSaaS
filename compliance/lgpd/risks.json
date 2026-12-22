@@ -57,7 +57,7 @@
       "route": "/agent/start",
       "source": "apps/web/src/agent-sessions.ts",
       "test": "tests/lgpd-lacunas.test.ts",
-      "privacy_by_default": "Texto volátil, aprovação local a cada geração, só modelos locais; credenciais bloqueiam o envio e dados pessoais são mascarados por padrão.",
+      "privacy_by_default": "Texto volátil por padrão (histórico só se o dono ligar, 7, 30 ou 90 dias), aprovação local a cada geração, só modelos locais; credenciais bloqueiam o envio e dados pessoais são mascarados por padrão.",
       "risk": "Segredo ou dado pessoal enviado a um modelo; uso do dispositivo por outra conta.",
       "mitigation": "Detecção local de segredos, concessão de uso único, revogação do dispositivo, nenhum acesso a arquivos ou ferramentas."
     },

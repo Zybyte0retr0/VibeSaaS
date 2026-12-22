@@ -61,7 +61,9 @@ export type AgentConn = Base & {
 };
 // Sessão de Remote Control (/remote/events): diagnóstico, protocolo v2 intacto.
 export type RemoteConn = Base & { kind: 'remote'; workspace: string; job: string; cursor: number };
-export type Conn = WorkspaceConn | CommunityConn | CommunityThreadConn | AgentConn | RemoteConn;
+// Avisos de limite da conta (/agent/limits/events): cursor = seq do último aviso entregue; unread = última contagem enviada.
+export type NoticeConn = Base & { kind: 'notices'; account: string; cursor: number; unread: number };
+export type Conn = WorkspaceConn | CommunityConn | CommunityThreadConn | AgentConn | RemoteConn | NoticeConn;
 type Held = AgentConn | RemoteConn;
 const manageRoles = (['owner', 'administrator', 'member', 'guest'] as const).filter(role => permits(role, 'manage'));
 const activeAgent = new Set(['pending', 'running', 'cancelling']);
@@ -244,6 +246,52 @@ export class LiveHub {
     }
     if (community.length) await this.communityCycle(community);
     if (remote.length) await this.remoteCycle(remote);
+    const notices = all.filter((conn): conn is NoticeConn => conn.kind === 'notices');
+    if (notices.length) await this.noticeCycle(notices);
+  }
+
+  // ---- Avisos de limite ----
+  // Uma consulta por lote: revalida a sessão de cada conexão e traz só os avisos da própria conta. Sem linha, encerra sem evento
+  // (a reconexão do navegador passa de novo pela autenticação, o que também cobre a rotação do token).
+  private async noticeCycle(conns: NoticeConn[]) {
+    for (const part of chunks(conns, connectionsPerQuery)) {
+      const rows = await this.query<{ n: number; total: number; seq: number | null; id: string; kind: string; device: string; provider: string;
+        model: string; window: string; reset: Date | null; at: Date; alert: boolean }>(`
+        SELECT t.n::int AS n, c.total, e.*
+        FROM unnest($1::text[], $2::uuid[], $3::bigint[]) WITH ORDINALITY AS t(token_hash, account, after, n)
+        JOIN session s ON s.token_hash = t.token_hash AND s.expires_at > clock_timestamp() AND s.account_id = t.account
+        CROSS JOIN LATERAL (
+          SELECT count(*)::int AS total FROM limit_notice x JOIN device d ON d.id = x.device_id AND d.revoked_at IS NULL
+          WHERE x.owner_id = t.account AND x.read_at IS NULL AND talkbyte_phone_sees(s.family, x.device_id)
+        ) c
+        LEFT JOIN LATERAL (
+          SELECT x.seq::float8 AS seq, x.id, x.kind, d.name AS device, x.provider, x.model, x.window_kind AS window, x.reset_at AS reset,
+            x.created_at AS at,
+            CASE WHEN x.kind = 'restored' THEN COALESCE(p.limit_restored, true) ELSE COALESCE(p.limit_estimated, false) END AS alert
+          FROM limit_notice x JOIN device d ON d.id = x.device_id AND d.revoked_at IS NULL
+          LEFT JOIN notification_pref p ON p.account_id = x.owner_id
+          WHERE x.owner_id = t.account AND x.seq > t.after AND talkbyte_phone_sees(s.family, x.device_id) ORDER BY x.seq LIMIT ${pageSize}
+        ) e ON true
+        ORDER BY t.n, e.seq`, [part.map(conn => conn.tokenHash), part.map(conn => conn.account), part.map(conn => conn.cursor)]);
+      part.forEach((conn, index) => {
+        if (!open(conn.res)) return;
+        const own = rows.filter(row => row.n === index + 1);
+        if (!own.length) { this.conns.delete(conn); conn.res.end(); return; }
+        conn.validatedAt = Date.now();
+        const total = own[0].total;
+        let sent = 0;
+        for (const { seq, reset, at, id, kind, device, provider, model, window, alert } of own) {
+          if (seq === null) continue;
+          const data = JSON.stringify({ id, kind, device, provider, model, window, alert, seq, at: at.getTime(), resetAt: reset?.getTime() ?? null, unread: total });
+          if (!this.write(conn, `id: ${seq}\nevent: notice\ndata: ${data}\n\n`)) return;
+          conn.cursor = seq;
+          sent++;
+          this.stats.deliveries++;
+        }
+        if (!sent) this.write(conn, total === conn.unread ? ': heartbeat\n\n' : `event: state\ndata: {"unread":${total}}\n\n`);
+        conn.unread = total;
+      });
+    }
   }
 
   // ---- Sessões de agente e remotas ----

@@ -21,8 +21,8 @@ export function describeJob(job, model, { label, limits } = ollamaDescription) {
     `${limits} Compartilhar resposta com o solicitante? [s/N] `;
 }
 
-// `provider` entra no fio só quando não é o Ollama: servidor e Bridge antigos continuam compatíveis.
 export async function executeRemoteAgent({ request, adapter, approve, model, report }) {
+  // O adaptador entra no fio só quando não é o Ollama: servidor e Bridge antigos continuam compatíveis.
   const provider = adapter.id ?? 'ollama';
   const tag = provider === 'ollama' ? {} : { adapter: provider };
   const next = await request('next', { model, ...tag });

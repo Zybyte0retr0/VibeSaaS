@@ -95,6 +95,34 @@ const sections: Section[] = [
     FROM community_reply r JOIN community c ON c.id = r.community_id
     JOIN community_room rm ON rm.community_id = r.community_id AND rm.id = r.room_id
     WHERE r.author_id = $1 AND r.id > $2::bigint ORDER BY r.id LIMIT ${pageSize}` },
+  { name: 'ai_chats', start: nil, sql: `
+    SELECT c.id::text AS k, c.id, d.name AS device, c.adapter, c.model, c.retention_days, c.created_at
+    FROM agent_chat c JOIN device d ON d.id = c.device_id WHERE c.owner_id = $1 AND c.id > $2::uuid ORDER BY c.id LIMIT ${pageSize}` },
+  // Só existe texto quando a pessoa ligou o histórico do chat; vencidas não saem.
+  { name: 'ai_chat_messages', start: nil, sql: `
+    SELECT m.id::text AS k, m.chat_id, m.attempt_id, m.role, m.body, m.created_at, m.expires_at
+    FROM agent_chat_message m JOIN agent_chat c ON c.id = m.chat_id
+    WHERE c.owner_id = $1 AND m.expires_at > clock_timestamp() AND m.id > $2::uuid ORDER BY m.id LIMIT ${pageSize}` },
+  // A4: avisos de limite (só metadados), preferências e aparelhos inscritos (nunca o endereço de push).
+  { name: 'linked_phones', start: nil, sql: `
+    SELECT p.id::text AS k, p.label, p.created_at, p.last_used_at,
+      (SELECT json_agg(json_build_object('computer', d.name, 'approved_at', l.approved_at) ORDER BY l.created_at)
+        FROM device_link l JOIN device d ON d.id = l.device_id WHERE l.phone_id = p.id) AS computers
+    FROM device_phone p WHERE p.owner_id = $1 AND p.id > $2::uuid ORDER BY p.id LIMIT ${pageSize}` },
+  { name: 'limit_notices', start: nil, sql: `
+    SELECT n.id::text AS k, d.name AS device, n.provider, n.model, n.kind, n.window_kind AS window, n.cycle::text AS cycle, n.reset_at, n.created_at, n.read_at
+    FROM limit_notice n JOIN device d ON d.id = n.device_id WHERE n.owner_id = $1 AND n.id > $2::uuid ORDER BY n.id LIMIT ${pageSize}` },
+  { name: 'limit_meters', start: '', sql: `
+    SELECT m.device_id::text || '/' || m.provider || '/' || m.model AS k, d.name AS device, m.provider, m.model, m.state,
+      m.window_kind AS window, m.cycle::text AS cycle, m.observed_at, m.reset_at
+    FROM limit_meter m JOIN device d ON d.id = m.device_id JOIN workspace w ON w.id = d.workspace_id
+    WHERE w.owner_id = $1 AND m.device_id::text || '/' || m.provider || '/' || m.model > $2::text COLLATE "C"
+    ORDER BY m.device_id::text || '/' || m.provider || '/' || m.model COLLATE "C" LIMIT ${pageSize}` },
+  { name: 'notification_preferences', start: nil, sql: `
+    SELECT account_id::text AS k, limit_restored, limit_estimated FROM notification_pref WHERE account_id = $1 AND account_id > $2::uuid LIMIT ${pageSize}` },
+  { name: 'push_devices', start: nil, sql: `
+    SELECT id::text AS k, id, label, created_at, last_sent_at FROM push_subscription
+    WHERE account_id = $1 AND id > $2::uuid ORDER BY id LIMIT ${pageSize}` },
   { name: 'posts', start: '0', sql: `
     SELECT id::text AS k, id::text AS id, topic, body, code_language, code, created_at, removed_at
     FROM post WHERE author_id = $1 AND id > $2::bigint ORDER BY id LIMIT ${pageSize}` },
@@ -162,15 +190,15 @@ export const exportSections = sections.map(section => section.name);
 
 // LGPD-039: portabilidade (art. 18, V) cobre só o que a pessoa forneceu ou produziu. Registros de segurança, de consentimento, de
 // solicitações, de moderação e as listas feitas por terceiros (seguidores, participação em workspaces) saem do modo "portability".
-export const portableSections: readonly string[] = ['channel_messages', 'thread_replies', 'direct_messages', 'community_messages', 'community_replies', 'posts', 'comments',
-  'likes', 'saved_posts', 'following', 'blocked', 'skills', 'feed_sources', 'feed_favorites'];
+export const portableSections: readonly string[] = ['channel_messages', 'thread_replies', 'direct_messages', 'community_messages', 'community_replies', 'ai_chat_messages', 'posts',
+  'comments', 'likes', 'saved_posts', 'following', 'blocked', 'skills', 'feed_sources', 'feed_favorites'];
 export const exportLabels: Record<string, string> = {
   workspaces: 'Workspaces de que participo', devices: 'Dispositivos do Bridge', sessions: 'Sessões', security_alerts: 'Alertas de segurança',
   consent_history: 'Histórico de consentimentos', privacy_requests: 'Solicitações de privacidade', processing_blocks: 'Bloqueios de tratamento',
   legal_acceptances: 'Aceites de documentos', channel_messages: 'Mensagens de canais', thread_replies: 'Respostas em threads',
   direct_messages: 'Mensagens diretas que escrevi', community_messages: 'Mensagens em comunidades', community_replies: 'Respostas em fios de comunidades', posts: 'Publicações', comments: 'Comentários',
   likes: 'Curtidas', saved_posts: 'Publicações salvas', following: 'Quem eu sigo', followers: 'Quem me segue', blocked: 'Pessoas bloqueadas',
-  communities: 'Comunidades', skills: 'Skills', trusted_devices: 'Dispositivos lembrados', passkeys: 'Passkeys (só metadados)',
+  communities: 'Comunidades', ai_chats: 'Chats de IA', ai_chat_messages: 'Mensagens de chats de IA com histórico ligado', limit_notices: 'Avisos de limite', linked_phones: 'Aparelhos ligados (celular)', limit_meters: 'Últimos estados de cota informados', notification_preferences: 'Preferências de notificação', push_devices: 'Aparelhos com notificação push', skills: 'Skills', trusted_devices: 'Dispositivos lembrados', passkeys: 'Passkeys (só metadados)',
   feed_sources: 'Fontes do Feed', feed_favorites: 'Favoritos do Feed'
 };
 export type ExportMode = 'access' | 'portability';
@@ -195,7 +223,7 @@ export async function* exportChunks(db: Queryable, account: string, options: Exp
     FROM profile_notice WHERE target_id = $1 ORDER BY created_at, id LIMIT 100`, [account]);
   yield '{"format":"talkbyte-export-1","generated_at":' + JSON.stringify(new Date().toISOString()) +
     ',"scope":' + JSON.stringify('Somente dados desta conta. Fora do arquivo: senha e hashes, tokens e chaves (inclusive os dos dispositivos lembrados), credenciais de dispositivos, ' +
-      'prompts e respostas de IA (voláteis, não são guardados) e dados de outras pessoas além do nome público.') +
+      'prompts e respostas de IA (voláteis; só entram os dos chats em que você ligou o histórico) e dados de outras pessoas além do nome público.') +
     ',"mode":' + JSON.stringify(plan.mode) + ',"sections_included":' + JSON.stringify(plan.names) + ',"sections_omitted":' + JSON.stringify(plan.omitted) +
     ',"account":' + JSON.stringify(profile ?? null) + ',"dev_profile":' + JSON.stringify(dev ?? null) +
     (plan.mode === 'access' ? ',"profile_notices":' + JSON.stringify(notices) : '');
@@ -329,6 +357,7 @@ export function eraseDueAccount(db: Database, account: string, sweepLock = false
     await tx.query('DELETE FROM workspace WHERE owner_id = $1', [account]);
     await tx.query('DELETE FROM community WHERE owner_id = $1', [account]);
     await tx.query('DELETE FROM agent_job WHERE owner_id = $1', [account]);
+    await tx.query('DELETE FROM agent_chat WHERE owner_id = $1', [account]);
     // Conversa direta: fica legível para a outra pessoa (direct_read_access), sem resposta. Só some quando as duas pontas foram removidas.
     await tx.query(`DELETE FROM direct_conversation c WHERE (c.first_id = $1 OR c.second_id = $1) AND EXISTS (
       SELECT 1 FROM account o WHERE o.id = CASE WHEN c.first_id = $1 THEN c.second_id ELSE c.first_id END AND o.removed_at IS NOT NULL)`, [account]);
@@ -348,6 +377,7 @@ export function eraseDueAccount(db: Database, account: string, sweepLock = false
       'DELETE FROM account_trusted_device WHERE account_id = $1', 'DELETE FROM account_login_challenge WHERE account_id = $1',
       'DELETE FROM account_passkey WHERE account_id = $1', 'DELETE FROM account_passkey_challenge WHERE account_id = $1',
       'DELETE FROM security_alert WHERE account_id = $1', 'DELETE FROM account_seen_device WHERE account_id = $1', 'DELETE FROM account_stepup_grant WHERE account_id = $1',
+      'DELETE FROM limit_notice WHERE owner_id = $1', 'DELETE FROM device_phone WHERE owner_id = $1', 'DELETE FROM device_link_code WHERE owner_id = $1', 'DELETE FROM notification_pref WHERE account_id = $1', 'DELETE FROM push_subscription WHERE account_id = $1',
       'DELETE FROM feed_entry WHERE account_id = $1', 'DELETE FROM feed_import WHERE account_id = $1',
       'DELETE FROM feed_source WHERE account_id = $1', 'DELETE FROM data_block WHERE account_id = $1'
     ]) await tx.query(sql, [account]);

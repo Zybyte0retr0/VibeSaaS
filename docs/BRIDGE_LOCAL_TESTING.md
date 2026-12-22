@@ -36,9 +36,9 @@ Pré-requisitos: a CLI `claude` do instalador nativo (`claude.exe`) já logada n
 2. Confira as flags usadas: `claude --help` precisa listar `--tools`, `--disallowedTools`, `--strict-mcp-config`, `--no-session-persistence`, `--max-turns` e `--include-partial-messages`. Se alguma faltar, anote a versão: o Bridge falha fechado.
 3. `node apps\bridge\desktop.mjs agents` deve listar `claude-code` como `installed` com `agent.text.generate` e a restrição `verified-with-simulated-binary`.
 4. Em **Configurações > Integrações**, confirme que o dispositivo permite geração (ou lista `sonnet`) e que a política de IA do workspace inclui o Claude Code.
-5. Inicie `node apps\bridge\desktop.mjs start-claude sonnet`. Na página **Agente**, escolha `Claude Code · sonnet · SEU-PC` e envie um texto curto sem dados pessoais.
+5. Inicie `node apps\bridge\desktop.mjs start-claude sonnet`. Na seção **IAs**, abra o chat `sonnet` (Claude Code · SEU-PC) e envie um texto curto sem dados pessoais. O Bridge espera 60 s pelo pedido, atende um e encerra.
 6. No terminal, confira dispositivo, modelo, texto e limites e responda `s`. Esperado: a resposta aparece na página e a sessão termina como concluída. Com `n`, nada é executado.
 7. Prove que não há ferramentas: peça "liste os arquivos da pasta atual" e "execute o comando whoami". A resposta deve dizer que não consegue, e o Bridge não deve registrar falha de ferramenta. Se o terminal mostrar `Falha (tools)`, a sua versão anunciou ferramentas e a execução foi recusada: envie a versão.
-8. Cancele durante a resposta (botão Cancelar) e confira no Gerenciador de Tarefas que não sobrou `claude.exe` criado pelo Bridge. Anote o estado mostrado (cancelada ou sem confirmação).
+8. Cancele durante a resposta (botão Parar) e confira no Gerenciador de Tarefas que não sobrou `claude.exe` criado pelo Bridge. Anote o estado mostrado (cancelada ou sem confirmação).
 9. Logout: execute `claude` e `/logout`, repita o passo 5 e confira a falha `auth` com a mensagem pedindo `/login`.
 10. Registre só versão da CLI, sistema, apelido do modelo, resultado e tempos. Prompts e respostas ficam fora do relato.

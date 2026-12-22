@@ -32,6 +32,12 @@ O servidor cifra em repouso o segredo TOTP (AES-256-GCM, `apps/web/src/secret-bo
 - **Rotação:** 1) copie a chave atual para `server-secret.old.key` (uma por linha) ou `TALKBYTE_SECRET_KEY_OLD` (separadas por vírgula); 2) gere uma nova e coloque em `server-secret.key` (substitua o arquivo com o servidor parado) ou em `TALKBYTE_SECRET_KEY`; 3) inicie: a abertura decifra com a antiga e recifra com a nova; 4) confirme o log sem erro e, depois que todos os processos subiram com a nova, apague a antiga. Se a antiga não decifrar algum valor, o app abre em modo degradado e nenhuma linha é alterada.
 - Nunca versione, registre ou envie a chave. Mensagens de erro e logs trazem só o `keyId` (8 hex do SHA-256 da chave).
 
+## Notificações push (opcional, sem custo)
+
+Desligado por padrão. Para ligar, defina `TALKBYTE_WEB_PUSH=1` e reinicie. No primeiro uso o servidor gera o par VAPID e grava `vapid.key` (0600) na mesma pasta de `server-secret.key`, fora do Git. Apagar o arquivo invalida as inscrições. `TALKBYTE_PUSH_CONTACT` (um `mailto:` ou `https:`) identifica o servidor para o serviço de push; alguns serviços recusam o padrão fictício.
+
+O navegador só permite push em `localhost` ou HTTPS: para o celular é preciso publicar o TalkByte com HTTPS. No iPhone, instale a PWA na tela inicial. O envio vai sem corpo; o texto é fixo e montado no aparelho. O servidor só chama os serviços do Google, Mozilla, Microsoft e Apple, no máximo uma vez por minuto por aparelho, sem fila de reenvio. Sair da conta, trocar a senha ou revogar a sessão interrompe o envio. O desktop (Electron) não recebe push.
+
 ## Segurança e rotação
 
 - Gere material somente em seu dispositivo. O script `generate-secret.mjs` gera material criptográfico opcional para integrações futuras e grava um arquivo novo em um diretório privado.
@@ -41,3 +47,8 @@ O servidor cifra em repouso o segredo TOTP (AES-256-GCM, `apps/web/src/secret-bo
 - Em caso de exposição, revogue antes de investigar, revise os acessos e confirme que o material anterior perdeu validade.
 
 Os scripts Bash e PowerShell chamam o mesmo assistente Node e aceitam um diretório opcional.
+
+## Celular na rede local
+
+O servidor escuta em `127.0.0.1` por padrão. Para o celular da mesma rede alcançá-lo, inicie com `HOST=0.0.0.0` só naquela execução e abra no computador o endereço de rede (`http://IP-DO-COMPUTADOR:3000`) antes de gerar o código em Configurações → Aparelhos ligados. O sistema pode pedir liberação no firewall; a decisão é sua. Sem HTTPS, senha e textos passam sem cifra pela rede: use apenas rede própria e não exponha a porta à internet. O Bridge no mesmo computador continua em `http://127.0.0.1:3000`.
+

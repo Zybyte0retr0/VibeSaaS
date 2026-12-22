@@ -48,7 +48,7 @@ Execute `node apps/bridge/bridge.mjs agent-remote MODELO` em terminal local com 
 
 `POST /api/bridge/v1/agent/next` anuncia disponibilidade por dez segundos e consulta a fila. `state` acompanha cancelamento, expiração ou perda de autorização a cada 250 ms, com timeout de rede de um segundo. `event` recebe aprovações, resultados e texto ordenado. O SSE retoma a partir de `Last-Event-ID`. O Bridge informa o resultado observável do cancelamento. Um dispositivo revogado perde acesso imediatamente no backend. O Bridge interrompe o transporte após detectar o bloqueio.
 
-Há uma sessão ativa por conta e por dispositivo, com até 128 sessões recentes por processo. Prompts têm até 4 KiB, o adaptador limita a geração a 256 tokens, contexto 2048 e 60 segundos, e o servidor limita texto a 64 KiB e até 512 eventos antes da transição final. A sessão expira após 90 segundos. O prompt é descartado no início ou encerramento. Eventos de resposta ficam em memória por até cinco minutos após o prazo da sessão. Reiniciar o backend perde a fila e o histórico recente. Dados não são gravados no banco ou em logs pela aplicação.
+Há uma sessão ativa por dispositivo e até quatro por conta, com até 128 sessões recentes por processo. Prompts têm até 4 KiB, o adaptador limita a geração a 256 tokens, contexto 2048 e 60 segundos, e o servidor limita texto a 64 KiB e até 512 eventos antes da transição final. A sessão expira após 90 segundos. O prompt de despacho é descartado no início ou encerramento. Eventos de resposta (e a cópia mostrada ao dono no chat) ficam em memória por até cinco minutos após o prazo da sessão, e somem 30 segundos depois que ninguém acompanha uma sessão terminada ou no logout. Reiniciar o backend perde a fila e o texto recente. O texto só é gravado no banco quando o dono liga o histórico daquele chat; nunca vai a logs nem à auditoria.
 
 Validação atual usa transporte de teste, sem inferência de modelo. Abortamento do transporte não garante interrupção do processo de inferência do Ollama. Testar essa diferença com modelo autorizado permanece pendente.
 
@@ -91,11 +91,54 @@ No `POST /api/chat`, o Bridge acrescenta o seletor de origem `:local` à referê
 
 Use uma instalação local confiável com suporte ao seletor. A consulta do catálogo e a inferência são separadas. A proteção contra uma troca para a nuvem nesse intervalo depende do servidor respeitar `:local`. O digest é validado quanto ao formato. Não há garantia de imutabilidade dos pesos locais. O Bridge não baixa modelos.
 
+## Vínculo celular e computador (A2, migração 1069)
+
+Não muda o protocolo do Bridge. Um **aparelho ligado** é uma sessão comum da conta, identificada pela família da sessão, que só alcança os computadores aprovados (`talkbyte_phone_sees`). O vínculo nunca amplia o acesso.
+
+| Passo | Rota | Regra |
+| --- | --- | --- |
+| Gerar | `POST /settings/phones/code` (`device`) | dono do computador, fora de um aparelho ligado; 8 caracteres de um alfabeto de 32, 5 minutos, um por computador; só o SHA-256 é gravado; 10 por conta em 10 minutos. O QR leva `ORIGEM/link#c=CÓDIGO` (o fragmento não vai ao servidor) |
+| Resgatar | `POST /link` (`code`, `label`) | mesma conta, outro navegador; comparação em tempo constante; 5 erros da conta apagam os códigos vivos; 10 tentativas por conta em 5 minutos; devolve o cookie do aparelho (90 dias, só o hash no banco) |
+| Responder | `POST /settings/phones/decide` (`id`, `decision`) | só o navegador que gerou o código, em até 5 minutos, uma vez. Recusar encerra as sessões do aparelho |
+| Acompanhar | `GET /link/status`, `GET /settings/phones/status` | `{pending: [id]}` |
+| Revogar | `POST /settings/phones/revoke` (`id`) | qualquer navegador da conta que não seja aparelho ligado, ou o próprio aparelho |
+
+A cada requisição e a cada retomada de SSE o servidor relê o escopo. No aparelho ligado: `/agent*` mostra, aceita envio, cancelamento, histórico, cursor e avisos só dos computadores aprovados (antes do Permitir, nenhum); `/devices`, `/remote`, `/settings/integrations`, gerar e decidir vínculos respondem 403. Revogar o aparelho, o computador (ou a revogação emergencial) encerra sessões e fluxos, apaga inscrições push do aparelho e termina como `revoked` (`link_revoked`) o que o aparelho pediu; uma inferência já despachada pode continuar no modelo. A aprovação de cada pedido continua no terminal do computador.
+
+## Vários adaptadores no mesmo computador (migração 1070)
+
+Processos do Bridge no mesmo computador usam a mesma credencial e se distinguem pelo adaptador. O servidor guarda um anúncio por computador e adaptador, cada um válido por 10 segundos a partir do próprio `agent/next`; um não sobrescreve nem renova o outro. Há no máximo uma execução ativa por computador e adaptador, e quatro por conta.
+
+`agent/next`, `agent/grant` e `agent/dispatch` aceitam o campo opcional `adapter`. Ausente significa `ollama`, então um Bridge antigo funciona como antes, e o envelope do Ollama não muda (nos outros o envelope traz `adapter`, que o Bridge confere). A tarefa só é entregue, concedida e despachada a quem informa o mesmo adaptador. `state` e `event` continuam identificados pela tarefa e pela credencial do computador. O servidor recusa (400) adaptador fora de `executableAdapters`, hoje `ollama` e `claude-code`.
+
+No envio pelo navegador o adaptador vem do chat, lido do banco, nunca de campo do formulário. Sem chat, só há envio se um único adaptador anuncia o modelo. Revogar o computador derruba todos os anúncios. Avisos de limite já eram separados por `provider`.
+
+Limitação: dois processos do mesmo adaptador no mesmo computador continuam com um anúncio só, o último.
+
+### Como um adaptador novo entra
+
+1. Somar o id a `executableAdapters` (`agent-sessions.ts`) e ao registro do Bridge (`adapters/registry.mjs`).
+2. Migração aditiva: CHECK de `agent_job.adapter`, lista de provedores da política do workspace e `talkbyte_device_allows` (quatro argumentos).
+3. O servidor já passa o adaptador da tarefa à regra ao abrir, entregar, conceder, despachar e recusar.
+
 ## Registro local e sala de limites
 
-`apps/bridge/adapters/registry.mjs` aceita fábricas revisadas no código do Bridge. A execução v2 permanece restrita ao adaptador Ollama. Integrações com `readLimit(model)` podem enviar uma observação oficial normalizada via POST autenticado em `/api/bridge/v1/agent/limit`. Os cinco campos são provider, model, state (limited ou available), cycle (inteiro positivo crescente para cada novo esgotamento) e observedAt (milissegundos UTC crescentes, no máximo um minuto de atraso). Não derivar disponibilidade de um relógio ou estimativa. A confiança termina no dispositivo pareado. O servidor não consulta o fornecedor.
+`apps/bridge/adapters/registry.mjs` aceita fábricas revisadas no código do Bridge. A execução v2 é restrita aos adaptadores revisados (`ollama` e `claude-code`). Integrações com `readLimit(model)` podem enviar uma observação oficial normalizada via POST autenticado em `/api/bridge/v1/agent/limit`.
 
-Um retorno exige observação limited seguida de available no mesmo ciclo. Eventos não concedem permissão de execução. A sala do proprietário agrega apenas dispositivos não revogados do workspace. Avisos em memória visíveis por até 24 horas, limitados aos últimos 512 no processo. Reiniciar perde estados. O navegador consulta a cada 15 s na central e solicita consentimento para notificar na página aberta. Não há push em segundo plano. Nenhum provedor de cota real foi habilitado. Cada chat identifica dispositivo e modelo Ollama e mostra sessões recentes independentes, sem persistir perguntas ou respostas.
+| Campo | Regra |
+| --- | --- |
+| `provider`, `model` | identificadores; obrigatórios |
+| `state` | `limited` ou `available` |
+| `cycle` | inteiro positivo, crescente a cada novo esgotamento |
+| `observedAt` | milissegundos UTC crescentes, no máximo um minuto de atraso |
+| `window` | opcional: `session`, `daily`, `weekly` ou `monthly` |
+| `resetAt` | opcional, só com `limited`: horário informado pela ferramenta, depois de `observedAt` e no máximo 40 dias à frente |
+
+Qualquer outro campo recusa o envio: nenhum texto de prompt ou resposta entra. Bridges antigos (cinco campos) seguem válidos. Um retorno exige `limited` seguido de `available` no mesmo ciclo. Não derivar disponibilidade de um relógio. Eventos não concedem permissão de execução. Até 32 medidores por computador. A confiança termina no dispositivo pareado; o servidor não consulta o fornecedor. Nenhuma fonte de cota real foi habilitada.
+
+### Avisos no servidor (migração 1068)
+
+Os avisos são da conta dona do computador, ficam no banco por 7 dias (`TALKBYTE_RETENTION_LIMIT_NOTICE_DAYS`, máximo de 200 por conta) e saem da sala quando o computador é revogado. Rotas, sempre com sessão: `GET /agent/limits` (`[{id, unread, seq}]`), `POST /agent/read` (`id` de um aviso, ou `id=all&upto=seq`), `GET /agent/limits/events?after=seq` (SSE; cursor obrigatório, `Last-Event-ID` tem precedência e não pode passar do último aviso da conta; eventos `notice` e `state`; até três fluxos por conta) e `GET /notices` (leva à sala). Preferências e push em `/settings/notifications`, `/settings/push/subscribe` e `/settings/push/remove`. O lembrete `estimated` é opcional, desligado por padrão, conferido a cada 30 s e nunca afirma que o limite voltou.
 
 ## Endurecimento do cliente (auditoria 14/12/2026)
 
@@ -105,8 +148,12 @@ O Bridge escapa como `\uXXXX` os controles C1, bidi e de largura zero do texto r
 
 O servidor confere `talkbyte_device_allows(dispositivo, operação, modelo)` antes de abrir a tarefa, de entregar o prompt, de emitir a concessão de despacho e de consumi-la, e antes de aprovar o diagnóstico e o pedido de status. Operações: `diagnostic` (`bridge.probe` e `bridge.status`) e `generate` (`agent.text.generate`). Falha de autorização impede o envio: a tarefa pendente termina em `denied` com motivo `policy_denied`. O protocolo v2 e a concessão de uso único não mudam; o Bridge não precisa ser atualizado. Não há noção de subagente no protocolo.
 
+## Chats de IA (A3)
+
+Não muda o protocolo do Bridge. Cada tentativa é ligada a um chat (dono, dispositivo, adaptador, modelo). `GET /agent/events` confere sessão, papel e dono a cada conexão; recusa (404) `Last-Event-ID` malformado ou além do último evento e `chat` diferente do da tentativa. O cliente ignora eventos já aplicados e, diante de lacuna, reabre e recebe desde o início. Trecho de texto descartado aparece como indisponível, nunca é pulado em silêncio nem pedido de novo ao modelo. A aprovação continua só no computador; o navegador mostra o pedido pendente.
+
 ## Provedor Claude Code (migração 1065)
 
-O protocolo v2 não mudou. O Bridge pode anunciar o provedor `claude-code` com `node apps/bridge/desktop.mjs start-claude [MODELO]` (modelos `default`, `sonnet`, `opus`, `haiku`). Um campo opcional `adapter` entra em `agent/next`, `grant` e `dispatch`, e o envelope da tarefa devolve `adapter` quando não é o Ollama. Sem o campo vale `ollama`, então Bridge e servidor antigos continuam compatíveis. O servidor grava o provedor no job a partir do anúncio do dispositivo (nunca de campo do formulário), entrega o prompt só ao Bridge do mesmo provedor e exige o mesmo `adapter` ao conceder e despachar. A concessão continua de uso único e a falha de autorização impede o envio.
+O protocolo v2 não mudou. O Bridge pode anunciar o provedor `claude-code` com `node apps/bridge/desktop.mjs start-claude [MODELO]` (modelos `default`, `sonnet`, `opus`, `haiku`). Um campo opcional `adapter` entra em `agent/next`, `grant` e `dispatch`, e o envelope da tarefa devolve `adapter` quando não é o Ollama. Sem o campo vale `ollama`, então Bridge e servidor antigos continuam compatíveis. O servidor só grava no job um provedor anunciado pelo dispositivo, o do chat aberto (nunca um campo do formulário), entrega o prompt só ao Bridge do mesmo provedor e exige o mesmo `adapter` ao conceder e despachar. A concessão continua de uso único e a falha de autorização impede o envio.
 
 `talkbyte_device_allows(dispositivo, operação, modelo, provedor)` aplica operação, modelos permitidos, pausa e política de IA do workspace (lista de provedores, modelos e liga/desliga) também ao Claude Code. A forma de três argumentos equivale a `ollama`. Prompts e respostas seguem em RAM, fora da auditoria. Para o Claude Code, `cancelled` significa que o processo filho foi encerrado e sua saída observada; `cancelled_unconfirmed` cobre o caso sem confirmação. Nada disso atesta que a geração na conta do fornecedor parou.

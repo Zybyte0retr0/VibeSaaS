@@ -136,6 +136,8 @@ Três tabelas (`channel_reaction`, `thread_reaction`, `direct_reaction`) com cha
 
 ## Migração 1065 · provedor Claude Code
 
+Pode chegar depois da 1067–1070: o runner aplica toda versão ausente, e nenhuma delas depende da outra (ensaio `tests/adapter-migrations.test.ts`).
+
 Aditiva, sem tabela nem coluna nova: recria `agent_job_adapter_check` (`adapter IN ('ollama','claude-code')`) e `workspace_ai_policy_providers_check` com a mesma lista, e cria `talkbyte_device_allows(uuid, text, text, text)` (o 4º argumento é o provedor; fora da lista fechada, a geração é negada). A forma de três argumentos passa a delegar com `'ollama'` (`CREATE OR REPLACE`, mesma assinatura e retorno). Linhas existentes seguem válidas e o padrão de `adapter` continua `ollama`. Idempotência: rodar o ensaio de esquema duas vezes não reaplica a versão. Nenhuma mudança de RLS: a função é `SECURITY INVOKER` e lê as mesmas tabelas da 1061.
 
 ## Migrações 1063 e 1064 · reações e denúncia de resposta em comunidades
@@ -149,3 +151,19 @@ Aditiva, sem tabela nem coluna nova: recria `agent_job_adapter_check` (`adapter 
 ## Migrações 1055 e 1056 · threads em comunidades e fixadas
 
 1055: `community_reply` (chaves compostas para a mensagem, a sala e o vínculo do autor, `CHECK` de texto e remoção, `changed_at` do cursor) e o índice único `community_message(room_id, id)`. 1056: colunas anuláveis `pinned_at`, `pinned_by` (e `pin_changed_at` nas salas) em `message` e `community_message`, com índices parciais. Ambas aditivas. Respostas: sessão, taxa (advisory por conta, junto da cota de mensagens), associação, sala `FOR UPDATE`, mensagem-mãe `FOR SHARE`. Fixar: sessão, taxa, associação, canal ou sala `FOR UPDATE`, mensagem `FOR UPDATE`, sob `READ COMMITTED`; o papel `talkbyte_chat` só lê (a coluna nova entra no `SELECT` já concedido). Ensaio: `tests/community-threads.test.ts` com `TALKBYTE_TEST_SOCKET`.
+
+## Migração 1070 · vários adaptadores
+
+Só índices: cria o índice único parcial `agent_job_active_adapter` (`device_id`, `adapter`) e remove `agent_job_active_device`. Sem coluna, CHECK, função ou GRANT novo. Os dados existentes já satisfazem o índice novo, mais amplo. A criação trava `agent_job` contra escrita pelo tempo da construção (tabela com retenção de 7 dias). Voltar à versão anterior do servidor funciona, mas sem o limite antigo de uma execução por computador no banco. Ensaio: `tests/multi-adapter.test.ts` com `TALKBYTE_TEST_SOCKET`.
+
+## Migração 1069 · celular ligado
+
+Aditiva: cria `device_phone`, `device_phone_session`, `device_link`, `device_link_code`, a coluna `agent_job.phone_id` e a função SQL `talkbyte_phone_sees` (STABLE). Sem GRANT novo: as tabelas e a função só são lidas pela conexão normal, nunca pelos papéis de `row-security.ts`. Travas: sessão(ões), em ordem de `token_hash` → taxa advisory `talkbyte.device_link` da conta → workspace `FOR SHARE` → vínculo → computador `FOR SHARE`; a revogação do computador encerra antes os vínculos. `READ COMMITTED`. Retenção: travas 32 a 35. Ensaio: `tests/device-link.test.ts` com `TALKBYTE_TEST_SOCKET`.
+
+## Migração 1068 · avisos de limite
+
+Aditiva: cria `limit_meter`, `limit_notice` (`seq` de identidade, cursor do SSE), `notification_pref` e `push_subscription`. Sem GRANT novo: nenhuma leitura passa pelos papéis de `row-security.ts`. Travas: sinal do Bridge → taxa advisory `talkbyte.limit.notice` da conta → computador `FOR SHARE` (espera a revogação) → medidor `FOR UPDATE`; preferências e leitura → sessão; inscrição push → sessão → taxa advisory → inscrição. `READ COMMITTED`. Ensaio: `tests/agent-notices.test.ts` com `TALKBYTE_TEST_SOCKET` (bancos temporários, reabertura incluída).
+
+## Migração 1067 · chats de IA
+
+Cria `agent_chat` e `agent_chat_message`, acrescenta `agent_job.chat_id`, preenche os chats das tentativas existentes, troca o índice único `agent_job_active_owner` por um índice comum (o teto de 4 execuções por conta é contado sob a trava de taxa) e mantém `agent_job_active_device`. Sem GRANT novo: nenhuma leitura destas tabelas passa pelos papéis de `row-security.ts`. Travas: sessão → taxa advisory → dispositivo → chat (envio); dispositivo → tentativa → chat (conclusão); sessão → workspace `FOR SHARE` → chat (preferência). Ensaio: `tests/agent-chats.test.ts` com `TALKBYTE_TEST_SOCKET`.

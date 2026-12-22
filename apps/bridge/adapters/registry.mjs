@@ -29,8 +29,11 @@ export function createRegistry(entries = [{ id: 'ollama', create: createOllamaAd
           const sample = await adapter.readLimit(model);
           if (!sample || !['limited', 'available'].includes(sample.state) ||
               !Number.isSafeInteger(sample.observedAt) || !Number.isSafeInteger(sample.cycle)) return false;
-          const { state, observedAt, cycle } = sample;
-          const response = await request('limit', { provider: id, model, state, observedAt, cycle });
+          const { state, observedAt, cycle, window, resetAt } = sample;
+          // Só metadados previstos pelo servidor; qualquer outro campo do adaptador fica no computador.
+          const response = await request('limit', { provider: id, model, state, observedAt, cycle,
+            ...(['session', 'daily', 'weekly', 'monthly'].includes(window) ? { window } : {}),
+            ...(state === 'limited' && Number.isSafeInteger(resetAt) && resetAt > observedAt ? { resetAt } : {}) });
           return response.status === 204;
         }
       };

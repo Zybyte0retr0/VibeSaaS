@@ -113,8 +113,24 @@
       "Prazo e descarte a validar"
     ],
     [
+      "agent_chat",
+      "id, owner_id, workspace_id, device_id, adapter, model, retention_days, created_at",
+      "Bridge",
+      "Um chat por conexão de IA e a preferência de histórico do dono",
+      "Restrito, potencialmente pessoal",
+      "Exclusão da conta, do workspace ou do dispositivo"
+    ],
+    [
+      "agent_chat_message",
+      "id, chat_id, attempt_id, role, body, created_at, expires_at",
+      "Mensagens",
+      "Histórico de chat com IA, só quando o dono liga",
+      "Restrito, potencialmente pessoal",
+      "7, 30 ou 90 dias escolhidos pelo dono; desligar o histórico ou excluir a conta → exclusão"
+    ],
+    [
       "agent_job",
-      "id, owner_id, workspace_id, device_id, adapter, operation, model, state, sequence, output_bytes, created_at, expires_at, finished_at, end_reason, dispatch_hash, dispatch_expires_at, dispatched_at, owner_instance, lease_until, epoch",
+      "id, owner_id, workspace_id, device_id, adapter, operation, model, state, sequence, output_bytes, created_at, expires_at, finished_at, end_reason, dispatch_hash, dispatch_expires_at, dispatched_at, owner_instance, lease_until, epoch, chat_id, phone_id",
       "Bridge",
       "Vínculos, aprovação e estado de execução",
       "Restrito, inclui material de autenticação ou metadados",
@@ -297,6 +313,22 @@
       "Revogação invalida vínculo e preserva registro"
     ],
     [
+      "device_link",
+      "id, phone_id, workspace_id, device_id, issuer_family, created_at, expires_at, approved_at",
+      "Dispositivos e vínculos",
+      "Ligar o celular a um computador aprovado pelo dono",
+      "Restrito, inclui material de autenticação ou metadados",
+      "Até revogar o aparelho ou o computador, excluir a conta ou o workspace; pedido sem resposta vence em 5 minutos"
+    ],
+    [
+      "device_link_code",
+      "id, owner_id, workspace_id, device_id, issuer_family, code_hash, expires_at, misses",
+      "Autenticação",
+      "Código de vínculo de uso único (somente o hash)",
+      "Restrito, inclui material de autenticação ou metadados",
+      "5 minutos; apagado no uso, após 5 erros ou pela retenção"
+    ],
+    [
       "device_pairing",
       "token_hash, workspace_id, expires_at",
       "Bridge",
@@ -311,6 +343,22 @@
       "Permissões por dispositivo do Bridge: operações, modelos e pausa",
       "Restrito, configuração da conta",
       "Apagado junto com o dispositivo (cascata) e com a conta"
+    ],
+    [
+      "device_phone",
+      "id, owner_id, phone_hash, label, created_at, last_used_at",
+      "Dispositivos e vínculos",
+      "Lista de aparelhos ligados, último uso e revogação",
+      "Restrito, inclui material de autenticação ou metadados",
+      "Até revogar, excluir a conta ou 90 dias sem uso"
+    ],
+    [
+      "device_phone_session",
+      "family, phone_id",
+      "Autenticação",
+      "Saber quais sessões são do aparelho ligado, para restringir e encerrar",
+      "Restrito, inclui material de autenticação ou metadados",
+      "Enquanto a sessão existir; removido pela retenção"
     ],
     [
       "direct_conversation",
@@ -417,6 +465,22 @@
       "Prazo e descarte a validar"
     ],
     [
+      "limit_meter",
+      "device_id, provider, model, cycle, state, window_kind, observed_at, reset_at",
+      "Bridge",
+      "Último estado de cota informado por computador e modelo, sem conteúdo",
+      "Restrito, potencialmente pessoal",
+      "7 dias após a observação ou o reset informado; exclusão do computador, workspace ou conta → exclusão"
+    ],
+    [
+      "limit_notice",
+      "id, seq, owner_id, device_id, provider, model, cycle, kind, window_kind, reset_at, created_at, read_at",
+      "Bridge",
+      "Avisos de limite da conta, somente metadados",
+      "Restrito, potencialmente pessoal",
+      "7 dias (configurável) ou 200 por conta; exclusão da conta ou do computador → exclusão"
+    ],
+    [
       "login_miss",
       "id, key_hash, at",
       "Segurança",
@@ -447,6 +511,14 @@
       "Comunicação e leitura",
       "Restrito, potencialmente pessoal",
       "Política do workspace → remoção do conteúdo"
+    ],
+    [
+      "notification_pref",
+      "account_id, limit_restored, limit_estimated",
+      "Conta",
+      "Tipos de notificação escolhidos",
+      "Restrito, potencialmente pessoal",
+      "Exclusão da conta → exclusão"
     ],
     [
       "organization",
@@ -551,6 +623,14 @@
       "Acesso, projetos e colaboração",
       "Restrito, potencialmente pessoal",
       "Prazo e descarte a validar"
+    ],
+    [
+      "push_subscription",
+      "id, account_id, session_family, endpoint_hash, sealed, label, created_at, last_sent_at, failures",
+      "Conta",
+      "Aparelho inscrito para notificação push; endereço cifrado",
+      "Restrito, inclui material de autenticação ou metadados",
+      "Revogação, fim da sessão, falha definitiva ou exclusão da conta → exclusão"
     ],
     [
       "remote_session",
@@ -721,6 +801,14 @@
       "Servidor → saída de processo (main.ts)",
       "Potencialmente pessoal",
       "Retenção pelo operador a validar"
+    ],
+    [
+      "vapid.key",
+      "par de chaves ECDSA P-256",
+      "Segurança",
+      "Identifica o servidor nos serviços de push",
+      "Segredo do servidor",
+      "Vale enquanto o servidor existir; apagar invalida as inscrições"
     ]
   ]
 }

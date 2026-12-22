@@ -51,6 +51,7 @@ def run(origin: str, executable: str | None, screenshots: Path | None):
         page.get_by_label("Nome").fill("QA TalkByte")
         page.get_by_label("E-mail").fill("pwa-smoke@example.test")
         page.get_by_label("Senha").fill("synthetic-mobile-test")
+        page.locator('input[name="age"]').check()
         page.get_by_role("button", name="Criar workspace").click()
         expect(page.get_by_role("heading", name="Comece a conversa")).to_be_visible()
         page.get_by_role("button", name="Menu", exact=True).click()
@@ -58,7 +59,7 @@ def run(origin: str, executable: str | None, screenshots: Path | None):
         expect(page.locator("#main-content")).to_be_focused()
         page.get_by_role("textbox", name="Mensagem").fill("marcador sintético da página privada")
         page.get_by_role("button", name="Enviar").click()
-        expect(page.get_by_text("marcador sintético da página privada")).to_be_visible()
+        expect(page.get_by_text("marcador sintético da página privada").first).to_be_visible()
         assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
         assert page.get_by_role("button", name="Enviar").evaluate(
             "node => node.getBoundingClientRect().height >= 44 && getComputedStyle(node).transitionDuration === '0s'"
@@ -67,7 +68,7 @@ def run(origin: str, executable: str | None, screenshots: Path | None):
         expect(page.get_by_role("heading", name="Feed", exact=True)).to_be_visible()
         assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
         page.goto(f"{origin}/")
-        expect(page.get_by_text("marcador sintético da página privada")).to_be_visible()
+        expect(page.get_by_text("marcador sintético da página privada").first).to_be_visible()
         capture(page, "talkbyte-pwa-workspace-mobile.png")
 
         cached = page.evaluate("""async () => {
@@ -88,7 +89,7 @@ def run(origin: str, executable: str | None, screenshots: Path | None):
         capture(page, "talkbyte-pwa-offline-mobile.png")
         phone.set_offline(False)
         page.get_by_role("link", name="Tentar novamente").click()
-        expect(page.get_by_text("marcador sintético da página privada")).to_be_visible()
+        expect(page.get_by_text("marcador sintético da página privada").first).to_be_visible()
         phone.close()
 
         browser = playwright.chromium.launch(executable_path=executable)
