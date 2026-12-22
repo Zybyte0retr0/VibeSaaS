@@ -1,5 +1,13 @@
 # Handoff do TalkByte
 
+## Acabamento das telas (`claude/ux-acabamento`)
+
+Sem migração e sem mudança de regra de acesso.
+
+- Mensagens (canal, thread, direta): ações numa barra que aparece com o mouse ou o foco; no toque, um botão de 44 px abre uma folha (`popover` nativo, sem script). Endereços http/https viram links (`apps/web/src/links.ts`, copiado em `public/live.js`; um teste compara). Comunidades não mudaram.
+- Campo de arquivo em português; Fontes importa arquivo `.xml` (mesmo teto de 32 KB); ponto do Dashboard só com novidade; "Revogar todos" desabilitado sem o que revogar; Remote Control com passos quando não há computador; cadastro em três grupos.
+- Pendente: teste do dono no Windows e no celular. Depois do #141, o Feed pode passar a usar `splitLinks` (hoje o Feed ainda aceita endereço com usuário e senha como link).
+
 ## Feed como rede social de devs (`claude/feed-social`)
 
 Migração **1071** (aditiva; 1065 e 1066 seguem reservadas a #132 e #133). A aba Feed (`/posts`) ganhou tipos de publicação (Projeto, Erro, Pedido de conselho), print de tela, reações, edição, denúncia de comentário e aviso ao vivo; o leitor RSS/Atom virou a subaba **Fontes** (`/feed`, sem mudança de função).

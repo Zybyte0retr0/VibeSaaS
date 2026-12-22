@@ -31,6 +31,13 @@ export const maxDevices = 10;
 const lock = (tx: Queryable, workspace: string) =>
   tx.query("SELECT pg_advisory_xact_lock(hashtext('talkbyte.device.pair'), hashtext($1))", [workspace]);
 
+// Só diz se há código de pareamento ainda válido (para a tela de Dispositivos); nunca devolve o código.
+export async function hasOpenPairing(db: Database, workspace: string, owner: string) {
+  const { rows } = await db.query(`SELECT 1 FROM device_pairing p JOIN workspace w ON w.id = p.workspace_id
+    WHERE p.workspace_id = $1 AND w.owner_id = $2 AND p.expires_at > clock_timestamp() LIMIT 1`, [workspace, owner]);
+  return rows.length > 0;
+}
+
 export async function newPairing(db: Database, workspace: string, owner: string): Promise<
   { code: string; expires: number } | 'limit' | undefined
 > {

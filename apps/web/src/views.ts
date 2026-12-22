@@ -2,6 +2,7 @@ import { ageStatement, minAge } from './age.ts';
 import { exportLabels, exportSections, portableSections } from './account-data.ts';
 import { themes, type Theme } from './themes.ts';
 import { authorGroup, pageSince } from './live.ts';
+import { messageHtml } from './links.ts';
 import type { FeedFilter, listFeed } from './feed.ts';
 import type { RemoteSession, RemoteState } from './remote-sessions.ts';
 import type { BridgeRequest } from './bridge-requests.ts';
@@ -104,11 +105,14 @@ export function authPage(mode: 'login' | 'register', error = '', passkey?: Passk
       <form method="post" action="/${mode}">
         <h2>${title}</h2>
         ${error ? `<p class="error" role="alert">${escapeHtml(error)}</p>` : ''}
-        ${register ? identityFields() : ''}
-        ${register ? `<label class="discovery"><input type="checkbox" name="age" required> ${escapeHtml(ageStatement())}</label>\n        <small>Só uma declaração: não pedimos data de nascimento nem documento.</small>` : ''}
+        ${register ? '<fieldset class="auth-group"><legend>Acesso</legend>' : ''}
         <label>E-mail<input name="email" type="email" autocomplete="email" required maxlength="254"></label>
         <label>Senha<input name="password" type="password" autocomplete="${register ? 'new-password' : 'current-password'}" required ${register ? 'minlength="12"' : ''} maxlength="128"></label>
-        ${register ? '<small>Use pelo menos 12 caracteres.</small>' : ''}
+        ${register ? `<small>Use pelo menos 12 caracteres.</small></fieldset>
+        <fieldset class="auth-group"><legend>Seu perfil</legend>${identityFields()}</fieldset>
+        <fieldset class="auth-group"><legend>Antes de criar</legend>
+        <label class="discovery"><input type="checkbox" name="age" required> ${escapeHtml(ageStatement())}</label>
+        <small>Só uma declaração: não pedimos data de nascimento nem documento.</small></fieldset>` : ''}
         <button>${register ? 'Criar workspace' : 'Entrar'}</button>
         <a href="/${register ? 'login' : 'register'}">${register ? 'Já tenho uma conta' : 'Criar conta'}</a>
       </form>
@@ -337,12 +341,12 @@ type ArticleOptions = { threadLink?: string; viewer?: string; kind: 'channel' | 
 function messageTools(message: Message, options: ArticleOptions) {
   if (!options.viewer || message.author_id !== options.viewer || message.deleted) return '';
   const hidden = `<input type="hidden" name="kind" value="${options.kind}"><input type="hidden" name="id" value="${message.id}">${options.root ? '<input type="hidden" name="from" value="thread">' : ''}`;
-  return `<details class="msg-tools"><summary>Opções</summary>
+  return `<details class="msg-tools"><summary>Opções</summary><div class="msg-panel">
       ${options.edit === false ? '' : `<form method="post" action="/messages/edit${options.action}">${hidden}
         <label>Editar mensagem<textarea name="body" required maxlength="2000" rows="3">${escapeHtml(message.body)}</textarea></label>
         <button class="secondary">Salvar edição</button></form>`}
       <form method="post" action="/messages/delete${options.action}" data-confirm="Apagar esta mensagem para todos? Não dá para desfazer.">${hidden}<button class="secondary danger">Apagar mensagem</button></form>
-    </details>`;
+    </div></details>`;
 }
 
 // Fixadas no topo do canal: texto por escape, "Ver na conversa" só quando a mensagem está na página. Quem administra o canal desafixa.
@@ -366,25 +370,47 @@ function pinTool(message: Message, options: ArticleOptions) {
 
 // Reações: botões nativos em formulários (funcionam sem script; public/live.js troca por fetch). Só quem escreve reage;
 // quem só lê vê as contagens. Texto e símbolos vêm da lista fechada do servidor, nunca da mensagem.
+const reactionHidden = (message: Message, options: ArticleOptions, code: string) =>
+  `<input type="hidden" name="kind" value="${options.kind}"><input type="hidden" name="id" value="${message.id}">${options.root ? '<input type="hidden" name="from" value="thread">' : ''}<input type="hidden" name="code" value="${code}">`;
+
 function reactionBar(message: Message, options: ArticleOptions) {
-  if (message.deleted) return '';
   const list = message.reactions ?? [];
-  if (!list.length && !options.react) return '';
-  const hidden = (code: string) => `<input type="hidden" name="kind" value="${options.kind}"><input type="hidden" name="id" value="${message.id}">${options.root ? '<input type="hidden" name="from" value="thread">' : ''}<input type="hidden" name="code" value="${code}">`;
-  const named = (item: Reaction) => {
-    const meta = reactionCodes.find(entry => entry.code === item.code)!;
-    return { meta, label: `${meta.label}, ${item.count} ${item.count === 1 ? 'pessoa' : 'pessoas'}` };
-  };
+  if (message.deleted || !list.length) return '';
   const chips = list.map(item => {
-    const { meta, label } = named(item);
+    const meta = reactionCodes.find(entry => entry.code === item.code)!;
+    const label = `${meta.label}, ${item.count} ${item.count === 1 ? 'pessoa' : 'pessoas'}`;
     const face = `<span aria-hidden="true">${meta.glyph}</span><span class="count">${item.count}</span>`;
     return options.react
-      ? `<form class="react-form" method="post" action="/messages/react${options.action}" data-code="${item.code}">${hidden(item.code)}<button class="reaction" aria-pressed="${item.mine}" aria-label="${label}" title="${meta.label}">${face}</button></form>`
+      ? `<form class="react-form" method="post" action="/messages/react${options.action}" data-code="${item.code}">${reactionHidden(message, options, item.code)}<button class="reaction" aria-pressed="${item.mine}" aria-label="${label}" title="${meta.label}">${face}</button></form>`
       : `<span class="reaction" role="img" aria-label="${label}">${face}</span>`;
   }).join('');
-  const menu = options.react ? `<details class="react-add"><summary aria-label="Adicionar reação" title="Reagir">+</summary><div class="react-menu">${reactionCodes.map(meta =>
-    `<form class="react-form" method="post" action="/messages/react${options.action}" data-code="${meta.code}">${hidden(meta.code)}<button class="reaction" aria-label="${meta.label}" title="${meta.label}"><span aria-hidden="true">${meta.glyph}</span></button></form>`).join('')}</div></details>` : '';
-  return `<div class="reactions" role="group" aria-label="Reações">${chips}${menu}</div>`;
+  return `<div class="reactions" role="group" aria-label="Reações">${chips}</div>`;
+}
+
+function reactionMenu(message: Message, options: ArticleOptions) {
+  if (message.deleted || !options.react) return '';
+  return `<details class="react-add"><summary aria-label="Adicionar reação" title="Reagir">+</summary><div class="react-menu">${reactionCodes.map(meta =>
+    `<form class="react-form" method="post" action="/messages/react${options.action}" data-code="${meta.code}">${reactionHidden(message, options, meta.code)}<button class="reaction" aria-label="${meta.label}" title="${meta.label}"><span aria-hidden="true">${meta.glyph}</span></button></form>`).join('')}</div></details>`;
+}
+
+// Ações da mensagem. No computador é uma barra que aparece com o mouse ou o foco (CSS); no toque, um botão abre o mesmo
+// bloco pelo `popover` nativo. Funciona sem script. O public/live.js monta a mesma estrutura ao vivo.
+function messageActions(message: Message, options: ArticleOptions) {
+  const actions = [
+    reactionMenu(message, options),
+    options.threadLink ? `<a class="open-thread" href="${options.threadLink}">Abrir thread</a>` : '',
+    pinTool(message, options),
+    messageTools(message, options)
+  ].filter(Boolean).join('\n        ');
+  if (!actions) return '';
+  const id = `actions-${options.kind}-${message.id}${options.root ? '-root' : ''}`;
+  const author = escapeHtml(message.author);
+  return `<div class="msg-bar">
+      <button type="button" class="msg-more" popovertarget="${id}" aria-label="Opções de ${author}"><span aria-hidden="true">⋯</span></button>
+      <div class="msg-actions" id="${id}" popover role="group" aria-label="Ações de ${author}">
+        ${actions}
+        <button type="button" class="msg-close secondary" popovertarget="${id}" popovertargetaction="hide">Fechar</button>
+      </div></div>`;
 }
 
 function messageArticle(message: Message, options: ArticleOptions) {
@@ -392,11 +418,9 @@ function messageArticle(message: Message, options: ArticleOptions) {
     ${avatar(message.author)}
     <div class="message"><strong>${escapeHtml(message.author)}</strong>
       <time datetime="${message.created_at.toISOString()}">${dateFormatter.format(message.created_at)}</time>
-      <p${message.deleted ? ' class="deleted"' : ''}>${message.deleted ? 'Mensagem apagada.' : escapeHtml(message.body)}</p>${message.edited && !message.deleted ? '<small class="edited">(editado)</small>' : ''}
+      <p${message.deleted ? ' class="deleted"' : ''}>${message.deleted ? 'Mensagem apagada.' : messageHtml(message.body)}</p>${message.edited && !message.deleted ? '<small class="edited">(editado)</small>' : ''}
       ${reactionBar(message, options)}
-      ${options.threadLink ? `<a href="${options.threadLink}">Abrir thread</a>` : ''}
-      ${pinTool(message, options)}
-      ${messageTools(message, options)}
+      ${messageActions(message, options)}
     </div>
   </article>`;
 }
@@ -574,7 +598,8 @@ function revoke(kind: 'invite' | 'member', id: string, query: string) {
   </form>`;
 }
 
-export function devicesPage(access: Access, devices: Device[], requests: BridgeRequest[], pair?: { code: string; expires: number }, desktop = false) {
+export function devicesPage(access: Access, devices: Device[], requests: BridgeRequest[], pair?: { code: string; expires: number }, desktop = false, openCodes = false) {
+  const revocable = Boolean(pair) || openCodes || devices.some(device => !device.revoked_at);
   const query = `?workspace=${access.workspace_id}`;
   return page('Dispositivos', `<main id="main-content" tabindex="-1" class="access-panel devices">
     <header>${brand}<nav aria-label="Navegação"><a href="/${query}">← Workspace</a></nav></header>
@@ -601,7 +626,8 @@ export function devicesPage(access: Access, devices: Device[], requests: BridgeR
     <p>O vínculo permite pedir diagnósticos e tarefas com aprovação local. Último contato não garante conexão.
     Revogar bloqueia o acesso ao servidor, sem confirmar a parada do modelo local.</p>
     <form class="revoke-all" action="/devices/revoke${query}" method="post" data-confirm="Revogar todos os dispositivos e códigos de pareamento deste workspace?">
-      <button class="secondary danger" name="all" value="workspace">Revogar todos os dispositivos e códigos deste workspace</button>
+      <button class="secondary danger" name="all" value="workspace"${revocable ? '' : ' disabled aria-describedby="revoke-all-help"'}>Revogar todos os dispositivos e códigos deste workspace</button>
+      ${revocable ? '' : '<small id="revoke-all-help">Não há o que revogar: nenhum dispositivo vinculado nem código de pareamento em aberto.</small>'}
     </form>
     ${devices.length ? '' : '<p>Nenhum dispositivo vinculado.</p>'}
     <ul>${devices.map(device => `<li>${icon('screen')}<div class="device-name"><strong>${escapeHtml(device.name)}</strong>
@@ -637,6 +663,7 @@ const remoteLabels: Record<RemoteState, string> = {
 export function remotePage(access: Access, devices: Device[], sessions: RemoteSession[], selected: string | null, revision: string) {
   const scope = `?workspace=${access.workspace_id}`;
   const active = sessions.find(session => session.id === selected);
+  const linked = devices.filter(device => !device.revoked_at);
   return page('Remote Control', `<main id="main-content" tabindex="-1" class="access-panel">
     ${brand}
     <nav aria-label="Navegação"><p><a href="/${scope}">Voltar ao workspace</a></p></nav>
@@ -644,11 +671,22 @@ export function remotePage(access: Access, devices: Device[], sessions: RemoteSe
     <p><a href="/agent${scope}">Conversas de IA e limites</a></p>
     <p>Solicite um diagnóstico de um dispositivo pareado. A operação depende da aprovação no Bridge.</p>
     <h2>Dispositivos</h2>
-    <ul>${devices.filter(device => !device.revoked_at).map(device => `<li>${escapeHtml(device.name)}
+    ${linked.length ? '' : `<div class="pair-panel">
+      <p><strong>Nenhum computador ligado ainda.</strong> Para ligar o primeiro:</p>
+      <ol class="pair-steps">
+        <li>No computador, instale o TalkByte Bridge seguindo o guia de instalação que acompanha o pacote (BRIDGE_INSTALLATION). Ele precisa do Node.js 24.</li>
+        <li>Aqui no navegador, abra <a href="/devices${scope}">Dispositivos</a> e selecione Gerar código de pareamento.</li>
+        <li>Cole o código quando o terminal pedir. Use HTTPS entre computadores. Comando: <code>talkbyte-bridge pair <span data-bridge-origin>ORIGEM</span> "Meu computador"</code></li>
+        <li>Deixe o Bridge ligado neste terminal: <code>talkbyte-bridge start</code></li>
+        <li>Volte a esta página e selecione Solicitar diagnóstico. Depois aprove no computador, em outro terminal: <code>talkbyte-bridge review-session</code></li>
+      </ol>
+    </div>`}
+    <ul>${linked.map(device => `<li>${escapeHtml(device.name)}
       <form action="/remote/start${scope}" method="post">
         <input type="hidden" name="id" value="${device.id}"><button>Solicitar diagnóstico</button>
       </form></li>`).join('')}</ul>
     <h2>Histórico</h2>
+    ${sessions.length ? '' : '<p>Nenhum diagnóstico solicitado.</p>'}
     <ul>${sessions.map(session => `<li><a href="/remote${scope}&amp;session=${session.id}">${escapeHtml(session.name)}</a>
       <span ${active?.id === session.id ? 'id="remote-state"' : ''}>${remoteLabels[session.state]}</span>
       ${['pending', 'running'].includes(session.state) ? `<form action="/remote/cancel${scope}" method="post">
@@ -674,11 +712,13 @@ export function feedPage(data: Awaited<ReturnType<typeof listFeed>>, filter: Fee
     <section class="reading">
     <details class="publish" ${!entries.length || status ? 'open' : ''}>
     <summary>${icon('feed')} Importar publicações <small>RSS / Atom</small></summary>
-    <form action="/feed" method="post">
+    <form action="/feed" method="post" enctype="multipart/form-data">
       <label>Fonte<select name="source"><option value="">Sem fonte</option>${sources.map(source =>
         `<option value="${source.id}">${escapeHtml(source.name)}</option>`).join('')}</select></label>
       <label>Formato<select name="format"><option value="rss">RSS</option><option value="atom">Atom</option></select></label>
-      <label>XML do feed<textarea name="rss" rows="6" maxlength="20000" required></textarea></label>
+      <label class="wide">Arquivo do feed (.xml, até 32 KB, UTF-8)<input type="file" name="file" accept=".xml,.rss,.atom,application/rss+xml,application/atom+xml,application/xml,text/xml"></label>
+      <label>Ou cole o XML do feed<textarea name="rss" rows="6" maxlength="20000" aria-describedby="feed-file-help"></textarea></label>
+      <small id="feed-file-help">Se você escolher um arquivo, o texto colado é ignorado. O TalkByte não busca nada na internet.</small>
       <button>Importar publicações</button>
     </form>
     </details>

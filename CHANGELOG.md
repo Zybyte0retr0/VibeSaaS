@@ -1,5 +1,9 @@
 # Alterações
 
+## Ainda sem versão · Acabamento das telas (`claude/ux-acabamento`)
+
+- **O que muda para quem usa**: as ações de cada mensagem (reagir, abrir thread, fixar, editar e apagar) aparecem numa barra compacta ao passar o mouse ou pelo teclado, e num botão único no celular; endereços viram links; envio de arquivo em português; Fontes aceita arquivo `.xml`; o ponto vermelho do Dashboard só aparece com novidade; Remote Control explica como ligar o primeiro computador; cadastro agrupado.
+
 ## Ainda sem versão · Feed como rede social de devs (migração 1071, `claude/feed-social`)
 
 - **O que muda para quem usa**: publicar como Projeto, Erro (com log) ou Pedido de conselho, anexar um print (PNG, JPEG ou WebP até 5 MB), reagir, editar o que escreveu, denunciar comentários e ver aviso de novidades sem recarregar. O leitor RSS/Atom agora é a subaba **Fontes**.

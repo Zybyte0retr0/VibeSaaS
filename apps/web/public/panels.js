@@ -110,7 +110,7 @@ feed?.addEventListener('submit', async event => {
   button.textContent = favorite ? 'Salvando…' : 'Importando…';
   try {
     const response = await fetch(form.action, {
-      method: 'POST', body: new URLSearchParams(fields), signal: AbortSignal.timeout(15000)
+      method: 'POST', body: form.enctype === 'multipart/form-data' ? fields : new URLSearchParams(fields), signal: AbortSignal.timeout(15000)
     });
     if (favorite && response.ok && response.redirected && new URL(response.url).pathname === '/feed') {
       const on = button.value === '1';
@@ -123,13 +123,14 @@ feed?.addEventListener('submit', async event => {
       }
       return;
     }
-    if (favorite || ![200,400].includes(response.status)) throw new Error();
+    if (favorite || ![200,400,413].includes(response.status)) throw new Error();
     const page = new DOMParser().parseFromString(await response.text(), 'text/html');
     const result = page.querySelector('[data-feedback]');
     if (!result) throw new Error();
     if (response.ok) {
       feed.replaceChildren(...page.querySelector('.feed').children);
       window.history.replaceState(null, '', '/feed');
+      enhanceFiles(feed);
       feed.querySelector('.publish').open = false;
       feed.querySelector('h2').scrollIntoView({ block: 'nearest' });
     } else {
@@ -214,3 +215,27 @@ if (activity) {
   }
   setTimeout(refreshActivity, 10000);
 }
+
+// Campo de arquivo em português. O <input> continua sendo o controle real (foco, teclado, leitor de tela e envio), só
+// transparente sobre o desenho. Sem script, vale o campo nativo do navegador.
+function enhanceFiles(root) {
+  for (const input of root.querySelectorAll('input[type="file"]:not([data-enhanced])')) {
+    input.dataset.enhanced = '';
+    const box = document.createElement('span');
+    box.className = 'file-control';
+    const button = document.createElement('span');
+    button.className = 'file-button';
+    button.textContent = 'Escolher arquivo';
+    button.setAttribute('aria-hidden', 'true');
+    const name = document.createElement('span');
+    name.className = 'file-name';
+    name.setAttribute('role', 'status');
+    const show = () => { name.textContent = [...input.files].map(file => file.name).join(', ') || 'Nenhum arquivo escolhido'; };
+    input.before(box);
+    box.append(button, name, input);
+    input.addEventListener('change', show);
+    input.form?.addEventListener('reset', () => setTimeout(show));
+    show();
+  }
+}
+enhanceFiles(document);
