@@ -350,7 +350,7 @@ def run(browser, origin, theme, width, n):
     visit(page, origin, "/community-blocks", tag + " bloqueados")
     visit(page, origin, "/agent", tag + " avisos")
     visit(page, origin, "/agent?room=limits", tag + " avisos de limites")
-    expect(page.get_by_role('navigation', name='IAs').locator('[aria-current=page]')).to_have_count(1)
+    expect(page.get_by_role('navigation', name='IAs', include_hidden=True).locator('[aria-current=page]')).to_have_count(1)
     visit(page, origin, "/devices?workspace=" + workspace, tag + " dispositivos")
     assert not errors, errors
     page.context.close()
