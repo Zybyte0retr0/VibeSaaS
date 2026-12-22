@@ -5,7 +5,7 @@ import type { Dashboard, Unread } from './dashboard.ts';
 
 const count = new Intl.NumberFormat('pt-BR');
 const plural = (n: number, one: string, many: string) => `${count.format(n)} ${n === 1 ? one : many}`;
-const badge = (n: number) => `<span class="badge" aria-label="${plural(n, 'não lida', 'não lidas')}">${n > 99 ? '99+' : n}</span>`;
+const badge = (n: number) => `<span class="badge" aria-label="${n > 99 ? 'mais de 99 não lidas' : plural(n, 'não lida', 'não lidas')}">${n > 99 ? '99+' : n}</span>`;
 
 function card(id: string, title: string, body: string, note = '') {
   return `<section class="dash-card" aria-labelledby="${id}"><h2 id="${id}">${title}</h2>${body}${note ? `<p class="dash-note">${note}</p>` : ''}</section>`;
@@ -33,7 +33,7 @@ export function dashboardPage(viewer: Viewer, access: Access | undefined, data: 
     card('dash-communities', 'Comunidades que você segue',
       data.communities.length ? list(data.communities.map(item =>
         `<a href="/communities/${item.id}"><span class="dash-name">${escapeHtml(item.name)}</span>
-          <span class="badge" aria-label="${plural(item.news, 'novidade', 'novidades')}">${item.news > 99 ? '99+' : item.news}</span></a>`))
+          <span class="badge" aria-label="${item.news > 99 ? 'mais de 99 novidades' : plural(item.news, 'novidade', 'novidades')}">${item.news > 99 ? '99+' : item.news}</span></a>`))
         : empty('Nada novo nas suas comunidades. <a href="/communities">Explorar comunidades</a>'),
       'Mostra mensagens novas desde a sua última visita.'),
     card('dash-feed', 'Em alta no Feed',

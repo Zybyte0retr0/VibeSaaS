@@ -7,23 +7,24 @@ import type { Database, Queryable } from './database.ts';
 import { streamMessages } from './live.ts';
 import type { Message } from './views.ts';
 import { markDelivered } from './read-state.ts';
+import { sendKey } from './send-key.ts';
 
 export type DirectContact = { id: string; name: string; latest?: string };
 
 export async function listDirect(db: Database, workspace: string, account: string, filter: string) {
   const { rows: contacts } = await db.query<DirectContact>(`
     SELECT peer.id, peer.name FROM workspace_access target
-    JOIN workspace_access self ON self.workspace_id = target.workspace_id
     JOIN account peer ON peer.id = target.account_id
-    WHERE target.workspace_id = $1 AND self.account_id = $2 AND peer.id <> $2
-      AND target.role <> 'guest' AND self.role <> 'guest'
+    -- O próprio acesso é conferido uma vez (EXISTS), não repetido para cada contato.
+    WHERE target.workspace_id = $1 AND peer.id <> $2 AND target.role <> 'guest'
+      AND EXISTS (SELECT 1 FROM workspace_access self WHERE self.workspace_id = $1 AND self.account_id = $2 AND self.role <> 'guest')
       AND ($3 = '' OR strpos(lower(peer.name), lower($3)) > 0)
     ORDER BY peer.name, peer.id LIMIT 100
   `, [workspace, account, filter]);
   return scopedRead(db, 'chat', account, workspace, async tx => {
     const { rows: conversations } = await tx.query<DirectContact>(`
       SELECT access.id, peer.name,
-        (SELECT m.id::text FROM direct_message m WHERE m.conversation_id = access.id ORDER BY m.id DESC LIMIT 1) AS latest
+        (SELECT m.id::text FROM direct_message m WHERE m.conversation_id = ANY(ARRAY[access.id]) ORDER BY m.conversation_id, m.id DESC LIMIT 1) AS latest
       FROM direct_read_access access
       JOIN direct_conversation c ON c.id = access.id
       JOIN account peer ON peer.id = access.peer_id
@@ -67,13 +68,14 @@ export async function startDirect(db: Database, workspace: string, account: stri
 
 export async function readDirect(db: Database, workspace: string, account: string, conversation: string, before: string | null) {
   return scopedRead(db, 'chat', account, workspace, async tx => {
-    const { rows } = await tx.query<{ peer: string; removed: boolean; id: string | null; author: string; author_id: string; body: string; created_at: Date; edited: boolean; deleted: boolean }>(`
+    const { rows } = await tx.query<{ peer: string; removed: boolean; id: string | null; author: string; author_id: string; body: string; created_at: Date; edited: boolean; deleted: boolean; sent: string | null }>(`
       SELECT account.name AS peer, account.removed_at IS NOT NULL AS removed, recent.id, recent.author, recent.author_id, recent.body, recent.created_at,
-        recent.edited, recent.deleted
+        recent.edited, recent.deleted, recent.sent
       FROM direct_read_access access JOIN account ON account.id = access.peer_id
       LEFT JOIN LATERAL (
         SELECT m.id::text AS id, author.name AS author, m.author_id, CASE WHEN m.deleted_at IS NULL THEN m.body ELSE '' END AS body, m.created_at, m.id AS order_id,
-          m.edited_at IS NOT NULL AS edited, m.deleted_at IS NOT NULL AS deleted
+          m.edited_at IS NOT NULL AS edited, m.deleted_at IS NOT NULL AS deleted,
+          CASE WHEN m.author_id = $2 THEN split_part(m.send_key, '.', 1) END AS sent
         FROM direct_message m JOIN account author ON author.id = m.author_id
         WHERE m.conversation_id = access.id AND ($4::bigint IS NULL OR m.id < $4)
         ORDER BY m.id DESC LIMIT 51
@@ -82,14 +84,15 @@ export async function readDirect(db: Database, workspace: string, account: strin
       ORDER BY recent.order_id DESC
     `, [workspace, account, conversation, before]);
     if (!rows.length) return;
-    const messages = rows.slice(0, 50).flatMap(({ id, author, author_id, body, created_at, edited, deleted }) =>
-      id ? [{ id, author, author_id, body, created_at, edited, deleted }] : []);
+    const messages = rows.slice(0, 50).flatMap(({ id, author, author_id, body, created_at, edited, deleted, sent }) =>
+      id ? [{ id, author, author_id, body, created_at, edited, deleted, sent }] : []);
     return { peer: rows[0].peer, removed: rows[0].removed, older: rows.length > 50 ? messages.at(-1)?.id : undefined, messages: messages.reverse() };
   });
 }
 
-export async function sendDirect(db: Database, workspace: string, account: string, token: string, conversation: string, body: string) {
+export async function sendDirect(db: Database, workspace: string, account: string, token: string, conversation: string, body: string, key?: string | null) {
   const tokenHash = hashToken(token);
+  const stored = sendKey(key, body);
   return db.transaction(async tx => {
     if (!await lockSession(tx, account, tokenHash, workspace)) return false;
     const { rows: [access] } = await tx.query<{ peer_id: string }>(`
@@ -104,11 +107,13 @@ export async function sendDirect(db: Database, workspace: string, account: strin
     `, [workspace, account, conversation]);
     if (!locked) return false;
     await restrictRows(db, tx, 'chat', account, workspace, tokenHash);
+    if (stored && (await tx.query('SELECT id FROM direct_message WHERE conversation_id = $1 AND author_id = $2 AND send_key = $3',
+      [conversation, account, stored])).rows.length) return true;
     const result = await tx.query(`
-      INSERT INTO direct_message (conversation_id, author_id, body)
-      SELECT id, $2, $4 FROM direct_access WHERE workspace_id = $1 AND account_id = $2 AND id = $3
+      INSERT INTO direct_message (conversation_id, author_id, body, send_key)
+      SELECT id, $2, $4, $6::text FROM direct_access WHERE workspace_id = $1 AND account_id = $2 AND id = $3
         AND EXISTS (SELECT 1 FROM session WHERE account_id=$2 AND token_hash=$5 AND expires_at > clock_timestamp())
-    `, [workspace, account, conversation, body, tokenHash]);
+    `, [workspace, account, conversation, body, tokenHash, stored]);
     if (result.affectedRows) await wakeLive(tx, 'direct', conversation);
     return Boolean(result.affectedRows);
   }).catch(denyConflict(false));

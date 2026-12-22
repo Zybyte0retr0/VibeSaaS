@@ -1,5 +1,11 @@
 # Handoff do TalkByte
 
+## Desempenho e envio confiável (`claude/desempenho-envio`)
+
+Migração **1078** (aditiva). Envio de canal, thread e direta com chave por formulário (`send-key.ts`); rascunho só em `sessionStorage` (`live.js`); cursor no catálogo de comunidades e em Fontes; `getViewer` só com o workspace ativo; não lidas com teto de 100 por sala. Orçamento de consultas em `tests/desempenho-envio.test.ts`; roteiro `tests/browser/envio_rascunho.py`.
+
+- Pendente: teste do dono no Windows. Salas e threads de comunidade ainda não têm chave de envio; canal mostra só as 100 últimas mensagens e sala de comunidade as 50 (sem "anteriores").
+
 ## Feed como rede social de devs (`claude/feed-social`)
 
 Migração **1071** (aditiva; 1065 e 1066 seguem reservadas a #132 e #133). A aba Feed (`/posts`) ganhou tipos de publicação (Projeto, Erro, Pedido de conselho), print de tela, reações, edição, denúncia de comentário e aviso ao vivo; o leitor RSS/Atom virou a subaba **Fontes** (`/feed`, sem mudança de função).

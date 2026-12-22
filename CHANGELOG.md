@@ -1,5 +1,10 @@
 # Alterações
 
+## Ainda sem versão · Rápido com muito conteúdo e envio sem duplicar (migração 1078, `claude/desempenho-envio`)
+
+- **O que muda para quem usa**: clicar duas vezes, voltar e reenviar ou reenviar depois de uma queda de rede não repete a mensagem (canal, thread e direta); o texto ainda não confirmado continua na aba após erro, sessão encerrada ou recarga, e é apagado quando enviado e ao sair. Painel e listas abrem mais rápido. Contagens de não lidas param em "99+". As páginas de Comunidades e Fontes seguem por cursor; link antigo com `?page=` abre o começo.
+- **Técnico**: coluna `send_key` e índice único parcial por autor e destino; `page-cursor.ts`; `getViewer` carrega só o workspace ativo (`listAccess` nas telas que mostram todos).
+
 ## Ainda sem versão · Feed como rede social de devs (migração 1071, `claude/feed-social`)
 
 - **O que muda para quem usa**: publicar como Projeto, Erro (com log) ou Pedido de conselho, anexar um print (PNG, JPEG ou WebP até 5 MB), reagir, editar o que escreveu, denunciar comentários e ver aviso de novidades sem recarregar. O leitor RSS/Atom agora é a subaba **Fontes**.

@@ -420,7 +420,7 @@ function suite(label: string, open: () => Promise<Opened>, skip = false) {
       const a = await person(db, 'Ana');
       const post = await publish(db, a, 'publicação própria');
       await db.query("INSERT INTO feed_entry (account_id, url, title) VALUES ($1,'https://example.test/rss','Item de RSS')", [a.id]);
-      const rss = await listFeed(db, a.id, { query: '', category: '', favorite: false, page: 1 });
+      const rss = await listFeed(db, a.id, { query: '', category: '', favorite: false });
       assert(JSON.stringify(rss).includes('Item de RSS'));
       assert(!JSON.stringify(rss).includes('publicação própria'));
       const own = await listPosts(db, a.id, 'recentes');

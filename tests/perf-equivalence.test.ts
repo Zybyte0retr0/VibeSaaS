@@ -1,3 +1,4 @@
+import { readCursor } from '../apps/web/src/page-cursor.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Database } from '../apps/web/src/database.ts';
@@ -87,7 +88,7 @@ test('catálogo de comunidades reescrito mantém ordem, filtros e paginação da
     SELECT c.id, a.id, CASE WHEN (row_number() OVER (PARTITION BY c.id ORDER BY a.id)) % 3 = 0 THEN 'pending' ELSE 'active' END
     FROM community c, unnest($1::uuid[]) a(id) WHERE c.slug NOT LIKE '%0'`, [ids]);
   await db.exec('ANALYZE');
-  const reference = async (account: string, filter: CatalogFilter) => {
+  const reference = async (account: string, filter: CatalogFilter & { page: number }) => {
     const like = (value: string) => '%' + value.replace(/[\\%_]/g, character => '\\' + character) + '%';
     const { rows } = await db.query<{ id: string; members: number; state: string | null }>(`
       SELECT c.id, (SELECT count(*)::int FROM community_member a WHERE a.community_id=c.id AND a.state='active') AS members, m.state
@@ -101,13 +102,17 @@ test('catálogo de comunidades reescrito mantém ordem, filtros e paginação da
   const blank = { q: '', topic: '', language: '', locale: '', page: 1 };
   for (const base of [blank, { ...blank, q: 'alfa' }, { ...blank, q: 'descri' }, { ...blank, topic: 'ia', language: 'PT' }, { ...blank, q: '%' }, { ...blank, locale: 'br' }]) {
     for (const account of [ids[0], ids[3]]) {
+      // Cada página por cursor bate com a mesma página calculada pela consulta de referência (OFFSET).
+      let cursor: CatalogFilter['cursor'];
       for (let page = 1; page <= 7; page++) {
         const filter = { ...base, page };
         const expected = await reference(account, filter);
-        const actual = await listCommunities(db, account, filter);
+        const actual = await listCommunities(db, account, { ...base, cursor });
         assert.deepEqual(actual.items.map(item => [item.id, item.members, item.state]),
           expected.slice(0, 20).map(row => [row.id, row.members, row.state]), JSON.stringify(filter));
-        assert.equal(actual.more, expected.length > 20, JSON.stringify(filter));
+        assert.equal(Boolean(actual.next), expected.length > 20, JSON.stringify(filter));
+        if (!actual.next) break;
+        cursor = readCursor(new URLSearchParams(actual.next), () => true)!;
       }
     }
   }
