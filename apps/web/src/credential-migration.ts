@@ -19,6 +19,13 @@ export const credentialMigration = {
       accept_until timestamptz NOT NULL
     );
     CREATE INDEX device_retired_token_device ON device_retired_token (device_id, retired_at);
+    -- Dispositivo do token apresentado: o atual ou um trocado ainda dentro da janela. O chamador confere revogação e validade.
+    CREATE FUNCTION talkbyte_device_id(presented text) RETURNS uuid LANGUAGE sql STABLE AS $find$
+      SELECT id FROM device WHERE token_hash = presented
+      UNION ALL
+      SELECT device_id FROM device_retired_token WHERE token_hash = presented AND accept_until > clock_timestamp()
+      LIMIT 1
+    $find$;
     -- Acrescenta o tipo novo à lista que estiver valendo, sem repeti-la aqui (outras migrações também a ampliam).
     DO $kinds$
     DECLARE current text;

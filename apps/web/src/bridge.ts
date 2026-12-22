@@ -13,9 +13,6 @@ export const inactivityDays = 90;
 const expiryNoticeDays = 30;
 const retiredKept = 20;
 
-/** Condição SQL: `param` é o hash do token atual do dispositivo ou de um trocado ainda dentro da janela. */
-export const deviceToken = (alias: string, param: string) => `(${alias}.token_hash = ${param} OR EXISTS (SELECT 1 FROM device_retired_token k
-  WHERE k.device_id = ${alias}.id AND k.token_hash = ${param} AND k.accept_until > clock_timestamp()))`;
 const alive = (alias: string) => `${alias}.revoked_at IS NULL AND ${alias}.active_at > clock_timestamp() - make_interval(days => ${inactivityDays})`;
 
 export type Device = {
@@ -100,7 +97,7 @@ export async function getBridgeIdentity(db: Database, token: string): Promise<Br
   const { rows: [identity] } = await db.query<BridgeIdentity>(
     `SELECT device.id, device.workspace_id, workspace.owner_id, device.active_at < clock_timestamp() - interval '1 minute' AS stale
      FROM device JOIN workspace ON workspace.id = device.workspace_id
-     WHERE ${deviceToken('device', '$1')} AND ${alive('device')}`, [hashToken(token)]
+     WHERE device.id = talkbyte_device_id($1) AND ${alive('device')}`, [hashToken(token)]
   );
   return identity;
 }
