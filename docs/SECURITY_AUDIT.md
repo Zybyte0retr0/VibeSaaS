@@ -24,7 +24,7 @@ Legenda: S = exige sessão · O = checa Origin (todo POST, exceto `/api/bridge/*
 | `/settings/trusted/remove`, `/settings/trusted/remove-all` | POST | sim | sim | n/a | n/a | sim |
 | `/login`, `/register` | GET, POST | não | sim | n/a (limite 15/min por IP, hash dummy no login) | sim | sim |
 | `/logout`, `/settings`, `/profile` | GET, POST | sim | sim | sessão travada na escrita | sim | sim |
-| Ativos, `/brand/cezbyte.png`, `/health` | GET | não | n/a | mapa fixo, sem caminho do usuário | n/a | n/a |
+| Ativos, `/brand/cezbyte.png`, `/health`, `/health/live`, `/health/ready` | GET | não | n/a | mapa fixo, sem caminho do usuário | n/a | n/a |
 | `/feed*` (Leitor RSS, importação manual) | GET, POST | sim | sim | dono da conta em toda consulta | sim | sim |
 | `/posts*` | GET, POST | sim | sim | autor, moderação por env, bloqueio e suspensão na consulta (inclui prints e o fluxo ao vivo; 1071) | sim | sim |
 | `/skills*` | GET, POST | sim | sim | dono, visibilidade e remoção na consulta; 404 para outra conta | sim | sim |

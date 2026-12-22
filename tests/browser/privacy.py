@@ -22,6 +22,8 @@ process.stdin.on('data', async () => {
   const { rows: [ana] } = await db.query("SELECT id FROM account WHERE email = 'ana@example.test'");
   process.env.TALKBYTE_PRIVACY_OFFICERS = ana.id;
   await db.query("INSERT INTO account_totp (account_id, secret, enabled_at) VALUES ($1, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567', now())", [ana.id]);
+  // Acesso privilegiado exige sessão aberta com fator forte (privileged.ts), como em tests/strong-session.ts.
+  await db.query("UPDATE session SET auth_method = 'totp' WHERE account_id = $1", [ana.id]);
   console.log('officer');
 });
 """

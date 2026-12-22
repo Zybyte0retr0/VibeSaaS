@@ -1,5 +1,13 @@
 # Handoff do TalkByte
 
+## Operação e qualidade (`claude/operacao-qualidade`, 22/12)
+
+Sem migração. **Começo daqui**: a `main` vai até a migração 1071; #132, #133, #140 e #141 e os PRs de segurança seguem abertos.
+
+- Versão da prévia só em `scripts/desktop/release.json` (agora 13). O rascunho sai só por execução manual do dono do fluxo desktop, digitando a versão; versão existente nunca é sobrescrita. Se o #140 entrar, resolver os conflitos em `desktop.yml`, `scripts/desktop` e `tests/desktop-packaging.test.ts` mantendo esta versão.
+- `/health/live` e `/health/ready`, prazos do servidor HTTP, página 401/404, hash das migrações publicadas (`node scripts/freeze-migrations.mjs` após merge de migração), limite de processos em `npm test`.
+- Roteiros de navegador que falhavam na `main` corrigidos; defeitos do app: nomes internos na exportação de dados, células das tabelas de privacidade em tela estreita e texto do aviso de máscara.
+
 ## Feed como rede social de devs (`claude/feed-social`)
 
 Migração **1071** (aditiva; 1065 e 1066 seguem reservadas a #132 e #133). A aba Feed (`/posts`) ganhou tipos de publicação (Projeto, Erro, Pedido de conselho), print de tela, reações, edição, denúncia de comentário e aviso ao vivo; o leitor RSS/Atom virou a subaba **Fontes** (`/feed`, sem mudança de função).

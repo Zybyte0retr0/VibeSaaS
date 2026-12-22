@@ -1,5 +1,10 @@
 # Alterações
 
+## Ainda sem versão · Operação e qualidade (`claude/operacao-qualidade`)
+
+- **O que muda para quem usa**: endereço errado ou sessão encerrada mostram uma página em português, não texto solto; as partes da exportação de dados com reações aparecem com nome em português; tabelas de privacidade no celular deixam de partir protocolos e versões.
+- **Técnico**: versão do desktop em um único arquivo e rascunho só por execução manual do dono; `/health/live` e `/health/ready`; prazos e tetos do servidor HTTP; hash das migrações publicadas; `npm test` com paralelismo limitado.
+
 ## Ainda sem versão · Feed como rede social de devs (migração 1071, `claude/feed-social`)
 
 - **O que muda para quem usa**: publicar como Projeto, Erro (com log) ou Pedido de conselho, anexar um print (PNG, JPEG ou WebP até 5 MB), reagir, editar o que escreveu, denunciar comentários e ver aviso de novidades sem recarregar. O leitor RSS/Atom agora é a subaba **Fontes**.

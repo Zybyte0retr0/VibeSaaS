@@ -191,7 +191,7 @@
       const item = attemptItem(data);
       thread.append(mine, item);
       text.value = '';
-      feedback.textContent = data.masked ? data.masked + ' trecho(s) com dado pessoal mascarado(s) antes do envio.' : '';
+      feedback.textContent = !data.masked ? '' : data.masked + (data.masked > 1 ? ' trechos com dado pessoal foram mascarados' : ' trecho com dado pessoal foi mascarado') + ' antes do envio.';
       follow(item);
       toBottom();
     } catch {

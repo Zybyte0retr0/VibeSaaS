@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { test } from 'node:test';
-import { Limiter, exportChunks, exportSections } from '../apps/web/src/account-data.ts';
+import { Limiter, exportChunks, exportLabels, exportSections } from '../apps/web/src/account-data.ts';
 import { hashToken } from '../apps/web/src/auth.ts';
 import { openDatabase } from '../apps/web/src/database.ts';
 import { sendDirect, startDirect } from '../apps/web/src/direct.ts';
@@ -148,6 +148,10 @@ test('exportChunks pagina sem acumular e cada chunk é pequeno', { timeout: 6000
     assert.equal(JSON.parse(total).channel_messages.length, 2500);
     assert(biggest < 200_000, `chunk de ${biggest}`);
   } finally { await close(); }
+});
+
+test('toda parte da exportação tem nome em português na tela (nunca o identificador interno)', () => {
+  assert.deepEqual(exportSections.filter(name => !exportLabels[name]), []);
 });
 
 test('Limiter: janela deslizante por chave', () => {
