@@ -1,5 +1,13 @@
 # Handoff do TalkByte
 
+## Mensagens mais antigas (`claude/mensagens-antigas`)
+
+Sem migração (os índices por sala e id já existiam; a 1080 reservada não foi usada) e sem rota nova: as cinco telas aceitam `before=<id>`. `older.ts` guarda o tamanho da página e o endereço de volta; o carregador está no `public/live.js` e pede a própria página, então a renderização e as checagens são as mesmas.
+
+- Telas normais continuam iguais: 100 (canal), 50 (thread, direta, sala) e 200 (fio). Roteiro: `tests/browser/older_messages.py`.
+- Limitações: acima de 500 mensagens o link navega; a página antiga não é ao vivo nem tem caixa de envio; com JavaScript a hora continua sem a data na linha (a data completa fica na dica); o painel do Dashboard continua marcando a menção até o canal ser aberto no fim.
+- Pendente: teste do dono no Windows e em celular físico, com leitor de tela.
+
 ## Convidado vencido e prazo ao rebaixar (`claude/seg-convidado-vencido`)
 
 Migração **1073** (depois da 1072 do #141, já na `main`). Só recria a view `workspace_access`; nenhum dado muda.

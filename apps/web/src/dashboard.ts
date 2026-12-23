@@ -12,7 +12,7 @@ const firstWindowDays = 7;
 const maxWindowDays = 30;
 
 export type Unread = { id: string; name: string; unread: number; latest: string };
-export type MentionItem = { id: string; channel_id: string; channel: string; author: string; excerpt: string; created_at: Date };
+export type MentionItem = { id: string; channel_id: string; channel: string; author: string; excerpt: string; created_at: Date; older?: boolean };
 export type WorkspaceNews = { channels: Unread[]; directs: Unread[]; mentions: MentionItem[] };
 export type Dashboard = {
   since: Date;
@@ -79,7 +79,9 @@ export async function workspaceNews(db: Queryable, workspace: string, account: s
     ORDER BY n.latest DESC LIMIT 30`, [workspace, account]);
   const { rows: mentions } = await db.query<MentionItem>(`
     SELECT mn.message_id::text AS id, c.id AS channel_id, c.name AS channel, author.name AS author,
-      left(m.body, 200) AS excerpt, m.created_at
+      left(m.body, 200) AS excerpt, m.created_at,
+      -- Fora das 100 que o canal mostra: o link abre a página em que a mensagem está.
+      (SELECT count(*) FROM (SELECT 1 FROM message n WHERE n.channel_id = c.id AND n.id > m.id LIMIT 100) later) >= 100 AS older
     FROM mention mn
     JOIN workspace_access access ON access.workspace_id = mn.workspace_id AND access.account_id = mn.account_id
     JOIN channel c ON c.id = mn.channel_id AND c.workspace_id = mn.workspace_id

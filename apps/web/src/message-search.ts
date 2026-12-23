@@ -99,7 +99,7 @@ export async function searchMessages(
     const anchor = `#m-${kind}-${row.id}`;
     let href: string;
     if (kind === 'channel') {
-      href = row.recent ? `/?${base}&channel=${row.channel_id}${anchor}` : `/threads?${base}&channel=${row.channel_id}&message=${row.id}${anchor}`;
+      href = `/?${base}&channel=${row.channel_id}${row.recent ? '' : `&before=${row.before}`}${anchor}`;
     } else if (kind === 'thread') {
       href = `/threads?${base}&channel=${row.channel_id}&message=${row.parent_id}${row.recent ? '' : `&before=${row.before}`}${anchor}`;
     } else {

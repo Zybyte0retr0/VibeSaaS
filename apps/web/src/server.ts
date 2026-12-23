@@ -41,7 +41,7 @@ import { clientAddress, type TrustedProxies } from './client-ip.ts';
 import { hostGuard, isLoopback } from './host-guard.ts';
 import { isTheme, saveTheme, themes, type Theme } from './themes.ts';
 import {
-  CommunityError, createCommunity, createRoom, decideReport, getCommunity, history, joinCommunity, leaveCommunity, listBlocks,
+  CommunityError, createCommunity, createRoom, decideReport, getCommunity, history, historyPage, replyPage, joinCommunity, leaveCommunity, listBlocks,
   createReply, editReply, listCommunityPins, setCommunityPin, listCommunities, listMembers, listReplies, listRooms, moderate, removeReply, replyCounts, threadRoot, moderationActions, moderationQueue, myReports, readable, removeMessage,
   reportCommunity, reportDecisions, sendCommunityMessage, setBlock, setVisibility, toggleCommunityReaction, type ModerationAction, type ReportDecision
 } from './communities.ts';
@@ -82,6 +82,7 @@ import { FactorRequired, factorKinds, requireActiveFactor } from './privileged.t
 import { factorRequiredPage, legalDocumentPage, privacyCenterPage, publicPrivacyPage, queueItemPage, queuePage, requestPage, trackPage } from './privacy-views.ts';
 import { loadDashboard, touchVisit } from './dashboard.ts';
 import { dashboardPage } from './dashboard-views.ts';
+import { olderPageSize, olderParam } from './older.ts';
 import { isHomePage, markAllRead, markRead, setHomePage, type HomePage } from './read-state.ts';
 import { decideLink, issueCode, listPhones, ownComputers, ownLinks, pendingFor, phoneCookieMaxAge, phoneCookieName, phoneScope, redeemCode, revokePhone,
   type PhoneScope } from './device-link.ts';
@@ -2134,7 +2135,9 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
               res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }).end(JSON.stringify({ reactions: result.reactions }));
               return;
             }
-            return redirect(res, kind === 'message' ? `${base}/rooms/${result.room}#m-${target}` : `${base}/rooms/${result.room}/threads/${result.message}#r-${target}`);
+            return redirect(res, kind === 'message'
+              ? `${base}/rooms/${result.room}${await olderParam(db, 'community', result.room, target, '?')}#m-${target}`
+              : `${base}/rooms/${result.room}/threads/${result.message}${await olderParam(db, 'reply', result.message!, target, '?')}#r-${target}`);
           }
           const removal = rest.match(/^messages\/(\d{1,18})\/remove$/);
           if (removal) {
@@ -2168,7 +2171,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
               return html(roomPage(viewer, community, membership, rooms, room, messages, await replyCounts(db, messages.map(item => item.id)),
                 await listCommunityPins(db, room.id, viewer.id), await myReports(db, viewer.id, id), error.message, true), error.status);
             }
-            return redirect(res, `${base}/rooms/${pinning[1]}#m-${message}`);
+            return redirect(res, `${base}/rooms/${pinning[1]}${await olderParam(db, 'community', pinning[1], message, '?')}#m-${message}`);
           }
           const threadTyping = rest.match(/^rooms\/([0-9a-f-]{36})\/threads\/(\d{1,18})\/typing$/);
           if (threadTyping) {
@@ -2186,7 +2189,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             const home = replyChange[2] === 'edit'
               ? await editReply(db, viewer.id, token, id, replyChange[1], fields.get('body') ?? '').catch(fail)
               : await removeReply(db, viewer.id, token, id, replyChange[1]).catch(fail);
-            return redirect(res, `${base}/rooms/${home.room}/threads/${home.message}#r-${replyChange[1]}`);
+            return redirect(res, `${base}/rooms/${home.room}/threads/${home.message}${await olderParam(db, 'reply', home.message, replyChange[1], '?')}#r-${replyChange[1]}`);
           }
           const reply = rest.match(/^rooms\/([0-9a-f-]{36})\/threads\/(\d{1,18})\/replies$/);
           if (reply) {
@@ -2238,6 +2241,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           if (!queue) throw new HttpError(404, 'Página indisponível.');
           return html(moderationPage(community, queue));
         }
+        const before = url.searchParams.get('before');
+        if (before !== null && !validCursor(before)) throw new HttpError(400, 'Cursor inválido.');
         const threadMatch = rest.match(/^rooms\/([0-9a-f-]{36})\/threads\/(\d{1,18})(\/events)?$/);
         if (threadMatch) {
           const room = (await listRooms(db, id)).find(item => item.id === threadMatch[1]);
@@ -2250,8 +2255,9 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             if (!await communityStream(res, viewer.id, token, id, room.id, after, root.id)) throw new HttpError(404, 'Fio indisponível.');
             return;
           }
-          return html(communityThreadPage(viewer, community, membership, await listRooms(db, id), room, root, await listReplies(db, viewer.id, root.id),
-            await myReports(db, viewer.id, id)));
+          const page = await replyPage(db, viewer.id, root.id, before);
+          return html(communityThreadPage(viewer, community, membership, await listRooms(db, id), room, root, page.replies,
+            await myReports(db, viewer.id, id), '', false, page.older, before !== null));
         }
         const roomMatch = rest.match(/^rooms\/([0-9a-f-]{36})(\/events)?$/);
         if (rest && !roomMatch) throw new HttpError(404, 'Página não encontrada.');
@@ -2266,9 +2272,10 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         }
         const rooms = await listRooms(db, id);
         const room = rooms.find(item => item.id === roomId)!;
-        const messages = (await history(db, viewer.id, id, roomId))!;
+        const page = (await historyPage(db, viewer.id, id, roomId, before))!;
+        const { messages } = page;
         return html(roomPage(viewer, community, membership, rooms, room, messages, await replyCounts(db, messages.map(item => item.id)), await listCommunityPins(db, roomId, viewer.id), await myReports(db, viewer.id, id),
-          url.searchParams.has('reported') ? 'Denúncia registrada. Quem denunciou não é exibido.' : ''));
+          url.searchParams.has('reported') ? 'Denúncia registrada. Quem denunciou não é exibido.' : '', false, page.older, before !== null));
       }
 
       if (method === 'POST' && path === '/invites/accept') {
@@ -2800,8 +2807,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       }
 
       const signedInViewer = viewer;
-      async function renderWorkspace(selected: string | null, error = '', status = 200) {
-        const { channels, active, messages, pins } = await scopedRead(db, 'chat', accountId, workspaceId, async tx => {
+      async function renderWorkspace(selected: string | null, error = '', status = 200, before: string | null = null) {
+        const { channels, active, messages, older, pins } = await scopedRead(db, 'chat', accountId, workspaceId, async tx => {
           const { rows: channels } = await tx.query<Channel>(
             `SELECT channel.id, channel.name,
               -- ANY(ARRAY[…]) com a ordem do índice (channel_id, id DESC): canal parado ou vazio não varre a tabela de mensagens.
@@ -2813,24 +2820,29 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           );
           const active = selected ? channels.find(channel => channel.id === selected) : channels[0];
           if (!active) throw new HttpError(404, 'Canal indisponível.');
-          const { rows: messages } = await tx.query<Message>(`
+          const size = before === null ? 100 : olderPageSize;
+          const { rows: found } = await tx.query<Message>(`
             SELECT recent.id::text AS id, account.name AS author, recent.author_id, CASE WHEN recent.deleted_at IS NULL THEN recent.body ELSE '' END AS body,
               recent.created_at, recent.edited_at IS NOT NULL AS edited, recent.deleted_at IS NOT NULL AS deleted,
               recent.pinned_at IS NOT NULL AND recent.deleted_at IS NULL AS pinned,
               CASE WHEN recent.author_id = $2 THEN split_part(recent.send_key, '.', 1) END AS sent
             FROM (SELECT message.* FROM message JOIN channel ON channel.id = message.channel_id
               JOIN workspace_access ON workspace_access.workspace_id = channel.workspace_id
-              WHERE channel_id = $1 AND account_id = $2 ORDER BY message.id DESC LIMIT 100) AS recent
+              WHERE channel_id = $1 AND account_id = $2 AND message.id < coalesce($3::bigint, 9223372036854775807)
+              ORDER BY message.id DESC LIMIT $4::int) AS recent
             JOIN account ON account.id = recent.author_id ORDER BY recent.id
-          `, [active.id, accountId]);
+          `, [active.id, accountId, before, size + 1]);
+          // Uma a mais só para saber se há página anterior.
+          const messages = found.slice(-size);
+          const older = found.length > size ? messages[0].id : undefined;
           const pins: Pin[] = await listChannelPins(tx, active.id);
-          return { channels, active, messages, pins };
+          return { channels, active, messages, older, pins };
         });
-        // Abrir o canal marca as mensagens exibidas como lidas (o cursor só avança).
-        if (messages.length) await markRead(db, workspaceId, accountId, token, 'channel', active.id, messages[messages.length - 1].id);
+        // Abrir o canal marca as mensagens exibidas como lidas (o cursor só avança). Página antiga não mexe na marca.
+        if (before === null && messages.length) await markRead(db, workspaceId, accountId, token, 'channel', active.id, messages[messages.length - 1].id);
         await attachReactions(db, 'channel', messages, accountId);
         html(workspacePage({ ...signedInViewer, access: await listAccess(db, accountId) }, access!, channels, active, messages, error, revision, pins,
-          permits(access!.role, 'manage') ? aiNav(`/agent?workspace=${access!.workspace_id}`, await aiChats(accountId, access!.workspace_id, phone), undefined, await notices.unread(accountId, hashToken(token))) : ''), status);
+          permits(access!.role, 'manage') ? aiNav(`/agent?workspace=${access!.workspace_id}`, await aiChats(accountId, access!.workspace_id, phone), undefined, await notices.unread(accountId, hashToken(token))) : '', older, before !== null), status);
       }
 
       if (method === 'GET' && path === '/search') {
@@ -2973,7 +2985,11 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         return;
       }
 
-      if (method === 'GET' && path === '/') return await renderWorkspace(url.searchParams.get('channel'));
+      if (method === 'GET' && path === '/') {
+        const before = url.searchParams.get('before');
+        if (before !== null && !validCursor(before)) throw new HttpError(400, 'Cursor inválido.');
+        return await renderWorkspace(url.searchParams.get('channel'), '', 200, before);
+      }
       if (method === 'POST' && path === '/channels') {
         if (!permits(access.role, 'channels')) throw new HttpError(403, 'Sem permissão para criar canais.');
         const name = ((await form(req)).get('name') ?? '').trim().toLowerCase();
@@ -3023,9 +3039,12 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         if (!where) throw new HttpError(404, 'Mensagem indisponível.');
         // Editar ou apagar a mensagem raiz pela página da thread volta para a thread (o endereço vem do servidor).
         if (kind === 'channel' && fields.get('from') === 'thread') return redirect(res, `/threads?workspace=${workspaceId}&channel=${where.channel}&message=${id}`);
-        if (where.conversation) return redirect(res, `/direct?workspace=${workspaceId}&conversation=${where.conversation}#composer`);
-        if (where.parent) return redirect(res, `/threads?workspace=${workspaceId}&channel=${where.channel}&message=${where.parent}`);
-        return redirect(res, `/?channel=${where.channel}${workspaceQuery}#composer`);
+        // Mensagem antiga: volta para a página em que ela está, não para o fim da conversa.
+        const older = await olderParam(db, kind, (where.conversation ?? where.parent ?? where.channel)!, id);
+        const spot = older ? `#m-${kind}-${id}` : '';
+        if (where.conversation) return redirect(res, `/direct?workspace=${workspaceId}&conversation=${where.conversation}${older}${spot || '#composer'}`);
+        if (where.parent) return redirect(res, `/threads?workspace=${workspaceId}&channel=${where.channel}&message=${where.parent}${older}${spot}`);
+        return redirect(res, `/?channel=${where.channel}${workspaceQuery}${older}${spot || '#composer'}`);
       }
       if (method === 'POST' && path === '/messages/pin') {
         // Só dono e administrador. Resposta idêntica para "não existe", "apagada" e "sem acesso". Fixadas: no máximo 5 por canal.
@@ -3039,7 +3058,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           const result = await setChannelPin(db, workspaceId, accountId, token, id, pin === '1');
           if (!result) throw new HttpError(404, 'Mensagem indisponível.');
           if (result.changed) await log({ action: pin === '1' ? 'message.pin' : 'message.unpin', actor: accountId, targetKind: 'message', targetRef: id, workspace: workspaceId });
-          return redirect(res, `/?channel=${result.channel}${workspaceQuery}#m-channel-${id}`);
+          return redirect(res, `/?channel=${result.channel}${workspaceQuery}${await olderParam(db, 'channel', result.channel, id)}#m-channel-${id}`);
         } catch (error) {
           if (error instanceof ResourceLimit) {
             const { rows: [home] } = await db.query<{ channel: string }>(
@@ -3067,9 +3086,10 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         const anchor = `#m-${kind}-${id}`;
         const { where } = result;
         if (kind === 'channel' && fields.get('from') === 'thread') return redirect(res, `/threads?workspace=${workspaceId}&channel=${where.channel}&message=${id}${anchor}`);
-        if (where.conversation) return redirect(res, `/direct?workspace=${workspaceId}&conversation=${where.conversation}${anchor}`);
-        if (where.parent) return redirect(res, `/threads?workspace=${workspaceId}&channel=${where.channel}&message=${where.parent}${anchor}`);
-        return redirect(res, `/?channel=${where.channel}${workspaceQuery}${anchor}`);
+        const older = await olderParam(db, kind, (where.conversation ?? where.parent ?? where.channel)!, id);
+        if (where.conversation) return redirect(res, `/direct?workspace=${workspaceId}&conversation=${where.conversation}${older}${anchor}`);
+        if (where.parent) return redirect(res, `/threads?workspace=${workspaceId}&channel=${where.channel}&message=${where.parent}${older}${anchor}`);
+        return redirect(res, `/?channel=${where.channel}${workspaceQuery}${older}${anchor}`);
       }
       throw new HttpError(404, 'Página não encontrada.');
     } catch (error) {

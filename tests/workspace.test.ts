@@ -347,7 +347,7 @@ test('mensagens diretas são privadas, paginadas e encerram o SSE após revogaç
     `, [conversation, ownerId]);
     const latest = await (await app.get(location, owner)).text();
     assert.doesNotMatch(latest, /Mensagem privada/);
-    const before = latest.match(/before=(\d+)">Mensagens anteriores/)?.[1];
+    const before = latest.match(/before=(\d+)">Mensagens mais antigas/)?.[1];
     assert(before);
     const older = await (await app.get(`${location}&before=${before}`, owner)).text();
     assert.match(older, /Mensagem privada/);
@@ -470,7 +470,7 @@ test('threads de canal paginam respostas, respeitam papéis e encerram o SSE ao 
     const latest = await (await app.get(thread, owner)).text();
     assert.match(latest, /data-reply-count="52"/);
     assert.doesNotMatch(latest, /Primeira resposta|Segunda resposta/);
-    const before = latest.match(/before=(\d+)">Respostas anteriores/)?.[1];
+    const before = latest.match(/before=(\d+)">Mensagens mais antigas/)?.[1];
     assert(before);
     const archived = await (await app.get(`${thread}&before=${before}`, owner)).text();
     assert.match(archived, /&lt;b&gt;Primeira resposta&lt;\/b&gt;[\s\S]*Segunda resposta/);

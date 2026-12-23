@@ -1,3 +1,4 @@
+import { olderPageSize } from '../older.ts';
 import type { Queryable } from '../database.ts';
 import { cursorPage, encodeCursor, type PageCursor } from '../page-cursor.ts';
 import { attachCommunityReactions } from './reactions.ts';
@@ -64,12 +65,18 @@ const visibleMessages = `
   FROM community_message msg JOIN account a ON a.id=msg.author_id
   WHERE msg.room_id=$1 AND NOT EXISTS (SELECT FROM account_block b WHERE b.blocker_id=$2 AND b.blocked_id=msg.author_id)`;
 
-export async function history(db: Queryable, account: string, community: string, room: string) {
+// Uma página da sala: as mais recentes ou as anteriores a `before`. `older` é o cursor da página seguinte, se houver.
+export async function historyPage(db: Queryable, account: string, community: string, room: string, before: string | null = null) {
   if (!await readable(db, account, community, room)) return;
-  const { rows } = await db.query<CommunityMessage>(`SELECT * FROM (${visibleMessages} ORDER BY msg.id DESC LIMIT 50) recent ORDER BY id::bigint`,
-    [room, account]);
-  await attachCommunityReactions(db, 'message', rows, account);
-  return rows;
+  const { rows } = await db.query<CommunityMessage>(`SELECT * FROM (${visibleMessages} AND msg.id < coalesce($3::bigint, 9223372036854775807)
+    ORDER BY msg.id DESC LIMIT ${olderPageSize + 1}) recent ORDER BY id::bigint`, [room, account, before]);
+  const messages = rows.slice(-olderPageSize);
+  await attachCommunityReactions(db, 'message', messages, account);
+  return { messages, older: rows.length > olderPageSize ? messages[0].id : undefined };
+}
+
+export async function history(db: Queryable, account: string, community: string, room: string) {
+  return (await historyPage(db, account, community, room))?.messages;
 }
 
 export async function messagesAfter(db: Queryable, account: string, room: string, after: string) {

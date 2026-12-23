@@ -142,7 +142,11 @@ function setupPresence(stream) {
 if (history?.dataset.threadEvents) {
   const { base, viewer, role } = history.dataset;
   const open = history.dataset.open === '1';
-  history.scrollTop = history.scrollHeight;
+  openAt(history);
+  // Alterações que chegam enquanto uma página antiga carrega são repetidas depois que ela entra.
+  const early = [];
+  history.addEventListener('older-loaded', () => early.splice(0).forEach(change => update(change)));
+  history.addEventListener('older-failed', () => { early.length = 0; });
   let lastId = BigInt(new URL(history.dataset.threadEvents, location.href).searchParams.get('after'));
   const stream = new LiveSource(history.dataset.threadEvents);
   let stopped = false;
@@ -170,13 +174,17 @@ if (history?.dataset.threadEvents) {
   // Edição e remoção: o texto novo vem no evento; o cursor composto do servidor garante ordem e ausência de repetição perdida.
   stream.addEventListener('updated', event => {
     const change = JSON.parse(event.data);
+    if (history.dataset.loading) early.push(change);
+    update(change);
+  });
+  function update(change) {
     const article = history.querySelector(`article[data-id="${CSS.escape(String(change.id))}"]`);
     if (!article) return;
     const reply = { id: change.id, body: change.body, edited: change.edited, removed: change.removed,
       author_id: article.dataset.authorId ?? '', author: article.querySelector('.message strong')?.textContent ?? '',
       created_at: article.querySelector('time')?.dateTime };
     fill(article, reply, base, viewer, role, open);
-  });
+  }
   stream.addEventListener('reactions', event => {
     try { history.dispatchEvent(new CustomEvent('community-reactions', { detail: JSON.parse(event.data) })); } catch { /* quadro inválido é ignorado */ }
   });
