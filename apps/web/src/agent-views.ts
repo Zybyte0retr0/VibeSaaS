@@ -45,7 +45,7 @@ export type AgentView = {
   unread: number; account: string;
   attempt?: { id: string; state: string; expiresAt: number; sent?: string };
   recent: { id: string; state: string; created_at: Date }[];
-  masked: number; blocked: boolean; saved?: string;
+  masked: number; blocked: boolean; saved?: string; desktop?: boolean;
 };
 
 export function agentPage(view: AgentView) {
@@ -65,7 +65,9 @@ export function agentPage(view: AgentView) {
     <p class="ai-who">${role === 'user' ? 'Você' : 'IA'}${when ? ` <time datetime="${when.toISOString()}">${escapeHtml(dateFormatter.format(when))}</time>` : ''}</p>
     <pre class="agent-output">${escapeHtml(body)}</pre></li>`;
 
-  const conversation = !chat ? '<p class="ai-empty">Instale o Bridge no computador, pareie em <a href="/devices' + scope + '">Dispositivos</a> e inicie um modelo autorizado. O chat aparece aqui sozinho.</p>' : `
+  const setup = view.desktop ? 'Abra <a href="/devices' + scope + '">Dispositivos</a> e escolha Ligar este computador (precisa do Ollama com um modelo).'
+    : 'Instale o Bridge no computador, pareie em <a href="/devices' + scope + '">Dispositivos</a> e inicie um modelo autorizado.';
+  const conversation = !chat ? '<p class="ai-empty">' + setup + ' O chat aparece aqui sozinho.</p>' : `
     <ol class="ai-thread" data-thread aria-label="Conversa">
       ${messages.map(item => message(item.role, item.body, item.created_at)).join('')}
       ${live ? `${live.sent && !sentStored ? message('user', live.sent) : ''}
@@ -75,7 +77,7 @@ export function agentPage(view: AgentView) {
         <p class="ai-status" role="status" data-status>${escapeHtml(jobStateLabels[live.state] ?? '')}</p>
         <div class="ai-approval" data-approval${live.state === 'pending' ? '' : ' hidden'}>
           <h3>Aprove no computador ${escapeHtml(chat.device_name)}</h3>
-          <p>No terminal do Bridge, confira o pedido e responda <strong>s</strong> para enviar ao modelo ${escapeHtml(chat.model)}. Sem resposta, nada é enviado.
+          <p>${view.desktop ? 'Uma janela do TalkByte abre no computador com o texto. Confira e escolha <strong>Enviar ao modelo</strong> para enviar a' : 'No terminal do Bridge, confira o pedido e responda <strong>s</strong> para enviar ao modelo'} ${escapeHtml(chat.model)}. Sem resposta, nada é enviado.
           O pedido vence às <time datetime="${new Date(live.expiresAt).toISOString()}">${escapeHtml(dateFormatter.format(new Date(live.expiresAt)))}</time>.</p>
         </div>
         <pre class="agent-output" data-output></pre>
@@ -90,7 +92,7 @@ export function agentPage(view: AgentView) {
     ${!messages.length && !live ? '<p class="ai-empty" data-empty>Nenhuma mensagem nesta tela. Escreva abaixo para começar.</p>' : ''}`;
 
   const composer = !chat || chat.revoked ? (chat ? '<p class="ai-note">O computador deste chat foi revogado. O histórico guardado continua aqui até vencer ou você apagar.</p>' : '') : `
-    <p class="ai-note" data-offline${online ? ' hidden' : ''}>IA offline. Inicie o Bridge deste computador com este modelo para enviar mensagens.</p>
+    <p class="ai-note" data-offline${online ? ' hidden' : ''}>IA offline. ${view.desktop ? 'Confira em Dispositivos se a IA deste computador está ligada com este modelo.' : 'Inicie o Bridge deste computador com este modelo para enviar mensagens.'}</p>
     <form class="ai-composer" action="/agent/start${scope}" method="post" data-computer="${escapeHtml(chat.device_name)}" data-model="${escapeHtml(chat.model)}" data-composer${online ? '' : ' hidden'}>
       <input type="hidden" name="selection" value="${chat.device_id}|${escapeHtml(chat.model)}">
       <input type="hidden" name="chat" value="${chat.id}">

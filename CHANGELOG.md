@@ -66,6 +66,15 @@
 - **Privacidade**: ao editar, apagar, vencer o prazo ou excluir a conta, o resumo do texto usado contra a duplicação é removido. Um formulário antigo cuja mensagem foi editada ou apagada não grava de novo.
 - **Técnico**: coluna `send_key` e índice único parcial por autor e destino; `page-cursor.ts`; `getViewer` carrega só o workspace ativo (`listAccess` nas telas que mostram todos).
 
+## Ainda sem versão · App de computador com a IA local (`claude/desktop-completo`)
+
+- **O que muda para quem usa**: no app instalado dá para ligar o próprio computador em Dispositivos, conversar com um modelo do Ollama e receber os avisos de limite, sem terminal. Cada mensagem abre uma janela para aprovar.
+- **Privacidade**: o app deixa de baixar o dicionário do corretor ortográfico de um servidor do Google (`redirector.gvt1.com`). No Linux o corretor fica desligado; no Windows fica o corretor do sistema.
+- **Segurança**: a página não aprova, não vê a credencial e não escolhe programa; ela só pede, e a confirmação é em janela do aplicativo. Nenhuma porta de rede é aberta.
+- **Conta**: ligar o computador pede a senha atual e, com 2FA, o código. A credencial do computador troca sozinha; revogado, a tela de Dispositivos avisa.
+- **Janela pequena**: o cabeçalho da conversa não corta mais os atalhos; o aviso de alertas fica em até um terço de uma janela baixa, com os botões à vista; no chat de IA a conversa passa a ter uma só rolagem.
+- **Técnico**: `apps/bridge/app-agent.mjs` em `utilityProcess`, `desktop-bridge.ts`, `preload.cjs`, `/desktop-link.js`. `/devices/pair` passa a valer também no app. Sem dependência nova.
+
 ## Ainda sem versão · Feed como rede social de devs (migração 1071, `claude/feed-social`)
 
 - **O que muda para quem usa**: publicar como Projeto, Erro (com log) ou Pedido de conselho, anexar um print (PNG, JPEG ou WebP até 5 MB), reagir, editar o que escreveu, denunciar comentários e ver aviso de novidades sem recarregar. O leitor RSS/Atom agora é a subaba **Fontes**.

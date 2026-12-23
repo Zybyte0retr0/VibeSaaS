@@ -4,7 +4,7 @@
   const root = document.querySelector('[data-ai]');
   const thread = root?.querySelector('[data-thread]');
   const composer = root?.querySelector('[data-composer]');
-  const scroller = root?.querySelector('.history');
+  const history = root?.querySelector('.history');
   const labels = new Map([
     ['pending', 'Aguardando aprovação no computador'], ['running', 'Respondendo'],
     ['cancelling', 'Parada pedida. Aguardando o computador confirmar'], ['completed', 'Concluída'],
@@ -33,8 +33,12 @@
     node.textContent = text;
     return node;
   };
-  const nearBottom = () => scroller && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 120;
-  const toBottom = () => { if (scroller) scroller.scrollTop = scroller.scrollHeight; };
+  // Em janela baixa quem rola é a conversa inteira (style.css); nas demais, só o histórico. `past` é o que falta para ver o fim dele.
+  const whole = () => getComputedStyle(history).overflowY === 'visible';
+  const past = () => whole() ? history.getBoundingClientRect().bottom - root.getBoundingClientRect().bottom
+    : history.scrollHeight - history.scrollTop - history.clientHeight;
+  const nearBottom = () => history && past() < 120;
+  const toBottom = () => { if (history) (whole() ? root : history).scrollTop += past(); };
   const busy = () => {
     const button = composer?.querySelector('button');
     if (button) button.disabled = sending || following > 0;
