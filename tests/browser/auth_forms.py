@@ -28,7 +28,7 @@ def verify():
                 browser = automation.chromium.launch(executable_path=shutil.which('chromium'))
                 page = browser.new_page()
                 page.goto(origin + '/register')
-                page.get_by_label('Nome').fill('QA')
+                page.get_by_label('Nome de exibição (apelido)').fill('QA')
                 page.get_by_label('E-mail').fill('qa@example.test')
                 page.get_by_label('Senha').fill('synthetic-auth-form')
                 page.locator('input[name="age"]').check()
