@@ -452,18 +452,18 @@ header:has(.unread:not([hidden])) .connected { display: none; }
 .message time, .message a, .post time { font-size: var(--fs-xs); color: var(--muted); }
 .message a { font-size: var(--fs-md); line-height: 1.2; grid-column: 3; grid-row: 1; text-decoration: none; padding: 0 var(--space-1); }
 .message a:hover, .message a:focus-visible { color: var(--highlight); text-decoration: underline; }
-.message p { grid-column: 1 / -1; margin: 0 0; white-space: pre-wrap; font-size: var(--fs-base); color: var(--text); }
+.message p a { font-size: inherit; line-height: inherit; color: var(--link); text-decoration: underline; padding: 0; overflow-wrap: anywhere; }
+.message p { grid-column: 1 / -1; margin: 0 0; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; font-size: var(--fs-base); color: var(--text); }
 .history .continued { padding-top: 0; position: relative; }
 .continued .avatar { visibility: hidden; }
 .continued strong, .composer label { font-size: 0; }
 .message strong { max-width: 42vw; }
 .message p.deleted { color: var(--muted); font-style: italic; }
-.message .edited, .msg-tools { grid-column: 1 / -1; }
+.message .edited { grid-column: 1 / -1; }
 .message .edited { font-size: var(--fs-xs); }
-.msg-tools { margin-top: var(--space-1); }
 .msg-tools summary { width: fit-content; font-size: var(--fs-xs); color: var(--muted); cursor: pointer; border-radius: var(--radius-sm); padding: 0 var(--space-1); }
 .msg-tools summary:hover { color: var(--text); }
-.msg-tools form { display: grid; gap: var(--space-2); margin-top: var(--space-2); max-width: 36rem; }
+.msg-tools form { display: grid; gap: var(--space-2); margin: 0; max-width: 36rem; }
 .msg-tools textarea { width: 100%; }
 .msg-tools button { justify-self: start; }
 /* Reações: chips com contagem; "+" abre a lista fechada. Alvo de toque de 2rem ou mais e sem quebra no meio da palavra. */
@@ -874,7 +874,7 @@ aside footer > a:first-child .name { display: block; white-space: nowrap; overfl
 .dash-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: var(--space-4); align-items: start; }
 .dash-card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--space-4); }
 .dash-card h2 { margin: 0 0 var(--space-3); font-size: var(--fs-md); letter-spacing: 0; }
-.dash-card h2::before { content: ''; display: inline-block; width: .5rem; height: .5rem; margin-right: var(--space-2); border-radius: 50%; background: var(--signal); }
+.dash-card h2.has-news::before { content: ''; display: inline-block; width: .5rem; height: .5rem; margin-right: var(--space-2); border-radius: 50%; background: var(--signal); }
 .dash-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); }
 .dash-list a {
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: var(--space-2); row-gap: var(--space-1);
@@ -1042,6 +1042,55 @@ aside footer > a:first-child .name { display: block; white-space: nowrap; overfl
 .pin-actions a, .pin-actions button, .pin-form button { white-space: nowrap; overflow-wrap: normal; min-height: var(--control-h-sm); font-size: var(--fs-xs); padding: var(--space-1) var(--space-2); }
 .pin-actions form, .pin-form { display: inline-flex; margin: 0; }
 article[data-pinned] > .message > strong::after, .community-history article[data-pinned] .message strong::after { content: " · fixada"; color: var(--accent); font-weight: 400; font-size: var(--fs-xs); white-space: nowrap; }
+
+/* Ações da mensagem: barra compacta sobre o canto da própria mensagem. Só muda a opacidade, então nada se desloca, e os
+   controles continuam na ordem do Tab e no leitor de tela. O popover é exibido aqui como bloco comum. */
+.history article { position: relative; }
+.msg-bar { display: contents; }
+.msg-more, .msg-close { display: none; }
+.msg-actions[popover] { position: absolute; inset: -.9rem var(--space-2) auto auto; z-index: 2; display: flex; align-items: center; gap: var(--space-1); width: max-content; max-width: calc(100% - var(--space-4)); height: auto; margin: 0; padding: 2px; overflow: visible; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); opacity: 0; }
+.history article:hover .msg-actions, .history article:focus-within .msg-actions, .msg-actions:has(details[open]) { opacity: 1; }
+.history article:has(.msg-actions details[open]) { z-index: 3; }
+.msg-actions .react-add { position: static; }
+.msg-actions .react-add summary, .msg-actions .msg-tools summary, .msg-actions .pin-form button, .msg-actions a.open-thread { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: 2rem; min-height: 2rem; padding: 0 var(--space-2); border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--text); font-size: var(--fs-xs); font-weight: 600; list-style: none; white-space: nowrap; }
+.msg-actions summary::-webkit-details-marker { display: none; }
+.msg-actions summary:hover, .msg-actions .pin-form button:hover, .msg-actions a.open-thread:hover { background: var(--hover); }
+.msg-actions details[open] > summary { border-color: var(--highlight); }
+.msg-actions a.open-thread .action-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.msg-actions .react-menu, .msg-actions .msg-panel { position: absolute; inset: 100% 0 auto auto; z-index: 3; box-sizing: border-box; margin-top: 2px; border: 1px solid var(--control); border-radius: var(--radius); background: var(--surface); }
+.msg-actions .react-menu { width: max-content; max-width: min(22rem, 80vw); }
+.msg-actions .msg-panel { display: grid; gap: var(--space-2); width: min(24rem, 80vw); padding: var(--space-3); }
+/* Toque: um botão discreto de 44 px abre as mesmas ações numa folha inferior. Sem suporte a popover, a barra fica visível. */
+@media (hover: none) {
+  .msg-actions[popover] { opacity: 1; }
+  @supports selector(:popover-open) {
+    .history .message:has(.msg-bar) { padding-right: var(--control-h); }
+    .msg-more { display: inline-flex; position: absolute; top: 0; right: 0; align-items: center; justify-content: center; width: 2.75rem; height: 2.75rem; min-height: 2.75rem; padding: 0; background: transparent; color: var(--muted); font-size: var(--fs-md); }
+    .msg-actions[popover] { position: fixed; inset: auto 0 0 0; flex-direction: column; align-items: stretch; gap: var(--space-2); width: auto; max-width: none; max-height: 80dvh; overflow-y: auto; padding: var(--space-3); border-color: var(--control); }
+    .msg-actions[popover]:not(:popover-open) { display: none; }
+    .msg-actions::backdrop { background: var(--overlay); }
+    .msg-actions .react-add summary, .msg-actions .msg-tools summary, .msg-actions .pin-form button, .msg-actions a.open-thread, .msg-actions .msg-panel button, .msg-close { width: 100%; min-height: 2.75rem; border-color: var(--border); font-size: var(--fs-sm); }
+    .msg-actions .pin-form { display: flex; }
+    .msg-actions a.open-thread .action-label { position: static; width: auto; height: auto; clip-path: none; margin-left: var(--space-2); }
+    .msg-actions .react-add summary::after { content: " Reagir"; white-space: pre; }
+    .msg-actions .react-menu, .msg-actions .msg-panel { position: static; width: auto; max-width: none; }
+    .msg-close { display: block; }
+  }
+}
+
+/* Campo de arquivo em português (panels.js). */
+.file-control { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-height: var(--control-h); min-width: 0; padding: var(--space-1); border: 1px solid var(--control); border-radius: var(--radius); }
+.file-control input[type=file] { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.file-button { padding: var(--space-1) var(--space-3); border: 1px solid var(--control); border-radius: var(--radius-sm); background: var(--raised); color: var(--text); font-weight: 600; white-space: nowrap; }
+.file-control:hover .file-button { background: var(--hover); }
+.file-control:focus-within { outline: 2px solid var(--highlight); outline-offset: 2px; }
+.file-name { min-width: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.revoke-all button:disabled { border-color: var(--border); }
+.revoke-all small { display: block; margin-top: var(--space-1); color: var(--muted); }
+/* Cadastro agrupado. */
+.auth-group { display: grid; gap: var(--space-3); min-width: 0; margin: 0; padding: var(--space-3) 0 0; border: 0; border-top: 1px solid var(--border); border-radius: 0; }
+.auth-group legend { padding: 0 var(--space-2) 0 0; color: var(--highlight); font-size: var(--fs-sm); font-weight: 700; }
+.auth-group small { font-size: var(--fs-xs); }
 
 /* Aparelhos ligados (vínculo celular e computador). */
 .phones .pair-card { padding: var(--space-3) 0; }

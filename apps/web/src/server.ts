@@ -109,7 +109,7 @@ import { createChannel, sendChannelMessage } from './messages.ts';
 import { createPasswordSession, getViewer, listAccess, hashPassword, hashToken, rotateSeconds, verifyPassword, permits, roles, type AuthMethod, type InviteRole } from './auth.ts';
 import type { Database, Queryable } from './database.ts';
 import { AgentSessions, renewMs, streamAgentSession, validLocalModel } from './agent-sessions.ts';
-import { getBridgeIdentity, heartbeat, listDevices, newPairing, pairDevice, revokeDevices } from './bridge.ts';
+import { getBridgeIdentity, hasOpenPairing, heartbeat, listDevices, newPairing, pairDevice, revokeDevices } from './bridge.ts';
 import { openStream, validCursor } from './live.ts';
 import { streamMux, virtualRequests, virtualResponses } from './stream-mux.ts';
 import { createGate, liveHub } from './live-hub.ts';
@@ -195,7 +195,7 @@ async function form(req: IncomingMessage, limit = 32_768) {
 
 // Recusa na hora um corpo grande demais. O resto que o navegador ainda estiver mandando é jogado fora (sem isso ele pode não ler a
 // resposta), com teto de bytes e de tempo; passou, a conexão é derrubada.
-function discardBody(req: IncomingMessage, allowance: number) {
+function discardBody(req: IncomingMessage, allowance: number, tooLarge: string) {
   setImmediate(() => {
     if (req.destroyed || req.complete) return;
     const timer = setTimeout(() => req.destroy(), 10_000).unref();
@@ -204,22 +204,42 @@ function discardBody(req: IncomingMessage, allowance: number) {
     req.once('close', () => clearTimeout(timer)).once('end', () => clearTimeout(timer));
     req.resume();
   });
-  return new HttpError(413, 'A imagem deve ter até 5 MB.');
+  return new HttpError(413, tooLarge);
 }
 
 // Publicação com print: multipart lido pelo próprio Node (sem dependência). Acima do limite nada fica na memória.
-async function uploadForm(req: IncomingMessage) {
+async function uploadForm(req: IncomingMessage, limit = maxImageBytes + 200_000, tooLarge = 'A imagem deve ter até 5 MB.') {
   const chunks: Buffer[] = [];
-  const limit = maxImageBytes + 200_000;
-  if (Number(req.headers['content-length']) > limit) throw discardBody(req, limit * 2);
+  if (Number(req.headers['content-length']) > limit) throw discardBody(req, limit * 2, tooLarge);
   let size = 0;
   for await (const chunk of req.iterator({ destroyOnReturn: false })) {
     size += chunk.length;
-    if (size > limit) throw discardBody(req, limit * 2);
+    if (size > limit) throw discardBody(req, limit * 2, tooLarge);
     chunks.push(chunk);
   }
   return new Response(Buffer.concat(chunks), { headers: { 'Content-Type': req.headers['content-type']! } }).formData()
     .catch(() => { throw new HttpError(400, 'Formulário inválido.'); });
+}
+
+// Importação das Fontes: XML colado (urlencoded) ou arquivo .xml (multipart), com o mesmo teto de 32 KB e o mesmo validador.
+const maxFeedXml = 32_768;
+async function feedImportForm(req: IncomingMessage) {
+  const tooLarge = 'O XML deve ter até 32 KB.';
+  if (req.headers['content-type']?.split(';')[0] !== 'multipart/form-data') {
+    const fields = await form(req, maxFeedXml);
+    return { source: fields.get('source') || null, format: fields.get('format'), xml: fields.get('rss') ?? '' };
+  }
+  const fields = await uploadForm(req, maxFeedXml * 2 + 2048, tooLarge);
+  const text = (name: string) => { const value = fields.get(name); return typeof value === 'string' ? value : ''; };
+  const file = fields.get('file') as File | string | null;
+  let xml = text('rss');
+  if (file && typeof file !== 'string' && file.size) {
+    if (file.size > maxFeedXml) throw new HttpError(413, tooLarge);
+    try { xml = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer()); }
+    catch { throw new InvalidFeed('O arquivo precisa estar em UTF-8.'); }
+  } else if (Buffer.byteLength(xml) > maxFeedXml) throw new HttpError(413, tooLarge);
+  if (!xml.trim()) throw new InvalidFeed('Escolha um arquivo .xml ou cole o XML do feed.');
+  return { source: text('source') || null, format: text('format'), xml };
 }
 
 // Formulário de skills: corpo maior só nesta rota e UTF-8 estrito (byte inválido é recusado, nunca trocado).
@@ -1550,12 +1570,11 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         }
         if (method === 'GET' && path === '/feed') return await showFeed();
         if (method === 'POST' && path === '/feed') {
-          const fields = await form(req);
-          const source = fields.get('source') || null;
-          if (source && !uuid.test(source)) throw new HttpError(404, 'Fonte indisponível.');
           try {
-            const parse = fields.get('format') === 'atom' ? parseAtom : parseRss;
-            const count = await importFeed(db, viewer.id, parse(fields.get('rss') ?? ''), source);
+            const { source, format, xml } = await feedImportForm(req);
+            if (source && !uuid.test(source)) throw new HttpError(404, 'Fonte indisponível.');
+            const parse = format === 'atom' ? parseAtom : parseRss;
+            const count = await importFeed(db, viewer.id, parse(xml), source);
             if (count === null) throw new HttpError(404, 'Fonte indisponível.');
             return await showFeed(`${count} novas publicações importadas.`);
           } catch (error) {
@@ -1563,6 +1582,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
               if (error.retryAfter) res.setHeader('Retry-After', String(error.retryAfter));
               return await showFeed(error.message, error.status);
             }
+            if (error instanceof HttpError && error.status === 413) return await showFeed(error.message, 413);
             if (!(error instanceof InvalidFeed)) throw error;
             return await showFeed(error.message, 400);
           }
@@ -2455,7 +2475,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         if (!permits(access.role, 'manage')) throw new HttpError(404, 'Página indisponível.');
         const renderDevices = async (code?: Exclude<Awaited<ReturnType<typeof newPairing>>, 'limit'>, error?: ReauthError) => html(devicesPage(
           access, await listDevices(db, workspaceId, accountId), await listBridgeRequests(db, workspaceId, accountId), code, Boolean(desktopKey),
-          await reauthView(), error?.message
+          await reauthView(), error?.message, await hasOpenPairing(db, workspaceId, accountId)
         ), error?.status ?? (code ? 201 : 200));
         if (method === 'GET' && path === '/devices') return await renderDevices();
         if (method === 'POST' && path === '/devices/pair-state') {

@@ -33,6 +33,14 @@ Migração **1074** (só amplia duas listas fechadas; 1073 está reservada). Rea
 - Pendências: teste do dono no Windows; definir um caminho de suporte para quem encontrar uma 2FA ativada por terceiro.
 - Fora deste PR: expiração e rotação do token do Bridge, limites de taxa, origem e convidado vencido.
 
+## Acabamento das telas (`claude/ux-acabamento`)
+
+Sem migração e sem mudança de regra de acesso.
+
+- Mensagens (canal, thread, direta): ações numa barra que aparece com o mouse ou o foco; no toque, um botão de 44 px abre uma folha (`popover` nativo, sem script). Endereços http/https viram links (`apps/web/src/links.ts`, copiado em `public/live.js`; um teste compara). Comunidades não mudaram. No app de computador os endereços seguem como texto.
+- Campo de arquivo em português; Fontes importa arquivo `.xml` (mesmo teto de 32 KB); ponto do Dashboard só com novidade; "Revogar todos" desabilitado sem o que revogar; Remote Control com passos quando não há computador; cadastro em três grupos.
+- Pendente: teste do dono no Windows e no celular. Próximo: o Feed pode passar a usar `splitLinks` (hoje o Feed ainda aceita endereço com usuário e senha como link).
+
 ## Feed, parte 2: avisos, menções, busca e pessoas (`claude/feed-social-2`)
 
 Migração **1072** (aditiva). `/posts/notifications` com contador ao vivo (também no item Feed da navegação), menções `@usuario`, `/posts/search`, listas de seguidores e seguindo, bloqueio pelo Feed em `/posts/block` e `/posts/blocked`, preferências em `/settings/notifications`.

@@ -26,6 +26,10 @@
 - **O que muda para quem usa**: parear um Bridge, convidar ou promover um administrador pede a senha (e, com 2FA, código ou passkey). Trocar a senha revoga computadores do Bridge, pareamentos, aparelhos ligados, avisos push, outras sessões, dispositivos lembrados e convites de administrador pendentes: **os computadores precisam ser pareados de novo**; há a opção de remover também as passkeys. Com 2FA ativa, desativar a 2FA e trocar a senha pedem sempre o segundo fator (acabou a janela de 7 dias). Ligar ou desligar a 2FA e criar ou remover passkey encerram as outras sessões. Um celular ligado não faz nada disso: a tela pede "Faça isso no computador" e o servidor recusa. Um pedido de vínculo que vence sem ser permitido encerra a sessão do celular.
 - **Técnico**: `reauth.ts`, `revocation.ts` (comum à revogação emergencial), `lockAccountSessions`/`endOtherSessions`; finalidades `twofactor_disable`, `bridge_pair`, `admin_grant` e alertas `bridge_pair`, `admin_invite`, `admin_promotion` (1074). `newPairing`, `createInvite` e `changeMember` conferem a reautenticação no próprio módulo.
 
+## Ainda sem versão · Acabamento das telas (`claude/ux-acabamento`)
+
+- **O que muda para quem usa**: as ações de cada mensagem (reagir, abrir thread, fixar, editar e apagar) aparecem numa barra compacta ao passar o mouse ou pelo teclado, e num botão único no celular; endereços viram links; envio de arquivo em português; Fontes aceita arquivo `.xml`; o ponto vermelho do Dashboard só aparece com novidade; Remote Control explica como ligar o primeiro computador; cadastro agrupado.
+
 ## Ainda sem versão · Feed, parte 2: avisos, menções, busca e pessoas (migração 1072, `claude/feed-social-2`)
 
 - **O que muda para quem usa**: avisos de comentário, resposta, curtida, reação, novo seguidor e menção, com contador ao vivo; `@usuario` vira link; busca de publicações e pessoas; listas de seguidores e seguindo; bloquear e desbloquear pelo Feed.
