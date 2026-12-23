@@ -1,5 +1,10 @@
 # Alterações
 
+## Ainda sem versão · Ensaio de atualização (`claude/ensaio-atualizacao`)
+
+- **O que muda para quem usa**: os comandos de manutenção (`reapply-deletions`, `emergency-revoke`, `verify-audit-chain`) recusam um caminho sem banco. Antes criavam um banco vazio e respondiam como se tivessem tratado o verdadeiro. No Windows, sem `TALKBYTE_DATA`, eles passam a usar a mesma pasta do servidor.
+- **Técnico**: `tests/upgrade.test.ts` cobre a atualização desde a 1072 e a restauração de um backup antigo; o roteiro de teclado recomeça do topo quando o endereço tem âncora. Sem migração.
+
 ## Ainda sem versão · Convidado vencido (migração 1073, `claude/seg-convidado-vencido`)
 
 - **O que muda para quem usa**: o convidado perde o acesso no instante do prazo, não até 10 minutos depois. Mudar alguém para Convidado pede a validade em dias. A tela "Gerenciar acesso" avisa quem é convidado sem validade e quem já venceu.
