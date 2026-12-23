@@ -90,7 +90,7 @@ function passkeySection(view: SecurityView, flash: SecurityFlash) {
   const reauth = (describing: boolean) => `<label>Senha atual<input type="password" name="password" autocomplete="current-password" required maxlength="128"${describing ? describe(flash, 'passkey') : ''}></label>
         ${needCode ? '<label>Código do aplicativo ou de recuperação<input name="code" autocomplete="one-time-code" required maxlength="16" spellcheck="false"></label>' : ''}`;
   return `<h3 id="passkeys">Passkeys</h3>
-      <p>Entre sem senha, com o PIN, a biometria ou a chave de segurança do aparelho. Uma passkey com verificação do usuário vale como senha mais segundo fator: dispensa o código do aplicativo. A chave privada nunca sai do aparelho; o TalkByte guarda só a chave pública. Trocar a senha só apaga passkeys se você marcar essa opção; remova aqui as de aparelhos que você perdeu. Criar ou remover uma passkey encerra as outras sessões da conta.</p>
+      <p>Entre sem senha, com o PIN, a biometria ou a chave de segurança do aparelho. Uma passkey com verificação do usuário vale como senha mais segundo fator: dispensa o código do aplicativo. A chave privada nunca sai do aparelho; o TalkByte guarda só a chave pública. Trocar a senha só apaga passkeys se você marcar essa opção${view.phone ? '.' : '; remova aqui as de aparelhos que você perdeu. Criar ou remover uma passkey encerra as outras sessões da conta.'}</p>
       ${list.length ? `<ul class="trusted-list">${items}</ul>` : '<p>Nenhuma passkey cadastrada.</p>'}
       ${err(flash, 'passkey')}
       ${view.phone ? onComputer : ui.available ? `${list.length < maxPasskeys ? `<form method="post" action="/settings/passkeys/options" data-passkey-register>

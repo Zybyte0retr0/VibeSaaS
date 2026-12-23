@@ -1078,3 +1078,23 @@ article[data-pinned] > .message > strong::after, .community-history article[data
 .grant-form .reauth > p { flex: 1 1 100%; margin: 0; }
 .grant-form:not(:has(option[value=administrator]:checked)) .reauth { display: none; }
 .pair-panel form .error, .pair-panel form [data-passkey-status] { flex: 1 1 100%; margin: 0; }
+/* Feed, parte 2 (1072): contador, avisos, busca e pessoas. */
+.nav-badge { display: inline-block; min-width: 1.4em; padding: 0 .35em; border: 1px solid var(--highlight); border-radius: 999px; background: var(--selected); color: var(--highlight); font-size: var(--fs-xs); font-weight: 700; line-height: 1.4; text-align: center; }
+.nav-badge[hidden] { display: none; }
+.top-nav a { position: relative; }
+.top-nav .nav-badge { position: absolute; top: .1rem; right: -.35rem; pointer-events: none; }
+.posts-page .community-list { list-style: none; margin: var(--space-3) 0; padding: 0; display: grid; gap: var(--space-3); }
+.posts-page .community-list li { grid-template-columns: minmax(0, 1fr); justify-items: start; min-width: 0; overflow-wrap: anywhere; }
+.notice-inbox .unread-card { border-color: var(--highlight); box-shadow: inset 3px 0 0 var(--highlight); }
+.people-links { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
+.post-block button { max-width: 100%; }
+.posts-page .mention { font-weight: 600; }
+.feed-title nav .nav-badge { margin-left: var(--space-1); }
+.discovery-invite { border: 1px solid var(--highlight); border-radius: var(--radius); background: var(--panel); padding: var(--space-3) var(--space-4); margin-bottom: var(--space-4); }
+.discovery-invite h2 { margin: 0 0 var(--space-2); font-size: var(--fs-md); }
+.discovery-invite p { margin: 0 0 var(--space-3); }
+/* Em tela estreita o menu do Feed cabe em duas linhas e não passa da margem (o sublinhado acompanha). */
+@media (max-width: 45rem) {
+  .posts-page .feed-title nav { margin-inline: 0; overflow: visible; flex-wrap: wrap; gap: 0; }
+  .posts-page .feed-title nav a { padding-inline: var(--space-2); }
+}

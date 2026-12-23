@@ -11,8 +11,8 @@ export async function lockSession(tx: Queryable, account: string, tokenHash: str
 }
 
 // Celular ligado (device-link.ts): a sessão dele não mexe em senha, 2FA, passkeys, pareamento nem papel de administrador, porque várias
-// dessas ações desfariam a própria restrição. Conferido DENTRO da transação, depois da sessão travada. Vale o mesmo critério do escopo:
-// família ligada a um aparelho com vínculo aprovado ou pedido ainda dentro do prazo.
+// dessas ações desfariam a própria restrição. Conferido DENTRO da transação, depois da sessão travada. Vale o mesmo critério do escopo: família ligada a
+// um aparelho, mesmo que o pedido já tenha vencido (a sessão é encerrada no próximo acesso, nunca liberada).
 export class PhoneSessionError extends Error {
   status = 403 as const;
   retryAfter?: number;
@@ -20,9 +20,7 @@ export class PhoneSessionError extends Error {
 }
 
 export async function refusePhone(tx: Queryable, tokenHash: string) {
-  const { rows } = await tx.query(`SELECT 1 FROM session s JOIN device_phone_session p ON p.family = s.family
-    JOIN device_link l ON l.phone_id = p.phone_id
-    WHERE s.token_hash = $1 AND (l.approved_at IS NOT NULL OR l.expires_at > clock_timestamp()) LIMIT 1`, [tokenHash]);
+  const { rows } = await tx.query('SELECT 1 FROM session s JOIN device_phone_session p ON p.family = s.family WHERE s.token_hash = $1', [tokenHash]);
   if (rows.length) throw new PhoneSessionError();
 }
 

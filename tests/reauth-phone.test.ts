@@ -8,6 +8,7 @@ import { createPasswordSession, hashToken } from '../apps/web/src/auth.ts';
 import { openDatabase, type Database } from '../apps/web/src/database.ts';
 import { startChallenge } from '../apps/web/src/login.ts';
 import { openPostgres } from '../apps/web/src/postgres.ts';
+import { runRetention } from '../apps/web/src/retention.ts';
 import { revokeCredentials } from '../apps/web/src/revocation.ts';
 import { createTalkByteServer } from '../apps/web/src/server.ts';
 import { VirtualAuthenticator } from './support/virtual-authenticator.ts';
@@ -176,6 +177,50 @@ for (const [engine, open] of [['PGlite', pglite], ...(socket ? [['PostgreSQL', p
       await h.redeem(phone);
       await h.db.query("UPDATE device_link SET expires_at = clock_timestamp() - interval '1 second' WHERE approved_at IS NULL");
       assert.equal((await phone.post('/settings/2fa/start', { password })).status, 403);
+    } finally { await h.close(); }
+  });
+
+  test(`${engine}: pedido vencido sem Permitir encerra a sessão em vez de liberá-la`, async () => {
+    const h = await setup(open);
+    try {
+      const phone = await h.login();
+      await h.redeem(phone);
+      const { rows: [{ family }] } = await h.db.query<{ family: string }>('SELECT family::text AS family FROM device_phone_session');
+      const sees = async () => (await h.db.query<{ ok: boolean }>('SELECT talkbyte_phone_sees($1::uuid, (SELECT id FROM device LIMIT 1)) AS ok', [family])).rows[0].ok;
+      await h.db.query("UPDATE device_link SET expires_at = clock_timestamp() - interval '1 second'");
+      // Antes de qualquer acesso do celular, e mesmo depois da retenção, a sessão não ganha nada.
+      assert.equal(await sees(), false);
+      await runRetention(h.db);
+      assert.equal(await h.count('device_link'), 0);
+      assert.equal(await h.count('device_phone_session'), 1);
+      assert.equal(await sees(), false);
+      const response = await phone.post('/settings/2fa/start', { password });
+      assert.equal(response.status, 401);
+      assert.match(await response.text(), /venceu sem ser permitido\. Entre de novo/);
+      assert.equal((await h.db.query('SELECT 1 FROM session WHERE family = $1::uuid', [family])).rows.length, 0);
+      assert.equal(await h.count('account_totp'), 0);
+      assert.match(await (await h.pc.get('/settings')).text(), /Segurança/);
+      // Entrar de novo funciona.
+      assert.equal((await phone.post('/login', { email: h.email, password })).status, 303);
+      assert.equal((await phone.get('/settings')).status, 200);
+    } finally { await h.close(); }
+  });
+
+  test(`${engine}: a tela de espera e a navegação levam ao login com a explicação`, async () => {
+    const h = await setup(open);
+    try {
+      for (const [path, accept] of [['/link/status', 'application/json'], ['/settings', 'text/html']]) {
+        const phone = await h.login();
+        await h.redeem(phone);
+        await h.db.query("UPDATE device_link SET expires_at = clock_timestamp() - interval '1 second'");
+        const response = await fetch(h.origin + path, { headers: { Cookie: 'tb_session=' + phone.token(), Accept: accept }, redirect: 'manual' });
+        const next = '/login?vinculo=vencido';
+        if (path === '/link/status') {
+          assert.equal(response.status, 401);
+          assert.equal((await response.json() as { next: string }).next, next);
+        } else assert.equal(response.headers.get('location'), next);
+        assert.match(await (await fetch(h.origin + next)).text(), /venceu sem ser permitido/);
+      }
     } finally { await h.close(); }
   });
 

@@ -47,6 +47,7 @@ Auditoria crítica v7.2: revalidação antes do despacho, 403 no Chromium e conc
 - **Código interceptado ou adivinhado**: vale 5 minutos, uma vez, só para a mesma conta, com 5 tentativas; ainda exige o Permitir no navegador que o gerou, com número de conferência nas duas telas.
 - **Celular perdido**: revogar encerra sessões, fluxos e tarefas. O vínculo não é uma credencial: quem tem a senha entra como navegador comum, sem a restrição. Por isso trocar a senha continua necessário.
 - **Sessão restrita tentando se liberar**: senha, 2FA, passkeys, pareamento, papel de administrador e revogação emergencial são recusados no servidor para a sessão de celular ligado.
+- **Pedido deixado vencer**: não libera a sessão; ela termina e é preciso entrar de novo.
 - **Cookie do aparelho copiado**: não autentica; só restringe quem o apresentar junto de um login válido.
 - **Rede local**: sem HTTPS, senha, sessão e textos podem ser lidos por quem está na mesma rede. Use só em rede própria; acesso externo depende da decisão D2.
 

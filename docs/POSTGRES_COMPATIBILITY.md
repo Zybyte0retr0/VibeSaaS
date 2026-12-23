@@ -146,9 +146,15 @@ Três tabelas (`channel_reaction`, `thread_reaction`, `direct_reaction`) com cha
 
 1055: `community_reply` (chaves compostas para a mensagem, a sala e o vínculo do autor, `CHECK` de texto e remoção, `changed_at` do cursor) e o índice único `community_message(room_id, id)`. 1056: colunas anuláveis `pinned_at`, `pinned_by` (e `pin_changed_at` nas salas) em `message` e `community_message`, com índices parciais. Ambas aditivas. Respostas: sessão, taxa (advisory por conta, junto da cota de mensagens), associação, sala `FOR UPDATE`, mensagem-mãe `FOR SHARE`. Fixar: sessão, taxa, associação, canal ou sala `FOR UPDATE`, mensagem `FOR UPDATE`, sob `READ COMMITTED`; o papel `talkbyte_chat` só lê (a coluna nova entra no `SELECT` já concedido). Ensaio: `tests/community-threads.test.ts` com `TALKBYTE_TEST_SOCKET`.
 
+## Migração 1072 · avisos do Feed
+
+`account.feed_people` (boolean, `false`, `CHECK (NOT feed_people OR discoverable)`) e `consent_record` passa a aceitar a finalidade `feed_people`; os índices trigram de usuário e nome são parciais nela. Menção trava a linha da conta citada com `FOR SHARE` e a retirada usa `FOR UPDATE`: retirada confirmada não gera aviso novo.
+
+Aditiva: cria `feed_notification` (índices de caixa de entrada, não lidos e unicidade parcial), as colunas `notification_pref.feed_comments`, `feed_reactions`, `feed_follows` e `feed_mentions` (padrão `true`) e índices de busca e de listas; os índices trigram só são criados onde a `pg_trgm` da 1026 já existe. Sem GRANT novo. Travas: sessão → taxa advisory por conta (curtir e descurtir passam a usar `talkbyte.post.react`) → suspensão → publicação → par de contas (`talkbyte.post.pair`, compartilhada para aviso e seguir, exclusiva para bloquear; destinatários em ordem de conta) → aviso. `READ COMMITTED`. Retenção: trava 36. A criação dos índices bloqueia escritas em `post`, `account` e `account_follow` enquanto roda. Ensaio: `tests/feed-notices.test.ts` com `TALKBYTE_TEST_SOCKET`.
+
 ## Migração 1074 · reautenticação
 
-Aditiva: recria as restrições `CHECK` de `account_stepup_grant.purpose` e `security_alert.kind` com os novos valores. Sem tabela, coluna ou dado alterado. Ensaio de corrida em `tests/reauth-postgres.test.ts`.
+Aditiva: recria as restrições `CHECK` de `account_stepup_grant.purpose` e `security_alert.kind` com os novos valores e substitui a função `talkbyte_phone_sees` (pedido vencido não libera a sessão). Sem tabela, coluna ou dado alterado. Um banco que já tinha aplicado uma versão anterior deste PR não recebe a função nova: recrie o banco de teste. Ensaio de corrida em `tests/reauth-postgres.test.ts`.
 
 ## Migração 1071 · Feed social
 

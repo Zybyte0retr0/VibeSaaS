@@ -21,7 +21,7 @@ def verify():
             def register(username):
                 page = browser.new_page(viewport={"width": 1024, "height": 640})
                 page.goto(origin + "/register")
-                page.get_by_label("Nome").fill("Lua")
+                page.get_by_label("Nome de exibição (apelido)").fill("Lua")
                 page.get_by_label("Usuário (opcional)").fill(username)
                 page.get_by_label("E-mail").fill(username + "@example.test")
                 page.get_by_label("Senha").fill("synthetic-form-only")
@@ -35,7 +35,7 @@ def verify():
             expect(profile).to_have_value(re.compile(r"^[A-Z0-9]{11}$"))
             code = profile.input_value()
             expect(owner.locator("[name=username]")).to_have_value("dev_test")
-            visibility = owner.get_by_role("checkbox")
+            visibility = owner.get_by_role("checkbox", name="Permitir que outras contas")
             expect(visibility).not_to_be_checked()
             # Avoid writing even a synthetic code to the system clipboard.
             owner.evaluate("""Object.defineProperty(navigator, 'clipboard', {

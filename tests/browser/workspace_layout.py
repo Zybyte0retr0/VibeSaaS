@@ -37,7 +37,7 @@ with (
         errors = []
         p.on("pageerror", lambda error: errors.append(error.name))
         p.goto(origin + "/register")
-        p.get_by_label("Nome").fill(
+        p.get_by_label("Nome de exibição (apelido)").fill(
             "Luna • Desenvolvimento de Ferramentas de Plataforma"
         )
         p.get_by_label("E-mail").fill("test@example.test")

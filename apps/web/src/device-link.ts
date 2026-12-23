@@ -34,13 +34,22 @@ async function lockFamily(tx: Queryable, who: Who) {
   return row?.family;
 }
 
-const isPhone = async (tx: Queryable, family: string) => (await tx.query(`
-  SELECT 1 FROM device_phone_session s JOIN device_link l ON l.phone_id = s.phone_id
-  WHERE s.family = $1::uuid AND (l.approved_at IS NOT NULL OR l.expires_at > clock_timestamp()) LIMIT 1`, [family])).rows.length > 0;
+const isPhone = async (tx: Queryable, family: string) =>
+  (await tx.query('SELECT 1 FROM device_phone_session WHERE family = $1::uuid', [family])).rows.length > 0;
+
+// Pedido vencido sem Permitir: a sessão não volta a ser comum, ela termina.
+function endExpired(db: Database, account: string, family: string) {
+  return db.transaction(async tx => {
+    // Trava antes de apagar: uma rotação em curso termina primeiro e o token novo também sai.
+    await tx.query('SELECT token_hash FROM session WHERE account_id = $1 AND family = $2::uuid ORDER BY token_hash FOR UPDATE', [account, family]);
+    await tx.query('DELETE FROM push_subscription WHERE account_id = $1 AND session_family = $2::uuid', [account, family]);
+    await tx.query("DELETE FROM session WHERE account_id = $1 AND family = $2::uuid RETURNING pg_notify('talkbyte_access', scope_version::text)", [account, family]);
+  });
+}
 
 // Escopo desta sessão, conferido a cada requisição. Com o cookie do aparelho, um login novo volta a ficar restrito (só restringe,
-// nunca libera). Atualiza o último uso no máximo uma vez por minuto.
-export async function phoneScope(db: Database, account: string, token: string, phoneToken?: string): Promise<PhoneScope | undefined> {
+// nunca libera). `ended`: o pedido venceu sem resposta e a sessão acabou de ser encerrada. Atualiza o último uso no máximo uma vez por minuto.
+export async function phoneScope(db: Database, account: string, token: string, phoneToken?: string): Promise<PhoneScope | 'ended' | undefined> {
   const { rows: [session] } = await db.query<{ family: string; phone: string | null }>(`
     SELECT s.family::text AS family, p.phone_id::text AS phone FROM session s
     LEFT JOIN device_phone_session p ON p.family = s.family WHERE s.token_hash = $1 AND s.account_id = $2`, [hashToken(token), account]);
@@ -51,14 +60,17 @@ export async function phoneScope(db: Database, account: string, token: string, p
       INSERT INTO device_phone_session (family, phone_id)
       SELECT $1::uuid, d.id FROM device_phone d WHERE d.owner_id = $2 AND d.phone_hash = $3
         AND EXISTS (SELECT 1 FROM device_link l WHERE l.phone_id = d.id AND l.approved_at IS NOT NULL)
-      ON CONFLICT (family) DO NOTHING RETURNING phone_id::text`, [session.family, account, hashToken(phoneToken)]);
+      ON CONFLICT (family) DO UPDATE SET family = EXCLUDED.family RETURNING phone_id::text`, [session.family, account, hashToken(phoneToken)]);
     phone = bound?.phone_id ?? null;
   }
   if (!phone) return;
   const { rows } = await db.query<{ device: string; approved: boolean }>(`
     SELECT device_id::text AS device, approved_at IS NOT NULL AS approved FROM device_link
     WHERE phone_id = $1 AND (approved_at IS NOT NULL OR expires_at > clock_timestamp())`, [phone]);
-  if (!rows.length) return;
+  if (!rows.length) {
+    await endExpired(db, account, session.family);
+    return 'ended';
+  }
   await db.query("UPDATE device_phone SET last_used_at = clock_timestamp() WHERE id = $1 AND last_used_at < clock_timestamp() - interval '1 minute'", [phone]);
   return { id: phone, devices: rows.filter(row => row.approved).map(row => row.device), pending: !rows.some(row => row.approved) };
 }

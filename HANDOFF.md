@@ -2,10 +2,19 @@
 
 ## Proteções para conta comprometida (`claude/seg-conta-comprometida`)
 
-Migração **1074** (só amplia duas listas fechadas; 1072 é do PR #141 e 1073 está reservada). Reautenticação para parear Bridge e conceder o papel de administrador; troca de senha com revogação ampla (`revocation.ts`); sem janela de 7 dias na 2FA; mudança de 2FA ou passkey encerra as outras sessões. A sessão de celular ligado é recusada (403, "Faça isso no computador") nessas ações e na revogação emergencial (`refusePhone`, `access-lock.ts`). Contratos em [SECURITY_AUDIT](docs/SECURITY_AUDIT.md#proteções-para-conta-comprometida--claudeseg-conta-comprometida-migração-1074).
+Migração **1074** (só amplia duas listas fechadas; 1073 está reservada). Reautenticação para parear Bridge e conceder o papel de administrador; troca de senha com revogação ampla (`revocation.ts`); sem janela de 7 dias na 2FA; mudança de 2FA ou passkey encerra as outras sessões. A sessão de celular ligado é recusada (403, "Faça isso no computador") nessas ações e na revogação emergencial (`refusePhone`, `access-lock.ts`). Pedido de vínculo que vence sem Permitir encerra a sessão. Contratos em [SECURITY_AUDIT](docs/SECURITY_AUDIT.md#proteções-para-conta-comprometida--claudeseg-conta-comprometida-migração-1074).
 
-- Pendências: teste do dono no Windows; decidir se um pedido de vínculo que vence sem resposta deve encerrar a sessão do celular (hoje ela volta a ser uma sessão comum, como antes do pedido); definir um caminho de suporte para quem encontrar uma 2FA ativada por terceiro.
+- Pendências: teste do dono no Windows; definir um caminho de suporte para quem encontrar uma 2FA ativada por terceiro.
 - Fora deste PR: expiração e rotação do token do Bridge, limites de taxa, origem e convidado vencido.
+
+## Feed, parte 2: avisos, menções, busca e pessoas (`claude/feed-social-2`)
+
+Migração **1072** (aditiva). `/posts/notifications` com contador ao vivo (também no item Feed da navegação), menções `@usuario`, `/posts/search`, listas de seguidores e seguindo, bloqueio pelo Feed em `/posts/block` e `/posts/blocked`, preferências em `/settings/notifications`.
+
+- **Mudança de comportamento:** no Feed o bloqueio vale nos dois sentidos, inclusive para bloqueios feitos nas Comunidades. Comunidades continuam como antes.
+- **Consentimento (aprovado pelo dono):** `discoverable` segue em `v1` e só vale para usuário ou código exato. Busca por parte do nome, aparecer nas listas para terceiros e receber menção pedem a finalidade `feed_people` (`v1`, desligada, coluna `account.feed_people`, só junto de `discoverable`). Cadastro e perfil têm caixa própria; contas anteriores veem um convite dispensável no Feed.
+- Contratos: [PROJECT_STATE](docs/PROJECT_STATE.md) e [migração 1072](docs/POSTGRES_COMPATIBILITY.md#migração-1072--avisos-do-feed). Retenção: `TALKBYTE_RETENTION_FEED_NOTICE_DAYS` (90, piso 7).
+- Pendente: teste do dono no Windows e em celular.
 
 ## Feed como rede social de devs (`claude/feed-social`)
 
