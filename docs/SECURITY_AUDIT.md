@@ -24,7 +24,7 @@ Legenda: S = exige sessão · O = checa Origin (todo POST, exceto `/api/bridge/*
 | `/settings/trusted/remove`, `/settings/trusted/remove-all` | POST | sim | sim | n/a | n/a | sim |
 | `/login`, `/register` | GET, POST | não | sim | n/a (limite 15/min por IP, hash dummy no login) | sim | sim |
 | `/logout`, `/settings`, `/profile` | GET, POST | sim | sim | sessão travada na escrita | sim | sim |
-| Ativos, `/brand/cezbyte.png`, `/health` | GET | não | n/a | mapa fixo, sem caminho do usuário | n/a | n/a |
+| Ativos, `/brand/cezbyte.png`, `/health`, `/health/live`, `/health/ready` | GET | não | n/a | mapa fixo, sem caminho do usuário | n/a | n/a |
 | `/feed*` (Leitor RSS, importação manual) | GET, POST | sim | sim | dono da conta em toda consulta | sim | sim |
 | `/posts*` | GET, POST | sim | sim | autor, moderação por env, bloqueio e suspensão na consulta (inclui prints e o fluxo ao vivo; 1071) | sim | sim |
 | `/skills*` | GET, POST | sim | sim | dono, visibilidade e remoção na consulta; 404 para outra conta | sim | sim |
@@ -149,7 +149,7 @@ Legenda: C = credencial (Bearer de 43 caracteres, hash no banco, `revoked_at IS 
 
 | Rota | Auth | Vínculo | Limites | Notas |
 | --- | --- | --- | --- | --- |
-| `POST /api/bridge/v1/pair` | código de 256 bits, uso único, 10 min | consome o código no workspace dono | 15/min por IP; 10 dispositivos ativos por workspace (achado 2); formulário 32 KiB | `limit` não gasta o código |
+| `POST /api/bridge/v1/pair` | código de 256 bits, uso único, 10 min | consome o código no workspace dono | 15 falhas/min por IP (código válido sempre passa); 10 dispositivos ativos por workspace (achado 2); formulário 32 KiB | `limit` não gasta o código |
 | `POST …/heartbeat`, `requests/next`, `requests/decide`, `sessions/next`, `sessions/transition` | C | D (por `token_hash`; `FOR UPDATE` na transição) | transição só com `sequence` e estado esperados | decisão por id de outro dispositivo dá 404/409 |
 | `POST …/agent/limit` | C | D | 5 campos exatos; 32 por dispositivo, 1024 no total | não registra worker nem autoriza execução |
 | `POST …/agent/next` | C | D | modelo `[\w./:-]{1,100}` sem `-cloud`; 64 dispositivos anunciados | prompt só para o dispositivo do job |
@@ -205,7 +205,7 @@ Origem: a exclusão exigia só usuário e senha, então quem soubesse a senha ap
 | Rota imediata removida | `POST /settings/delete` responde 404; `route-matrix` lista `/settings/deletion/request`, `/settings/deletion/cancel`, `/settings/2fa/*`, `/settings/sessions/revoke-others` | `account-security`, `route-matrix` |
 | Pedido | sessão (FOR SHARE) → trava `talkbyte.account.delete` → linha da conta; senha digitada na mesma requisição (5 erros / 15 min, limite em memória do #89), usuário, código se 2FA ativa | `account-security`, `account-data` |
 | Código | TOTP RFC 6238 (SHA-1, 6 dígitos, 30 s, ±1), `last_step` anti-replay, 8 recuperações de uso único (SHA-256 com sal), 5 erros / 15 min por conta sob `talkbyte.account.2fa` (tabela `account_code_miss`) | `account-security`, `account-delete-postgres` (12 tentativas simultâneas: exatamente 5 erros e 7 bloqueios) |
-| Anti-tomada | 2FA recém-ativada: banner em todas as sessões e desativação só com senha por 7 dias; depois exige código | `account-security` |
+| Anti-tomada | 2FA recém-ativada: banner por 7 dias e encerramento das outras sessões; desativar exige sempre o segundo fator (a janela só com senha foi removida em `claude/seg-conta-comprometida`) | `account-security` |
 | Corrida | pedido x cancelar x varredura: sessões `FOR UPDATE` (varredura) contra `FOR SHARE` (pedido/cancelar), depois trava por conta e linha da conta; vencimento reconferido sob trava | `account-delete-postgres`: 25 rodadas de cancelar x varredura (16 canceladas, 9 excluídas na execução registrada) e 25 de pedir x cancelar x varredura |
 | Varredura | `pg_try_advisory_xact_lock('talkbyte.account.sweep')`, lotes de 10, pula sob pressão, bloqueadas voltam após 1 h | `account-security` |
 
@@ -213,6 +213,10 @@ Riscos aceitos e pendentes:
 
 - **Segredo TOTP cifrado em repouso (risco resolvido em `claude/secret-box`, migração 1032).** `secret-box.ts`: AES-256-GCM, nonce aleatório de 12 bytes, formato `v1:<keyId>:<nonce>:<ct>:<tag>` e AAD `totp:<conta>` (trocar o valor entre contas falha). Chave mestra de 32 bytes em `server-secret.key` (0600, criada com O_EXCL e `link()`, nunca sobrescrita) ao lado do banco, ou em `TALKBYTE_SECRET_KEY` (base64) para vários processos sobre o mesmo PostgreSQL. Na abertura, `sealStoredSecrets` cifra o legado em claro e recifra o que usa chave antiga (lotes de 100, trava consultiva, `SKIP LOCKED`, idempotente). Chave ausente (arquivo apagado, sem `TALKBYTE_SECRET_KEY`) com segredos `v1:` no banco: NÃO se cria chave nova. Chave presente que não decifra algum `keyId` gravado: idem. Nos dois casos o app abre em **modo degradado** (um aviso ao administrador no log, só com keyIds; nenhuma linha reescrita): pedir exclusão, trocar senha fora da carência, exportar dados e ativar/desativar 2FA em contas com 2FA falham fechado (HTTP 503 com a mensagem "A verificação em duas etapas está indisponível neste servidor..."); cancelar exclusão segue só com senha e contas sem 2FA não são afetadas. Restaurar a chave e reiniciar volta ao normal. Residual: quem lê o banco E a chave continua obtendo os segredos (a chave fica na mesma máquina; um HSM/KMS fica fora do escopo); backup do banco sem a chave não restaura a 2FA; Windows depende da ACL herdada do perfil do usuário.
 - ~~A 2FA não protege o login.~~ Resolvido pela 1038 (seção "2FA no login" abaixo).
+- **Quem sabe a senha pode ativar a própria 2FA** e depois agendar a exclusão. Contramedidas: banner de 7 dias em todas as sessões, desativação só com senha nesse período e cancelamento sempre só com senha. O dono precisa abrir o app dentro da carência para ver o aviso. **Atualização (`claude/seg-conta-comprometida`):** a desativação só com senha foi removida; ver a seção própria no fim.
+- Troca de senha (`POST /settings/password`): senha atual (com o limite de 5 erros em 15 min, agora no banco em `account_code_miss`, `kind='password'`, valendo entre processos), força mínima do cadastro, código se houver 2FA (sempre); trava todas as sessões (ordem `token_hash`, como a exclusão) e derruba as outras. Não cancela exclusão agendada. Testes em `account-security` e, no PostgreSQL, 12 tentativas simultâneas (5 erros, 7 bloqueios) e troca x exclusão vencida.
+- A exportação de dados passa a exigir também o código quando há 2FA ativa. A verificação de senha segura a trava da conta durante o scrypt (uma tentativa por vez por conta); um dono de sessão pode ocupar conexões do pool com tentativas simultâneas, limitado pelo bloqueio após 5 erros.
+
 - **Quem sabe a senha pode ativar a própria 2FA** e depois agendar a exclusão. Contramedidas: banner de 7 dias em todas as sessões, desativação só com senha nesse período e cancelamento sempre só com senha. O dono precisa abrir o app dentro da carência para ver o aviso.
 - Troca de senha (`POST /settings/password`): senha atual (com o limite de 5 erros em 15 min, agora no banco em `account_code_miss`, `kind='password'`, valendo entre processos), força mínima do cadastro, código se houver 2FA fora dos 7 dias iniciais; trava todas as sessões (ordem `token_hash`, como a exclusão) e derruba as outras. Não cancela exclusão agendada. Testes em `account-security` e, no PostgreSQL, 12 tentativas simultâneas (5 erros, 7 bloqueios) e troca x exclusão vencida.
 - A exportação de dados passa a exigir também o código quando há 2FA ativa. Desde a migração 1077 a verificação de senha registra a tentativa numa transação curta e calcula o scrypt fora dela, sem segurar conexão; o limite de 5 erros continua valendo para tentativas simultâneas.
@@ -433,6 +437,45 @@ Aceito e documentado: (1) quem sabe a senha consegue gastar as 5 tentativas de c
 - **Autorização**: a imagem passa pela mesma regra de visibilidade da publicação a cada pedido.
 - **Máscara**: só padrões óbvios no texto; não é garantia e não lê o print.
 - **Residual**: sem decodificação completa de JPEG e WebP (um arquivo malformado chega ao decodificador do navegador de quem vê); limite de envio em memória por processo.
+
+## Convidado vencido e prazo ao rebaixar · `claude/seg-convidado-vencido` (migração 1073)
+
+| Ameaça | Controle | Teste |
+|---|---|---|
+| Leitura depois do prazo, antes da varredura | A view `workspace_access` filtra convidado vencido pelo relógio do banco; o dono vem de `workspace` e não vence | `tests/guest-expired.test.ts`, `tests/route-matrix.test.ts` (todas as rotas de workspace) |
+| Selecionar o workspace vencido | `selectWorkspace` confere a view depois da trava da associação | `tests/route-matrix.test.ts` |
+| Rebaixamento criar acesso sem prazo | `changeMember` para convidado exige 1 a 365 dias, no servidor | `tests/guest-expired.test.ts` |
+| Convidado sem prazo esquecido | Aviso na tela de acesso; nada muda sozinho | idem |
+
+Consultas que leem `membership` direto foram revistas: travas de associação são seguidas de checagem pela view; a varredura, a exclusão de conta e a lista do painel de acesso precisam enxergar a linha vencida; o canal de privacidade já filtrava o prazo. Residual: a linha vencida permanece até a varredura (convite novo falha nesse intervalo).
+
+## Host, origem e exposição sem HTTPS · `claude/seg-origem`
+
+| Ameaça | Controle | Teste |
+|---|---|---|
+| Nome arbitrário em `Host` alimentando Origin, link, rpId e cookie | Lista de nomes aceitos; 421 antes da autenticação, sem refletir | `tests/host-guard.test.ts` |
+| `Host` ausente ou repetido | 421 (ou 400 do Node) | idem |
+| Origem pública em `http` fora da rede local | Partida recusada | idem |
+| Servir na internet sem HTTPS sem perceber | Partida recusada com endereço público; aviso no console e em Aparelhos ligados na rede local | idem |
+
+Residual: na rede local o HTTP segue sem cifra (escolha para o celular); a detecção de endereço público é só na partida; com origem `https` e `HOST` de rede, a porta HTTP continua aberta para quem souber o nome (restrinja no firewall ou escute em 127.0.0.1).
+
+## Proteções para conta comprometida · `claude/seg-conta-comprometida` (migração 1074)
+
+| Controle | Regra | Teste |
+| --- | --- | --- |
+| Reautenticação | Parear Bridge, convite de administrador e promoção a administrador exigem a senha e, com 2FA, código, recuperação ou passkey de finalidade própria, conferidos no servidor; limites de 5 erros em 15 min | `reauth`, `reauth-postgres` |
+| Troca de senha | Na mesma transação revoga outras sessões, dispositivos lembrados, desafios de login, Bridge e jobs, pareamentos, aparelhos ligados e códigos, assinaturas push e convites de administrador pendentes; passkeys só se marcado | `reauth`, `reauth-postgres` |
+| Celular ligado | A sessão restrita não troca senha, não muda 2FA nem passkeys, não pareia, não concede administrador e não faz revogação emergencial; recusa na transação que trava a sessão | `reauth-phone` |
+| Restrição preservada | A revogação trava as sessões antes de apagá-las (rotação em curso não sobrevive); sessão e desafio de login só nascem se a senha conferida continuar a mesma; um segundo código não troca o aparelho de uma sessão já restrita | `reauth-phone` |
+| Pedido vencido | Sem Permitir no prazo, a sessão continua restrita (também em `talkbyte_phone_sees`) e é encerrada no acesso seguinte; a retenção não apaga aparelho com sessão viva | `reauth-phone` |
+| 2FA ativa | Desativar e trocar a senha sempre pedem o segundo fator | `account-security`, `reauth` |
+| Sessões | Ligar ou desligar 2FA e criar ou remover passkey encerram as outras sessões e os fluxos ao vivo delas | `reauth`, `reauth-postgres` |
+
+Ordem de travas: sessão (todas as da conta, `FOR UPDATE` por `token_hash`, quando a ação encerra as outras) → segundo fator da conta → taxa → associação → recurso.
+
+Riscos residuais: quem tomou a conta e ativou a própria 2FA não é mais desfeito só com a senha, e hoje não há caminho na interface para o dono recuperar (depende do responsável pelo servidor). A troca de senha não desfaz papéis já concedidos nem convites de membro ou convidado; revise a página de acesso. Um login só com senha em curso no mesmo instante da ativação da 2FA pode não ser encerrado. A sessão atual continua aberta.
+- Celular ligado: um navegador sem o cookie do aparelho entra como sessão comum (o vínculo restringe, não autentica). Trocar a senha continua sendo a resposta a um celular perdido com a senha exposta.
 
 ## Credenciais: armazenamento e validade (migração 1077)
 

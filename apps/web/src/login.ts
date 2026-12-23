@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { accessLockError, denyConflict, lockSession } from './access-lock.ts';
-import { createSession, hashToken } from './auth.ts';
+import { createSession, hashToken, samePassword } from './auth.ts';
 import type { Database, Queryable } from './database.ts';
 import { boxOf, checkFactor } from './two-factor.ts';
 
@@ -63,16 +63,18 @@ export async function twoFactorActive(db: Queryable, account: string) {
 }
 
 // Chamado depois da senha correta. Guarda só o hash; apaga os desafios antigos desta conta (um por vez) e alguns vencidos de outras.
-export function startChallenge(db: Database, account: string): Promise<string> {
+// `passwordHash`: a senha conferida. Se ela mudou no meio, o desafio não nasce (vem sem token).
+export function startChallenge(db: Database, account: string, passwordHash: string): Promise<string | undefined> {
   const token = randomBytes(32).toString('base64url');
   return db.transaction(async tx => {
+    if (!await samePassword(tx, account, passwordHash)) return undefined;
     await tx.query('DELETE FROM account_login_challenge WHERE account_id = $1', [account]);
     await tx.query(`DELETE FROM account_login_challenge WHERE token_hash IN (SELECT token_hash FROM account_login_challenge
       WHERE expires_at < clock_timestamp() ORDER BY expires_at LIMIT 20 FOR UPDATE SKIP LOCKED)`);
     await tx.query(`INSERT INTO account_login_challenge (token_hash, account_id, expires_at)
       VALUES ($1, $2, clock_timestamp() + make_interval(mins => $3::int))`, [hashToken(token), account, challengeMinutes]);
     return token;
-  }).then(() => token);
+  });
 }
 
 export async function challengeLive(db: Queryable, token: string) {

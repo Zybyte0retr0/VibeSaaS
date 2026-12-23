@@ -104,7 +104,7 @@ export function privacyCenterPage(data: Center) {
     <section class="privacy-zone" id="history" aria-labelledby="hist-title">
       <h2 id="hist-title">Histórico de preferências</h2>
       ${data.history.length ? `<table class="privacy-table"><caption>Registro imutável, do mais recente ao mais antigo</caption><thead><tr><th scope="col">Quando</th><th scope="col">Preferência (versão)</th><th scope="col">Resultado</th><th scope="col">Origem</th></tr></thead>
-        <tbody>${data.history.map(row => `<tr><td>${time(row.at)}</td><td>${esc(row.purpose === 'age_declaration' ? `Declaração de idade mínima (${row.version.replace('min-', '')} anos)` : consentPurposes[row.purpose]?.label ?? row.purpose)} (${esc(row.version)})</td><td>${row.granted ? 'Concedido' : 'Revogado'}</td><td>${esc({ signup: 'Cadastro', settings: 'Central de privacidade', profile: 'Perfil', system: 'Sistema', login: 'Acesso' }[row.source])}</td></tr>`).join('')}</tbody></table>`
+        <tbody>${data.history.map(row => `<tr><td>${time(row.at)}</td><td>${esc(row.purpose === 'age_declaration' ? `Declaração de idade mínima (${row.version.replace('min-', '')} anos)` : consentPurposes[row.purpose]?.label ?? row.purpose)} <span class="nb">(${esc(row.version)})</span></td><td>${row.granted ? 'Concedido' : 'Revogado'}</td><td>${esc({ signup: 'Cadastro', settings: 'Central de privacidade', profile: 'Perfil', system: 'Sistema', login: 'Acesso' }[row.source])}</td></tr>`).join('')}</tbody></table>`
     : '<p>Ainda não há mudanças registradas. Contas anteriores a este registro mostram só o estado atual acima.</p>'}
     </section>
 

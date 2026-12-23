@@ -1,9 +1,10 @@
 import { invalidate } from './workspace-events.ts';
 import { randomBytes } from 'node:crypto';
 import { hashToken, roles, type InviteRole, type Role } from './auth.ts';
-import { accessLockError, denyConflict, lockSession } from './access-lock.ts';
+import { accessLockError, denyConflict, lockSession, refusePhone } from './access-lock.ts';
 import type { Database, Queryable } from './database.ts';
 import { lockRate, maxActiveInvites, ResourceLimit } from './limits.ts';
+import { ownsWorkspace, proveFactor, provePassword, ReauthError, type Proof, type ReauthReason } from './reauth.ts';
 
 export type Invite = {
   id: string;
@@ -12,8 +13,9 @@ export type Invite = {
   expires_at: Date;
   state: 'active' | 'expired' | 'revoked' | 'used';
 };
-export type Member = { id: string; name: string; username: string; role: InviteRole; expires_at: Date | null };
+export type Member = { id: string; name: string; username: string; role: InviteRole; expires_at: Date | null; expired?: boolean };
 export const maxGuestDays = 365;
+export const validGuestDays = (days: number | null): days is number => days !== null && Number.isInteger(days) && days >= 1 && days <= maxGuestDays;
 
 class ExpiredAccess extends Error {}
 
@@ -49,9 +51,22 @@ function manages(actor: Role | undefined, role: InviteRole) {
   return roles.includes(role) && (actor === 'owner' || (actor === 'administrator' && role !== 'administrator'));
 }
 
-export function createInvite(db: Database, workspace: string, actor: string, token: string, role: InviteRole, guestDays: number | null = null) {
-  if (guestDays !== null && (role !== 'guest' || !Number.isInteger(guestDays) || guestDays < 1 || guestDays > maxGuestDays)) return Promise.resolve(undefined);
-  return sessionWrite(db, actor, token, async tx => {
+// Conceder o papel de administrador (convite ou promoção) exige senha e, com 2FA, o segundo fator: lança ReauthError. O segundo fator
+// é conferido depois da sessão travada e antes da taxa e das associações. Os demais papéis seguem sem pergunta.
+export async function createInvite(db: Database, workspace: string, actor: string, token: string, role: InviteRole,
+  guestDays: number | null = null, proof?: Proof): Promise<string | undefined> {
+  if (guestDays !== null && (role !== 'guest' || !Number.isInteger(guestDays) || guestDays < 1 || guestDays > maxGuestDays)) return;
+  const privileged = role === 'administrator';
+  if (privileged) {
+    if (!await ownsWorkspace(db, workspace, actor)) return;
+    await provePassword(db, actor, proof);
+  }
+  const outcome = await sessionWrite(db, actor, token, async (tx): Promise<string | { denied: ReauthReason } | undefined> => {
+    if (privileged) {
+      await refusePhone(tx, hashToken(token));
+      const denied = await proveFactor(db, tx, actor, token, proof, 'admin_grant');
+      if (denied) return { denied };
+    }
     // Sessão → taxa (advisory por workspace) → associação: dois convites paralelos não passam juntos do teto.
     await lockRate(tx, 'invite.create', workspace);
     if (!manages(await authority(tx, workspace, actor), role)) return;
@@ -65,6 +80,8 @@ export function createInvite(db: Database, workspace: string, actor: string, tok
       [workspace, actor, role, hashToken(code), guestDays ?? 0]);
     return code;
   }, workspace);
+  if (typeof outcome === 'object') throw new ReauthError(outcome.denied);
+  return outcome;
 }
 
 export function acceptInvite(db: Database, account: string, token: string, code: string) {
@@ -84,7 +101,11 @@ export function acceptInvite(db: Database, account: string, token: string, code:
       SELECT id,$2,$3,CASE WHEN $3='guest' AND $4::int > 0 THEN clock_timestamp()+make_interval(days=>$4::int) END
         FROM workspace WHERE id=$1 AND owner_id<>$2 ON CONFLICT DO NOTHING
     `, [source.workspace_id, account, invite.role, invite.guest_days ?? 0]);
-    if (!result.affectedRows) return;
+    // Quem já é membro também consome o código (e mantém o papel atual): um convite apresentado não fica valendo para depois de uma remoção.
+    if (!result.affectedRows) {
+      const { rows: [current] } = await tx.query('SELECT 1 FROM workspace_access WHERE workspace_id=$1 AND account_id=$2', [source.workspace_id, account]);
+      if (!current) return;
+    }
     const used = await tx.query(`UPDATE invitation SET used_at=clock_timestamp()
       WHERE id=$1 AND expires_at>clock_timestamp()`, [invite.id]);
     if (!used.affectedRows) throw new ExpiredAccess();
@@ -95,10 +116,22 @@ export function acceptInvite(db: Database, account: string, token: string, code:
   });
 }
 
-export function changeMember(db: Database, workspace: string, actor: string, token: string,
-  id: string, action: InviteRole | 'remove' | 'leave') {
-  return sessionWrite(db, actor, token, async tx => {
+// Virar convidado exige prazo (1 a 365 dias): rebaixar nunca cria, de lado, um acesso sem fim. Tirar o prazo é escolha explícita em setGuestExpiry.
+export async function changeMember(db: Database, workspace: string, actor: string, token: string,
+  id: string, action: InviteRole | 'remove' | 'leave', guestDays: number | null = null, proof?: Proof): Promise<boolean | undefined> {
+  if (action === 'guest' && !validGuestDays(guestDays)) return false;
+  const privileged = action === 'administrator';
+  if (privileged) {
+    if (actor === id || !await ownsWorkspace(db, workspace, actor)) return false;
+    await provePassword(db, actor, proof);
+  }
+  const outcome = await sessionWrite(db, actor, token, async (tx): Promise<boolean | { denied: ReauthReason }> => {
     if ((actor === id) !== (action === 'leave')) return false;
+    if (privileged) {
+      await refusePhone(tx, hashToken(token));
+      const denied = await proveFactor(db, tx, actor, token, proof, 'admin_grant');
+      if (denied) return { denied };
+    }
     const manager = action === 'leave' ? undefined : await authority(tx, workspace, actor);
     if (action !== 'leave' && manager !== 'owner' && manager !== 'administrator') return false;
     const { rows: [member] } = await tx.query<{role: InviteRole; access_version: string}>(`
@@ -109,7 +142,8 @@ export function changeMember(db: Database, workspace: string, actor: string, tok
       await tx.query('DELETE FROM membership WHERE workspace_id=$1 AND account_id=$2', [workspace, id]);
     } else {
       if (!manages(manager, action)) return false;
-      await tx.query('UPDATE membership SET role=$3,expires_at=NULL WHERE workspace_id=$1 AND account_id=$2', [workspace,id,action]);
+      await tx.query(`UPDATE membership SET role=$3,expires_at=CASE WHEN $4::int > 0 THEN clock_timestamp()+make_interval(days=>$4::int) END
+        WHERE workspace_id=$1 AND account_id=$2`, [workspace, id, action, action === 'guest' ? guestDays : 0]);
     }
     if (member.role === 'administrator') {
       await tx.query(`UPDATE invitation SET revoked_at=clock_timestamp() WHERE workspace_id=$1
@@ -118,11 +152,13 @@ export function changeMember(db: Database, workspace: string, actor: string, tok
     await invalidate(tx, member.access_version);
     return true;
   }, workspace);
+  if (typeof outcome === 'object') throw new ReauthError(outcome.denied);
+  return outcome;
 }
 
 // Define ou tira a validade de um convidado (dono e administrador; nunca de outros papéis). days = null remove o prazo.
 export function setGuestExpiry(db: Database, workspace: string, actor: string, token: string, id: string, days: number | null) {
-  if (days !== null && (!Number.isInteger(days) || days < 1 || days > maxGuestDays)) return Promise.resolve(false);
+  if (days !== null && !validGuestDays(days)) return Promise.resolve(false);
   return sessionWrite(db, actor, token, async tx => {
     const manager = await authority(tx, workspace, actor);
     if (manager !== 'owner' && manager !== 'administrator') return false;
@@ -163,7 +199,8 @@ export async function listCollaboration(db: Database, workspace: string, actor: 
     ORDER BY created_at DESC
   `, [workspace, actor]);
   const { rows: members } = await db.query<Member>(`
-    SELECT account.id, account.name, account.username, membership.role, membership.expires_at FROM membership
+    SELECT account.id, account.name, account.username, membership.role, membership.expires_at,
+      COALESCE(membership.role='guest' AND membership.expires_at<=clock_timestamp(), false) AS expired FROM membership
     JOIN account ON account.id = membership.account_id
     JOIN workspace ON workspace.id = membership.workspace_id
     WHERE workspace.id = $1 AND (owner_id=$2 OR (membership.role<>'administrator' AND EXISTS

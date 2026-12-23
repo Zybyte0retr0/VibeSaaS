@@ -189,3 +189,7 @@ O servidor confere `talkbyte_device_allows(dispositivo, operação, modelo)` ant
 ## Chats de IA (A3)
 
 Não muda o protocolo do Bridge. Cada tentativa é ligada a um chat (dono, dispositivo, adaptador, modelo). `GET /agent/events` confere sessão, papel e dono a cada conexão; recusa (404) `Last-Event-ID` malformado ou além do último evento e `chat` diferente do da tentativa. O cliente ignora eventos já aplicados e, diante de lacuna, reabre e recebe desde o início. Trecho de texto descartado aparece como indisponível, nunca é pulado em silêncio nem pedido de novo ao modelo. A aprovação continua só no computador; o navegador mostra o pedido pendente.
+
+## Cabeçalho `Host` (todas as rotas)
+
+Toda requisição, inclusive `/health`, ativos, Bridge e `/mux/events`, precisa de exatamente um `Host` reconhecido (`host-guard.ts`), conferido antes da autenticação. Caso contrário a resposta é **421** com texto fixo, sem repetir o nome recebido (HTTP/1.1 sem `Host` recebe o 400 do Node). Aceitos: sem `TALKBYTE_PUBLIC_ORIGIN`, `localhost` e IPs de loopback; escutando na rede, também os IPs das interfaces da máquina e os nomes de `TALKBYTE_ALLOWED_HOSTS`. Com origem pública, só o nome dela (a porta não é comparada), e loopback apenas quando a conexão vem do próprio computador. O Bridge pareado por nome de máquina precisa do nome na variável. Detalhes em [PRIVATE_SETUP](PRIVATE_SETUP.md#endereços-aceitos-e-https).

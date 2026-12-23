@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { test } from 'node:test';
 import pg from 'pg';
-import { hashPassword, hashToken } from '../apps/web/src/auth.ts';
+import { createSession, hashPassword, hashToken } from '../apps/web/src/auth.ts';
 import { heartbeat, newPairing, pairDevice, revokeReusedToken, rotateDeviceToken } from '../apps/web/src/bridge.ts';
 import { upgradePassword } from '../apps/web/src/password.ts';
 import { openPostgres } from '../apps/web/src/postgres.ts';
@@ -22,13 +22,15 @@ test('PostgreSQL: trocas simultâneas, heartbeat durante a troca, reuso concorre
   try {
     await other.connect();
     const { rows: [account] } = await db.query<{ id: string }>(
-      "INSERT INTO account (email, name, password, username) VALUES ('p@example.test','P','fixture','p-dev') RETURNING id");
+      "INSERT INTO account (email, name, password, username) VALUES ('p@example.test','P',$1,'p-dev') RETURNING id", [await hashPassword('test-only-passphrase')]);
     const { rows: [space] } = await db.query<{ id: string }>("INSERT INTO workspace (owner_id, name) VALUES ($1,'W') RETURNING id", [account.id]);
     await db.query('INSERT INTO organization (workspace_id) VALUES ($1)', [space.id]);
-    const code = await newPairing(db, space.id, account.id);
+    const code = await newPairing(db, space.id, account.id, await createSession(db, account.id), { password: 'test-only-passphrase' });
     assert(code && code !== 'limit');
     const device = await pairDevice(db, code.code, 'PC');
     assert(device && device !== 'limit');
+
+    await db.query("UPDATE account SET password = 'fixture'");
 
     let candidate = device.token;
     for (let round = 0; round < 3; round++) {
@@ -57,7 +59,7 @@ test('PostgreSQL: trocas simultâneas, heartbeat durante a troca, reuso concorre
     const upgrade = upgradePassword(db, account.id, 'senha-antiga-sintetica', 'fixture');
     await new Promise(done => setTimeout(done, 500));
     await other.query('COMMIT');
-    assert.equal(await upgrade, false);
+    assert.equal(await upgrade, undefined);
     assert.equal((await db.query<{ password: string }>('SELECT password FROM account')).rows[0].password, 'trocada');
 
     // Doze tentativas erradas ao mesmo tempo: só cinco chegam a calcular.

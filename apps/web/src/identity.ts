@@ -3,6 +3,7 @@ import type { Database, Queryable } from './database.ts';
 import { hashToken } from './auth.ts';
 import { lockSession, denyConflict } from './access-lock.ts';
 import { recordConsent, saveDiscovery } from './privacy.ts';
+import { hasHidden, stripHidden } from './text-safety.ts';
 
 export type Profile = { username: string; name: string; public_code: string; discoverable: boolean; feed_people: boolean };
 // Fold compatibility forms (including full-width letters), then restrict scripts
@@ -13,6 +14,18 @@ export function normalizeUsername(raw: string) {
   return name.toLowerCase();
 }
 
+// Nomes que passariam por oficiais. Comparados sem separadores, com 0/o e 1/i/l iguais e sem dígitos no fim. Vale só para quem cria a
+// conta ou troca de nome; contas existentes continuam como estão.
+const fold = (value: string) => value.replace(/[_-]/g, '').replace(/0/g, 'o').replace(/[1l]/g, 'i');
+const reserved = new Set(['abuse', 'adm', 'admin', 'administracao', 'administrador', 'administrator', 'ajuda', 'dpo', 'encarregado', 'equipe',
+  'everyone', 'help', 'mod', 'moderacao', 'moderador', 'moderation', 'moderator', 'null', 'official', 'oficial', 'postmaster', 'privacidade',
+  'privacy', 'removida', 'root', 'security', 'seguranca', 'sistema', 'staff', 'support', 'suporte', 'sysadmin', 'system', 'team', 'todos',
+  'undefined', 'webmaster'].map(fold));
+export function reservedUsername(handle: string) {
+  return fold(handle).includes(fold('talkbyte')) || reserved.has(fold(handle))
+    || reserved.has(fold(handle.replace(/[_-]/g, '').replace(/[0-9]+$/, '')));
+}
+
 const blockedWords = new Set([
   'merda', 'porra', 'caralho', 'puta', 'puto', 'foda', 'fodase', 'cuzao', 'buceta',
   'cacete', 'pqp', 'fdp', 'filhodaputa', 'arrombado', 'arrombada',
@@ -21,8 +34,9 @@ const blockedWords = new Set([
 const maxWord = Math.max(...[...blockedWords].map(word => word.length));
 
 export function validNickname(name: string) {
-  if (!name.trim() || name.length > 60 || /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/u.test(name)) return false;
-  const text = name.normalize('NFKC');
+  if (!name.trim() || name.length > 60 || hasHidden(name) || !/[\p{L}\p{N}\p{P}\p{S}]/u.test(name)) return false;
+  // Os filtros abaixo olham o texto sem os invisíveis permitidos, para eles não separarem um telefone ou uma palavra.
+  const text = stripHidden(name).replace(/\p{Default_Ignorable_Code_Point}/gu, '').normalize('NFKC');
   if (/[^\s@]\s*@\s*[^\s@]+\s*\.\s*[^\s@]|(?:\p{Nd}[\s().+-]*){8}|https?:\/\//iu.test(text)) return false;
   const folded = text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
   const substitutions: Record<string, string> = {
@@ -52,7 +66,7 @@ function publicCode() {
 export async function insertAccount(tx: Queryable, email: string, name: string, password: string,
   username: string, visible: boolean, generate = publicCode, feedPeople = false) {
   const handle = username ? normalizeUsername(username) : 'dev-' + publicCode().toLowerCase();
-  if (!handle || !validNickname(name)) throw new TypeError('Identidade inválida.');
+  if (!handle || (username && reservedUsername(handle)) || !validNickname(name)) throw new TypeError('Identidade inválida.');
   for (let attempt = 0; attempt < 5; attempt++) {
     const { rows: [created] } = await tx.query<{ id: string }>(`
       INSERT INTO account(email,name,password,username,public_code,discoverable,feed_people)
@@ -73,8 +87,9 @@ export function editProfile(db: Database, account: string, token: string, userna
   const handle = normalizeUsername(username);
   return db.transaction(async tx => {
     if (!handle || !validNickname(name) || !await lockSession(tx, account, hash)) return false;
-    const { rows: [before] } = await tx.query<{ discoverable: boolean; feed_people: boolean }>(
-      'SELECT discoverable, feed_people FROM account WHERE id=$1 FOR UPDATE', [account]);
+    const { rows: [before] } = await tx.query<{ discoverable: boolean; feed_people: boolean; username: string }>(
+      'SELECT discoverable, feed_people, username FROM account WHERE id=$1 FOR UPDATE', [account]);
+    if (handle !== before?.username && reservedUsername(handle)) return false;
     const result = await tx.query(`UPDATE account SET username=$2, name=$3
       WHERE id=$1 AND EXISTS (SELECT 1 FROM session WHERE account_id=$1 AND token_hash=$4 AND expires_at>clock_timestamp())`,
       [account, handle, name, hash]);

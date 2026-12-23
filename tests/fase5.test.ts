@@ -32,7 +32,7 @@ async function setup() {
     return { response, cookie: cookieOf(response), email, id: row?.id, ws: row?.ws };
   }
   async function invite(owner: { cookie: string; ws: string }, who: { cookie: string }, role: string, days = '') {
-    const created = await post(`/access/invites?workspace=${owner.ws}`, { role, ...(days ? { days } : {}) }, owner.cookie);
+    const created = await post(`/access/invites?workspace=${owner.ws}`, { role, ...(days ? { days } : {}), ...(role === 'administrator' ? { password: passphrase } : {}) }, owner.cookie);
     if (created.status !== 201) return created.status;
     const code = (await created.text()).match(/value="([\w-]{43})"/)?.[1] ?? '';
     return (await post('/invites/accept', { code }, who.cookie)).status;

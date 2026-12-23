@@ -92,7 +92,7 @@ test('regravação é condicional: senha trocada no intervalo não é sobrescrit
       "INSERT INTO account (email, name, password, username) VALUES ('h@example.test','H',$1,'h-dev') RETURNING id", [old]);
     const changed = await hashPassword('outra-senha-bem-longa');
     await db.query('UPDATE account SET password = $2 WHERE id = $1', [account.id, changed]);
-    assert.equal(await upgradePassword(db, account.id, secret, old), false);
+    assert.equal(await upgradePassword(db, account.id, secret, old), undefined);
     assert.equal((await db.query<{ password: string }>('SELECT password FROM account WHERE id = $1', [account.id])).rows[0].password, changed);
   } finally { await db.close(); }
 });

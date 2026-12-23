@@ -56,7 +56,7 @@ const secret = 'segredo-da-conta-A';
 
 export const ROUTES: Entry[] = [
   // Públicas
-  pub('/login'), pub('/register'), pub('/health'), pub('/brand/cezbyte.png'),
+  pub('/login'), pub('/register'), pub('/health'), pub('/health/live'), pub('/health/ready'), pub('/brand/cezbyte.png'),
   ...assetPaths.map(path => pub(path)),
   { ...post('/login', []), cls: 'public', anon: 400, body: () => ({ email: 'x', password: 'x' }), alsoGet: true },
   { ...post('/login/code', ['/login/code']), cls: 'public', anon: 401, body: () => ({ mode: 'totp', code: '000000' }), alsoGet: true },
@@ -216,7 +216,7 @@ export const ROUTES: Entry[] = [
   get('/remote/events', ['/remote/events'], { need: 'manage', workspace: true, sse: true }),
   get('/devices', ['/devices', '^/devices/'], { need: 'manage', workspace: true }),
   post('/devices/pair-state', ['/devices/pair-state'], { need: 'manage', workspace: true }),
-  post('/devices/pair', ['/devices/pair'], { need: 'manage', workspace: true }),
+  post('/devices/pair', ['/devices/pair'], { need: 'manage', workspace: true, body: () => ({ password: 'test-only-passphrase' }) }),
   post('/devices/status', ['/devices/status'], { need: 'manage', workspace: true, body: f => ({ id: f.fake }) }),
   post('/devices/cancel-request', ['/devices/cancel-request'], { need: 'manage', workspace: true, body: f => ({ id: f.fake }) }),
   post('/devices/revoke', ['/devices/revoke'], { need: 'manage', workspace: true, body: f => ({ id: f.fake }) }),
@@ -523,4 +523,37 @@ test('controle positivo: a dona vê o próprio conteúdo nas páginas que a matr
     assert.ok(result.text.includes(secret) || path.includes('/threads') || path.includes('/skills/'), path);
   }
   assert.ok((await call('GET', `/skills/${f.skill}/v/1/raw/SKILL.md`, { cookie: f.A })).text.includes(secret));
+});
+
+test('convidado vencido (antes da varredura): todas as rotas de workspace negam a leitura, e renovar o prazo devolve', { timeout: 120000 }, async () => {
+  // Texto que só existe no canal (o marcador da matriz também está no Feed público, que o convidado continua vendo).
+  const inside = 'somente-no-canal-do-workspace';
+  await db.query('INSERT INTO message (channel_id, author_id, body) VALUES ($1,$2,$3)', [f.channel, f.aId, inside]);
+  const channelPage = `/?channel=${f.channel}&workspace=${f.ws}`;
+  const before = await call('GET', channelPage, { cookie: f.D });
+  assert.equal(before.status, 200);
+  assert.ok(before.text.includes(inside));
+  const { rows: [guest] } = await db.query<{ id: string }>('SELECT account_id::text AS id FROM membership WHERE workspace_id=$1 AND role=$2', [f.ws, 'guest']);
+  await db.query("UPDATE membership SET expires_at = clock_timestamp() - interval '1 second' WHERE account_id = $1", [guest.id]);
+  for (const entry of ROUTES.filter(item => item.cls === 'session' && item.workspace)) {
+    const path = entry.path(f);
+    for (const target of [path, `${path}${path.includes('?') ? '&' : '?'}workspace=${f.ws}`]) {
+      const result = await call(entry.method, target, { cookie: f.D, body: entry.body?.(f) });
+      // "/" sem ?workspace= de quem perdeu o workspace ativo mostra a lista dos próprios workspaces, sem o canal.
+      if (result.status === 200 && /^\/\?channel=[0-9a-f-]+$/.test(target)) assert.ok(!result.text.includes(f.channel), target);
+      else assert.ok([403, 404].includes(result.status), `${entry.method} ${target} como convidado vencido: ${result.status}`);
+      assert.ok(!result.text.includes(inside), target);
+    }
+  }
+  for (const path of ['/', '/workspaces', '/dashboard', '/settings/privacy', '/notices']) {
+    const result = await call('GET', path, { cookie: f.D });
+    assert.ok(!result.text.includes(inside), path);
+    assert.ok(!result.text.includes(f.channel), path);
+  }
+  assert.equal((await call('POST', '/workspaces/select', { cookie: f.D, body: { workspace: f.ws } })).status, 404);
+  // A linha continua lá para a varredura; um novo prazo devolve o acesso.
+  assert.equal((await call('POST', `/access/guest-expiry?workspace=${f.ws}`, { cookie: f.A, body: { id: guest.id, days: '2' } })).status, 303);
+  const after = await call('GET', channelPage, { cookie: f.D });
+  assert.equal(after.status, 200);
+  assert.ok(after.text.includes(inside));
 });

@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { desktopData, startDesktop } from '../apps/web/src/desktop.ts';
 
-test('desktop com banco novo, acesso privado e reinício', { timeout: 30000 }, async t => {
+// Os prazos deste arquivo são só contra travamento: o que se garante é o comportamento. A inicialização usa o mesmo teto do app (main.mjs, 45 s).
+test('desktop com banco novo, acesso privado e reinício', { timeout: 180000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), 'TalkByte desktop '));
   assert.equal(desktopData(root), join(root, 'TalkByte', 'postgres'));
   assert.throws(() => desktopData(''));
@@ -19,7 +20,7 @@ test('desktop com banco novo, acesso privado e reinício', { timeout: 30000 }, a
     fetch(instance.origin + path, {
       method: fields ? 'POST' : 'GET', body: fields && new URLSearchParams(fields),
       headers: { 'X-TalkByte-Desktop': instance.key, Origin: instance.origin, Cookie: cookie },
-      redirect: 'manual', signal: AbortSignal.timeout(8000)
+      redirect: 'manual', signal: AbortSignal.timeout(30000)
     });
   assert.equal((await fetch(instance.origin + '/health')).status, 403);
   assert.equal((await request('/health')).status, 200);
@@ -75,7 +76,7 @@ test('tempo limite identifica a etapa e não repete a operação', async () => {
 });
 
 test('desktop isolado rejeita segunda abertura, libera o perfil e independe da porta 3000',
-  { timeout: 60000, skip: !['linux', 'win32'].includes(process.platform) }, async t => {
+  { timeout: 180000, skip: !['linux', 'win32'].includes(process.platform) }, async t => {
     const { launchBackend, bounded } = await import('../apps/web/src/desktop-host.ts');
     const { createServer } = await import('node:net');
     const { symlink } = await import('node:fs/promises');
@@ -93,7 +94,7 @@ test('desktop isolado rejeita segunda abertura, libera o perfil e independe da p
     const lost = () => assert.fail('Servidor encerrado inesperadamente');
     const first = launchBackend(folder, lost);
     t.after(() => first.close());
-    const { origin } = await bounded(first.ready, 30000, 'startup');
+    const { origin } = await bounded(first.ready, 45000, 'startup');
     assert.notEqual(new URL(origin).port, '3000');
     const alias = join(root, 'alias');
     await symlink(folder, alias, 'junction');

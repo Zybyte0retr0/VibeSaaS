@@ -48,6 +48,9 @@ const riffChunk = (type: string, body: Buffer) => {
 export function webp(options: { metadata?: string; animated?: boolean } = {}) {
   const vp8x = Buffer.alloc(10);
   vp8x[0] = 0x0c | (options.animated ? 0x02 : 0);
+  // Largura e altura menos um: o mesmo 2 x 2 do quadro VP8L.
+  vp8x.writeUIntLE(1, 4, 3);
+  vp8x.writeUIntLE(1, 7, 3);
   const lossless = Buffer.from([0x2f, 0x01, 0x40, 0x00, 0x00, 0x00]);
   const chunks = [riffChunk('VP8X', vp8x), riffChunk('VP8L', lossless),
     ...(options.metadata ? [riffChunk('EXIF', Buffer.from(options.metadata)), riffChunk('XMP ', Buffer.from(options.metadata))] : [])];

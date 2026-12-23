@@ -51,15 +51,15 @@ async function setup() {
   return { db, send, sign, fresh, enable, count, jar, close };
 }
 
-async function victim(db: Database, user: { id: string; ws: string }, tag: string) {
+async function victim(db: Database, user: { id: string; ws: string; token: string }, tag: string) {
   await db.query("INSERT INTO account_trusted_device (account_id, token_hash, label, expires_at) VALUES ($1, $2, 'Chrome em Windows', clock_timestamp() + interval '10 days')", [user.id, hashToken('t' + tag)]);
   await db.query("INSERT INTO account_login_challenge (token_hash, account_id, expires_at) VALUES ($1, $2, clock_timestamp() + interval '4 minutes')", [hashToken('c' + tag), user.id]);
   await db.query("INSERT INTO account_passkey (account_id, credential_id, public_key, alg, label) VALUES ($1, $2, $3, -7, 'Chave')", [user.id, 'c'.repeat(43) + tag, 'p'.repeat(91)]);
-  const pairing = await newPairing(db, user.ws, user.id);
+  const pairing = await newPairing(db, user.ws, user.id, user.token, { password: passphrase });
   assert(pairing && pairing !== 'limit');
   const paired = await pairDevice(db, pairing.code, 'PC ' + tag);
   assert(paired && paired !== 'limit');
-  assert(await newPairing(db, user.ws, user.id), 'pareamento em aberto');
+  assert(await newPairing(db, user.ws, user.id, user.token, { password: passphrase }), 'pareamento em aberto');
   return paired.token;
 }
 

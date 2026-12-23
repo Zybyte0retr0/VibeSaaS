@@ -30,3 +30,30 @@ export async function enforceStartLimit(tx: Queryable, key: string, owner: strin
   }
 }
 export const maxPinsPerRoom = 5;
+
+// Taxas em memória (rate-limit.ts), por janela deslizante: [máximo, janela em ms]. Várias janelas = rajada e teto sustentado.
+// Por conta nas escritas; folgadas para uso humano intenso. Por endereço só onde ainda não há conta.
+const second = 1000, minute = 60 * second, hour = 60 * minute;
+export const rates = {
+  // Escritas com sessão (chave: conta).
+  send: [[20, 10 * second], [60, minute]],
+  toggle: [[30, 10 * second], [120, minute]],
+  pin: [[10, 10 * second], [30, minute]],
+  change: [[20, 10 * second], [maxMessageChangesPerHour, hour]],
+  accountForm: [[15, minute]],
+  inviteFailure: [[10, 10 * minute]],
+  // Antes do login (chave: endereço). `passwordCost` limita o custo do scrypt; 900 por hora mantém o teto antigo de adivinhação.
+  passwordCost: [[60, minute], [900, hour]],
+  loginFailure: [[15, minute]],
+  codeCost: [[60, minute]],
+  codeFailure: [[15, minute]],
+  passkey: [[60, minute]],
+  signupCreated: [[30, hour]],
+  signupRefused: [[15, 10 * minute]],
+  // Credenciais de alta entropia (dispositivo, pareamento, acompanhamento): só a falha conta e a válida sempre passa.
+  secretFailure: [[15, minute]],
+  anonymousStream: [[120, minute]]
+} as const;
+
+// Tetos globais de fluxos ao vivo (o processo é único). Bem acima dos tetos por conta (12 físicos e 64 canais no fluxo único).
+export const streamCaps = { physical: 5000, channels: 20000 };

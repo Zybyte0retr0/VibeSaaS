@@ -378,10 +378,14 @@ test('passkey no lugar do código: exportar, agendar exclusão e trocar a senha;
     ana.token = enabled;
     ana.cookie = `${sessionName}=${enabled}`;
     const device = new VirtualAuthenticator(rpId);
-    assert.equal((await addPasskey(ana, device, await fresh(ana.id))).status, 200);
+    const added = await addPasskey(ana, device, await fresh(ana.id));
+    assert.equal(added.status, 200);
+    ana.token = cookieToken(added)!;
+    assert(ana.token, 'criar passkey troca o token');
+    ana.cookie = `${sessionName}=${ana.token}`;
     await db.query("UPDATE account_totp SET enabled_at = clock_timestamp() - interval '10 days' WHERE account_id=$1", [ana.id]);
     const page = await (await get('/settings', ana.cookie)).text();
-    assert.equal((page.match(/data-passkey="stepup"/g) ?? []).length, 3, 'um botão por ação sensível (exportar, excluir, senha)');
+    assert.equal((page.match(/data-passkey="stepup"/g) ?? []).length, 4, 'um botão por ação sensível (exportar, excluir, senha, desativar a 2FA)');
     // Sem concessão e sem código: recusado, e a falha conta nas tentativas da conta.
     assert.equal((await post('/settings/export', { password: passphrase, code: '' }, ana.cookie)).status, 403);
     // Concessão de exportação.

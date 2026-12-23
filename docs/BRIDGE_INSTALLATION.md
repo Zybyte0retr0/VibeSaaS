@@ -26,7 +26,7 @@ Use Node.js 24 ou posterior no PATH e o Windows PowerShell do sistema para DPAPI
 
 ## Parear e iniciar
 
-Use o caminho do launcher mostrado pelo instalador no lugar de `talkbyte-bridge`. Gere o código em **Dispositivos → Gerar código de pareamento** no TalkByte e informe-o no terminal.
+Use o caminho do launcher mostrado pelo instalador no lugar de `talkbyte-bridge`. Gere o código em **Dispositivos → Gerar código de pareamento** no TalkByte (a página pede sua senha e, com 2FA, o código ou a passkey) e informe-o no terminal. Trocar a senha da conta revoga os computadores pareados: pareie de novo.
 
 ```sh
 talkbyte-bridge setup

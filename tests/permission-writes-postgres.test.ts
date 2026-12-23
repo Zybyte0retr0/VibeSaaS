@@ -138,7 +138,7 @@ const logout = (name: string): Revocation => ({ name: `logout de ${name}`, sql: 
 const removeMember = (name: string): Revocation => ({ name: `remoção de ${name}`, sql: 'DELETE FROM membership WHERE workspace_id=$1 AND account_id=$2', params: [f.ws, f.a[name]],
   real: name === 'actor' ? () => revokeAccess(db, f.ws, f.a.owner, f.t.owner, 'member', f.a.actor) : undefined });
 const demoteMember = (name: string, role = 'guest'): Revocation => ({ name: `rebaixamento de ${name} a ${role}`, sql: 'UPDATE membership SET role=$3 WHERE workspace_id=$1 AND account_id=$2', params: [f.ws, f.a[name], role],
-  real: name === 'actor' ? () => changeMember(db, f.ws, f.a.owner, f.t.owner, f.a.actor, role as 'guest') : undefined });
+  real: name === 'actor' ? () => changeMember(db, f.ws, f.a.owner, f.t.owner, f.a.actor, role as 'guest', 30) : undefined });
 const expel = (name: string): Revocation => ({ name: `expulsão de ${name} da comunidade`,
   sql: "UPDATE community_member SET state='expelled', role='member', expelled_at=clock_timestamp() WHERE community_id=$1 AND account_id=$2", params: [f.community, f.a[name]],
   real: () => moderate(db, f.a.owner, f.t.owner, f.community, f.a[name], 'expel') });
@@ -196,7 +196,7 @@ const workspaceWrites = (): Write[] => [
   { name: 'remover membro', role: 'administrator', run: d => changeMember(d, f.ws, f.a.actor, f.t.actor, f.a.target, 'remove'),
     effect: () => count('SELECT count(*)::int AS total FROM membership WHERE workspace_id=$1 AND account_id=$2', [f.ws, f.a.target]),
     revocations: () => [removeMember('actor'), demoteMember('actor', 'member'), logout('actor')] },
-  { name: 'mudar papel de membro', role: 'administrator', run: d => changeMember(d, f.ws, f.a.actor, f.t.actor, f.a.target, 'guest'),
+  { name: 'mudar papel de membro', role: 'administrator', run: d => changeMember(d, f.ws, f.a.actor, f.t.actor, f.a.target, 'guest', 30),
     effect: () => count("SELECT count(*)::int AS total FROM membership WHERE workspace_id=$1 AND account_id=$2 AND role='guest'", [f.ws, f.a.target]),
     revocations: () => [removeMember('actor'), demoteMember('actor', 'member'), logout('actor')] }
 ];

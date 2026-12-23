@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { streamCaps } from './limits.ts';
 
 // Um fluxo SSE físico por navegador, com vários canais dentro. O HTTP/1.1 limita 6 conexões por origem: cada aba abrindo os próprios
 // EventSource esgota a cota e tudo para. Cada canal é a mesma rota de sempre (/events, /agent/events...), executada por inteiro numa
@@ -110,6 +111,7 @@ class VirtualResponse extends EventEmitter {
 
 export function streamMux(route: (req: IncomingMessage, res: ServerResponse) => Promise<unknown>) {
   const accounts = new Map<string, { streams: number; channels: number }>();
+  let total = 0; // canais virtuais abertos no processo
   return async (req: IncomingMessage, res: ServerResponse, url: URL, account: string | undefined, cookie: (value: string) => string) => {
     const channels = parseChannels(url.searchParams);
     if (!channels) {
@@ -119,6 +121,10 @@ export function streamMux(route: (req: IncomingMessage, res: ServerResponse) => 
     const used = account ? accounts.get(account) ?? { streams: 0, channels: 0 } : undefined;
     if (account && used && (used.streams >= maxStreamsPerAccount || used.channels + channels.length > maxChannelsPerAccount)) {
       res.writeHead(429, { 'Content-Type': 'text/plain; charset=utf-8', 'Retry-After': '5' }).end('Limite de conexões atingido.');
+      return;
+    }
+    if (account && total + channels.length > streamCaps.channels) {
+      res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8', 'Retry-After': '10' }).end('Servidor ocupado. Tente novamente.');
       return;
     }
     if (res.destroyed) return;
@@ -132,12 +138,14 @@ export function streamMux(route: (req: IncomingMessage, res: ServerResponse) => 
     accounts.set(account, used);
     used.streams++;
     used.channels += channels.length;
+    total += channels.length;
     const open = new Set<VirtualResponse>();
     let opening = true;
     res.once('close', () => {
       for (const channel of open) channel.drop();
       used.streams--;
       used.channels -= channels.length;
+      total -= channels.length;
       if (!used.streams) accounts.delete(account);
     });
     for (const channel of channels) {

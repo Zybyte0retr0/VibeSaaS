@@ -278,7 +278,7 @@ for (const [label, open, skip] of [['PGlite', pglite, false], ['PostgreSQL', pos
       };
       const ana = await register('ana');
       const bia = await register('bia');
-      const code = (await (await post('/devices/pair' + ana.scope, {}, ana.cookie)).text()).match(/name="pairing-code" readonly value="([\w-]+)"/)![1];
+      const code = (await (await post('/devices/pair' + ana.scope, { password: 'test-only-passphrase' }, ana.cookie)).text()).match(/name="pairing-code" readonly value="([\w-]+)"/)![1];
       const paired = await (await fetch(origin + '/api/bridge/v1/pair', { method: 'POST', body: new URLSearchParams({ code, name: '<b>PC</b>' }) })).json() as { token: string };
       const bridge = (fields: URLSearchParams) => fetch(origin + '/api/bridge/v1/agent/limit', { method: 'POST', body: fields, headers: { Authorization: 'Bearer ' + paired.token } });
       const stream = async (owner: typeof ana, after: string, headers: Record<string, string> = {}) => {

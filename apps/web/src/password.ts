@@ -94,12 +94,12 @@ export function needsRehash(encoded: string) {
   return !stored || stored.legacy || stored.cost.ln !== ln || stored.cost.r !== r || stored.cost.p !== p;
 }
 
-/** Regrava o hash antigo depois de um login correto. Condicional: nunca sobrescreve uma senha trocada enquanto isso. */
+/** Regrava o hash antigo depois de um login correto e devolve o novo (undefined se não gravou). Condicional: nunca sobrescreve uma senha trocada enquanto isso. */
 export async function upgradePassword(db: Queryable, account: string, password: string, previous: string) {
   let next: string;
   try { next = await hashPassword(password); } catch (error) {
-    if (error instanceof PasswordBusy) return false; // fica para o próximo login
+    if (error instanceof PasswordBusy) return; // fica para o próximo login
     throw error;
   }
-  return Boolean((await db.query('UPDATE account SET password = $3 WHERE id = $1 AND password = $2', [account, previous, next])).affectedRows);
+  return (await db.query('UPDATE account SET password = $3 WHERE id = $1 AND password = $2', [account, previous, next])).affectedRows ? next : undefined;
 }

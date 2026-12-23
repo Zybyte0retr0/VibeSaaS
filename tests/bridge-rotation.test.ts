@@ -8,7 +8,7 @@ import { join, resolve } from 'node:path';
 import { after, test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
-import { hashPassword, hashToken } from '../apps/web/src/auth.ts';
+import { createSession, hashPassword, hashToken } from '../apps/web/src/auth.ts';
 import { listDevices, maxDevices, newPairing, pairDevice, revokeDevices } from '../apps/web/src/bridge.ts';
 import { openDatabase, type Database } from '../apps/web/src/database.ts';
 import { createTalkByteServer } from '../apps/web/src/server.ts';
@@ -38,7 +38,7 @@ async function harness() {
     method: 'POST', headers: { Authorization: 'Bearer ' + token }, body: new URLSearchParams(fields)
   });
   const pair = async (name = 'PC') => {
-    const code = await newPairing(db, space.id, owner.id);
+    const code = await newPairing(db, space.id, owner.id, await createSession(db, owner.id), { password: 'test-only-passphrase' });
     assert(code && code !== 'limit');
     const device = await pairDevice(db, code.code, name);
     assert(device && device !== 'limit');

@@ -23,6 +23,8 @@ app.listen(0, '127.0.0.1', () => console.log(app.address().port));
 createInterface({ input: process.stdin }).on('line', async line => {
   const { rows: [ana] } = await db.query("SELECT id FROM account WHERE email = 'ana@example.test'");
   if (line === 'OFFICER') process.env.TALKBYTE_PRIVACY_OFFICERS = ana.id;
+  // Acesso privilegiado exige sessão aberta com fator forte (privileged.ts), como em tests/strong-session.ts.
+  if (line === 'FACTOR') await db.query("UPDATE session SET auth_method = 'totp' WHERE account_id = $1", [ana.id]);
   if (line === 'FACTOR') await db.query("INSERT INTO account_totp (account_id, secret, enabled_at) VALUES ($1, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567', now())", [ana.id]);
   console.log('ok');
 });

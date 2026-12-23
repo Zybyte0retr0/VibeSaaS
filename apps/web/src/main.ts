@@ -4,6 +4,8 @@ import { openDatabase } from './database.ts';
 import { parseTrustedProxies } from './client-ip.ts';
 import { createTalkByteServer } from './server.ts';
 import { syncLedgerFile } from './lifecycle.ts';
+import { lookup } from 'node:dns/promises';
+import { checkExposure, parseAllowedHosts, type Exposure } from './host-guard.ts';
 
 import { homedir } from 'node:os';
 import { desktopData, userDataRoot } from './desktop.ts';
@@ -12,8 +14,19 @@ const path = resolve(process.env.TALKBYTE_DATA ?? (process.platform === 'win32'
   ? desktopData(userDataRoot(process.env, process.platform, homedir()) ?? '') : '.talkbyte/postgres'));
 const port = Number(process.env.PORT ?? 3000);
 const host = process.env.HOST ?? '127.0.0.1';
-const origin = process.env.TALKBYTE_PUBLIC_ORIGIN
-  ? new URL(process.env.TALKBYTE_PUBLIC_ORIGIN).origin : undefined;
+// Antes de abrir o banco ou a porta: origem pública e endereço de escuta precisam ser seguros (host-guard.ts).
+let exposure: Exposure;
+let allowedHosts: ReadonlySet<string>;
+try {
+  allowedHosts = parseAllowedHosts(process.env.TALKBYTE_ALLOWED_HOSTS);
+  // Um nome em HOST é resolvido como o listen faria; vazio equivale a todos os endereços.
+  const listening = host ? (await lookup(host, { all: true })).map(item => item.address) : ['::'];
+  exposure = checkExposure(host, listening, process.env);
+} catch (error) {
+  console.error(`TalkByte: ${error instanceof Error ? error.message : 'configuração de rede inválida.'}`);
+  process.exit(1);
+}
+const { origin, warning } = exposure;
 
 const socket = process.env.TALKBYTE_PG_SOCKET;
 if (socket === undefined) await mkdir(dirname(path), { recursive: true, mode: 0o700 });
@@ -31,7 +44,8 @@ if (process.env.TALKBYTE_DELETION_LEDGER_FILE) {
     process.exit(1);
   }
 }
-const server = createTalkByteServer(db, origin, undefined, undefined, parseTrustedProxies(process.env.TALKBYTE_TRUSTED_PROXIES));
+const server = createTalkByteServer(db, origin, undefined, undefined, parseTrustedProxies(process.env.TALKBYTE_TRUSTED_PROXIES),
+  undefined, undefined, allowedHosts);
 let closing = false;
 async function closeDatabase() {
   try {
@@ -49,7 +63,10 @@ server.on('error', error => {
     void closeDatabase();
   }
 });
-server.listen(port, host, () => console.log(`TalkByte escutando em ${host}:${port}`));
+server.listen(port, host, () => {
+  console.log(`TalkByte escutando em ${host}:${port}`);
+  if (warning) console.warn(warning);
+});
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, () => {
     if (closing) return;

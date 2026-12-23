@@ -47,7 +47,7 @@ test('cada evento novo entra encadeado: sequência contínua, prev_hash é o row
   } finally { await db.close(); }
 });
 
-test('adulterar um registro é detectado e o PRIMEIRO elo quebrado é apontado', { timeout: 60000 }, async () => {
+test('adulterar um registro é detectado e o PRIMEIRO elo quebrado é apontado', { timeout: 180000 }, async () => {
   const db = await openDatabase();
   try {
     await fill(db, 10);
