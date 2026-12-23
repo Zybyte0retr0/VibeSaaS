@@ -53,6 +53,7 @@ def run(origin: str, executable: str | None, screenshots: Path | None):
         page.get_by_label("Senha").fill("synthetic-mobile-test")
         page.locator('input[name="age"]').check()
         page.get_by_role("button", name="Criar workspace").click()
+        page.get_by_role("link", name="Agora não (gere outra depois em Configurações)", exact=True).click()
         expect(page.get_by_role("heading", name="Comece a conversa")).to_be_visible()
         page.get_by_role("button", name="Menu", exact=True).click()
         page.get_by_role("link", name="Ir para a conversa").click()
