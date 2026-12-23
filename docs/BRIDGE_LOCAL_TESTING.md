@@ -13,7 +13,7 @@
 
 A infraestrutura de revogação também é coberta pela suíte HTTP com transporte de teste. A validação de modelo real requer um provedor local autorizado. O procedimento não baixa modelos.
 
-Os adaptadores dos rascunhos #132 e #133 precisam repetir os passos 5 a 8 depois de adotar o laço descrito em [REMOTE_PROTOCOL](REMOTE_PROTOCOL.md#bridge-contínuo).
+Os adaptadores de agente usam o mesmo laço ([REMOTE_PROTOCOL](REMOTE_PROTOCOL.md#bridge-contínuo)): no teste real deles, repita também a recusa, o cancelamento e o Ctrl+C.
 
 ## Relatório local Ollama
 
