@@ -46,6 +46,13 @@ const sections: Section[] = [
   { name: 'security_alerts', start: '0', sql: `
     SELECT id::text AS k, kind, detail, created_at, seen_at, seen_how FROM security_alert
     WHERE account_id = $1 AND id > $2::bigint ORDER BY id LIMIT ${pageSize}` },
+  // Chave de recuperação e pedidos em espera (migração 1079): só datas e estado, nunca o hash.
+  { name: 'recovery', start: nil, sql: `
+    SELECT id::text AS k, kind, created_at, confirmed_at, ready_at, expires_at FROM (
+      SELECT id, account_id, 'key' AS kind, created_at, confirmed_at, NULL::timestamptz AS ready_at, NULL::timestamptz AS expires_at FROM account_recovery_key
+      UNION ALL
+      SELECT id, account_id, CASE kind WHEN 'key' THEN 'key_request' ELSE 'operator_code' END, created_at, NULL, ready_at, expires_at FROM account_recovery_pending) r
+    WHERE account_id = $1 AND id > $2::uuid ORDER BY id LIMIT ${pageSize}` },
   { name: 'consent_history', start: '0', sql: `
     SELECT id::text AS k, purpose, version, granted, source, recorded_at FROM consent_record
     WHERE account_id = $1 AND id > $2::bigint ORDER BY id LIMIT ${pageSize}` },
@@ -195,7 +202,7 @@ export const exportSections = sections.map(section => section.name);
 export const portableSections: readonly string[] = ['channel_messages', 'thread_replies', 'direct_messages', 'community_messages', 'community_replies', 'ai_chat_messages', 'posts',
   'comments', 'likes', 'post_reactions', 'post_images', 'saved_posts', 'following', 'blocked', 'skills', 'feed_sources', 'feed_favorites'];
 export const exportLabels: Record<string, string> = {
-  workspaces: 'Workspaces de que participo', devices: 'Dispositivos do Bridge', sessions: 'Sessões', security_alerts: 'Alertas de segurança',
+  workspaces: 'Workspaces de que participo', devices: 'Dispositivos do Bridge', sessions: 'Sessões', security_alerts: 'Alertas de segurança', recovery: 'Recuperação de conta (datas e estado)',
   consent_history: 'Histórico de consentimentos', privacy_requests: 'Solicitações de privacidade', processing_blocks: 'Bloqueios de tratamento',
   legal_acceptances: 'Aceites de documentos', channel_messages: 'Mensagens de canais', thread_replies: 'Respostas em threads',
   direct_messages: 'Mensagens diretas que escrevi', community_messages: 'Mensagens em comunidades', community_replies: 'Respostas em fios de comunidades', posts: 'Publicações', comments: 'Comentários', post_reactions: 'Reações em publicações', channel_reactions: 'Reações em canais', thread_reactions: 'Reações em respostas de threads',
@@ -387,6 +394,7 @@ export function eraseDueAccount(db: Database, account: string, sweepLock = false
       'DELETE FROM account_recovery_code WHERE account_id = $1', 'DELETE FROM account_code_miss WHERE account_id = $1',
       'DELETE FROM account_trusted_device WHERE account_id = $1', 'DELETE FROM account_login_challenge WHERE account_id = $1',
       'DELETE FROM account_passkey WHERE account_id = $1', 'DELETE FROM account_passkey_challenge WHERE account_id = $1',
+      'DELETE FROM account_recovery_key WHERE account_id = $1', 'DELETE FROM account_recovery_pending WHERE account_id = $1',
       'DELETE FROM security_alert WHERE account_id = $1', 'DELETE FROM account_seen_device WHERE account_id = $1', 'DELETE FROM account_stepup_grant WHERE account_id = $1',
       'DELETE FROM limit_notice WHERE owner_id = $1', 'DELETE FROM device_phone WHERE owner_id = $1', 'DELETE FROM device_link_code WHERE owner_id = $1', 'DELETE FROM notification_pref WHERE account_id = $1', 'DELETE FROM push_subscription WHERE account_id = $1',
       'DELETE FROM feed_entry WHERE account_id = $1', 'DELETE FROM feed_import WHERE account_id = $1',

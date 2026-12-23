@@ -41,6 +41,8 @@ export async function revokeCredentials(tx: Queryable, scope: RevokeScope) {
   const trusted = await tx.query('DELETE FROM account_trusted_device WHERE ($1::uuid IS NULL OR account_id = $1::uuid) RETURNING id', [account]);
   await tx.query('DELETE FROM account_stepup_grant WHERE ($1::uuid IS NULL OR account_id = $1::uuid)', [account]);
   await tx.query('DELETE FROM account_passkey_challenge WHERE account_id = $1::uuid', [account]);
+  // Pedido de nova chave de recuperação ainda em espera (recovery.ts): quem o fez pode ter sido quem está sendo desconectado.
+  await tx.query("DELETE FROM account_recovery_pending WHERE ($1::uuid IS NULL OR account_id = $1::uuid) AND kind = 'key' AND ready_at > clock_timestamp()", [account]);
   // Aparelhos ligados (migração 1069) e pareamentos em aberto saem antes dos computadores: um resgate em curso termina antes das
   // leituras seguintes, e o computador que ele criar entra na revogação.
   await tx.query('DELETE FROM device_link_code WHERE ($1::uuid IS NULL OR owner_id = $1::uuid)', [account]);

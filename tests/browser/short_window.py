@@ -7,7 +7,8 @@ Rode com: python tests/browser/csp_guard.py tests/browser/short_window.py
 """
 import os, shutil, subprocess
 from playwright.sync_api import expect, sync_playwright
-from auth_forms import ROOT, submit
+from auth_forms import ROOT
+from signup import signup
 
 SHOTS = os.environ.get("SHOTS")
 SIZES = ((640, 512), (1024, 640), (1280, 800), (390, 844))
@@ -34,6 +35,10 @@ for await (const command of createInterface({ input: process.stdin })) {
     await next();
     setInterval(next, 2000);
     console.log(other.id);
+  } else if (command === 'RECOVERY') {
+    await db.query(`INSERT INTO account_recovery_pending (account_id, kind, salt, key_hash, ready_at, expires_at)
+      VALUES ($1, 'key', $2, $3, now() + interval '7 days', NULL), ($1, 'operator', $2, $3, now() + interval '3 days', now() + interval '5 days')`, [me.id, 'a'.repeat(32), 'b'.repeat(64)]);
+    console.log('ok');
   } else {
     for (let index = 0; index < 2; index++) await raiseAlert(db, me.id, 'bridge_pair', 'Workspace de teste com um nome bem comprido ' + index);
     console.log('ok');
@@ -90,7 +95,7 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT, s
         page.get_by_label("E-mail").fill("ana@example.test")
         page.get_by_label("Senha").fill("synthetic-edit-form-pass")
         page.locator('input[name="age"]').check()
-        submit(page, "Criar workspace", "/register", origin)
+        signup(page, origin)
         send(app, "SEED")
         page.goto(origin + "/")
         workspace = page.locator('a[href^="/devices?workspace="]').first.get_attribute("href").split("=")[1]
@@ -119,9 +124,11 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT, s
         screens = {"canal": channel, "direta": direct, "comunidade": community, "ia": chat, "avisos-ia": origin + "/agent?workspace=" + workspace + "&room=limits"}
 
         failures = []
-        for alerts in (0, 2):
-            if alerts:
+        for alerts in (0, 2, "recuperacao"):
+            if alerts == 2:
                 send(app, "ALERTS")
+            elif alerts:
+                send(app, "RECOVERY")
             for name, url in screens.items():
                 for width, height in SIZES:
                     page.set_viewport_size({"width": width, "height": height})
@@ -133,7 +140,7 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT, s
                     for problem in page.evaluate(GEOMETRY):
                         failures.append(f"{name} {width}x{height} alertas={alerts}: {problem}")
         assert not failures, "\n".join(failures)
-        print(f"janelas pequenas: {len(screens)} telas em {len(SIZES)} tamanhos, com 0 e 2 alertas, sem falha de geometria")
+        print(f"janelas pequenas: {len(screens)} telas em {len(SIZES)} tamanhos, com 0 e 2 alertas e recuperação em espera, sem falha de geometria")
         browser.close()
     finally:
         app.kill()

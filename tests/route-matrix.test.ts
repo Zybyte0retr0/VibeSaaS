@@ -66,6 +66,8 @@ export const ROUTES: Entry[] = [
   { ...post('/privacidade/solicitar', ['/privacidade/solicitar']), cls: 'public', anon: 400, body: () => ({ kind: 'inventado', detail: 'x' }) },
   get('/privacidade/acompanhar', ['/privacidade/acompanhar'], { cls: 'public', anon: 404 }),
   { ...get('', ['re:/^\\/privacidade\\/documentos\\/([0-9a-f-]{36})$/'], { cls: 'public', anon: 404 }), path: f => `/privacidade/documentos/${f.fake}` },
+  pub('/recover'),
+  { ...post('/recover', []), cls: 'public', anon: 400, body: () => ({ identifier: 'x', key: 'x', password: 'x' }), alsoGet: true },
   // Bridge e agentes: credencial própria no cabeçalho, sem Origin
   ...bridgePaths.map(path => post(path, [path], { cls: 'bridge' })),
   // Conta
@@ -148,6 +150,10 @@ export const ROUTES: Entry[] = [
   post('/settings/alerts/seen', ['/settings/alerts/seen'], { body: () => ({ id: 'all' }) }),
   post('/settings/alerts/not-me', ['/settings/alerts/not-me'], { body: () => ({ id: '999999999' }) }),
   post('/settings/privacy/emergency', [], { alsoGet: true, body: () => ({ phrase: 'REVOGAR TODAS', password: 'senha-errada-123', code: '000000' }) }),
+  post('/settings/recovery', ['/settings/recovery'], { body: () => ({ password: 'senha-errada-123' }) }),
+  post('/settings/recovery/confirm', ['/settings/recovery/confirm'], { body: f => ({ id: f.fake, saved: 'on' }) }),
+  post('/settings/recovery/download', ['/settings/recovery/download'], { body: () => ({ key: 'x' }) }),
+  post('/settings/recovery/cancel', ['/settings/recovery/cancel']),
   post('/settings/2fa/start', ['/settings/2fa/start'], { body: () => ({ password: 'senha-errada-123' }) }),
   post('/settings/2fa/confirm', ['/settings/2fa/confirm'], { body: () => ({ code: '000000' }) }),
   post('/settings/2fa/recovery', ['/settings/2fa/recovery'], { body: () => ({ password: 'senha-errada-123' }) }),

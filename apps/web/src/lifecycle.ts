@@ -10,7 +10,7 @@ import type { Database } from './database.ts';
 // TALKBYTE_DELETION_LEDGER_FILE apontar um caminho, também num arquivo JSON por linha FORA do backup do banco; ao abrir, o servidor
 // importa o arquivo e reaplica as exclusões que o banco restaurado não conhece. Reaplicar é idempotente (só age em linha ainda viva).
 
-export const ledgerKinds = ['account', 'channel_message', 'thread_reply', 'direct_message', 'community_message', 'post', 'post_comment', 'privacy_request'] as const;
+export const ledgerKinds = ['account', 'channel_message', 'thread_reply', 'direct_message', 'community_message', 'post', 'post_comment', 'privacy_request', 'recovery_key', 'recovery_pending'] as const;
 export type LedgerKind = typeof ledgerKinds[number];
 export type LedgerEntry = { kind: LedgerKind; ref: string };
 
@@ -76,7 +76,10 @@ const reapply: Record<Exclude<LedgerKind, 'account'>, string[]> = {
   post_comment: ['UPDATE post_comment SET body = NULL, removed_at = clock_timestamp() WHERE id = ANY($1::bigint[]) AND removed_at IS NULL'],
   privacy_request: [`UPDATE privacy_request SET detail = NULL, contact = NULL, response = NULL, closed_at = COALESCE(closed_at, clock_timestamp()),
     status = CASE WHEN closed_at IS NULL THEN 'withdrawn' ELSE status END
-    WHERE id = ANY($1::uuid[]) AND (detail IS NOT NULL OR contact IS NOT NULL OR response IS NOT NULL)`]
+    WHERE id = ANY($1::uuid[]) AND (detail IS NOT NULL OR contact IS NOT NULL OR response IS NOT NULL)`],
+  // Chave ou pedido de recuperação já usado, trocado ou cancelado (migração 1079): apaga de novo, para não voltar a valer.
+  recovery_key: ['DELETE FROM account_recovery_key WHERE id = ANY($1::uuid[])'],
+  recovery_pending: ['DELETE FROM account_recovery_pending WHERE id = ANY($1::uuid[])']
 };
 
 export type ReapplyResult = Record<LedgerKind, number> & { checked: number };

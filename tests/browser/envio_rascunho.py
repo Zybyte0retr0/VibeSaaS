@@ -8,6 +8,7 @@ import shutil
 import subprocess
 
 from playwright.sync_api import expect, sync_playwright
+from signup import signup
 from auth_forms import ROOT, submit
 
 SERVER = """
@@ -28,7 +29,7 @@ def check(browser, origin, width, email):
     page.get_by_label("E-mail").fill(email)
     page.get_by_label("Senha").fill("synthetic-draft-pass")
     page.locator('input[name="age"]').check()
-    submit(page, "Criar workspace", "/register", origin)
+    signup(page, origin)
     page.goto(origin + "/")
     box = page.locator("form.composer textarea")
     button = page.locator("form.composer button")

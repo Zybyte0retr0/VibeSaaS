@@ -487,3 +487,19 @@ Riscos residuais: quem tomou a conta e ativou a própria 2FA não é mais desfei
 | Token do Bridge | Rotação de 7 dias, janela de 5 min, reuso revoga e alerta, 90 dias de inatividade | `bridge-rotation`, `credentials-postgres` |
 
 Medido em 4 núcleos: um cálculo leva cerca de 450 ms e 128 MiB (cerca de 100 ms no formato antigo); cada conferência faz os dois. Limites: muitas tentativas de várias origens podem encher a fila e fazer logins legítimos receberem 503 (os limites de taxa por IP e conta continuam valendo); senhas de contas que nunca mais entram ficam no formato antigo; quem copiar o token do Bridge e usá-lo antes de qualquer troca só é detectado quando o computador legítimo voltar a usar o seu.
+
+## Recuperação de conta sem e-mail · `claude/recuperacao-conta` (migração 1079)
+
+Rotas novas: pública `GET|POST /recover` (Origin, taxa por endereço e por conta+endereço, sem teto só por conta); sessão `POST /settings/recovery{,/confirm,/download,/cancel}`.
+
+| Risco | Controle | Teste |
+|---|---|---|
+| Senha esquecida ou 2FA ligada por terceiro tranca o dono | chave de 140 bits; o uso remove 2FA e passkeys e encerra tudo na mesma transação | `tests/recovery.test.ts` |
+| Quem tem só a senha cria a chave antes do dono | na hora só com a chave atual; senão 7 dias, aviso em todas as sessões e cancelamento | idem |
+| Sondagem de contas | mesma resposta, mesmas consultas e um scrypt para inexistente, sem chave e errada | idem |
+| Bloqueio da recuperação por terceiro | limites por endereço e por conta+endereço | idem |
+| Engenharia social no responsável | linha de comando, espera mínima de 24 h (padrão 72), validade curta, aviso, trilha com motivo | idem |
+| Chave usada volta com backup antigo | identificador no registro de exclusões e reaplicação | idem |
+| Privilégio recuperado sem segundo fator | 2FA e passkeys removidas e sessão `password`: `requireActiveFactor` recusa | idem |
+
+Riscos restantes: quem está na conta pode cancelar o código do responsável; sem o registro externo de exclusões um backup antigo revive a chave; a chave vale a conta inteira (guarda é da pessoa); quem divide o endereço do dono pode gastar o limite dele por 15 min.

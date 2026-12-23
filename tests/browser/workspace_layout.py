@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 import shutil
 from auth_forms import SERVER, ROOT, submit
 from playwright.sync_api import expect, sync_playwright
+from signup import signup
 from pathlib import Path
 import sys
 
@@ -44,7 +45,7 @@ with (
         p.get_by_label("E-mail").fill("test@example.test")
         p.get_by_label("Senha").fill("synthetic-auth-form")
         p.evaluate("() => document.querySelectorAll('input[name=age]').forEach(box => { box.checked = true; })")
-        submit(p, "Criar workspace", "/register", origin)
+        signup(p, origin)
         channel = p.locator("[name=channel]").input_value()
 
         def post(path, fields):

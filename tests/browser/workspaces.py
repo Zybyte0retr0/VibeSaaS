@@ -2,6 +2,7 @@
 import shutil
 import subprocess
 from playwright.sync_api import expect, sync_playwright
+from signup import signup
 from auth_forms import ROOT, SERVER, submit
 
 with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT,
@@ -23,7 +24,7 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT,
             page.get_by_label("E-mail").fill(name + "@example.test")
             page.get_by_label("Senha").fill("synthetic-space-form")
             page.evaluate("() => document.querySelectorAll('input[name=age]').forEach(box => { box.checked = true; })")
-            submit(page, "Criar workspace", "/register", origin)
+            signup(page, origin)
             expect(page.locator(".connected")).to_be_visible()
             return page
 

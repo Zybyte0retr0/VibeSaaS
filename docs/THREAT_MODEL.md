@@ -67,3 +67,7 @@ Auditoria crítica v7.2: revalidação antes do despacho, 403 no Chromium e conc
 ## Chats de IA (migração 1067)
 
 Só o dono do workspace lê os próprios chats; o ID de chat ou de tentativa de outra conta responde 404. Histórico desligado por padrão. Ligado, o texto (já mascarado, salvo envio explícito sem máscara) fica no banco sem cifra em repouso, como as demais mensagens: quem tem acesso ao banco ou aos backups lê. Desligar apaga na hora e impede gravação tardia da tentativa em curso; um backup antigo restaurado traz as linhas apagadas até vencerem.
+
+## Recuperação de conta (migração 1079)
+
+Ativos: chave de recuperação (equivale à conta) e código do responsável. Atores: quem tem só a senha (não consegue chave imediata; o pedido dele é avisado e cancelável), terceiro sem credencial (resposta uniforme, 140 bits, limites que não trancam o dono), engenharia social contra o responsável (identidade por canal já conhecido, espera, aviso) e operador mal-intencionado (já controla o banco; fora do modelo, mas a emissão pelo script fica na trilha). Detalhes em [RECUPERACAO_DE_CONTA](RECUPERACAO_DE_CONTA.md).

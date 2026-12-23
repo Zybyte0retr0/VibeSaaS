@@ -5,6 +5,7 @@ import shutil
 import subprocess
 
 from playwright.sync_api import expect, sync_playwright
+from signup import signup
 
 from auth_forms import ROOT, SERVER, submit
 
@@ -26,7 +27,7 @@ def verify():
                 page.get_by_label("E-mail").fill(username + "@example.test")
                 page.get_by_label("Senha").fill("synthetic-form-only")
                 page.evaluate("() => document.querySelectorAll('input[name=age]').forEach(box => { box.checked = true; })")
-                submit(page, "Criar workspace", "/register", origin)
+                signup(page, origin)
                 return page
 
             owner = register("Dev_Test")

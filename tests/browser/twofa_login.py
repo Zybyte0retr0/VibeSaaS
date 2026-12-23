@@ -19,6 +19,7 @@ import time
 from urllib.parse import urlparse
 
 from playwright.sync_api import expect, sync_playwright
+from signup import signup
 from auth_forms import ROOT, submit
 
 SHOTS = os.environ.get("SHOTS")
@@ -118,7 +119,7 @@ def flow(browser, origin, who, viewport, external):
     page.get_by_label("E-mail").fill(email)
     page.get_by_label("Senha").fill(PASSWORD)
     page.evaluate("() => document.querySelectorAll('input[name=age]').forEach(box => { box.checked = true; })")
-    submit(page, "Criar workspace", "/register", origin)
+    signup(page, origin)
 
     # 1. Ativar com QR
     page.goto(origin + "/settings")

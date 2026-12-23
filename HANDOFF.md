@@ -1,5 +1,12 @@
 # Handoff do TalkByte
 
+## Recuperação de conta sem e-mail (`claude/recuperacao-conta`)
+
+Migração **1079**. Contrato e limitações em [RECUPERACAO_DE_CONTA](docs/RECUPERACAO_DE_CONTA.md). Ordem de travas do uso: todas as sessões da conta → `talkbyte.account.recovery` → linhas.
+
+- Contas existentes não têm chave: a primeira só vale depois de 7 dias (as sessões duram 24 h, então não há "sessão antiga" que prove o dono).
+- Pendente: teste do dono no Windows; decisões em aberto: prazos (7 dias, 72 h, 48 h) e o que fazer com quem perde a senha e a chave.
+
 ## Ensaio de atualização (`claude/ensaio-atualizacao`)
 
 Sem migração. Banco criado pelo app em `889bebb` (PGlite e PostgreSQL 16) e aberto com a árvore do #149: 1073, 1074, 1076, 1077 e 1078 aplicadas uma vez, nenhuma linha anterior alterada pela migração, acessos antigos (senha, 2FA, passkey, sessão, Bridge, celular, convites) funcionando.
