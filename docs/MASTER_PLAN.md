@@ -318,7 +318,7 @@ Uma rede social para devs dentro do app, separada do RSS/Atom que já existe e d
 
 **Perfil de dev (feito, migração 1027):** `/posts/u/<usuário>` com título, bio sem links, até 5 linguagens, seguidores e publicações do autor; só para perfis que aceitaram ser encontrados. **Denúncia de perfil (feita, migração 1034):** botão no perfil e fila na moderação do Feed (arquivar, limpar título e bio, limpar e suspender).
 
-- Publicação: texto até 2.000 caracteres, bloco de código ou log com linguagem, até 4 links, um print. Sem HTML. **Feito (migração 1071):** tipos Projeto, Erro e Pedido de conselho, prints, reações, edição, denúncia de comentário, máscara de segredos, aviso ao vivo e o RSS/Atom como subaba Fontes. Visível para contas do servidor.
+- Publicação: texto até 2.000 caracteres, bloco de código ou log com linguagem, até 4 links, um print. Sem HTML. **Feito (migração 1071):** tipos Projeto, Erro e Pedido de conselho, prints, reações, edição, denúncia de comentário, máscara de segredos, aviso ao vivo e o RSS/Atom como subaba Fontes. Visível para contas do servidor. **Feito (migração 1072):** avisos com contador ao vivo, menções `@usuario`, busca de publicações e pessoas, listas de seguidores e seguindo e bloqueio pelo Feed nos dois sentidos.
 - Tópicos fixos: IA, SI, AGI, programação, carreira dev, abrir um SaaS, ferramentas, vagas.
 - Ações: curtir, reagir, comentar (um nível de resposta), salvar, denunciar, editar e apagar o que é seu.
 - Abas: **Seguindo**, **Tópicos**, **Recentes**. Ordem cronológica. Sem algoritmo de recomendação no 1.0.

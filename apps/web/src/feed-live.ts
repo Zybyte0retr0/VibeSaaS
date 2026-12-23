@@ -6,12 +6,15 @@ import { hashToken } from './auth.ts';
 import { maxChannels, virtualResponses } from './stream-mux.ts';
 import type { Database } from './database.ts';
 import { visiblePost } from './posts.ts';
+import { noBlock } from './feed-visibility.ts';
+import { unreadCount } from './feed-notices.ts';
 
 export const feedLiveMs = 3000;
 const perAccount = 6;
 const total = 300;
 
-type Conn = { res: ServerResponse; account: string; tokenHash: string; post: string | null; after: string; last: string; beat: number };
+type Conn = { res: ServerResponse; account: string; tokenHash: string; post: string | null; after: string; inbox: boolean; last: string; beat: number };
+type State = { event: string; data: string };
 
 export function feedLive(db: Database, everyMs = feedLiveMs) {
   const open = new Set<Conn>();
@@ -23,38 +26,43 @@ export function feedLive(db: Database, everyMs = feedLiveMs) {
     if (!open.size && timer) { clearInterval(timer); timer = undefined; }
   };
 
-  async function state(conn: Conn): Promise<{ event: string; data: string }> {
+  // Todo canal leva também o total de avisos não lidos (só o número). `inbox` é o canal das páginas sem lista ao vivo.
+  async function state(conn: Conn): Promise<State[]> {
     const { rows: [session] } = await db.query(
       'SELECT 1 FROM session WHERE account_id=$1 AND token_hash=$2 AND expires_at > clock_timestamp()', [conn.account, conn.tokenHash]);
-    if (!session) return { event: 'revoked', data: '{}' };
+    if (!session) return [{ event: 'revoked', data: '{}' }];
+    const unread = { event: 'unread', data: JSON.stringify({ count: await unreadCount(db, conn.account) }) };
+    if (conn.inbox) return [unread];
     if (conn.post === null) {
       const { rows: [row] } = await db.query<{ total: number }>(`
         SELECT count(*)::int AS total FROM (SELECT 1 FROM post p WHERE p.id > $2::bigint AND p.author_id <> $1 AND ${visiblePost} LIMIT 100) fresh`,
       [conn.account, conn.after]);
-      return { event: 'fresh', data: JSON.stringify({ count: Number(row.total) }) };
+      return [{ event: 'fresh', data: JSON.stringify({ count: Number(row.total) }) }, unread];
     }
     const { rows: [row] } = await db.query<{ likes: number; comments: number; stamp: string; reactions: unknown }>(`
-      SELECT (SELECT count(*)::int FROM post_like l WHERE l.post_id=p.id) AS likes,
+      SELECT (SELECT count(*)::int FROM post_like l WHERE l.post_id=p.id AND ${noBlock('$1', 'l.account_id')}) AS likes,
         (SELECT count(*)::int FROM post_comment c WHERE c.post_id=p.id AND c.removed_at IS NULL
-          AND NOT EXISTS (SELECT 1 FROM account_block b WHERE b.blocker_id=$1 AND b.blocked_id=c.author_id)) AS comments,
+          AND ${noBlock('$1', 'c.author_id')}) AS comments,
         concat_ws('/', p.edited_at::text, (SELECT max(c.edited_at)::text FROM post_comment c WHERE c.post_id=p.id),
           (SELECT max(c.removed_at)::text FROM post_comment c WHERE c.post_id=p.id), (SELECT max(c.id) FROM post_comment c WHERE c.post_id=p.id)) AS stamp,
         (SELECT coalesce(json_object_agg(r.code, r.total), '{}'::json) FROM (
-          SELECT x.code, count(*)::int AS total FROM post_reaction x WHERE x.post_id=p.id GROUP BY x.code ORDER BY x.code) r) AS reactions
+          SELECT x.code, count(*)::int AS total FROM post_reaction x WHERE x.post_id=p.id AND ${noBlock('$1', 'x.account_id')}
+          GROUP BY x.code ORDER BY x.code) r) AS reactions
       FROM post p WHERE p.id=$2::bigint AND ${visiblePost}`, [conn.account, conn.post]);
-    return row ? { event: 'post', data: JSON.stringify(row) } : { event: 'gone', data: '{}' };
+    return row ? [{ event: 'post', data: JSON.stringify(row) }, unread] : [{ event: 'gone', data: '{}' }];
   }
 
   // Devolve false quando a conexão acabou.
   async function deliver(conn: Conn) {
     if (conn.res.destroyed || conn.res.writableEnded) return false;
-    const { event, data } = await state(conn);
+    const events = await state(conn);
+    const [{ event }] = events;
     if (conn.res.destroyed || conn.res.writableEnded) return false;
     if (event === 'revoked' || event === 'gone') {
       conn.res.end(`event: ${event}\ndata: {}\n\n`);
       return false;
     }
-    const message = `event: ${event}\ndata: ${data}\n\n`;
+    const message = events.map(item => `event: ${item.event}\ndata: ${item.data}\n\n`).join('');
     if (conn.res.writableNeedDrain) return true;
     if (message !== conn.last) {
       conn.last = message;
@@ -90,8 +98,8 @@ export function feedLive(db: Database, everyMs = feedLiveMs) {
       if (timer) clearInterval(timer);
       timer = undefined;
     },
-    /** `post` vazio = lista. `after` = maior publicação já vista (na lista); vem da página ou de Last-Event-ID. */
-    async open(res: ServerResponse, account: string, token: string, post: string, after: string): Promise<'ok' | 'cursor' | 'busy' | 'denied'> {
+    /** `inbox` = só o contador de avisos. `post` vazio = lista. `after` = maior publicação já vista (na lista); vem da página ou de Last-Event-ID. */
+    async open(res: ServerResponse, account: string, token: string, post: string, after: string, inbox = false): Promise<'ok' | 'cursor' | 'busy' | 'denied'> {
       if (!/^\d{1,18}$/.test(after) || (post && !/^\d{1,18}$/.test(post))) return 'cursor';
       // No fluxo único, uma reabertura pode chegar antes de o servidor soltar os canais antigos: a folga evita derrubar abas. Cada canal
       // ainda custa consultas, por isso há teto.
@@ -100,8 +108,8 @@ export function feedLive(db: Database, everyMs = feedLiveMs) {
       // Cursor do futuro (banco restaurado ou valor forjado) é trazido para o maior que existe.
       const { rows: [row] } = await db.query<{ after: string }>(
         'SELECT least($1::bigint, (SELECT coalesce(max(id), 0) FROM post))::text AS after', [after]);
-      const conn: Conn = { res, account, tokenHash: hashToken(token), post: post || null, after: row.after, last: '', beat: Date.now() };
-      const first = await state(conn);
+      const conn: Conn = { res, account, tokenHash: hashToken(token), post: post || null, after: row.after, inbox, last: '', beat: Date.now() };
+      const [first] = await state(conn);
       if (first.event === 'revoked' || first.event === 'gone') return 'denied';
       if (res.destroyed) return 'ok';
       res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'X-Accel-Buffering': 'no', 'Cache-Control': 'no-store, no-transform' });

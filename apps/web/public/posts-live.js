@@ -1,14 +1,23 @@
-// Feed: aviso de novidades ao vivo. Só nós de texto; o conteúdo novo vem de uma recarga pedida pela pessoa.
+// Feed: aviso de novidades e contador de avisos ao vivo. Só nós de texto; o conteúdo novo vem de uma recarga pedida pela pessoa.
 (() => {
-  const root = document.querySelector('[data-feed-live]');
-  if (!root || !window.LiveSource) return;
+  const live = document.querySelector('[data-feed-live]');
+  const badges = document.querySelectorAll('[data-feed-unread]');
+  if ((!live && !badges.length) || !window.LiveSource) return;
+  const root = live ?? document.createElement('div');
   const post = root.dataset.post ?? '';
   const notice = root.querySelector('.feed-fresh');
   const link = notice?.querySelector('a');
-  const query = new URLSearchParams({ after: root.dataset.after ?? '0' });
+  const query = new URLSearchParams(live ? { after: root.dataset.after ?? '0' } : { inbox: '1' });
   if (post) query.set('post', post);
   // Canal do fluxo único (mux.js), que também solta e reabre ao sair e voltar para a página.
   const source = new LiveSource('/posts/events?' + query);
+  source.addEventListener('unread', event => {
+    const count = Number(JSON.parse(event.data).count);
+    for (const badge of badges) {
+      badge.textContent = count >= 100 ? '99+' : String(count);
+      badge.hidden = !(count > 0);
+    }
+  });
   const show = text => {
     if (!notice || !link) return;
     link.textContent = text;

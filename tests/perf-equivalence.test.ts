@@ -10,7 +10,7 @@ import { listPosts, type Tab } from '../apps/web/src/posts.ts';
 // bloqueios, suspensão, seguidos e salvos. A ordem e o conteúdo precisam ser idênticos.
 const visible = `p.removed_at IS NULL
   AND (p.author_id=$1 OR NOT EXISTS (SELECT 1 FROM account_feed_suspension s WHERE s.account_id=p.author_id AND s.until > clock_timestamp()))
-  AND NOT EXISTS (SELECT 1 FROM account_block b WHERE b.blocker_id=$1 AND b.blocked_id=p.author_id)`;
+  AND NOT EXISTS (SELECT 1 FROM account_block b WHERE (b.blocker_id=$1 AND b.blocked_id=p.author_id) OR (b.blocker_id=p.author_id AND b.blocked_id=$1))`;
 
 async function referencePage(db: Database, viewer: string, tab: Tab, topic: string, cursor: string) {
   const params: unknown[] = [viewer];
@@ -24,7 +24,8 @@ async function referencePage(db: Database, viewer: string, tab: Tab, topic: stri
   }
   const from = tab === 'salvos' ? 'post p JOIN post_save sv ON sv.post_id=p.id AND sv.account_id=$1' : 'post p';
   const sql = `SELECT p.id::text, to_char(p.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') || '_' || p.id::text AS cursor,
-    (SELECT count(*)::int FROM post_like l WHERE l.post_id=p.id) AS likes
+    (SELECT count(*)::int FROM post_like l WHERE l.post_id=p.id AND NOT EXISTS (SELECT 1 FROM account_block b
+      WHERE (b.blocker_id=$1 AND b.blocked_id=l.account_id) OR (b.blocker_id=l.account_id AND b.blocked_id=$1))) AS likes
     FROM ${from} JOIN account a ON a.id=p.author_id WHERE ${where.join(' AND ')} ORDER BY p.created_at DESC, p.id DESC LIMIT 21`;
   const { rows } = await db.query<{ id: string; cursor: string; likes: number }>(sql, params);
   return rows;
