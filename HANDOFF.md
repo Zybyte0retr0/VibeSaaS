@@ -5,6 +5,7 @@
 Migração **1077**. Senha: scrypt versionado (`password.ts`), regravado no login. Códigos de recuperação de 16 caracteres. Token do Bridge com rotação e validade ([contrato](docs/REMOTE_PROTOCOL.md#validade-e-rotação-do-token-do-bridge-migração-1077)).
 
 - #132/#133: `bridge.mjs` agora obtém origem e token de `openCredential` (não use `readDevice` direto para autenticar pedidos).
+- #145 (app de computador): `app-agent.mjs` captura o token uma vez; precisa usar `openCredential` (ler a cada pedido e chamar `rotate()`), senão não troca a credencial e, se o Bridge de terminal trocar o arquivo compartilhado, o app acaba revogando o computador.
 - Pendente: teste no Windows (DPAPI, troca do arquivo) e tempo de login no PC do dono. A tela Integrações não mostra "expirado" (só Dispositivos).
 
 ## Feed como rede social de devs (`claude/feed-social`)
