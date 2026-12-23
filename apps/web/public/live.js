@@ -1,4 +1,5 @@
-// Navigation state belongs to this document only. Never persist drafts in web storage.
+// Navigation state belongs to this document only. The only thing kept in web storage is the unsent message draft below:
+// sessionStorage (this tab only), channel/thread/direct composers only (never AI chats), erased once confirmed and on logout.
 const drafts = new Map();
 const read = new Map();
 function element(tag, content, className = '') {
@@ -364,12 +365,51 @@ function setupPresence(stream, history) {
   });
 }
 
+const draftPrefix = 'tb-draft:';
+function stored(key, value) {
+  try {
+    if (value === undefined) return JSON.parse(sessionStorage.getItem(key) ?? 'null');
+    if (value === null) sessionStorage.removeItem(key); else sessionStorage.setItem(key, JSON.stringify(value));
+  } catch { /* storage blocked: the form still works */ }
+  return null;
+}
+
+// Keeps the typed text across errors, an expired session, a dropped network and reloads. The form's send key travels with the text,
+// so sending it again cannot duplicate the message. Nothing is ever resent automatically.
+function keepDraft() {
+  const key = document.querySelector('.composer input[data-draft]');
+  const field = document.querySelector('.composer textarea');
+  if (!key || !field) return;
+  const slot = draftPrefix + key.dataset.draft;
+  const saved = stored(slot);
+  if (saved) {
+    const confirmed = key.dataset.confirmed.split(' ').includes(saved.key);
+    if (confirmed && (saved.sent === undefined || saved.sent === saved.text)) stored(slot, null);
+    else {
+      field.value = saved.text;
+      if (!confirmed) key.value = saved.key;
+    }
+  }
+  const save = sent => stored(slot, field.value ? { text: field.value, key: key.value, sent } : null);
+  if (field.value) save(stored(slot)?.sent);
+  field.addEventListener('input', () => save(stored(slot)?.sent));
+  field.form.addEventListener('submit', () => save(field.value));
+}
+
+document.addEventListener('submit', event => {
+  if (event.target.getAttribute('action') !== '/logout') return;
+  try {
+    for (const name of Object.keys(sessionStorage)) if (name.startsWith(draftPrefix)) sessionStorage.removeItem(name);
+  } catch { /* storage blocked */ }
+});
+
 function listen() {
   const history = document.querySelector('.history');
   const active = document.querySelector('[data-room][aria-current]')?.dataset.room;
   const saved = drafts.get(active);
   const field = document.querySelector('.composer textarea');
   if (field && saved) field.value = saved.text;
+  keepDraft();
   history.querySelectorAll('article').forEach(decorate);
   if (!history.dataset.events) return () => {};
   const atEnd = () => history.scrollHeight - history.clientHeight - history.scrollTop < 32;

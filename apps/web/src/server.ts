@@ -91,7 +91,8 @@ import { WebPush, type PushOptions } from './web-push.ts';
 import { agentPage, aiNav, type ChatEntry } from './agent-views.ts';
 import { chatMessages, listChats, setRetention } from './agent-chats.ts';
 import { DatabaseUnavailable } from './database.ts';
-import { createFeedSource, exportFeedFavorites, importFeed, InvalidFeed, listFeed, parseAtom, parseRss, removeFeedSource, setFeedFavorite } from './feed.ts';
+import { validFeedCursor, createFeedSource, exportFeedFavorites, importFeed, InvalidFeed, listFeed, parseAtom, parseRss, removeFeedSource, setFeedFavorite } from './feed.ts';
+import { readCursor } from './page-cursor.ts';
 import { cancelRemoteSession, createRemoteSession, isRemoteAction, listRemoteSessions, remoteDeviceSession, transitionRemoteSession } from './remote-sessions.ts';
 import { streamRemoteSession } from './remote-stream.ts';
 import { cancelBridgeRequest, decideBridgeRequest, listBridgeRequests, nextBridgeRequest, requestBridgeStatus } from './bridge-requests.ts';
@@ -103,7 +104,7 @@ import { directPeerRemoved, listDirect, readDirect, sendDirect, startDirect, str
 import { directPage, threadPage } from './views.ts';
 import { readChannelThread, sendChannelReply, streamChannelThread } from './threads.ts';
 import { createChannel, sendChannelMessage } from './messages.ts';
-import { createSession, getViewer, hashPassword, hashToken, rotateSeconds, verifyPassword, permits, roles, type AuthMethod, type InviteRole } from './auth.ts';
+import { createSession, getViewer, listAccess, hashPassword, hashToken, rotateSeconds, verifyPassword, permits, roles, type AuthMethod, type InviteRole } from './auth.ts';
 import type { Database, Queryable } from './database.ts';
 import { AgentSessions, renewMs, streamAgentSession, validLocalModel } from './agent-sessions.ts';
 import { getBridgeIdentity, heartbeat, listDevices, newPairing, pairDevice, revokeDevices } from './bridge.ts';
@@ -881,7 +882,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         const flash = extra.flash ?? (url.searchParams.get('passkey') === 'added' ? { notice: 'Passkey criada. Na próxima vez você pode entrar sem senha.' } : {});
         return html(settingsPage(viewer!.theme, url.searchParams.get('saved') === viewer!.theme, logo,
           { home: prefs?.home_page ?? 'workspace', homeSaved: url.searchParams.has('home'), presenceHidden: prefs?.presence_hidden ?? false, presenceSaved: url.searchParams.has('presence'), exportError: extra.exportError, exportCode: view.twoFactor.status === 'on', exportStepUp: stepUpControl('export', view),
-            security: securitySection(view, flash) + deviceLinks(viewer!.access), passkeyScript: passkey.available, danger: dangerSection(view, flash) }), status);
+            security: securitySection(view, flash) + deviceLinks(await listAccess(db, viewer!.id)), passkeyScript: passkey.available, danger: dangerSection(view, flash) }), status);
       }
       // Reautenticação por senha, com limite de 5 erros em 15 min por conta guardado no banco (vale entre processos).
       async function confirmPassword(password: string) {
@@ -969,13 +970,14 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       }
       // Alvo do clique na notificação: leva à sala num workspace em que a conta administra a própria IA.
       if (method === 'GET' && path === '/notices') {
-        const target = viewer.access.find(item => item.role === 'owner') ?? viewer.access.find(item => permits(item.role, 'manage'));
+        const all = await listAccess(db, viewer.id);
+        const target = all.find(item => item.role === 'owner') ?? all.find(item => permits(item.role, 'manage'));
         if (!target) throw new HttpError(404, 'Página indisponível.');
         return redirect(res, `/agent?workspace=${target.workspace_id}&room=limits`);
       }
       // Painel de integrações por conta (integrations.ts): permissões por dispositivo, pausa e revogação. Cada mudança entra na trilha na mesma transação.
       if (path === '/settings/integrations' || path.startsWith('/settings/integrations/')) {
-        const owned = viewer.access.filter(item => item.role === 'owner').map(item => ({ id: item.workspace_id, name: item.workspace_name }));
+        const owned = (await listAccess(db, viewer.id)).filter(item => item.role === 'owner').map(item => ({ id: item.workspace_id, name: item.workspace_name }));
         const renderIntegrations = async (flash?: { notice?: string; error?: string }, status = 200) => {
           const devices = await listIntegrations(db, viewer.id);
           return html(integrationsPage({ devices, announced: new Map(devices.map(device => [device.id, agents.announced(device.id)] as const)), owned, flash }), status);
@@ -1473,11 +1475,14 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       }
 
       if (path === '/feed' || path.startsWith('/feed/')) {
+        // Links antigos com ?page= abrem a primeira página, com os mesmos filtros.
+        const cursor = readCursor(url.searchParams, validFeedCursor);
+        if (cursor === null) throw new HttpError(400, 'Cursor inválido.');
         const filter = {
           query: (url.searchParams.get('q') ?? '').replaceAll('\0', '').slice(0, 120),
           category: (url.searchParams.get('category') ?? '').replaceAll('\0', '').slice(0, 60),
           favorite: url.searchParams.get('favorites') === '1',
-          page: /^[1-9]\d{0,3}$/.test(url.searchParams.get('page') ?? '') ? Number(url.searchParams.get('page')) : 1
+          cursor
         };
         const showFeed = async (status = '', responseStatus = 200) =>
           html(feedPage(await listFeed(db, viewer.id, filter), filter, status, Boolean(desktopKey)), responseStatus);
@@ -1918,12 +1923,14 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           if (method === 'GET') return html(blocksPage(await listBlocks(db, viewer.id)));
         }
         if (path === '/communities') {
+          const cursor = readCursor(url.searchParams, (name, id) => name.length <= 200 && uuid.test(id));
+          if (cursor === null) throw new HttpError(400, 'Cursor inválido.');
           const filter = {
             q: (url.searchParams.get('q') ?? '').replaceAll('\0', '').trim().slice(0, 80),
             topic: (url.searchParams.get('topic') ?? '').replaceAll('\0', '').trim().slice(0, 40),
             language: (url.searchParams.get('language') ?? '').replaceAll('\0', '').trim().slice(0, 40),
             locale: (url.searchParams.get('locale') ?? '').replaceAll('\0', '').trim().slice(0, 40),
-            page: /^[1-9]\d{0,3}$/.test(url.searchParams.get('page') ?? '') ? Number(url.searchParams.get('page')) : 1
+            cursor
           };
           if (method === 'GET') return html(catalogPage(filter, await listCommunities(db, viewer.id, filter)));
           if (method === 'POST') {
@@ -2165,7 +2172,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         if (prefs?.home_page === 'dashboard') return redirect(res, '/dashboard');
       }
       if (method === 'GET' && (path === '/workspaces' || (!access && path === '/' && !selectedWorkspace))) {
-        return html(workspacesPage(viewer));
+        return html(workspacesPage({ ...viewer, access: await listAccess(db, viewer.id) }));
       }
       if (!access || (selectedWorkspace !== null && selectedWorkspace !== access.workspace_id)) {
         throw new HttpError(404, 'Workspace indisponível.');
@@ -2635,7 +2642,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         const { channels, active, messages, pins } = await scopedRead(db, 'chat', accountId, workspaceId, async tx => {
           const { rows: channels } = await tx.query<Channel>(
             `SELECT channel.id, channel.name,
-              (SELECT m.id::text FROM message m WHERE m.channel_id = channel.id ORDER BY m.id DESC LIMIT 1) AS latest
+              -- ANY(ARRAY[…]) com a ordem do índice (channel_id, id DESC): canal parado ou vazio não varre a tabela de mensagens.
+              (SELECT m.id::text FROM message m WHERE m.channel_id = ANY(ARRAY[channel.id]) ORDER BY m.channel_id, m.id DESC LIMIT 1) AS latest
               FROM channel
               JOIN workspace_access ON workspace_access.workspace_id = channel.workspace_id
               WHERE channel.workspace_id = $1 AND account_id = $2 ORDER BY (channel.name = 'geral') DESC, channel.name`,
@@ -2646,7 +2654,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           const { rows: messages } = await tx.query<Message>(`
             SELECT recent.id::text AS id, account.name AS author, recent.author_id, CASE WHEN recent.deleted_at IS NULL THEN recent.body ELSE '' END AS body,
               recent.created_at, recent.edited_at IS NOT NULL AS edited, recent.deleted_at IS NOT NULL AS deleted,
-              recent.pinned_at IS NOT NULL AND recent.deleted_at IS NULL AS pinned
+              recent.pinned_at IS NOT NULL AND recent.deleted_at IS NULL AS pinned,
+              CASE WHEN recent.author_id = $2 THEN split_part(recent.send_key, '.', 1) END AS sent
             FROM (SELECT message.* FROM message JOIN channel ON channel.id = message.channel_id
               JOIN workspace_access ON workspace_access.workspace_id = channel.workspace_id
               WHERE channel_id = $1 AND account_id = $2 ORDER BY message.id DESC LIMIT 100) AS recent
@@ -2658,7 +2667,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         // Abrir o canal marca as mensagens exibidas como lidas (o cursor só avança).
         if (messages.length) await markRead(db, workspaceId, accountId, token, 'channel', active.id, messages[messages.length - 1].id);
         await attachReactions(db, 'channel', messages, accountId);
-        html(workspacePage(signedInViewer, access!, channels, active, messages, error, revision, pins,
+        html(workspacePage({ ...signedInViewer, access: await listAccess(db, accountId) }, access!, channels, active, messages, error, revision, pins,
           permits(access!.role, 'manage') ? aiNav(`/agent?workspace=${access!.workspace_id}`, await aiChats(accountId, access!.workspace_id, phone), undefined, await notices.unread(accountId, hashToken(token))) : ''), status);
       }
 
@@ -2697,9 +2706,10 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         }
         if (method === 'POST' && path === '/threads/reply') {
           if (!permits(access.role, 'write')) throw new HttpError(403, 'Sem permissão para responder.');
-          const body = cleanMessage((await form(req)).get('body') ?? '');
+          const fields = await form(req);
+          const body = cleanMessage(fields.get('body') ?? '');
           if (!body || body.length > 2000 || body.includes('\0')) throw new HttpError(400, 'Resposta inválida.');
-          if (!await sendChannelReply(db, workspaceId, accountId, token, channel, parent, body)) {
+          if (!await sendChannelReply(db, workspaceId, accountId, token, channel, parent, body, fields.get('key'))) {
             throw new HttpError(404, 'Thread indisponível.');
           }
           return redirect(res, threadUrl + '#composer');
@@ -2750,7 +2760,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           if (uuid.test(id) && await directPeerRemoved(db, workspaceId, accountId, id)) {
             throw new HttpError(409, 'Esta conta foi removida: não é possível responder nesta conversa.');
           }
-          if (!uuid.test(id) || !await sendDirect(db, workspaceId, accountId, token, id, body)) {
+          if (!uuid.test(id) || !await sendDirect(db, workspaceId, accountId, token, id, body, fields.get('key'))) {
             throw new HttpError(404, 'Conversa indisponível.');
           }
           return redirect(res, `${directUrl}&conversation=${id}#composer`);
@@ -2824,7 +2834,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         if (!body || body.length > 2000 || body.includes('\0')) {
           return await renderWorkspace(channel, 'Digite uma mensagem com até 2.000 caracteres.', 400);
         }
-        if (!await sendChannelMessage(db, workspaceId, accountId, token, channel, body)) {
+        if (!await sendChannelMessage(db, workspaceId, accountId, token, channel, body, fields.get('key'))) {
           throw new HttpError(404, 'Canal indisponível.');
         }
         return redirect(res, `/?channel=${channel}${workspaceQuery}#composer`);

@@ -1,3 +1,4 @@
+import { cursorPage, encodeCursor, type PageCursor } from './page-cursor.ts';
 import { SaxesParser } from 'saxes';
 import type { Database } from './database.ts';
 import { lockRate, maxFeedImportsPerHour, maxFeedSources, ResourceLimit } from './limits.ts';
@@ -56,7 +57,11 @@ export function parseRss(xml: string) {
 
 export type FeedSource = { id: string; name: string; category: string };
 export type FeedImport = { source_name: string | null; added: number; imported_at: Date };
-export type FeedFilter = { query: string; category: string; favorite: boolean; page: number };
+export type FeedFilter = { query: string; category: string; favorite: boolean; cursor?: PageCursor };
+
+// Chave do cursor: instante da importação com microssegundos (um lote inteiro tem o mesmo) e a URL como desempate.
+export const validFeedCursor = (at: string, url: string) => /^[12]\d{3}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z$/.test(at) && url.length <= 4096 &&
+  !Number.isNaN(Date.parse(at)) && new Date(at).toISOString().slice(0, 19) === at.slice(0, 19);
 
 export async function createFeedSource(db: Database, account: string, name: string, category: string) {
   return db.transaction(async tx => {
@@ -112,15 +117,21 @@ export async function setFeedFavorite(db: Database, account: string, url: string
 }
 
 export async function listFeed(db: Database, account: string, filter: FeedFilter) {
-  const { rows } = await db.query<FeedEntry & { favorite: boolean; imported_at: Date; source_name: string | null }>(`
-    SELECT feed_entry.url, feed_entry.title, feed_entry.favorite, feed_entry.imported_at, feed_source.name AS source_name
+  const { cursor } = filter;
+  // Recentes primeiro (imported_at DESC, url): o índice feed_entry_recent serve os dois sentidos.
+  const after = !cursor ? '' : cursor.back
+    ? 'AND feed_entry.imported_at >= $5::timestamptz AND (feed_entry.imported_at > $5::timestamptz OR url < $6)'
+    : 'AND feed_entry.imported_at <= $5::timestamptz AND (feed_entry.imported_at < $5::timestamptz OR url > $6)';
+  const { rows } = await db.query<FeedEntry & { favorite: boolean; imported_at: Date; source_name: string | null; sort: string }>(`
+    SELECT feed_entry.url, feed_entry.title, feed_entry.favorite, feed_entry.imported_at, feed_source.name AS source_name,
+      to_char(feed_entry.imported_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS sort
     FROM feed_entry LEFT JOIN feed_source ON feed_source.id = feed_entry.source_id
       AND feed_source.account_id = feed_entry.account_id
     WHERE feed_entry.account_id = $1 AND (NOT $2::boolean OR favorite)
       AND (strpos(lower(title), lower($3)) > 0 OR strpos(lower(url), lower($3)) > 0 OR $3 = '')
-      AND ($5 = '' OR feed_source.category = $5)
-    ORDER BY imported_at DESC, url LIMIT 21 OFFSET $4
-  `, [account, filter.favorite, filter.query, (filter.page - 1) * 20, filter.category]);
+      AND ($4 = '' OR feed_source.category = $4) ${after}
+    ORDER BY imported_at ${cursor?.back ? 'ASC' : 'DESC'}, url ${cursor?.back ? 'DESC' : 'ASC'} LIMIT 21
+  `, [account, filter.favorite, filter.query, filter.category, ...(cursor ? [cursor.key, cursor.id] : [])]);
   const { rows: sources } = await db.query<FeedSource>(
     'SELECT id, name, category FROM feed_source WHERE account_id = $1 ORDER BY category, name', [account]
   );
@@ -128,7 +139,8 @@ export async function listFeed(db: Database, account: string, filter: FeedFilter
     SELECT source_name, added, imported_at FROM feed_import WHERE account_id = $1
     ORDER BY imported_at DESC, id LIMIT 20
   `, [account]);
-  return { entries: rows.slice(0, 20), more: rows.length > 20, sources, history };
+  const { items: entries, previous, next } = cursorPage(rows, 20, cursor, row => encodeCursor(row.sort, row.url));
+  return { entries, previous, next, sources, history };
 }
 
 export function parseAtom(xml: string) {
