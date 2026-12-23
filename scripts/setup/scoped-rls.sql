@@ -87,9 +87,9 @@ GRANT SELECT ON talkbyte_rls.session, message, channel_reply, direct_message,
 GRANT SELECT (id,name,username,removed_at) ON account TO talkbyte_chat;
 GRANT SELECT (id,workspace_id,name) ON channel TO talkbyte_chat;
 GRANT SELECT (id,created_at) ON direct_conversation TO talkbyte_chat;
-GRANT INSERT (channel_id,author_id,body) ON message TO talkbyte_chat;
-GRANT INSERT (parent_id,author_id,body) ON channel_reply TO talkbyte_chat;
-GRANT INSERT (conversation_id,author_id,body) ON direct_message TO talkbyte_chat;
+GRANT INSERT (channel_id,author_id,body,send_key) ON message TO talkbyte_chat;
+GRANT INSERT (parent_id,author_id,body,send_key) ON channel_reply TO talkbyte_chat;
+GRANT INSERT (conversation_id,author_id,body,send_key) ON direct_message TO talkbyte_chat;
 GRANT INSERT (account_id,workspace_id,channel_id,message_id,author_id) ON mention TO talkbyte_chat;
 CREATE POLICY channel_read ON message FOR SELECT TO talkbyte_chat
   USING (channel_id IN (SELECT c.id FROM channel c JOIN talkbyte_scope USING (workspace_id)));

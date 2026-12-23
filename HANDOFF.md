@@ -1,5 +1,81 @@
 # Handoff do TalkByte
 
+## Convidado vencido e prazo ao rebaixar (`claude/seg-convidado-vencido`)
+
+Migração **1073** (depois da 1072 do #141, já na `main`). Só recria a view `workspace_access`; nenhum dado muda.
+
+- A leitura e a escrita de convidado acabam no instante do prazo (relógio do banco), sem esperar a varredura. A linha fica até a varredura, que registra `member.expire`; salvar novo prazo antes disso devolve o acesso.
+- Mudar um papel para Convidado exige prazo de 1 a 365 dias. Tirar o prazo continua sendo escolha explícita em "Salvar validade" (campo em branco) e o convite sem dias continua criando convidado sem prazo, como antes. Quem já é convidado sem prazo não muda; a tela de acesso lista esses convidados.
+- Limitações: até a varredura (10 min por padrão) um convite novo para a conta vencida ainda falha (renove o prazo ou espere) e a exportação da conta já não lista o workspace vencido.
+- Pendente: teste do dono no Windows; decidir se o convite de convidado deve passar a exigir prazo.
+
+## Host e origem (`claude/seg-origem`)
+
+Sem migração. `host-guard.ts` valida o `Host` de toda requisição (421) e as regras de partida; `main.ts` recusa origem pública `http` fora da rede local e escuta pública sem `https` (escape `TALKBYTE_ALLOW_PUBLIC_HTTP=1`). Variável opcional nova `TALKBYTE_ALLOWED_HOSTS`. Contrato em [REMOTE_PROTOCOL](docs/REMOTE_PROTOCOL.md#cabeçalho-host-todas-as-rotas).
+
+- Mudança de comportamento: acesso na rede **por nome** (ou por IP de outro equipamento, como o portproxy do WSL) passa a exigir `TALKBYTE_ALLOWED_HOSTS`.
+- O app desktop e o uso local não mudam. Falta testar no Windows, em celular físico, WSL e atrás de um proxy real.
+
+## Limites de taxa e de conexões (`claude/seg-abuso`)
+
+Sem migração. Valores em `apps/web/src/limits.ts` (`rates`, `streamCaps`); janela em `rate-limit.ts`, por processo (zera no reinício; com mais de um processo precisa ir para o banco).
+
+- Escritas por conta: envio 20/10 s e 60/min (canal, thread e direta juntos); alteração 20/10 s e 120/h, contando cada edição; fixar 10/10 s e 30/min; curtir, salvar, seguir e favorito 30/10 s e 120/min. Comunidades mantêm a cota de envio própria, agora sem perder o texto.
+- Antes do login, por endereço: senha 60/min e 900/h no total (teto de custo do scrypt) e 15 falhas/min; cadastro 30 contas/h e 15 recusas/10 min. Sem proxy declarado em `TALKBYTE_TRUSTED_PROXIES`, todos dividem o endereço do proxy.
+- Cadastro repetido continua 409: o cadastro abre a sessão na hora, então o resultado é sempre observável. Uniformizar exige confirmação por e-mail, que o produto não tem.
+- Pareamento: código de 256 bits, adivinhação inviável; respostas mantidas.
+- Pendente: teste do dono no Windows.
+
+## Proteções para conta comprometida (`claude/seg-conta-comprometida`)
+
+Migração **1074** (só amplia duas listas fechadas; 1073 está reservada). Reautenticação para parear Bridge e conceder o papel de administrador; troca de senha com revogação ampla (`revocation.ts`); sem janela de 7 dias na 2FA; mudança de 2FA ou passkey encerra as outras sessões. A sessão de celular ligado é recusada (403, "Faça isso no computador") nessas ações e na revogação emergencial (`refusePhone`, `access-lock.ts`). Pedido de vínculo que vence sem Permitir encerra a sessão. Contratos em [SECURITY_AUDIT](docs/SECURITY_AUDIT.md#proteções-para-conta-comprometida--claudeseg-conta-comprometida-migração-1074).
+
+- Pendências: teste do dono no Windows; definir um caminho de suporte para quem encontrar uma 2FA ativada por terceiro.
+- Fora deste PR: expiração e rotação do token do Bridge, limites de taxa, origem e convidado vencido.
+
+## Acabamento das telas (`claude/ux-acabamento`)
+
+Sem migração e sem mudança de regra de acesso.
+
+- Mensagens (canal, thread, direta): ações numa barra que aparece com o mouse ou o foco; no toque, um botão de 44 px abre uma folha (`popover` nativo, sem script). Endereços http/https viram links (`apps/web/src/links.ts`, copiado em `public/live.js`; um teste compara). Comunidades não mudaram. No app de computador os endereços seguem como texto.
+- Campo de arquivo em português; Fontes importa arquivo `.xml` (mesmo teto de 32 KB); ponto do Dashboard só com novidade; "Revogar todos" desabilitado sem o que revogar; Remote Control com passos quando não há computador; cadastro em três grupos.
+- Pendente: teste do dono no Windows e no celular. Próximo: o Feed pode passar a usar `splitLinks` (hoje o Feed ainda aceita endereço com usuário e senha como link).
+
+## Operação e qualidade (`claude/operacao-qualidade`, 22/12)
+
+Sem migração. **Começo daqui**: a `main` vai até a migração 1072 (#141); #132, #133, #140 e os PRs de segurança e desempenho (migrações 1073 a 1078) seguem abertos.
+
+- Versão da prévia só em `scripts/desktop/release.json` (agora 13). O rascunho sai só por execução manual do dono do fluxo desktop, digitando a versão; versão existente nunca é sobrescrita. Se o #140 entrar, resolver os conflitos em `desktop.yml`, `scripts/desktop` e `tests/desktop-packaging.test.ts` mantendo esta versão.
+- `/health/live` e `/health/ready`, prazos do servidor HTTP, página 401/404, hash das migrações publicadas (`node scripts/freeze-migrations.mjs` após merge de migração), limite de processos em `npm test`.
+- Roteiros de navegador que falhavam na `main` corrigidos; defeitos do app: nomes internos na exportação de dados, células das tabelas de privacidade em tela estreita e texto do aviso de máscara.
+
+## Credenciais (`claude/seg-credenciais`)
+
+Migração **1077**. Senha: scrypt versionado (`password.ts`), regravado no login. Códigos de recuperação de 16 caracteres. Token do Bridge com rotação e validade ([contrato](docs/REMOTE_PROTOCOL.md#validade-e-rotação-do-token-do-bridge-migração-1077)).
+
+- #132/#133: `bridge.mjs` agora obtém origem e token de `openCredential` (não use `readDevice` direto para autenticar pedidos).
+- #145 (app de computador): `app-agent.mjs` captura o token uma vez; precisa usar `openCredential` (ler a cada pedido e chamar `rotate()`), senão não troca a credencial e, se o Bridge de terminal trocar o arquivo compartilhado, o app acaba revogando o computador.
+- Pendente: teste no Windows (DPAPI, troca do arquivo) e tempo de login no PC do dono. A tela Integrações não mostra "expirado" (só Dispositivos).
+
+## Feed, parte 2: avisos, menções, busca e pessoas (`claude/feed-social-2`)
+
+Migração **1072** (aditiva). `/posts/notifications` com contador ao vivo (também no item Feed da navegação), menções `@usuario`, `/posts/search`, listas de seguidores e seguindo, bloqueio pelo Feed em `/posts/block` e `/posts/blocked`, preferências em `/settings/notifications`.
+
+- **Mudança de comportamento:** no Feed o bloqueio vale nos dois sentidos, inclusive para bloqueios feitos nas Comunidades. Comunidades continuam como antes.
+- **Consentimento (aprovado pelo dono):** `discoverable` segue em `v1` e só vale para usuário ou código exato. Busca por parte do nome, aparecer nas listas para terceiros e receber menção pedem a finalidade `feed_people` (`v1`, desligada, coluna `account.feed_people`, só junto de `discoverable`). Cadastro e perfil têm caixa própria; contas anteriores veem um convite dispensável no Feed.
+- Contratos: [PROJECT_STATE](docs/PROJECT_STATE.md) e [migração 1072](docs/POSTGRES_COMPATIBILITY.md#migração-1072--avisos-do-feed). Retenção: `TALKBYTE_RETENTION_FEED_NOTICE_DAYS` (90, piso 7).
+- Pendente: teste do dono no Windows e em celular.
+
+## Desempenho e envio confiável (`claude/desempenho-envio`)
+
+Migração **1078** (aditiva). Envio de canal, thread e direta com chave por formulário (`send-key.ts`; o resumo do texto sai da coluna por gatilho ao editar, apagar ou reter, e a exclusão de conta a anula); rascunho só em `sessionStorage` (`live.js`); cursor no catálogo de comunidades e em Fontes; `getViewer` só com o workspace ativo; não lidas com teto de 100 por sala. Orçamento de consultas em `tests/desempenho-envio.test.ts`; roteiro `tests/browser/envio_rascunho.py`.
+
+- Pendente: teste do dono no Windows. Salas e threads de comunidade ainda não têm chave de envio; canal mostra só as 100 últimas mensagens e sala de comunidade as 50 (sem "anteriores").
+
+## Validação de entradas (`claude/seg-entradas`)
+
+Migração **1076** (`username_quarantine`). `text-safety.ts` é a única regra de caracteres invisíveis em nomes. Publicações e comentários usam a mesma regra para controles, sem separar emoji compostos. Pendências: o nome de conta excluída continua livre na hora (decisão do dono); os domínios de push do Google não foram reconferidos na documentação oficial (acesso bloqueado nesta sessão).
+
 ## App instalado com Bridge (`claude/desktop-completo`)
 
 Sem migração. O app de computador passa a levar o Bridge (processo utilitário do Electron): ligar o computador, chat por IA com Ollama e sala de avisos funcionam nele. Contrato em [REMOTE_PROTOCOL](docs/REMOTE_PROTOCOL.md#bridge-dentro-do-aplicativo-de-computador).

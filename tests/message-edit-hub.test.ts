@@ -88,7 +88,10 @@ async function limited<T>(jobs: (() => Promise<T>)[], width = 8) {
 async function scenarios(db: Database, label: string) {
   await test(`${label}: o hub entrega cada alteração uma vez, em ordem, só das mensagens que a conexão já recebeu`, { timeout: 60000 }, async () => {
     const f = await fixture(db);
-    const hub = new LiveHub(db);
+    // O hub também acorda sozinho (NOTIFY e tick de 1 s) e, no meio das escritas, entregaria a primeira edição antes da exclusão. Enquanto
+    // `held`, ele vê o pool sem vaga e pula o tick, como em produção; assim as três alterações chegam juntas.
+    let held = false;
+    const hub = new LiveHub({ ...db, pressure: () => held ? { busy: 1, waiting: 1, capacity: 1 } : db.pressure?.() ?? { busy: 0, waiting: 0, capacity: 4 } });
     const one = await f.send(1, 'um');
     const two = await f.send(1, 'dois');
     const three = await f.send(2, 'três');
@@ -96,9 +99,12 @@ async function scenarios(db: Database, label: string) {
     const early = watch(hub, f, 3, one, longAgo); // só tinha a mensagem 1: a 2 e a 3 chegam como mensagens novas no primeiro tick
     await settle(hub);
     assert.deepEqual(a.res.updates(), []);
+    held = true;
+    while (hub['running']) await new Promise(done => setTimeout(done, 5)); // um tick iniciado antes ainda pode estar lendo
     assert.equal((await changeMessage(db, f.workspace, f.accounts[1], f.tokens[1], 'channel', one, 'um editado'))?.channel, f.channel);
     assert((await changeMessage(db, f.workspace, f.accounts[1], f.tokens[1], 'channel', two, null)));
     assert((await changeMessage(db, f.workspace, f.accounts[1], f.tokens[1], 'channel', one, 'um editado de novo')));
+    held = false;
     await settle(hub);
     assert.deepEqual(a.res.updates().map(item => [item.id, item.body, item.edited, item.deleted]),
       [[two, '', false, true], [one, 'um editado de novo', true, false]], 'ordem de alteração, estado final de cada mensagem');

@@ -1,14 +1,16 @@
+import { newSendKey } from './send-key.ts';
 import { ageStatement, minAge } from './age.ts';
 import { exportLabels, exportSections, portableSections } from './account-data.ts';
 import { themes, type Theme } from './themes.ts';
 import { authorGroup, pageSince } from './live.ts';
+import { messageHtml } from './links.ts';
 import type { FeedFilter, listFeed } from './feed.ts';
 import type { RemoteSession, RemoteState } from './remote-sessions.ts';
 import type { BridgeRequest } from './bridge-requests.ts';
 import type { Device } from './bridge.ts';
 import type { DirectContact } from './direct.ts';
 import type { ChannelThread } from './threads.ts';
-import { hashToken, permits, type Access, type Role, type Viewer } from './auth.ts';
+import { hashToken, permits, type Access, type ListedViewer, type Role, type Viewer } from './auth.ts';
 import type { Invite, Member } from './collaboration.ts';
 import type { Profile } from './identity.ts';
 import { reactionCodes, type Reaction } from './reaction-codes.ts';
@@ -17,7 +19,7 @@ import { stackTables } from './stack-tables.ts';
 import { maxTermLength, minTermLength, type SearchScope } from './message-search.ts';
 
 export type Channel = { id: string; name: string; latest?: string };
-export type Message = { id: string; author: string; author_id?: string; body: string; created_at: Date; edited?: boolean; deleted?: boolean; reactions?: Reaction[]; pinned?: boolean };
+export type Message = { id: string; author: string; author_id?: string; body: string; created_at: Date; edited?: boolean; deleted?: boolean; reactions?: Reaction[]; pinned?: boolean; sent?: string | null };
 
 const entities: Record<string, string> = {
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -25,6 +27,10 @@ const entities: Record<string, string> = {
 export const escapeHtml = (value: string) => value.replace(/[&<>"']/g, character => entities[character]);
 
 export const brand = '<a class="brand" href="/"><span>&gt;_</span>TalkByte</a>';
+
+// Lugar do contador de avisos do Feed. O servidor preenche na resposta; o texto escapado nunca reproduz esta marcação.
+export const unreadMarker = '<span class="nav-badge" data-feed-unread hidden></span>';
+export const unreadBadge = (count: number) => count > 0 ? `<span class="nav-badge" data-feed-unread>${count >= 100 ? '99+' : count}</span>` : unreadMarker;
 
 export function page(title: string, content: string, script: string | string[] = '') {
   const scripts = [script].flat().filter(Boolean);
@@ -71,6 +77,10 @@ function identityFields(me?: Profile) {
     <label class="discovery"><input type="checkbox" name="visible" ${me?.discoverable ? 'checked' : ''}>
       Permitir que outras contas encontrem meu perfil pelo usuário ou código
     </label>
+    <label class="discovery"><input type="checkbox" name="feed_people" ${me?.feed_people ? 'checked' : ''} aria-describedby="feed-people-help">
+      Aparecer na busca por nome, nas listas de seguidores e receber menções no Feed
+    </label>
+    <small id="feed-people-help">Marcar esta também liga a opção acima. Desmarcar a de cima desliga as duas.</small>
   </div>`;
 }
 
@@ -104,11 +114,14 @@ export function authPage(mode: 'login' | 'register', error = '', passkey?: Passk
       <form method="post" action="/${mode}">
         <h2>${title}</h2>
         ${error ? `<p class="error" role="alert">${escapeHtml(error)}</p>` : ''}
-        ${register ? identityFields() : ''}
-        ${register ? `<label class="discovery"><input type="checkbox" name="age" required> ${escapeHtml(ageStatement())}</label>\n        <small>Só uma declaração: não pedimos data de nascimento nem documento.</small>` : ''}
+        ${register ? '<fieldset class="auth-group"><legend>Acesso</legend>' : ''}
         <label>E-mail<input name="email" type="email" autocomplete="email" required maxlength="254"></label>
         <label>Senha<input name="password" type="password" autocomplete="${register ? 'new-password' : 'current-password'}" required ${register ? 'minlength="12"' : ''} maxlength="128"></label>
-        ${register ? '<small>Use pelo menos 12 caracteres.</small>' : ''}
+        ${register ? `<small>Use pelo menos 12 caracteres.</small></fieldset>
+        <fieldset class="auth-group"><legend>Seu perfil</legend>${identityFields()}</fieldset>
+        <fieldset class="auth-group"><legend>Antes de criar</legend>
+        <label class="discovery"><input type="checkbox" name="age" required> ${escapeHtml(ageStatement())}</label>
+        <small>Só uma declaração: não pedimos data de nascimento nem documento.</small></fieldset>` : ''}
         <button>${register ? 'Criar workspace' : 'Entrar'}</button>
         <a href="/${register ? 'login' : 'register'}">${register ? 'Já tenho uma conta' : 'Criar conta'}</a>
       </form>
@@ -142,7 +155,7 @@ export function loginCodePage(recovery: boolean, error = '', passkey?: PasskeyUi
         ${error ? `<p class="error" id="code-error" role="alert">${escapeHtml(error)}</p>` : ''}
         <input type="hidden" name="mode" value="${recovery ? 'recovery' : 'totp'}">
         ${recovery
-    ? `<label>Código de recuperação (10 letras e números)<input name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" required maxlength="12" pattern="[A-Za-z2-7 \\-]{10,12}"${error ? ' aria-describedby="code-error"' : ''}></label>
+    ? `<label>Código de recuperação (letras e números)<input name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" required maxlength="24" pattern="[A-Za-z2-7 \\-]{10,24}"${error ? ' aria-describedby="code-error"' : ''}></label>
         <small>Cada código vale uma vez e é consumido ao entrar.</small>`
     : `<label>Código de 6 dígitos do aplicativo<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" required maxlength="7"${error ? ' aria-describedby="code-error"' : ''}></label>`}
         <label><input type="checkbox" name="remember" value="1">Lembrar este dispositivo por 30 dias</label>
@@ -199,7 +212,7 @@ export const jump = '<a class="mobile-jump" href="#main-content">Ir para a conve
 export type TopDestination = 'dashboard' | 'direct' | 'posts' | 'communities' | 'skills';
 export function topNav(access?: Access, current?: TopDestination) {
   const item = (href: string, key: keyof typeof paths, label: string, id: TopDestination) =>
-    `<a href="${href}" title="${label}"${id === current ? ' aria-current="page"' : ''}>${icon(key)}<span class="label">${label}</span></a>`;
+    `<a href="${href}" title="${label}"${id === current ? ' aria-current="page"' : ''}>${icon(key)}<span class="label">${label}</span>${id === 'posts' ? unreadMarker : ''}</a>`;
   return `<nav class="top-nav" aria-label="Atalhos principais">
     ${item('/dashboard', 'dash', 'Dashboard', 'dashboard')}${access && permits(access.role, 'write') ? item(`/direct?workspace=${access.workspace_id}`, 'dm', 'Mensagens diretas', 'direct') : ''}
     ${item('/posts', 'news', 'Feed', 'posts')}${item('/communities', 'group', 'Comunidades', 'communities')}${item('/skills', 'bolt', 'Skills', 'skills')}
@@ -274,7 +287,14 @@ export function retentionBanner(access: Pick<Access, 'retention'>) {
   return `<p class="retention-notice" role="note"><strong>Retenção de mensagens:</strong> este workspace apaga mensagens de canais e respostas de threads com mais de ${retention.days} dias, ${future ? 'a partir de' : 'desde'} <time datetime="${retention.from.toISOString()}">${escapeHtml(dateFormatter.format(retention.from))}</time>, por decisão do dono. O que for apagado não volta; copie antes o que precisar guardar. Mensagens diretas não são afetadas. <a href="/settings/privacy#powers">Poderes e limites</a></p>`;
 }
 
-export function workspacePage(viewer: Viewer, access: Access, channels: Channel[], active: Channel, messages: Message[], error = '', scope = '', pins: Pin[] = [], aiSection = '') {
+// Campos de envio de um formulário de mensagem: chave de idempotência nova a cada página e, para o rascunho da aba (live.js),
+// o destino (com a conta) e as chaves das próprias mensagens já gravadas, que confirmam o envio.
+function sendFields(account: string, kind: 'channel' | 'thread' | 'direct', target: string, shown: Message[]) {
+  const sent = shown.flatMap(message => message.sent ? [message.sent] : []).join(' ');
+  return `<input type="hidden" name="key" value="${newSendKey()}" data-draft="${account}:${kind}:${escapeHtml(target)}" data-confirmed="${escapeHtml(sent)}">`;
+}
+
+export function workspacePage(viewer: ListedViewer, access: Access, channels: Channel[], active: Channel, messages: Message[], error = '', scope = '', pins: Pin[] = [], aiSection = '') {
   const actionQuery = `?workspace=${access.workspace_id}&amp;v=${scope}`;
   const channelQuery = `&amp;workspace=${access.workspace_id}`;
   const threadBase = `/threads?workspace=${access.workspace_id}&amp;channel=${active.id}`;
@@ -321,7 +341,7 @@ export function workspacePage(viewer: Viewer, access: Access, channels: Channel[
         ${messages.length ? messages.map(message => messageArticle(message, { threadLink: `${threadBase}&amp;message=${message.id}`, viewer: viewer.id, kind: 'channel', action: actionQuery, react: permits(access.role, 'write'), pin: permits(access.role, 'channels') })).join('') : '<div class="empty"><span aria-hidden="true">#</span><h2>Comece a conversa</h2><p>Envie a primeira mensagem neste canal.</p></div>'}
       </section>
       ${permits(access.role, 'write') ? `<form class="composer" id="composer" method="post" action="/messages${actionQuery}">
-        <input type="hidden" name="channel" value="${active.id}">
+        <input type="hidden" name="channel" value="${active.id}">${sendFields(viewer.id, 'channel', active.id, messages)}
         <label>Mensagem<textarea name="body" required maxlength="2000" rows="1" placeholder="Mensagem em #${escapeHtml(active.name)}"></textarea></label>
         <button>${icon('send')}Enviar</button>
       </form>` : '<p class="read-only">Seu papel permite ler mensagens.</p>'}
@@ -337,12 +357,12 @@ type ArticleOptions = { threadLink?: string; viewer?: string; kind: 'channel' | 
 function messageTools(message: Message, options: ArticleOptions) {
   if (!options.viewer || message.author_id !== options.viewer || message.deleted) return '';
   const hidden = `<input type="hidden" name="kind" value="${options.kind}"><input type="hidden" name="id" value="${message.id}">${options.root ? '<input type="hidden" name="from" value="thread">' : ''}`;
-  return `<details class="msg-tools"><summary>Opções</summary>
+  return `<details class="msg-tools"><summary>Opções</summary><div class="msg-panel">
       ${options.edit === false ? '' : `<form method="post" action="/messages/edit${options.action}">${hidden}
         <label>Editar mensagem<textarea name="body" required maxlength="2000" rows="3">${escapeHtml(message.body)}</textarea></label>
         <button class="secondary">Salvar edição</button></form>`}
       <form method="post" action="/messages/delete${options.action}" data-confirm="Apagar esta mensagem para todos? Não dá para desfazer.">${hidden}<button class="secondary danger">Apagar mensagem</button></form>
-    </details>`;
+    </div></details>`;
 }
 
 // Fixadas no topo do canal: texto por escape, "Ver na conversa" só quando a mensagem está na página. Quem administra o canal desafixa.
@@ -366,25 +386,47 @@ function pinTool(message: Message, options: ArticleOptions) {
 
 // Reações: botões nativos em formulários (funcionam sem script; public/live.js troca por fetch). Só quem escreve reage;
 // quem só lê vê as contagens. Texto e símbolos vêm da lista fechada do servidor, nunca da mensagem.
+const reactionHidden = (message: Message, options: ArticleOptions, code: string) =>
+  `<input type="hidden" name="kind" value="${options.kind}"><input type="hidden" name="id" value="${message.id}">${options.root ? '<input type="hidden" name="from" value="thread">' : ''}<input type="hidden" name="code" value="${code}">`;
+
 function reactionBar(message: Message, options: ArticleOptions) {
-  if (message.deleted) return '';
   const list = message.reactions ?? [];
-  if (!list.length && !options.react) return '';
-  const hidden = (code: string) => `<input type="hidden" name="kind" value="${options.kind}"><input type="hidden" name="id" value="${message.id}">${options.root ? '<input type="hidden" name="from" value="thread">' : ''}<input type="hidden" name="code" value="${code}">`;
-  const named = (item: Reaction) => {
-    const meta = reactionCodes.find(entry => entry.code === item.code)!;
-    return { meta, label: `${meta.label}, ${item.count} ${item.count === 1 ? 'pessoa' : 'pessoas'}` };
-  };
+  if (message.deleted || !list.length) return '';
   const chips = list.map(item => {
-    const { meta, label } = named(item);
+    const meta = reactionCodes.find(entry => entry.code === item.code)!;
+    const label = `${meta.label}, ${item.count} ${item.count === 1 ? 'pessoa' : 'pessoas'}`;
     const face = `<span aria-hidden="true">${meta.glyph}</span><span class="count">${item.count}</span>`;
     return options.react
-      ? `<form class="react-form" method="post" action="/messages/react${options.action}" data-code="${item.code}">${hidden(item.code)}<button class="reaction" aria-pressed="${item.mine}" aria-label="${label}" title="${meta.label}">${face}</button></form>`
+      ? `<form class="react-form" method="post" action="/messages/react${options.action}" data-code="${item.code}">${reactionHidden(message, options, item.code)}<button class="reaction" aria-pressed="${item.mine}" aria-label="${label}" title="${meta.label}">${face}</button></form>`
       : `<span class="reaction" role="img" aria-label="${label}">${face}</span>`;
   }).join('');
-  const menu = options.react ? `<details class="react-add"><summary aria-label="Adicionar reação" title="Reagir">+</summary><div class="react-menu">${reactionCodes.map(meta =>
-    `<form class="react-form" method="post" action="/messages/react${options.action}" data-code="${meta.code}">${hidden(meta.code)}<button class="reaction" aria-label="${meta.label}" title="${meta.label}"><span aria-hidden="true">${meta.glyph}</span></button></form>`).join('')}</div></details>` : '';
-  return `<div class="reactions" role="group" aria-label="Reações">${chips}${menu}</div>`;
+  return `<div class="reactions" role="group" aria-label="Reações">${chips}</div>`;
+}
+
+function reactionMenu(message: Message, options: ArticleOptions) {
+  if (message.deleted || !options.react) return '';
+  return `<details class="react-add"><summary aria-label="Adicionar reação" title="Reagir">+</summary><div class="react-menu">${reactionCodes.map(meta =>
+    `<form class="react-form" method="post" action="/messages/react${options.action}" data-code="${meta.code}">${reactionHidden(message, options, meta.code)}<button class="reaction" aria-label="${meta.label}" title="${meta.label}"><span aria-hidden="true">${meta.glyph}</span></button></form>`).join('')}</div></details>`;
+}
+
+// Ações da mensagem. No computador é uma barra que aparece com o mouse ou o foco (CSS); no toque, um botão abre o mesmo
+// bloco pelo `popover` nativo. Funciona sem script. O public/live.js monta a mesma estrutura ao vivo.
+function messageActions(message: Message, options: ArticleOptions) {
+  const actions = [
+    reactionMenu(message, options),
+    options.threadLink ? `<a class="open-thread" href="${options.threadLink}">Abrir thread</a>` : '',
+    pinTool(message, options),
+    messageTools(message, options)
+  ].filter(Boolean).join('\n        ');
+  if (!actions) return '';
+  const id = `actions-${options.kind}-${message.id}${options.root ? '-root' : ''}`;
+  const author = escapeHtml(message.author);
+  return `<div class="msg-bar">
+      <button type="button" class="msg-more" popovertarget="${id}" aria-label="Opções de ${author}"><span aria-hidden="true">⋯</span></button>
+      <div class="msg-actions" id="${id}" popover role="group" aria-label="Ações de ${author}">
+        ${actions}
+        <button type="button" class="msg-close secondary" popovertarget="${id}" popovertargetaction="hide">Fechar</button>
+      </div></div>`;
 }
 
 function messageArticle(message: Message, options: ArticleOptions) {
@@ -392,11 +434,9 @@ function messageArticle(message: Message, options: ArticleOptions) {
     ${avatar(message.author)}
     <div class="message"><strong>${escapeHtml(message.author)}</strong>
       <time datetime="${message.created_at.toISOString()}">${dateFormatter.format(message.created_at)}</time>
-      <p${message.deleted ? ' class="deleted"' : ''}>${message.deleted ? 'Mensagem apagada.' : escapeHtml(message.body)}</p>${message.edited && !message.deleted ? '<small class="edited">(editado)</small>' : ''}
+      <p${message.deleted ? ' class="deleted"' : ''}>${message.deleted ? 'Mensagem apagada.' : messageHtml(message.body)}</p>${message.edited && !message.deleted ? '<small class="edited">(editado)</small>' : ''}
       ${reactionBar(message, options)}
-      ${options.threadLink ? `<a href="${options.threadLink}">Abrir thread</a>` : ''}
-      ${pinTool(message, options)}
-      ${messageTools(message, options)}
+      ${messageActions(message, options)}
     </div>
   </article>`;
 }
@@ -427,7 +467,7 @@ export function threadPage(viewer: Viewer, access: Access, thread: ChannelThread
         ${thread.replies.length ? thread.replies.map(message => messageArticle(message, { viewer: viewer.id, kind: 'thread', action: `?workspace=${access.workspace_id}&amp;v=${revision}`, react: permits(access.role, 'write') })).join('') :
           '<p class="empty">Nenhuma resposta nesta página.</p>'}
       </section>
-      ${archive ? '' : `${permits(access.role, 'write') ? `<form class="composer" id="composer" method="post" action="/threads/reply${scope}&amp;v=${revision}">
+      ${archive ? '' : `${permits(access.role, 'write') ? `<form class="composer" id="composer" method="post" action="/threads/reply${scope}&amp;v=${revision}">${sendFields(viewer.id, 'thread', thread.parent.id, thread.replies)}
         <label>Resposta<textarea name="body" required maxlength="2000" rows="1" placeholder="Escreva uma mensagem"></textarea></label>
         <button>Responder</button>
       </form>` : '<p class="read-only">Seu papel permite ler respostas.</p>'}
@@ -482,7 +522,7 @@ export function directPage(
         </section>
         ${thread.removed ? '<p class="empty" role="status">Esta conta foi removida: não é possível responder nesta conversa. O histórico continua aqui para você.</p>' : ''}
         ${thread.archive || thread.removed ? '' : `<form class="composer" id="composer" method="post" action="/direct/send${query}&amp;v=${scope}">
-          <input name="conversation" type="hidden" value="${thread.id}">
+          <input name="conversation" type="hidden" value="${thread.id}">${sendFields(viewer.id, 'direct', thread.id, thread.messages)}
           <label>Mensagem<textarea name="body" required maxlength="2000" rows="1" placeholder="Escreva uma mensagem"></textarea></label>
           <button>${icon('send')}Enviar</button>
         </form>`}
@@ -498,7 +538,7 @@ const stateLabels: Record<Invite['state'], string> = {
   active: 'Ativo', expired: 'Expirado', revoked: 'Revogado', used: 'Usado'
 };
 
-export function workspacesPage(viewer: Viewer) {
+export function workspacesPage(viewer: ListedViewer) {
   const active = viewer.active;
   return page('Workspaces', `<main id="main-content" class="access-panel spaces" tabindex="-1">
     <header>${brand}<nav aria-label="Navegação"><a href="/settings">Configurações</a></nav></header>
@@ -527,44 +567,72 @@ export function workspacesPage(viewer: Viewer) {
   </main>`);
 }
 
-export function accessPage(access: Access, revision: string, data: { invites: Invite[]; members: Member[] }, code?: string) {
+/** O que a reautenticação pede nesta conta: a senha sempre; código com 2FA ativa; o botão de passkey quando há uma e este endereço aceita. */
+export type ReauthView = { twoFactor: boolean; passkey: boolean };
+export type AccessFlash = { form: string; message: string; role: string; days?: string };
+
+function reauthFields(view: ReauthView, purpose: 'bridge_pair' | 'admin_grant', options: { required?: boolean; error?: string } = {}) {
+  const required = options.required ? ' required' : '';
+  return `<label>Sua senha atual<input type="password" name="password" autocomplete="current-password" maxlength="128"${required}${options.error ? ' autofocus' : ''}></label>
+        ${view.twoFactor ? `<label>Código do aplicativo ou de recuperação<input name="code" autocomplete="one-time-code" maxlength="24" spellcheck="false"${required}></label>` : ''}
+        ${view.twoFactor && view.passkey ? `<button type="button" class="secondary" data-passkey="stepup" data-purpose="${purpose}" hidden>Usar passkey em vez do código</button>
+        <p role="status" data-passkey-status></p>` : ''}
+        ${options.error ? `<p class="error" role="alert">${escapeHtml(options.error)}</p>` : ''}`;
+}
+
+export function accessPage(access: Access, revision: string, data: { invites: Invite[]; members: Member[] }, code?: string,
+  reauth: ReauthView = { twoFactor: false, passkey: false }, flash?: AccessFlash, phone = false) {
   const query = `?workspace=${access.workspace_id}`;
   const action = query + '&amp;v=' + revision;
-  const options = ['member','guest',...(access.role === 'owner' ? ['administrator'] : [])] as Role[];
-  const choices = (except?: Role) => options.filter(role => role !== except)
-    .map(role => `<option value="${role}">${roleLabels[role]}</option>`).join('');
+  // Celular ligado não concede o papel de administrador: a opção some e a página explica onde fazer.
+  const options = ['member','guest',...(access.role === 'owner' && !phone ? ['administrator'] : [])] as Role[];
+  const choices = (except?: Role, chosen?: string) => options.filter(role => role !== except)
+    .map(role => `<option value="${role}"${role === chosen ? ' selected' : ''}>${roleLabels[role]}</option>`).join('');
+  // Só o dono vê a opção Administrador; o bloco abaixo aparece quando ela é escolhida (style.css) e é conferido no servidor.
+  const grant = (form: string) => options.includes('administrator')
+    ? `<div class="reauth"><p>Administrador pode gerenciar pessoas: confirme que é você.</p>${reauthFields(reauth, 'admin_grant', { error: flash?.form === form ? flash.message : undefined })}</div>` : '';
+  const listed = flash && (flash.form === 'invite' || data.members.some(member => member.id === flash.form));
+  const endless = data.members.filter(member => member.role === 'guest' && !member.expires_at);
   return page('Gerenciar acesso', `<main id="main-content" tabindex="-1" class="access-panel">
     ${brand}
     <nav aria-label="Navegação"><p><a href="/${query}">Voltar ao workspace</a></p></nav>
     <h1>Gerenciar acesso</h1>
     <p>${escapeHtml(access.workspace_name)}</p>
-    <form action="/access/invites${action}" method="post">
+    ${phone && access.role === 'owner' ? '<p class="hint">Este aparelho está ligado como celular. Convidar ou promover administrador não é feito aqui. Faça isso no computador.</p>' : ''}
+    ${flash && !listed ? `<p class="error" role="alert">${escapeHtml(flash.message)}</p>` : ''}
+    <form class="grant-form" action="/access/invites${action}" method="post">
       <label>Papel<select name="role">
-        ${choices()}
+        ${choices(undefined, flash?.form === 'invite' ? flash.role : undefined)}
       </select></label>
-      <label>Validade do convidado em dias (opcional, de 1 a 365; só vale para o papel Convidado)<input name="days" type="number" min="1" max="365" inputmode="numeric" autocomplete="off"></label>
+      <label>Validade do convidado em dias (opcional, de 1 a 365; só vale para o papel Convidado)<input name="days" type="number" min="1" max="365" inputmode="numeric" autocomplete="off" value="${escapeHtml(flash?.form === 'invite' ? flash.days ?? '' : '')}"></label>
+      ${grant('invite')}
       <button>Criar convite</button>
     </form>
     ${code ? `<p>Compartilhe este código de uso único. Ele expira em 24 horas.</p>
       <label>Código do convite<input name="invite-code" readonly value="${code}"></label>` : ''}
     <h2>Convites</h2>
-    <ul>${data.invites.map(invite => `<li>${roleLabels[invite.role]}${invite.guest_days ? ` (validade de ${invite.guest_days} dias)` : ''} · ${stateLabels[invite.state]} · ${dateFormatter.format(invite.expires_at)}
+    <ul>${data.invites.map(invite => `<li>${roleLabels[invite.role]}${invite.guest_days ? ` (validade de ${invite.guest_days} dias)` : invite.role === 'guest' ? ' (sem validade)' : ''} · ${stateLabels[invite.state]} · ${dateFormatter.format(invite.expires_at)}
       ${invite.state === 'active' ? revoke('invite', invite.id, action) : ''}</li>`).join('')}</ul>
     <h2>Membros</h2>
+    ${endless.length ? `<p class="warning">Convidados sem validade (o acesso não vence sozinho): ${endless.map(member => '@' + escapeHtml(member.username)).join(', ')}. Defina um prazo abaixo ou revogue o acesso.</p>` : ''}
     <ul>${data.members.map(member => `<li><div><strong>${escapeHtml(member.name)}</strong> · @${escapeHtml(member.username)} · ${roleLabels[member.role]}</div>
-      <form action="/access/role${action}" method="post" data-confirm="Alterar o papel e encerrar os acessos anteriores?">
+      <form class="grant-form" action="/access/role${action}" method="post" data-confirm="Alterar o papel e encerrar os acessos anteriores?">
         <input type="hidden" name="id" value="${member.id}">
-        <label>Novo papel<select name="role">${choices(member.role)}</select></label>
+        <label>Novo papel<select name="role">${choices(member.role, flash?.form === member.id ? flash.role : undefined)}</select></label>
+        ${member.role === 'guest' ? '' : `<label>Validade em dias, de 1 a 365 (obrigatória ao mudar para Convidado; deixe em branco nos outros papéis)<input name="days" type="number" min="1" max="365" inputmode="numeric" autocomplete="off"></label>`}
+        ${member.role === 'administrator' ? '' : grant(member.id)}
         <button>Alterar papel</button>
       </form>
-      ${member.role === 'guest' ? `<p>${member.expires_at ? `Acesso até ${dateFormatter.format(member.expires_at)}` : 'Convidado sem validade'}</p>
+      ${member.role === 'guest' ? `${!member.expires_at ? '<p class="warning">Convidado sem validade: o acesso não vence.</p>'
+        : member.expired ? `<p class="warning">Acesso vencido em ${dateFormatter.format(member.expires_at)}. Salve um novo prazo para devolver o acesso; sem isso a associação é removida em instantes.</p>`
+          : `<p>Acesso até ${dateFormatter.format(member.expires_at)}</p>`}
       <form action="/access/guest-expiry${action}" method="post" data-confirm="Alterar a validade deste convidado?">
         <input type="hidden" name="id" value="${member.id}">
         <label>Validade a partir de agora, em dias (em branco: sem validade)<input name="days" type="number" min="1" max="365" inputmode="numeric" autocomplete="off"></label>
         <button>Salvar validade</button>
       </form>` : ''}
       ${revoke('member', member.id, action)}</li>`).join('')}</ul>
-  </main>`);
+  </main>`, reauth.twoFactor && reauth.passkey ? '/passkey.js' : '');
 }
 
 function revoke(kind: 'invite' | 'member', id: string, query: string) {
@@ -574,14 +642,30 @@ function revoke(kind: 'invite' | 'member', id: string, query: string) {
   </form>`;
 }
 
-export function devicesPage(access: Access, devices: Device[], requests: BridgeRequest[], pair?: { code: string; expires: number }, desktop = false) {
+// Situação da credencial do Bridge (bridge.ts): só texto fixo e datas.
+function credentialNotice(device: Device) {
+  if (device.revoke_reason === 'token_reuse') return '<small class="error">Desconectado por segurança: uma credencial antiga foi reutilizada. Pareie de novo.</small>';
+  if (device.revoked_at) return '';
+  if (device.expired) return '<small class="error">Sem contato há mais de 90 dias: a credencial deixou de valer. Revogue e pareie de novo.</small>';
+  const notices = [];
+  if (device.expiresSoon) notices.push(`<small class="error">A credencial deixa de valer em ${dateFormatter.format(device.expiresSoon)} se o Bridge não se conectar antes.</small>`);
+  if (device.outdated) notices.push('<small>Este Bridge ainda não troca a credencial sozinho. Atualize o Bridge neste computador.</small>');
+  return notices.join('');
+}
+
+export function devicesPage(access: Access, devices: Device[], requests: BridgeRequest[], pair?: { code: string; expires: number }, desktop = false,
+  reauth: ReauthView = { twoFactor: false, passkey: false }, error?: string, openCodes = false) {
+  const revocable = Boolean(pair) || openCodes || devices.some(device => !device.revoked_at);
   const query = `?workspace=${access.workspace_id}`;
   return page('Dispositivos', `<main id="main-content" tabindex="-1" class="access-panel devices">
     <header>${brand}<nav aria-label="Navegação"><a href="/${query}">← Workspace</a></nav></header>
     <h1>Dispositivos</h1>
-    ${desktop ? desktopBridgePanel(query, pair) : `<section class="pair-panel">
+    ${desktop ? desktopBridgePanel(query, pair, reauth, error) : `<section class="pair-panel">
       <h2>${icon('screen')} Conectar o TalkByte Bridge</h2>
-      <form action="/devices/pair${query}" method="post"><button>Gerar código de pareamento</button></form>
+      <p>Parear dá a um computador acesso a este workspace: confirme que é você.</p>
+      <form action="/devices/pair${query}" method="post">
+        ${reauthFields(reauth, 'bridge_pair', { required: true, error })}
+        <button>Gerar código de pareamento</button></form>
       ${pair ? `<div data-pair="/devices/pair-state${query}" data-expires="${pair.expires}">
         <input name="pairing-code" readonly value="${pair.code}" type="hidden">
         <p class="pair-code" aria-label="Código de pareamento">${pair.code.match(/.{1,6}/g)?.join(' ')}</p>
@@ -598,19 +682,22 @@ export function devicesPage(access: Access, devices: Device[], requests: BridgeR
     </section>`}
     <h2>Seus dispositivos</h2>
     <p>O vínculo permite pedir diagnósticos e tarefas com aprovação local. Último contato não garante conexão.
+    O Bridge troca a própria credencial sozinho; sem contato por 90 dias, ela deixa de valer.
     Revogar bloqueia o acesso ao servidor, sem confirmar a parada do modelo local.</p>
     <form class="revoke-all" action="/devices/revoke${query}" method="post" data-confirm="Revogar todos os dispositivos e códigos de pareamento deste workspace?">
-      <button class="secondary danger" name="all" value="workspace">Revogar todos os dispositivos e códigos deste workspace</button>
+      <button class="secondary danger" name="all" value="workspace"${revocable ? '' : ' disabled aria-describedby="revoke-all-help"'}>Revogar todos os dispositivos e códigos deste workspace</button>
+      ${revocable ? '' : '<small id="revoke-all-help">Não há o que revogar: nenhum dispositivo vinculado nem código de pareamento em aberto.</small>'}
     </form>
     ${devices.length ? '' : '<p>Nenhum dispositivo vinculado.</p>'}
     <ul>${devices.map(device => `<li>${icon('screen')}<div class="device-name"><strong>${escapeHtml(device.name)}</strong>
-      <small>${device.revoked_at ? 'Revogado' : 'Vinculado'} · Último contato ${dateFormatter.format(device.last_seen_at)}</small>
+      <small>${device.revoked_at ? 'Revogado' : device.expired ? 'Expirado' : 'Vinculado'} · Último contato ${dateFormatter.format(device.last_seen_at)}</small>
+      ${credentialNotice(device)}
       ${device.revoked_at ? '' : `<small>${device.remote === 'running' ? 'Diagnóstico remoto ativo' : device.remote ? 'Diagnóstico aguardando aprovação' : 'Sem diagnóstico ativo'}
       ${device.jobs.map(job => ` · ${escapeHtml(job.adapter)} · ${job.state === 'running' ? 'Tarefa em execução' : job.state === 'pending' ? 'Aguardando aprovação' : 'Cancelamento solicitado'}`).join('')}
       ${device.deadline ? ` · Próximo vencimento ${dateFormatter.format(device.deadline)}` : ''}</small>`}</div>
-      ${device.revoked_at ? '' : `<form action="/devices/status${query}" method="post">
+      ${device.revoked_at ? '' : `${device.expired ? '' : `<form action="/devices/status${query}" method="post">
         <input type="hidden" name="id" value="${device.id}"><button>Solicitar confirmação</button>
-      </form><form action="/devices/revoke${query}" method="post" data-confirm="Revogar o acesso deste dispositivo e interromper as sessões?">
+      </form>`}<form action="/devices/revoke${query}" method="post" data-confirm="Revogar o acesso deste dispositivo e interromper as sessões?">
         <input type="hidden" name="id" value="${device.id}"><button class="secondary danger">Revogar dispositivo</button>
       </form>`}</li>`).join('')}</ul>
     <h2>Solicitações de confirmação</h2>
@@ -619,17 +706,19 @@ export function devicesPage(access: Access, devices: Device[], requests: BridgeR
       ${request.state === 'pending' ? `<form action="/devices/cancel-request${query}" method="post">
         <input type="hidden" name="id" value="${request.id}"><button>Cancelar solicitação</button>
       </form>` : ''}</li>`).join('')}</ul>
-  </main>`);
+  </main>`, reauth.twoFactor && reauth.passkey ? '/passkey.js' : '');
 }
 
 // App de computador: o Bridge vai junto. A página só pede; a confirmação é numa janela do aplicativo (desktop-link.js).
-function desktopBridgePanel(query: string, pair?: { code: string }) {
+function desktopBridgePanel(query: string, pair: { code: string } | undefined, reauth: ReauthView, error?: string) {
   return `<section class="pair-panel" data-desktop-bridge${pair ? ` data-code="${escapeHtml(pair.code)}"` : ''}>
       <h2>${icon('screen')} A IA deste computador</h2>
       <p>A IA roda só aqui, no seu computador, pelo Ollama. Cada mensagem abre uma janela para você aprovar antes de chegar ao modelo.</p>
       <p data-desktop-status role="status">Conferindo este computador…</p>
       <p data-desktop-error role="alert"></p>
-      <form action="/devices/pair${query}" method="post" data-desktop-link hidden><button>Ligar este computador</button></form>
+      <form action="/devices/pair${query}" method="post" data-desktop-link hidden>
+        ${reauthFields(reauth, 'bridge_pair', { required: true, error })}
+        <button>Ligar este computador</button></form>
       <label data-desktop-models hidden>Modelo local <select></select></label>
       <button type="button" data-desktop-toggle hidden></button>
       <button type="button" class="secondary" data-desktop-unlink hidden>Desligar este computador</button>
@@ -652,6 +741,7 @@ const remoteLabels: Record<RemoteState, string> = {
 export function remotePage(access: Access, devices: Device[], sessions: RemoteSession[], selected: string | null, revision: string) {
   const scope = `?workspace=${access.workspace_id}`;
   const active = sessions.find(session => session.id === selected);
+  const linked = devices.filter(device => !device.revoked_at);
   return page('Remote Control', `<main id="main-content" tabindex="-1" class="access-panel">
     ${brand}
     <nav aria-label="Navegação"><p><a href="/${scope}">Voltar ao workspace</a></p></nav>
@@ -659,11 +749,22 @@ export function remotePage(access: Access, devices: Device[], sessions: RemoteSe
     <p><a href="/agent${scope}">Conversas de IA e limites</a></p>
     <p>Solicite um diagnóstico de um dispositivo pareado. A operação depende da aprovação no Bridge.</p>
     <h2>Dispositivos</h2>
-    <ul>${devices.filter(device => !device.revoked_at).map(device => `<li>${escapeHtml(device.name)}
+    ${linked.length ? '' : `<div class="pair-panel">
+      <p><strong>Nenhum computador ligado ainda.</strong> Para ligar o primeiro:</p>
+      <ol class="pair-steps">
+        <li>No computador, instale o TalkByte Bridge seguindo o guia de instalação que acompanha o pacote (BRIDGE_INSTALLATION). Ele precisa do Node.js 24.</li>
+        <li>Aqui no navegador, abra <a href="/devices${scope}">Dispositivos</a> e selecione Gerar código de pareamento.</li>
+        <li>Cole o código quando o terminal pedir. Use HTTPS entre computadores. Comando: <code>talkbyte-bridge pair <span data-bridge-origin>ORIGEM</span> "Meu computador"</code></li>
+        <li>Deixe o Bridge ligado neste terminal: <code>talkbyte-bridge start</code></li>
+        <li>Volte a esta página e selecione Solicitar diagnóstico. Depois aprove no computador, em outro terminal: <code>talkbyte-bridge review-session</code></li>
+      </ol>
+    </div>`}
+    <ul>${linked.map(device => `<li>${escapeHtml(device.name)}
       <form action="/remote/start${scope}" method="post">
         <input type="hidden" name="id" value="${device.id}"><button>Solicitar diagnóstico</button>
       </form></li>`).join('')}</ul>
     <h2>Histórico</h2>
+    ${sessions.length ? '' : '<p>Nenhum diagnóstico solicitado.</p>'}
     <ul>${sessions.map(session => `<li><a href="/remote${scope}&amp;session=${session.id}">${escapeHtml(session.name)}</a>
       <span ${active?.id === session.id ? 'id="remote-state"' : ''}>${remoteLabels[session.state]}</span>
       ${['pending', 'running'].includes(session.state) ? `<form action="/remote/cancel${scope}" method="post">
@@ -676,10 +777,10 @@ export function remotePage(access: Access, devices: Device[], sessions: RemoteSe
 }
 
 export function feedPage(data: Awaited<ReturnType<typeof listFeed>>, filter: FeedFilter, status = '', desktop = false) {
-  const { entries, sources, history, more } = data;
-  const pageUrl = (page: number) => '/feed?' + new URLSearchParams({
-    q: filter.query, category: filter.category, favorites: filter.favorite ? '1' : '0', page: String(page)
-  });
+  const { entries, sources, history, previous, next } = data;
+  const pageUrl = (cursor: string) => '/feed?' + new URLSearchParams({
+    q: filter.query, category: filter.category, favorites: filter.favorite ? '1' : '0'
+  }) + (cursor ? '&' + cursor : '');
   return page('Fontes', `<main id="main-content" tabindex="-1" class="access-panel feed">
     <header class="feed-title">${brand}<nav aria-label="Feed"><a href="/posts">Feed</a><a href="/posts/saved">Salvos</a><a href="/posts/people">Pessoas</a>
       <a href="/posts/profile">Meu perfil</a><a href="/feed" aria-current="page">Fontes</a><a href="/">Voltar ao workspace</a></nav></header>
@@ -689,11 +790,13 @@ export function feedPage(data: Awaited<ReturnType<typeof listFeed>>, filter: Fee
     <section class="reading">
     <details class="publish" ${!entries.length || status ? 'open' : ''}>
     <summary>${icon('feed')} Importar publicações <small>RSS / Atom</small></summary>
-    <form action="/feed" method="post">
+    <form action="/feed" method="post" enctype="multipart/form-data">
       <label>Fonte<select name="source"><option value="">Sem fonte</option>${sources.map(source =>
         `<option value="${source.id}">${escapeHtml(source.name)}</option>`).join('')}</select></label>
       <label>Formato<select name="format"><option value="rss">RSS</option><option value="atom">Atom</option></select></label>
-      <label>XML do feed<textarea name="rss" rows="6" maxlength="20000" required></textarea></label>
+      <label class="wide">Arquivo do feed (.xml, até 32 KB, UTF-8)<input type="file" name="file" accept=".xml,.rss,.atom,application/rss+xml,application/atom+xml,application/xml,text/xml"></label>
+      <label>Ou cole o XML do feed<textarea name="rss" rows="6" maxlength="20000" aria-describedby="feed-file-help"></textarea></label>
+      <small id="feed-file-help">Se você escolher um arquivo, o texto colado é ignorado. O TalkByte não busca nada na internet.</small>
       <button>Importar publicações</button>
     </form>
     </details>
@@ -721,8 +824,8 @@ export function feedPage(data: Awaited<ReturnType<typeof listFeed>>, filter: Fee
           </form>
         </div></article>`;
     }).join('') : '<p>Nenhuma publicação encontrada. Importe um feed ou revise os filtros.</p>'}
-    ${filter.page > 1 ? `<a href="${escapeHtml(pageUrl(filter.page - 1))}">Página anterior</a>` : ''}
-    ${more ? `<a href="${escapeHtml(pageUrl(filter.page + 1))}">Próxima página</a>` : ''}
+    ${previous !== undefined ? `<a href="${escapeHtml(pageUrl(previous))}">Página anterior</a>` : ''}
+    ${next ? `<a href="${escapeHtml(pageUrl(next))}">Próxima página</a>` : ''}
     </section>
     <div class="sources"><h2>Fontes</h2><p class="feed-info">Organize as importações por origem e categoria. A atualização é manual.</p>
     <form action="/feed/sources" method="post">
@@ -861,7 +964,7 @@ export function settingsPage(selected: Theme, saved: boolean, logo = false, opti
             <label><input type="checkbox" name="section" value="${name}"> ${escapeHtml(exportLabels[name] ?? name)}${portableSections.includes(name) ? '' : ' <small>(só no acesso completo)</small>'}</label>`).join('')}
           </fieldset></details>
         <label>Senha atual<input type="password" name="password" autocomplete="current-password" required maxlength="128"${options.exportError ? ' aria-describedby="export-error"' : ''}></label>
-        ${options.exportCode ? `<label>Código do aplicativo ou de recuperação<input name="code" autocomplete="one-time-code" required maxlength="16" spellcheck="false"></label>
+        ${options.exportCode ? `<label>Código do aplicativo ou de recuperação<input name="code" autocomplete="one-time-code" required maxlength="24" spellcheck="false"></label>
         ${options.exportStepUp ?? ''}` : ''}
         <button>Baixar meus dados</button>
         ${options.exportError ? `<p id="export-error" class="error" role="alert">${escapeHtml(options.exportError)}</p>` : ''}

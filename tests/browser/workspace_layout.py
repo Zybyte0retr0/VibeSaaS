@@ -3,6 +3,7 @@
 import json
 import math
 import subprocess
+import time
 from tempfile import TemporaryDirectory
 import shutil
 from auth_forms import SERVER, ROOT, submit
@@ -37,7 +38,7 @@ with (
         errors = []
         p.on("pageerror", lambda error: errors.append(error.name))
         p.goto(origin + "/register")
-        p.get_by_label("Nome").fill(
+        p.get_by_label("Nome de exibição (apelido)").fill(
             "Luna • Desenvolvimento de Ferramentas de Plataforma"
         )
         p.get_by_label("E-mail").fill("test@example.test")
@@ -50,6 +51,14 @@ with (
             res = p.request.post(
                 origin + path, form=fields, headers={"Origin": origin}, max_redirects=0
             )
+            # O preenchimento passa da taxa de envio: espera o prazo que o servidor pede, como uma pessoa faria.
+            for _ in range(20):
+                if res.status != 429:
+                    break
+                time.sleep(int(res.headers["retry-after"]))
+                res = p.request.post(
+                    origin + path, form=fields, headers={"Origin": origin}, max_redirects=0
+                )
             assert res.status == 303, (path, res.status)
 
         for name in [
@@ -244,6 +253,7 @@ with (
         p.goto(origin + "/devices")
         assert p.evaluate("document.documentElement.scrollWidth <= innerWidth")
         capture("devices")
+        p.get_by_label("Sua senha atual").fill("synthetic-auth-form")
         p.get_by_role("button", name="Gerar código de pareamento").click()
         p.locator("[data-pair] time").wait_for()
         assert p.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -252,6 +262,7 @@ with (
         assert app.stdout.readline().strip() == "expired"
         p.get_by_text("Código expirado.").wait_for(timeout=9000)
         assert p.locator("[name=pairing-code]").input_value() == ""
+        p.get_by_label("Sua senha atual").fill("synthetic-auth-form")
         p.get_by_text("Gerar novo código").click()
         p.locator("[data-pair] time").wait_for()
         p.context.set_offline(True)

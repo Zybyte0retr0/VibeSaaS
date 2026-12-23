@@ -178,13 +178,13 @@ try {
   if (!await page.evaluate(`window.talkbyteDesktop.link('x').then(() => false, () => true)`)) throw new Error('código malformado aceito');
   step('ponte mínima e API do Bridge bloqueada para a página');
 
-  await page.evaluate(`document.querySelector('[data-desktop-link] button').click()`);
+  await page.evaluate(`{ const form = document.querySelector('[data-desktop-link]'); form.elements.password.value = ${JSON.stringify(password)}; form.requestSubmit(); true; }`);
   await confirmWindow(state, 'Ligar este computador?', 'reject');
   await until('recusa', () => page.evaluate(`document.querySelector('[data-desktop-error]')?.textContent.includes('Nada foi ligado')`));
   step('recusar o pareamento não liga nada');
   await page.visit(devices);
   await until('botão ligar', () => page.evaluate(`!document.querySelector('[data-desktop-link]').hidden`));
-  await page.evaluate(`document.querySelector('[data-desktop-link] button').click()`);
+  await page.evaluate(`{ const form = document.querySelector('[data-desktop-link]'); form.elements.password.value = ${JSON.stringify(password)}; form.requestSubmit(); true; }`);
   await confirmWindow(state, 'Ligar este computador?', 'accept', '02-confirmar-ligar');
   await until('IA ligada', () => page.evaluate(`document.querySelector('[data-desktop-status]').textContent.startsWith('IA ligada')`));
   if (await page.evaluate(`document.querySelector('[data-desktop-link]').offsetParent !== null`)) throw new Error('botão de ligar visível com o computador ligado');

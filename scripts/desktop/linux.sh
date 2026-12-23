@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
-name=TalkByte-0.1.0-preview.7
+version_js=$(dirname "$0")/version.mjs
+name=TalkByte-$(node "$version_js" version)
+deb_version=$(node "$version_js" debVersion)
 mkdir -p deb/{DEBIAN,opt,usr/share/applications,usr/share/icons/hicolor/512x512/apps}
 mv bundle/talkbyte bundle/TalkByte
-cat >deb/DEBIAN/control <<'CONTROL'
+cat >deb/DEBIAN/control <<CONTROL
 Package: talkbyte-preview
-Version: 0.1.0~preview.7
+Version: $deb_version
 Architecture: amd64
 Maintainer: TalkByte <maintainer@example.invalid>
 Depends: libgtk-3-0, libnss3, libxss1, libxtst6, libgbm1, libasound2 | libasound2t64, libnotify4, libx11-xcb1

@@ -1,5 +1,7 @@
 # Verificação de esquema PostgreSQL
 
+O SQL das migrações publicadas é conferido por hash (`tests/migration-hashes.json`, `tests/migration-frozen.test.ts`): correção de esquema é sempre uma versão nova. Depois do merge de uma migração, registre-a na `main` com `node scripts/freeze-migrations.mjs` (só acrescenta) e versione o arquivo.
+
 PGlite continua padrão. Este teste executa o SQL das migrações em PostgreSQL convencional e verifica a visão de acesso ao workspace, a unicidade de sessão ativa e a rejeição de sequência repetida. A base precisa ser descartável. O cenário usa registros sintéticos em uma transação revertida, mas mantém o esquema para testar reaplicação.
 
 Em um contêiner local isolado, sem porta publicada, verifique a instalação duas vezes e use um segundo banco descartável para testar o restore.
@@ -146,6 +148,28 @@ Três tabelas (`channel_reaction`, `thread_reaction`, `direct_reaction`) com cha
 
 1055: `community_reply` (chaves compostas para a mensagem, a sala e o vínculo do autor, `CHECK` de texto e remoção, `changed_at` do cursor) e o índice único `community_message(room_id, id)`. 1056: colunas anuláveis `pinned_at`, `pinned_by` (e `pin_changed_at` nas salas) em `message` e `community_message`, com índices parciais. Ambas aditivas. Respostas: sessão, taxa (advisory por conta, junto da cota de mensagens), associação, sala `FOR UPDATE`, mensagem-mãe `FOR SHARE`. Fixar: sessão, taxa, associação, canal ou sala `FOR UPDATE`, mensagem `FOR UPDATE`, sob `READ COMMITTED`; o papel `talkbyte_chat` só lê (a coluna nova entra no `SELECT` já concedido). Ensaio: `tests/community-threads.test.ts` com `TALKBYTE_TEST_SOCKET`.
 
+## Migração 1076 · nome de usuário antigo
+
+Aditiva: tabela `username_quarantine` (chave visual, conta, prazo), função e gatilho `account_quarantine_username` (depois de `account_guard_username`, que já serializa quem disputa o mesmo nome). Sem GRANT novo: só a conexão normal escreve em `account`. `READ COMMITTED`. Retenção: trava 39. Ensaio: `tests/input-validation.test.ts` com `TALKBYTE_TEST_SOCKET`.
+
+## Migração 1077 · validade das credenciais
+
+Aditiva: `account_recovery_code.bits` (padrão 50; novos 80); em `device`, `token_issued_at`, `active_at`, `rotation_seen_at` e `revoke_reason`; tabela `device_retired_token`; a função SQL `talkbyte_device_id` (STABLE); e o tipo `bridge_reuse` acrescentado a `security_alert_kind_check` por um bloco `DO` que preserva a lista vigente. Sem GRANT novo. As colunas com `clock_timestamp()` reescrevem `device` (tabela pequena). Travas: a troca do token trava só a linha do dispositivo; o reuso usa a revogação normal. A autenticação é uma leitura sem trava. `checkPassword` passou a registrar a tentativa numa transação curta e calcular o scrypt fora dela. Voltar à versão anterior do servidor não lê o formato novo de senha: restaure o backup anterior junto. Ensaio: `tests/credentials-postgres.test.ts` com `TALKBYTE_TEST_SOCKET`.
+
+## Migração 1072 · avisos do Feed
+
+`account.feed_people` (boolean, `false`, `CHECK (NOT feed_people OR discoverable)`) e `consent_record` passa a aceitar a finalidade `feed_people`; os índices trigram de usuário e nome são parciais nela. Menção trava a linha da conta citada com `FOR SHARE` e a retirada usa `FOR UPDATE`: retirada confirmada não gera aviso novo.
+
+Aditiva: cria `feed_notification` (índices de caixa de entrada, não lidos e unicidade parcial), as colunas `notification_pref.feed_comments`, `feed_reactions`, `feed_follows` e `feed_mentions` (padrão `true`) e índices de busca e de listas; os índices trigram só são criados onde a `pg_trgm` da 1026 já existe. Sem GRANT novo. Travas: sessão → taxa advisory por conta (curtir e descurtir passam a usar `talkbyte.post.react`) → suspensão → publicação → par de contas (`talkbyte.post.pair`, compartilhada para aviso e seguir, exclusiva para bloquear; destinatários em ordem de conta) → aviso. `READ COMMITTED`. Retenção: trava 36. A criação dos índices bloqueia escritas em `post`, `account` e `account_follow` enquanto roda. Ensaio: `tests/feed-notices.test.ts` com `TALKBYTE_TEST_SOCKET`.
+
+## Migração 1078 · envio sem duplicar
+
+Aditiva: coluna anulável `send_key` em `message`, `channel_reply` e `direct_message`, com índice único parcial (destino, autor, chave). A criação do índice trava cada tabela contra escrita pelo tempo da construção. Com o isolamento opcional já instalado, a migração concede ao papel `talkbyte_chat` o `INSERT` só da coluna nova (`scripts/setup/scoped-rls.sql` também). O valor é a chave do formulário mais o resumo do texto; um gatilho `BEFORE UPDATE OF body, deleted_at` em cada tabela deixa só a chave na mesma escrita que mexe no corpo (edição, exclusão, retenção, reaplicação de exclusões), sem permissão de `UPDATE` na coluna para o papel de chat, e a exclusão de conta anula a coluna. A chave pura continua bloqueando a repetição do formulário original. Sem trava nova: a consulta da chave roda depois da trava do destino (canal, mensagem-mãe ou conversa) que já serializa o INSERT. `READ COMMITTED`. Ensaio: `tests/desempenho-envio.test.ts` com `TALKBYTE_TEST_SOCKET`.
+
+## Migração 1074 · reautenticação
+
+Aditiva: recria as restrições `CHECK` de `account_stepup_grant.purpose` e `security_alert.kind` com os novos valores e substitui a função `talkbyte_phone_sees` (pedido vencido não libera a sessão). Sem tabela, coluna ou dado alterado. Um banco que já tinha aplicado uma versão anterior deste PR não recebe a função nova: recrie o banco de teste. Ensaio de corrida em `tests/reauth-postgres.test.ts`.
+
 ## Migração 1071 · Feed social
 
 Aditiva: colunas `post.kind`, `post.edited_at`, `post_comment.edited_at`, `post_report.comment_id` e `excerpt_seen`; tabelas `post_reaction`, `post_image` e `post_image_purge`; três gatilhos (imagem apagada entra na fila; publicação removida perde o print e o trecho da denúncia; comentário removido perde o trecho). Troca o índice único `post_report_open` por `post_report_open_target` (inclui o comentário). Sem GRANT novo: os papéis de `row-security.ts` não leem o Feed. Travas: sessão → taxa advisory por conta (publicação, edição, reação, denúncia) → suspensão → publicação → comentário. `READ COMMITTED`. A criação do índice trava `post_report` por instantes.
@@ -165,3 +189,8 @@ Aditiva: cria `limit_meter`, `limit_notice` (`seq` de identidade, cursor do SSE)
 ## Migração 1067 · chats de IA
 
 Cria `agent_chat` e `agent_chat_message`, acrescenta `agent_job.chat_id`, preenche os chats das tentativas existentes, troca o índice único `agent_job_active_owner` por um índice comum (o teto de 4 execuções por conta é contado sob a trava de taxa) e mantém `agent_job_active_device`. Sem GRANT novo: nenhuma leitura destas tabelas passa pelos papéis de `row-security.ts`. Travas: sessão → taxa advisory → dispositivo → chat (envio); dispositivo → tentativa → chat (conclusão); sessão → workspace `FOR SHARE` → chat (preferência). Ensaio: `tests/agent-chats.test.ts` com `TALKBYTE_TEST_SOCKET`.
+
+## Migração 1073 · acesso de convidado vencido
+
+`CREATE OR REPLACE VIEW workspace_access` com o filtro de prazo por fora do `UNION ALL` (para os índices continuarem valendo nas junções). Mesmas colunas: permissões, `direct_access`, `direct_read_access`, `talkbyte_scope` e as políticas de RLS continuam sem reexecutar os scripts. Sem mudança de dados.
+

@@ -16,8 +16,8 @@ const wrongPassphrase = 'SENHA-ERRADA-ZZ-4417';
 const secretMessage = 'conteudo sintetico de mensagem 7c1d';
 const stranger = 'titular-secreto@example.test';
 
-async function setup(trusted?: string) {
-  const db = await openDatabase();
+async function setup(trusted?: string, shared?: Awaited<ReturnType<typeof openDatabase>>) {
+  const db = shared ?? await openDatabase();
   const server = createTalkByteServer(db, undefined, undefined, undefined, parseTrustedProxies(trusted));
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -41,7 +41,7 @@ async function setup(trusted?: string) {
   const trail = async (action?: string) => (await db.query<{ source: string; actor_id: string | null; action: string; target_kind: string | null; target_ref: string | null;
     result: string; correlation_id: string | null; ip_prefix: string | null }>(`SELECT source, actor_id::text, action, target_kind, target_ref, result, correlation_id::text, ip_prefix
     FROM audit_trail WHERE ($1::text IS NULL OR action = $1) ORDER BY at, source, source_id`, [action ?? null])).rows;
-  const close = async () => { server.closeAllConnections(); server.close(); await db.close(); delete process.env.TALKBYTE_PRIVACY_OFFICERS; };
+  const close = async () => { server.closeAllConnections(); server.close(); if (!shared) await db.close(); delete process.env.TALKBYTE_PRIVACY_OFFICERS; };
   return { db, post, get, register, trail, origin, close };
 }
 
@@ -116,13 +116,16 @@ test('2FA: código errado, limite, dispositivo lembrado e desativação entram n
   } finally { await close(); }
 });
 
-test('IP: só o prefixo, e o X-Forwarded-For só vale com proxy confiável (TALKBYTE_TRUSTED_PROXIES)', { timeout: 60000 }, async () => {
-  for (const [trusted, expected] of [[undefined, '127.0.0.0/24'], ['127.0.0.1', '203.0.113.0/24']] as const) {
-    const { db, post, register, close } = await setup(trusted);
+// Os dois cenários usam o mesmo banco (abrir e migrar outro é o custo que estourava o prazo sob carga). O prazo é só contra travamento.
+test('IP: só o prefixo, e o X-Forwarded-For só vale com proxy confiável (TALKBYTE_TRUSTED_PROXIES)', { timeout: 180000 }, async t => {
+  const shared = await openDatabase();
+  t.after(() => shared.close());
+  for (const [trusted, name, expected] of [[undefined, 'Ana', '127.0.0.0/24'], ['127.0.0.1', 'Beto', '203.0.113.0/24']] as const) {
+    const { db, post, register, close } = await setup(trusted, shared);
     try {
-      const ana = await register('Ana');
+      const ana = await register(name);
       assert.equal((await post('/login', { email: ana.email, password: wrongPassphrase }, '', { 'X-Forwarded-For': '203.0.113.77' })).status, 401);
-      const { rows: [row] } = await db.query<{ ip_prefix: string }>("SELECT ip_prefix FROM audit_event WHERE action = 'login.failure'");
+      const { rows: [row] } = await db.query<{ ip_prefix: string }>("SELECT ip_prefix FROM audit_event WHERE action = 'login.failure' AND actor_id = $1", [ana.id]);
       assert.equal(row.ip_prefix, expected);
       assert.ok(!JSON.stringify((await db.query('SELECT * FROM audit_event')).rows).includes('203.0.113.77'));
     } finally { await close(); }

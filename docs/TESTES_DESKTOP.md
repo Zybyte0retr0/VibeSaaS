@@ -1,4 +1,6 @@
-# Preview 7 · Reinício offline e rolagem
+# Testes do desktop: reinício offline e rolagem
+
+Nos comandos, troque `VERSAO` pelo conteúdo de `scripts/desktop/release.json`.
 
 ## Ambiente isolado no Linux
 
@@ -8,7 +10,7 @@ Para validar a janela do Electron, use um DEB x64 do mesmo commit, já conferido
 
 ```bash
 destino="$(mktemp -d)"
-dpkg-deb -x TalkByte-0.1.0-preview.7-linux-amd64.deb "$destino"
+dpkg-deb -x "TalkByte-VERSAO-linux-amd64.deb" "$destino"
 unshare -Urn bash -ec 'ip link set lo up; exec unshare --user --map-user="$1" --map-group="$2" node tests/desktop-offline.mjs "$3"' \
   teste "$(id -u)" "$(id -g)" "$destino/opt/talkbyte-preview/TalkByte"
 ```

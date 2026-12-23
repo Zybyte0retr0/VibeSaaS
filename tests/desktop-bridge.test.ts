@@ -199,7 +199,7 @@ test('app instalado de ponta a ponta: ligar, aprovar, responder, recusar, revoga
   const devices = await (await call('/devices' + scope, cookie)).text();
   assert.match(devices, /data-desktop-bridge/);
   assert.doesNotMatch(devices, /talkbyte-bridge pair/);
-  const generate = async () => (await (await call('/devices/pair' + scope, cookie, {})).text()).match(/data-code="([\w-]{43})"/)![1];
+  const generate = async () => (await (await call('/devices/pair' + scope, cookie, { password: 'synthetic-only' })).text()).match(/data-code="([\w-]{43})"/)![1];
 
   supervisor.connect({ origin: runtime.origin, key: runtime.key }, false);
   const state = async (): Promise<BridgeStatus> => (await supervisor.handle({ action: 'status' })).status!;

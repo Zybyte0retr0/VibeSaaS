@@ -24,7 +24,7 @@ async function session(tx: Queryable, account: string, token: string) {
 }
 
 export async function reportProfile(db: Database, reporter: string, token: string, username: string, reason: string) {
-  if (!(reason in reportReasons)) throw new PostError(400, 'Motivo inválido.');
+  if (!Object.hasOwn(reportReasons, reason)) throw new PostError(400, 'Motivo inválido.');
   return run(db, async tx => {
     await session(tx, reporter, token);
     await tx.query("SELECT pg_advisory_xact_lock(hashtext('talkbyte.profile.report'), hashtext($1))", [reporter]);

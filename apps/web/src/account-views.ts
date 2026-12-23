@@ -1,5 +1,5 @@
 import type { Access, AccountNotice } from './auth.ts';
-import { graceDays, groupSecret, type TwoFactorState } from './two-factor.ts';
+import { groupSecret, type TwoFactorState } from './two-factor.ts';
 import { deletionGraceDays } from './account-data.ts';
 import { deletionOutcomeLabels, deletionOutcomes, type OutcomeKind } from './deletion-outcomes.ts';
 import { trustedDays, type TrustedDevice } from './login.ts';
@@ -18,17 +18,18 @@ export const dateText = (date: Date) => new Intl.DateTimeFormat('pt-BR', {
 const time = (date: Date) => `<time datetime="${date.toISOString()}">${esc(dateText(date))}</time>`;
 
 export type SecurityView = {
-  username: string; twoFactor: TwoFactorState; otherSessions: number; trusted?: TrustedDevice[];
+  phone?: boolean; username: string; twoFactor: TwoFactorState; otherSessions: number; trusted?: TrustedDevice[];
   passkeys?: Passkey[]; passkeyUi?: { available: boolean; reason?: string };
   deletion?: { requested: Date; due: Date; blockKind?: 'workspace' | 'community'; blockName?: string };
 };
 export type SecurityFlash = {
-  setup?: { secret: string; uri: string }; codes?: string[]; notice?: string;
-  error?: { area: 'start' | 'confirm' | 'disable' | 'sessions' | 'request' | 'cancel' | 'password' | 'passkey'; message: string };
+  setup?: { secret: string; uri: string }; codes?: string[]; regenerated?: boolean; notice?: string;
+  error?: { area: 'start' | 'confirm' | 'disable' | 'recovery' | 'sessions' | 'request' | 'cancel' | 'password' | 'passkey'; message: string };
+  removePasskeys?: boolean;
 };
 
 // Passkey no lugar do código (stepup, migração 1052): só aparece com passkey cadastrada e disponível. O botão é ligado por public/passkey.js.
-export const stepUpControl = (purpose: 'export' | 'deletion' | 'password', view: Pick<SecurityView, 'passkeys' | 'passkeyUi'>) =>
+export const stepUpControl = (purpose: 'export' | 'deletion' | 'password' | 'twofactor_disable', view: Pick<SecurityView, 'passkeys' | 'passkeyUi'>) =>
   view.passkeyUi?.available && view.passkeys?.length
     ? `<button type="button" class="secondary" data-passkey="stepup" data-purpose="${purpose}" hidden>Usar passkey em vez do código</button>
         <p role="status" data-passkey-status></p>` : '';
@@ -50,9 +51,9 @@ export function accountBanners(notice: AccountNotice | undefined) {
   let out = notice.remote ? `<div data-remote-activity aria-live="polite">${notice.remote.map(item => `<div class="account-banner account-banner-warning" role="status">
     Controle remoto ativo · ${esc(item.workspace_name)}
     <a href="/devices?workspace=${item.workspace_id}">Ver detalhes e revogar acesso</a></div>`).join('')}</div>` : '';
-  // A faixa de sete dias continua mesmo depois de o alerta ser marcado como visto.
+  // A faixa de sete dias (só um aviso; não dispensa o código) continua mesmo depois de o alerta ser marcado como visto.
   const since = notice.twoFactorSince;
-  const activation = since && `Verificação em duas etapas ativada em ${time(since)}. Não foi você? <a href="/settings#security">Desative</a> e <a href="/settings#password">troque a senha</a>.`;
+  const activation = since && `Verificação em duas etapas ativada em ${time(since)}. Não foi você? <a href="/settings#password">Troque a senha</a> e avise o responsável pelo servidor: desativar exige um código da própria verificação.`;
   const current = since && notice.alerts?.items.find(item => item.kind === 'twofactor_enable' && item.at >= since);
   if (notice.alerts) {
     const { total, items } = notice.alerts;
@@ -77,6 +78,9 @@ export function accountBanners(notice: AccountNotice | undefined) {
   return out;
 }
 
+// Celular ligado: os controles de senha, 2FA e passkeys nem aparecem (o servidor também recusa).
+const onComputer = '<p class="hint">Este aparelho está ligado como celular. Faça isso no computador.</p>';
+
 function passkeySection(view: SecurityView, flash: SecurityFlash) {
   const list = view.passkeys ?? [];
   const ui = view.passkeyUi ?? { available: false };
@@ -84,12 +88,12 @@ function passkeySection(view: SecurityView, flash: SecurityFlash) {
   const items = list.map(item => `<li><span><strong>${esc(item.label)}</strong>${item.backedUp ? ' <span class="badge">sincronizada</span>' : ''}<br>
           <small>Criada em ${time(item.created)} · ${item.lastUsed ? `último uso em ${time(item.lastUsed)}` : 'ainda não usada'}</small></span></li>`).join('');
   const reauth = (describing: boolean) => `<label>Senha atual<input type="password" name="password" autocomplete="current-password" required maxlength="128"${describing ? describe(flash, 'passkey') : ''}></label>
-        ${needCode ? '<label>Código do aplicativo ou de recuperação<input name="code" autocomplete="one-time-code" required maxlength="16" spellcheck="false"></label>' : ''}`;
+        ${needCode ? '<label>Código do aplicativo ou de recuperação<input name="code" autocomplete="one-time-code" required maxlength="24" spellcheck="false"></label>' : ''}`;
   return `<h3 id="passkeys">Passkeys</h3>
-      <p>Entre sem senha, com o PIN, a biometria ou a chave de segurança do aparelho. Uma passkey com verificação do usuário vale como senha mais segundo fator: dispensa o código do aplicativo. A chave privada nunca sai do aparelho; o TalkByte guarda só a chave pública. Trocar a senha <strong>não</strong> apaga passkeys (elas não dependem da senha); remova aqui as de aparelhos que você perdeu.</p>
+      <p>Entre sem senha, com o PIN, a biometria ou a chave de segurança do aparelho. Uma passkey com verificação do usuário vale como senha mais segundo fator: dispensa o código do aplicativo. A chave privada nunca sai do aparelho; o TalkByte guarda só a chave pública. Trocar a senha só apaga passkeys se você marcar essa opção${view.phone ? '.' : '; remova aqui as de aparelhos que você perdeu. Criar ou remover uma passkey encerra as outras sessões da conta.'}</p>
       ${list.length ? `<ul class="trusted-list">${items}</ul>` : '<p>Nenhuma passkey cadastrada.</p>'}
       ${err(flash, 'passkey')}
-      ${ui.available ? `${list.length < maxPasskeys ? `<form method="post" action="/settings/passkeys/options" data-passkey-register>
+      ${view.phone ? onComputer : ui.available ? `${list.length < maxPasskeys ? `<form method="post" action="/settings/passkeys/options" data-passkey-register>
         <label>Nome da passkey (opcional)<input name="label" maxlength="40" autocomplete="off" placeholder="Ex.: Notebook do trabalho"></label>
         ${reauth(true)}
         <button type="button" data-passkey="register" hidden>Criar passkey</button>
@@ -119,12 +123,30 @@ function trustedSection(view: SecurityView) {
     : '<p>Nenhum dispositivo lembrado.</p>'}`;
 }
 
+function passwordForm(view: SecurityView, flash: SecurityFlash) {
+  const { twoFactor } = view;
+  return `      <p>Trocar a senha revoga tudo o que dá acesso à conta, menos esta sessão: as outras sessões, os dispositivos lembrados, os computadores do Bridge (e códigos de pareamento), os aparelhos ligados, os avisos push e os convites de administrador que você deixou pendentes. <strong>Os computadores terão de ser pareados de novo</strong>${twoFactor.status === 'on' ? '. Exige também um código da verificação em duas etapas' : ''}. Uma exclusão agendada não é cancelada por isso.</p>
+      <form method="post" action="/settings/password">
+        <label>Senha atual<input type="password" name="current" autocomplete="current-password" required maxlength="128"${describe(flash, 'password')}></label>
+        <label>Nova senha (12 a 128 caracteres)<input type="password" name="password" autocomplete="new-password" required minlength="12" maxlength="128"></label>
+        <label>Confirmar a nova senha<input type="password" name="confirm" autocomplete="new-password" required minlength="12" maxlength="128"></label>
+        ${view.passkeys?.length ? `<p>Passkeys desta conta (continuam valendo se você não marcar a opção):</p>
+        <ul class="trusted-list">${view.passkeys.map(item => `<li><span><strong>${esc(item.label)}</strong><br><small>Criada em ${time(item.created)}</small></span></li>`).join('')}</ul>
+        <label><input type="checkbox" name="passkeys" value="remove"${flash.removePasskeys ? ' checked' : ''}> Remover também as passkeys</label>` : ''}
+        ${twoFactor.status === 'on' ? `<label>Código do aplicativo ou de recuperação<input name="code" autocomplete="one-time-code" required maxlength="24" spellcheck="false"></label>
+        ${stepUpControl('password', view)}` : ''}
+        <button>Trocar senha</button>${err(flash, 'password')}
+      </form>`;
+}
+
 export function securitySection(view: SecurityView, flash: SecurityFlash = {}) {
   const { twoFactor } = view;
   let factor: string;
-  if (flash.codes) {
+  if (view.phone) {
+    factor = `<p>${twoFactor.status === 'on' ? `<strong>Ativada</strong> em ${time(twoFactor.enabledAt as Date)}.` : 'Desativada.'}</p>${onComputer}`;
+  } else if (flash.codes) {
     factor = `<div class="recovery" role="status">
-      <p><strong>Verificação em duas etapas ativada.</strong> Guarde estes ${flash.codes.length} códigos de recuperação em um lugar seguro. Cada um vale uma vez e <strong>esta é a única vez em que aparecem</strong>.</p>
+      <p><strong>${flash.regenerated ? 'Códigos novos gerados. Os anteriores deixaram de valer.' : 'Verificação em duas etapas ativada.'}</strong> Guarde estes ${flash.codes.length} códigos de recuperação em um lugar seguro. Cada um vale uma vez e <strong>esta é a única vez em que aparecem</strong>.</p>
       <ul class="recovery-codes">${flash.codes.map(code => `<li><code>${esc(code)}</code></li>`).join('')}</ul>
     </div>`;
   } else if (flash.setup) {
@@ -141,14 +163,19 @@ export function securitySection(view: SecurityView, flash: SecurityFlash = {}) {
       </form>
     </div>`;
   } else if (twoFactor.status === 'on') {
-    const grace = twoFactor.recent;
     factor = `<p><strong>Ativada</strong> em ${time(twoFactor.enabledAt as Date)}. Códigos de recuperação restantes: ${twoFactor.recoveryLeft}.</p>
+      ${twoFactor.recoveryWeak ? '<p class="error">Seus códigos de recuperação são do formato antigo, mais curto. Eles continuam valendo, mas gere códigos novos e guarde-os.</p>' : ''}
       <p>Ela é pedida no login (senha e depois o código do aplicativo ou um código de recuperação) e protege ações sensíveis: pedir a exclusão da conta, exportar os dados, trocar a senha e desativar a própria verificação.</p>
+      <form method="post" action="/settings/2fa/recovery">
+        <label>Senha atual<input type="password" name="password" autocomplete="current-password" required maxlength="128"${describe(flash, 'recovery')}></label>
+        <label>Código do aplicativo ou de recuperação<input name="code" autocomplete="one-time-code" required maxlength="24" spellcheck="false"></label>
+        <button class="secondary">Gerar novos códigos de recuperação</button>${err(flash, 'recovery')}
+      </form>
       <form method="post" action="/settings/2fa/disable">
         <label>Senha atual<input type="password" name="password" autocomplete="current-password" required maxlength="128"${describe(flash, 'disable')}></label>
-        ${grace
-    ? `<p class="hint">Nos primeiros ${graceDays} dias só a senha desativa (caso alguém tenha ativado sem você saber). Depois, também será pedido um código.</p>`
-    : '<label>Código do aplicativo ou de recuperação<input name="code" autocomplete="one-time-code" required maxlength="16" spellcheck="false"></label>'}
+        <label>Código do aplicativo ou de recuperação<input name="code" autocomplete="one-time-code" required maxlength="24" spellcheck="false"></label>
+        ${stepUpControl('twofactor_disable', view)}
+        <p class="hint">Sem o celular, use um dos códigos de recuperação. Desativar encerra as outras sessões.</p>
         <button class="secondary">Desativar verificação em duas etapas</button>${err(flash, 'disable')}
       </form>`;
   } else {
@@ -157,7 +184,7 @@ export function securitySection(view: SecurityView, flash: SecurityFlash = {}) {
         <label>Código de 6 dígitos do aplicativo<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" required maxlength="8"${describe(flash, 'confirm')}></label>
         <button>Confirmar e ativar</button>${err(flash, 'confirm')}
       </form>` : ''}
-      <p>Opcional e sem custo, com um aplicativo autenticador (TOTP). Passa a ser pedida no login e nas ações sensíveis, como pedir a exclusão da conta. Recomendamos ativar. Guarde os códigos de recuperação: sem e-mail nem SMS, são a única saída se você perder o celular.</p>
+      <p>Opcional e sem custo, com um aplicativo autenticador (TOTP). Passa a ser pedida no login e nas ações sensíveis, como pedir a exclusão da conta. Ativar encerra as outras sessões. Recomendamos ativar. Guarde os códigos de recuperação: sem e-mail nem SMS, são a única saída se você perder o celular.</p>
       <form method="post" action="/settings/2fa/start">
         <label>Senha atual<input type="password" name="password" autocomplete="current-password" required maxlength="128"${describe(flash, 'start')}></label>
         <button>Ativar verificação em duas etapas</button>${err(flash, 'start')}
@@ -171,15 +198,7 @@ export function securitySection(view: SecurityView, flash: SecurityFlash = {}) {
       ${passkeySection(view, flash)}
       ${trustedSection(view)}
       <h3 id="password">Senha</h3>
-      <p>Trocar a senha encerra todas as outras sessões desta conta e esquece os dispositivos lembrados${twoFactor.status === 'on' && !twoFactor.recent ? ' e exige também um código da verificação em duas etapas' : ''}. Uma exclusão agendada não é cancelada por isso.</p>
-      <form method="post" action="/settings/password">
-        <label>Senha atual<input type="password" name="current" autocomplete="current-password" required maxlength="128"${describe(flash, 'password')}></label>
-        <label>Nova senha (12 a 128 caracteres)<input type="password" name="password" autocomplete="new-password" required minlength="12" maxlength="128"></label>
-        <label>Confirmar a nova senha<input type="password" name="confirm" autocomplete="new-password" required minlength="12" maxlength="128"></label>
-        ${twoFactor.status === 'on' && !twoFactor.recent ? `<label>Código do aplicativo ou de recuperação<input name="code" autocomplete="one-time-code" required maxlength="16" spellcheck="false"></label>
-        ${stepUpControl('password', view)}` : ''}
-        <button>Trocar senha</button>${err(flash, 'password')}
-      </form>
+      ${view.phone ? onComputer : passwordForm(view, flash)}
       <h3>Sessões</h3>
       <p>${view.otherSessions === 0 ? 'Não há outras sessões abertas nesta conta.' : view.otherSessions === 1 ? 'Há 1 outra sessão aberta nesta conta.' : `Há ${view.otherSessions} outras sessões abertas nesta conta.`}</p>
       <form method="post" action="/settings/sessions/revoke-others">
@@ -218,7 +237,7 @@ export function dangerSection(view: SecurityView, flash: SecurityFlash = {}) {
       <form method="post" action="/settings/deletion/request">
         <label><span>Digite seu nome de usuário (<code>${esc(view.username)}</code>)</span><input name="username" autocomplete="off" autocapitalize="none" spellcheck="false" required maxlength="40"${describe(flash, 'request')}></label>
         <label>Senha atual (digitada agora)<input type="password" name="password" autocomplete="current-password" required maxlength="128"></label>
-        ${on ? `<label>Código do aplicativo ou de recuperação<input name="code" autocomplete="one-time-code" required maxlength="16" spellcheck="false"></label>
+        ${on ? `<label>Código do aplicativo ou de recuperação<input name="code" autocomplete="one-time-code" required maxlength="24" spellcheck="false"></label>
         ${stepUpControl('deletion', view)}` : ''}
         <button>Agendar a exclusão da minha conta</button>${err(flash, 'request')}
       </form>

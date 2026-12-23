@@ -96,7 +96,7 @@ async function harness(open: () => Promise<Opened>, adapters: readonly string[] 
   };
   type Owner = Awaited<ReturnType<typeof register>>;
   const computer = async (owner: Owner, name: string) => {
-    const page = await post('/devices/pair' + owner.scope, {}, owner.cookie);
+    const page = await post('/devices/pair' + owner.scope, { password: 'test-only-passphrase' }, owner.cookie);
     const code = (await page.text()).match(/name="pairing-code" readonly value="([\w-]+)"/)![1];
     const device = await (await api('/api/bridge/v1/pair', { code, name })).json() as { id: string; token: string };
     // Um processo do Bridge: mesma credencial do computador, adaptador e modelo próprios. O Ollama não envia o campo (Bridge antigo).

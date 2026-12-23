@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { createOllamaAdapter } from './adapters/ollama.mjs';
 import { serveRemoteAgent } from './adapters/remote-agent.mjs';
-import { assertUnpaired, bridgeDirectory, pairingStatus, readDevice, writeDevice } from './private-device.mjs';
+import { assertUnpaired, bridgeDirectory, openCredential, pairingStatus, writeDevice } from './private-device.mjs';
 
 // Ponto de encaixe dos próximos adaptadores (Claude Code, Codex): somar a fábrica aqui e o id em executableAdapters no servidor.
 const createAdapter = createOllamaAdapter;
@@ -24,9 +24,13 @@ export function createAppAgent({ send, adapter = createAdapter(), fetcher = fetc
 
   const report = status => send({ type: 'status', status });
   const call = (path, options = {}) => fetcher(new URL('/api/bridge/v1/' + path, config.origin), {
-    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(path === 'pair' ? 10_000 : path === 'heartbeat' ? 3000 : 1000), ...options,
+    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(['pair', 'rotate'].includes(path) ? 10_000 : path === 'heartbeat' ? 3000 : 1000), ...options,
     headers: { 'X-TalkByte-Desktop': config.key, ...options.headers }
   });
+
+  const bearer = token => ({ Authorization: `Bearer ${token}` });
+  // A credencial troca sozinha, como no Bridge de terminal. A origem guardada é de outra abertura (porta dinâmica): vale a de agora.
+  const credential = openCredential((_origin, token, fields) => call('rotate', { headers: bearer(token), body: new URLSearchParams(fields) }));
 
   async function inventory(signal) {
     if (!(await adapter.detect()).available) return { ollama: false, models: [] };
@@ -54,14 +58,15 @@ export function createAppAgent({ send, adapter = createAdapter(), fetcher = fetc
     });
   }
 
-  async function serve(token, model, stop) {
-    const headers = { Authorization: `Bearer ${token}` };
+  async function serve(model, stop) {
     let beat = 0;
     let checked = Date.now();
     await serveRemoteAgent({
       adapter, model, signal: stop.signal,
       approve: job => ask(job, stop.signal),
       request: async (endpoint, fields) => {
+        if (endpoint === 'next') await credential.rotate();
+        const headers = bearer((await credential.current()).token);
         if (endpoint === 'next') {
           if (Date.now() - beat >= heartbeatEvery) {
             beat = Date.now();
@@ -95,8 +100,7 @@ export function createAppAgent({ send, adapter = createAdapter(), fetcher = fetc
         const forward = () => inner.abort();
         stop.signal.addEventListener('abort', forward, { once: true });
         try {
-          const { token } = await readDevice();
-          await serve(token, config.model, inner);
+          await serve(config.model, inner);
         } catch (error) {
           if (/revogado|credencial inválida/i.test(error?.message ?? '')) revoked = true;
           else if (!stop.signal.aborted) report({ state: 'starting', paired: true, ...found, model: config.model });

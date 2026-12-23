@@ -1,6 +1,7 @@
 import { cp, mkdir, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { prunePglite } from './prune.mjs';
+import { release } from './version.mjs';
 
 const app = resolve('bundle/resources/app');
 await mkdir(app, { recursive: true });
@@ -16,6 +17,6 @@ for (const file of ['app-agent.mjs', 'private-device.mjs', 'adapters/ollama.mjs'
   await cp(join('apps/bridge', file), join(app, 'bridge', file));
 }
 await writeFile(join(app, 'package.json'), JSON.stringify({
-  name: 'talkbyte', productName: 'TalkByte', version: '0.1.0-preview.7', type: 'module', main: 'main.mjs'
+  name: 'talkbyte', productName: 'TalkByte', version: release.version, type: 'module', main: 'main.mjs'
 }));
 await mkdir('packages', { recursive: true });

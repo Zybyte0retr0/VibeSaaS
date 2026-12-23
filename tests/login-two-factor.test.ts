@@ -43,7 +43,7 @@ async function setup(publicOrigin?: string) {
     assert.equal((await post('/settings/2fa/start', { password: passphrase }, user.cookie)).status, 200);
     const done = await post('/settings/2fa/confirm', { code: await fresh(user.id) }, user.cookie);
     assert.equal(done.status, 200);
-    return [...(await done.text()).matchAll(/<code>([A-Z2-7]{5}-[A-Z2-7]{5})<\/code>/g)].map(match => match[1]);
+    return [...(await done.text()).matchAll(/<code>([A-Z2-7]{4}(?:-[A-Z2-7]{4}){3})<\/code>/g)].map(match => match[1]);
   }
   const login = (email: string, cookie = '', password = passphrase) => post('/login', { email, password }, cookie);
   const sessions = async () => (await db.query<{ n: number }>('SELECT count(*)::int AS n FROM session')).rows[0].n;
@@ -101,7 +101,7 @@ test('login com 2FA: senha certa gera só um desafio; senha errada, nada; o toke
     assert.match(page, /name="remember" value="1"/);
     assert.match(page, /Usar código de recuperação/);
     const recoveryPage = await (await get('/login/code?recovery=1', 'tb_login=' + token)).text();
-    assert.match(recoveryPage, /Código de recuperação \(10 letras e números\)/);
+    assert.match(recoveryPage, /Código de recuperação \(letras e números\)/);
     // O navegador compila pattern com a flag v: a classe precisa ser válida nesse modo.
     for (const html of [page, recoveryPage]) for (const [, pattern] of html.matchAll(/pattern="([^"]+)"/g)) assert.doesNotThrow(() => new RegExp(`^(?:${pattern})$`, 'v'), pattern);
     // Sem o cookie, ou com cookie desconhecido, o segundo passo não existe; Origin errado é recusado.
