@@ -1,4 +1,5 @@
-import { avatar, brand, escapeHtml, page } from './views.ts';
+import { avatar, brand, escapeHtml, page, unreadMarker } from './views.ts';
+import { mentionToken, unmentionable } from './mentions.ts';
 import {
   kindLabels, languageLabels, postKinds, postLanguages, postReactionCodes, postTopics, reportReasons, topicLabels,
   type CommentItem, type moderationQueue, type PostItem, type Tab
@@ -13,7 +14,7 @@ const tabs: [Tab, string][] = [['seguindo', 'Seguindo'], ['topicos', 'Tópicos']
 export function header(moderator: boolean, current = '/posts') {
   const link = (href: string, label: string) => `<a href="${href}"${href === current ? ' aria-current="page"' : ''}>${label}</a>`;
   return `<header class="feed-title">${brand}<nav aria-label="Feed">
-    ${link('/posts', 'Feed')}${link('/posts/saved', 'Salvos')}${link('/posts/people', 'Pessoas')}${link('/posts/profile', 'Meu perfil')}
+    ${link('/posts', 'Feed')}${link('/posts/search', 'Buscar')}<a href="/posts/notifications"${current === '/posts/notifications' ? ' aria-current="page"' : ''}>Avisos ${unreadMarker}</a>${link('/posts/saved', 'Salvos')}${link('/posts/people', 'Pessoas')}${link('/posts/profile', 'Meu perfil')}
     ${moderator ? link('/posts/moderation', 'Moderação') : ''}${link('/feed', 'Fontes')}${link('/', 'Voltar ao workspace')}</nav></header>`;
 }
 
@@ -33,14 +34,28 @@ function codeBlock(item: PostItem) {
     <pre tabindex="0" aria-label="${item.kind === 'erro' ? 'Log do erro' : 'Bloco de código'}"><code>${e(item.code)}</code></pre></figure>`;
 }
 
-// Texto puro, com endereços http(s) virando links. Cada pedaço é escapado separadamente: nada vira marcação.
+// "@usuario" vira link para o perfil. Todo nome bem formado vira link, exista ou não: a tela não revela quem é encontrável.
+function mentions(text: string) {
+  return text.split(mentionToken).map((part, index) => index % 2
+    ? `<a class="mention" href="/posts/u/${e(part.toLowerCase())}">@${e(part)}</a>` : e(part)).join('');
+}
+
+// Texto puro, com endereços http(s) e menções virando links; dentro de `código` nada vira link. Cada pedaço é escapado
+// separadamente: nada vira marcação.
 export function linkify(text: string, links = true) {
-  if (!links) return e(text);
-  return text.split(/(https?:\/\/[^\s<>"']{2,2000})/g).map((part, index) => {
-    if (index % 2 === 0) return e(part);
+  return text.split(unmentionable).map((part, index) => {
+    if (index % 2 === 0) return mentions(part);
+    if (!links || part.startsWith('`')) return e(part);
     const url = part.replace(/[.,;:!?)\]}]+$/, '');
     return `<a href="${e(url)}" target="_blank" rel="noreferrer noopener nofollow ugc">${e(url)}</a>${e(part.slice(url.length))}`;
   }).join('');
+}
+
+export function blockForm(account: string, name: string, back: string) {
+  return `<details class="post-report post-block"><summary>Bloquear</summary><form method="post" action="/posts/block">
+    <input type="hidden" name="account" value="${account}"><input type="hidden" name="action" value="block"><input type="hidden" name="back" value="${e(back)}">
+    <p><small>Vocês deixam de se ver no Feed e de se seguir. Dá para desbloquear em Pessoas.</small></p>
+    <button class="secondary danger">Bloquear ${e(name)}</button></form></details>`;
 }
 
 export const secretWarning = 'Não cole senhas, tokens, chaves nem dados pessoais: outras contas veem. O TalkByte mascara padrões óbvios no texto, mas não pega tudo e não altera o que aparece no print.';
@@ -105,13 +120,20 @@ export function postArticle(item: PostItem, viewer: string, moderator: boolean, 
       <button>Salvar edição</button></form></details>` : ''}
     ${own ? '' : `<details class="post-report"><summary>Denunciar</summary><form method="post" action="/posts/${item.id}/report">
       <label for="reason-${item.id}">Motivo</label><select id="reason-${item.id}" name="reason">${reasonOptions()}</select><button class="secondary">Enviar denúncia</button></form></details>`}
+    ${own ? '' : blockForm(item.author_id, item.author, '/posts')}
   </article>`;
 }
 
 const fresh = '<p class="feed-fresh" role="status" hidden><a href="">Atualizar</a></p>';
 
+// Convite para contas anteriores à opção: nada vem marcado, não bloqueia nada, e a resposta (inclusive "Agora não") fica registrada.
+const discoveryInvite = `<section class="discovery-invite" aria-labelledby="invite-title"><h2 id="invite-title">Quer aparecer no Feed?</h2>
+  <p>Aparecer na busca por nome, nas listas de seguidores e receber menções. Ativar também permite que encontrem seu perfil pelo usuário ou código. Hoje está desligado; dá para mudar em <a href="/settings/privacy#preferences">Privacidade</a>.</p>
+  <div class="post-tools"><form method="post" action="/posts/discovery"><input type="hidden" name="choice" value="on"><button class="secondary">Ativar</button></form>
+  <form method="post" action="/posts/discovery"><input type="hidden" name="choice" value="dismiss"><button class="secondary">Agora não</button></form></div></section>`;
+
 export function feedPage(viewer: string, moderator: boolean, tab: Tab, topic: string, result: { items: PostItem[]; next: string | null },
-  suspendedUntil: Date | null, message = '', error = false, composer: Composer = { topic: '', body: '', language: '', code: '', kind: '' }, links = true) {
+  suspendedUntil: Date | null, message = '', error = false, composer: Composer = { topic: '', body: '', language: '', code: '', kind: '' }, links = true, invite = false) {
   const title = tab === 'salvos' ? 'Salvos' : 'Feed';
   const query = (extra: Record<string, string>) => '/posts?' + new URLSearchParams(extra).toString();
   const nav = tab === 'salvos' ? '' : `<nav class="post-tabs" aria-label="Abas do Feed">${tabs.map(([key, label]) =>
@@ -131,6 +153,7 @@ export function feedPage(viewer: string, moderator: boolean, tab: Tab, topic: st
     <h1>${title}</h1>
     <p class="feed-info">Rede de devs do TalkByte: visível para quem tem conta neste servidor. Separada de workspaces, comunidades e das Fontes (RSS). Ordem cronológica, sem recomendação.</p>
     ${status(message, error)}
+    ${invite ? discoveryInvite : ''}
     ${suspendedUntil ? `<p class="error" role="status">Sua conta está suspensa do Feed até ${dateFormatter.format(suspendedUntil)}. Você pode ler e apagar o que publicou.</p>` : ''}
     ${nav}${topics}
     ${tab === 'salvos' || suspendedUntil ? '' : `<form class="post-compose composer-card" method="post" action="/posts" enctype="multipart/form-data">
@@ -144,7 +167,7 @@ export function feedPage(viewer: string, moderator: boolean, tab: Tab, topic: st
     ${result.items.length ? `<section class="post-list" aria-label="Publicações">${result.items.map(item => postArticle(item, viewer, moderator, false, links)).join('')}</section>`
       : `<p class="empty-state">${empty}</p>`}
     ${more}
-  </main>`, live ? '/posts-live.js' : '');
+  </main>`, '/posts-live.js');
 }
 
 export function postPage(viewer: string, moderator: boolean, post: PostItem, comments: CommentItem[], suspendedUntil: Date | null, message = '', error = false, links = true) {
@@ -178,11 +201,13 @@ export function postPage(viewer: string, moderator: boolean, post: PostItem, com
   </main>`, '/posts-live.js');
 }
 
-export function peoplePage(moderator: boolean, following: { account_id: string; name: string }[], message = '', error = false) {
+export function peoplePage(moderator: boolean, following: { account_id: string; name: string }[], username: string, message = '', error = false) {
   return page('Pessoas', `<main id="main-content" class="access-panel posts-page" tabindex="-1">
     ${header(moderator, '/posts/people')}
     <h1>Pessoas que você segue</h1>
     ${status(message, error)}
+    <p class="people-links"><a href="/posts/u/${e(username)}/followers">Quem me segue</a> <a href="/posts/u/${e(username)}/following">Quem eu sigo</a>
+      <a href="/posts/search?type=people">Buscar pessoas</a> <a href="/posts/blocked">Pessoas bloqueadas</a></p>
     <form method="post" action="/posts/follow" class="post-compose">
       <label>Nome de usuário ou código de 11 caracteres<input name="who" required maxlength="40" autocomplete="off"></label>
       <input type="hidden" name="action" value="follow"><button>Seguir</button>
@@ -190,9 +215,9 @@ export function peoplePage(moderator: boolean, following: { account_id: string; 
     </form>
     ${following.length ? `<ul class="community-list">${following.map(item => `<li><strong>${e(item.name)}</strong>
       <form method="post" action="/posts/follow"><input type="hidden" name="account" value="${item.account_id}">
-        <input type="hidden" name="action" value="unfollow"><input type="hidden" name="back" value="/posts/people"><button class="secondary">Deixar de seguir</button></form></li>`).join('')}</ul>`
+        <input type="hidden" name="action" value="unfollow"><input type="hidden" name="back" value="/posts/people"><button class="secondary">Deixar de seguir</button></form>${blockForm(item.account_id, item.name, '/posts/people')}</li>`).join('')}</ul>`
       : '<p>Você não segue ninguém.</p>'}
-  </main>`);
+  </main>`, '/posts-live.js');
 }
 
 export function postModerationPage(queue: NonNullable<Awaited<ReturnType<typeof moderationQueue>>>, message = '', error = false, profiles: ProfileReportItem[] = [], appeals: AppealItem[] = []) {
@@ -238,5 +263,5 @@ export function postModerationPage(queue: NonNullable<Awaited<ReturnType<typeof 
       ${queue.actions.length ? `<ol>${queue.actions.map(item => `<li><time datetime="${item.created_at.toISOString()}">${dateFormatter.format(item.created_at)}</time>
         ${e(item.actor ?? 'Conta removida')} ${labels[item.action] ?? e(item.action)} ${e(item.target ?? '')} ${e(item.detail)}</li>`).join('')}</ol>` : '<p>Sem registros.</p>'}
     </section>
-  </main>`);
+  </main>`, '/posts-live.js');
 }
