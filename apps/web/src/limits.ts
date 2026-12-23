@@ -45,6 +45,9 @@ export const rates = {
   // Antes do login (chave: endereço). `passwordCost` limita o custo do scrypt; 900 por hora mantém o teto antigo de adivinhação.
   passwordCost: [[60, minute], [900, hour]],
   loginFailure: [[15, minute]],
+  // "Perdi o acesso": por endereço e por (conta informada + endereço). Nunca só por conta: um terceiro não tranca a recuperação do dono.
+  recovery: [[10, 15 * minute]],
+  recoveryAccount: [[5, 15 * minute]],
   codeCost: [[60, minute]],
   codeFailure: [[15, minute]],
   passkey: [[60, minute]],

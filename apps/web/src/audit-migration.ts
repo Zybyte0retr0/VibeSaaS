@@ -23,7 +23,10 @@ export const auditActions = [
   // Mensagens fixadas no canal (migração 1056): só quem, o quê e sobre qual mensagem.
   'message.pin', 'message.unpin',
   // Credenciais (migração 1077; a coluna action só confere o formato): códigos novos e rotação do token do Bridge.
-  'twofactor.recovery', 'device.rotate', 'device.reuse_detected'
+  'twofactor.recovery', 'device.rotate', 'device.reuse_detected',
+  // Recuperação de conta (migração 1079). O motivo do código do responsável é uma lista fechada e vai no nome da ação.
+  'recovery.key_create', 'recovery.key_request', 'recovery.cancel', 'recovery.used', 'recovery.failure', 'recovery.operator_used',
+  'recovery_operator.forgot_password', 'recovery_operator.unknown_twofactor', 'recovery_operator.lost_device', 'recovery_operator.other'
 ] as const;
 
 export const auditMigration = {

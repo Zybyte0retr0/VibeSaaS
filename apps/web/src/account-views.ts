@@ -53,7 +53,7 @@ export function accountBanners(notice: AccountNotice | undefined) {
     <a href="/devices?workspace=${item.workspace_id}">Ver detalhes e revogar acesso</a></div>`).join('')}</div>` : '';
   // A faixa de sete dias (só um aviso; não dispensa o código) continua mesmo depois de o alerta ser marcado como visto.
   const since = notice.twoFactorSince;
-  const activation = since && `Verificação em duas etapas ativada em ${time(since)}. Não foi você? <a href="/settings#password">Troque a senha</a> e avise o responsável pelo servidor: desativar exige um código da própria verificação.`;
+  const activation = since && `Verificação em duas etapas ativada em ${time(since)}. Não foi você? <a href="/settings#password">Troque a senha</a> e avise o responsável pelo servidor: desativar exige um código da própria verificação. Se você perdeu o acesso, a saída é a <a href="/settings#recovery">chave de recuperação</a>.`;
   const current = since && notice.alerts?.items.find(item => item.kind === 'twofactor_enable' && item.at >= since);
   if (notice.alerts) {
     const { total, items } = notice.alerts;
@@ -62,6 +62,12 @@ export function accountBanners(notice: AccountNotice | undefined) {
         <a href="/settings/alerts">Ver e responder</a></p>
       <form method="post" action="/settings/alerts/seen"><input type="hidden" name="id" value="all"><button class="secondary">Marcar como visto</button></form>
       <form method="post" action="/settings/alerts/not-me"><input type="hidden" name="id" value="all"><button class="secondary">Não fui eu</button></form>
+    </div>`;
+  }
+  for (const item of notice.recovery ?? []) {
+    out += `<div class="account-banner account-banner-danger" role="region" aria-label="Recuperação de conta em espera">
+      <p><strong>${item.kind === 'operator' ? 'O responsável do servidor emitiu um código de recuperação desta conta' : 'Foi pedida uma nova chave de recuperação sem a chave antiga'}.</strong> Passa a valer em ${time(item.ready)}. Não foi você? Cancele e <a href="/settings#password">troque a senha</a>.</p>
+      <form method="post" action="/settings/recovery/cancel"><input type="hidden" name="notme" value="1"><button class="secondary">Não fui eu</button></form>
     </div>`;
   }
   if (notice.deletionDue) {

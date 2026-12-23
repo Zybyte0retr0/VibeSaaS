@@ -123,6 +123,7 @@ export function authPage(mode: 'login' | 'register', error = '', passkey?: Passk
         <label class="discovery"><input type="checkbox" name="age" required> ${escapeHtml(ageStatement())}</label>
         <small>Só uma declaração: não pedimos data de nascimento nem documento.</small></fieldset>` : ''}
         <button>${register ? 'Criar workspace' : 'Entrar'}</button>
+        ${register ? '' : '<a href="/recover">Perdi o acesso</a>'}
         <a href="/${register ? 'login' : 'register'}">${register ? 'Já tenho uma conta' : 'Criar conta'}</a>
       </form>
       ${!register && passkey ? passkeyBox('login', passkey) : ''}
