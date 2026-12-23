@@ -165,7 +165,7 @@ test('login e credenciais: só a falha conta e quem acerta entra mesmo com falha
     assert.equal(rest.filter(status => status === 429).length, 2);
 
     // Dispositivo: inundação de credencial inválida não bloqueia a válida.
-    const pairing = await newPairing(h.db, ana.workspace, ana.id);
+    const pairing = await newPairing(h.db, ana.workspace, ana.id, ana.token, { password: passphrase });
     assert(pairing && pairing !== 'limit');
     const bad = 'B'.repeat(43);
     const pairs: number[] = [];

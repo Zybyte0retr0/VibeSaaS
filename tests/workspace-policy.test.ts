@@ -36,7 +36,7 @@ async function setup() {
   }
   // Convida (pelo painel de acesso do dono) e aceita com a conta convidada.
   async function join(owner: { cookie: string; ws: string }, who: { cookie: string }, role: string) {
-    const created = await post(`/access/invites?workspace=${owner.ws}`, { role }, owner.cookie);
+    const created = await post(`/access/invites?workspace=${owner.ws}`, { role, ...(role === 'administrator' ? { password: passphrase } : {}) }, owner.cookie);
     assert.equal(created.status, 201);
     const code = (await created.text()).match(/value="([\w-]{43})"/)?.[1] ?? '';
     assert.equal((await post('/invites/accept', { code }, who.cookie)).status, 303);

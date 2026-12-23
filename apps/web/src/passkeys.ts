@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { isIP } from 'node:net';
-import { accessLockError, denyConflict, lockSession } from './access-lock.ts';
+import { accessLockError, denyConflict, endOtherSessions, lockAccountSessions, lockSession, refusePhone } from './access-lock.ts';
 import { createSession, hashToken } from './auth.ts';
 import type { Database, Queryable } from './database.ts';
 import { challengeAttempts, deviceLabel } from './login.ts';
@@ -10,9 +10,10 @@ import { counterRegressed, fromB64u, toB64u, verifyAssertion, verifyRegistration
 // Passkeys (WebAuthn) como alternativa à senha + 2FA e como segundo passo do login. Ver webauthn.ts (formato) e docs/PRIVACY.md.
 // Regras: o desafio tem 32 bytes aleatórios, vale 5 minutos e é de USO ÚNICO (consumido antes da verificação, mesmo que ela falhe).
 // A verificação do usuário (PIN, biometria) é obrigatória em tudo: uma passkey assim vale como senha mais segundo fator.
-// Trocar a senha NÃO apaga passkeys: a passkey não deriva da senha e quem sabe só a senha não a possui. O que a apaga: removê-la aqui,
-// excluir a conta ou a revogação emergencial com a opção de passkeys.
-// Ordem de travas: sessão (FOR SHARE) -> trava consultiva da conta ('talkbyte.account.passkey') -> linhas. No login sem sessão:
+// Trocar a senha NÃO apaga passkeys sozinho: a passkey não deriva da senha e quem sabe só a senha não a possui. O que a apaga: removê-la
+// aqui, marcar a opção na troca de senha, excluir a conta ou a revogação emergencial com a opção de passkeys.
+// Criar ou remover uma passkey encerra as outras sessões da conta.
+// Ordem de travas: sessão (FOR SHARE, ou todas as da conta FOR UPDATE) -> trava consultiva da conta ('talkbyte.account.passkey') -> linhas. No login sem sessão:
 // desafio de login pendente (FOR UPDATE, quando existe) -> linha da passkey (FOR UPDATE).
 
 export const maxPasskeys = 10;
@@ -97,6 +98,7 @@ export function registrationOptions(db: Database, account: string, token: string
   Promise<RegisterOptions | { error: 'session' | 'limit' }> {
   return db.transaction(async tx => {
     if (!await lockSession(tx, account, hashToken(token))) return { error: 'session' as const };
+    await refusePhone(tx, hashToken(token));
     await lockAccount(tx, account);
     const { rows: existing } = await tx.query<{ credential_id: string }>('SELECT credential_id FROM account_passkey WHERE account_id = $1 ORDER BY created_at, id', [account]);
     if (existing.length >= maxPasskeys) return { error: 'limit' as const };
@@ -131,22 +133,27 @@ export async function registerPasskey(db: Database, account: string, token: stri
   }
   const label = cleanLabel(payload.label, deviceLabel(userAgent));
   return db.transaction(async (tx): Promise<RegisterResult> => {
-    if (!await lockSession(tx, account, hashToken(token))) return { ok: false, reason: 'session' };
+    if (!await lockAccountSessions(tx, account, hashToken(token))) return { ok: false, reason: 'session' };
+    await refusePhone(tx, hashToken(token));
     await lockAccount(tx, account);
     const { rows: [count] } = await tx.query<{ n: number }>('SELECT count(*)::int AS n FROM account_passkey WHERE account_id = $1', [account]);
     if ((count?.n ?? 0) >= maxPasskeys) return { ok: false, reason: 'limit' };
     const { rows } = await tx.query<{ id: string }>(`INSERT INTO account_passkey (account_id, credential_id, public_key, alg, sign_count, label, backed_up)
       VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (credential_id) DO NOTHING RETURNING id`,
     [account, toB64u(found.credentialId), toB64u(found.key.spki), found.key.alg, found.signCount, label, found.backedUp]);
-    return rows[0] ? { ok: true, id: rows[0].id } : { ok: false, reason: 'duplicate' };
+    if (!rows[0]) return { ok: false, reason: 'duplicate' };
+    await endOtherSessions(tx, account, hashToken(token));
+    return { ok: true, id: rows[0].id };
   }).catch(denyConflict<RegisterResult>({ ok: false, reason: 'session' }));
 }
 
 export function removePasskey(db: Database, account: string, token: string, id: string) {
   return db.transaction(async tx => {
-    if (!await lockSession(tx, account, hashToken(token))) return { ok: false as const };
+    if (!await lockAccountSessions(tx, account, hashToken(token))) return { ok: false as const };
+    await refusePhone(tx, hashToken(token));
     await lockAccount(tx, account);
     const { rows } = await tx.query('DELETE FROM account_passkey WHERE account_id = $1 AND id = $2::uuid RETURNING id', [account, id]);
+    if (rows.length) await endOtherSessions(tx, account, hashToken(token));
     return { ok: true as const, removed: rows.length };
   }).catch(denyConflict({ ok: false as const }));
 }

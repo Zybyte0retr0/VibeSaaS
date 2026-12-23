@@ -543,23 +543,45 @@ export function workspacesPage(viewer: ListedViewer) {
   </main>`);
 }
 
-export function accessPage(access: Access, revision: string, data: { invites: Invite[]; members: Member[] }, code?: string) {
+/** O que a reautenticação pede nesta conta: a senha sempre; código com 2FA ativa; o botão de passkey quando há uma e este endereço aceita. */
+export type ReauthView = { twoFactor: boolean; passkey: boolean };
+export type AccessFlash = { form: string; message: string; role: string; days?: string };
+
+function reauthFields(view: ReauthView, purpose: 'bridge_pair' | 'admin_grant', options: { required?: boolean; error?: string } = {}) {
+  const required = options.required ? ' required' : '';
+  return `<label>Sua senha atual<input type="password" name="password" autocomplete="current-password" maxlength="128"${required}${options.error ? ' autofocus' : ''}></label>
+        ${view.twoFactor ? `<label>Código do aplicativo ou de recuperação<input name="code" autocomplete="one-time-code" maxlength="16" spellcheck="false"${required}></label>` : ''}
+        ${view.twoFactor && view.passkey ? `<button type="button" class="secondary" data-passkey="stepup" data-purpose="${purpose}" hidden>Usar passkey em vez do código</button>
+        <p role="status" data-passkey-status></p>` : ''}
+        ${options.error ? `<p class="error" role="alert">${escapeHtml(options.error)}</p>` : ''}`;
+}
+
+export function accessPage(access: Access, revision: string, data: { invites: Invite[]; members: Member[] }, code?: string,
+  reauth: ReauthView = { twoFactor: false, passkey: false }, flash?: AccessFlash, phone = false) {
   const query = `?workspace=${access.workspace_id}`;
   const action = query + '&amp;v=' + revision;
-  const options = ['member','guest',...(access.role === 'owner' ? ['administrator'] : [])] as Role[];
-  const choices = (except?: Role) => options.filter(role => role !== except)
-    .map(role => `<option value="${role}">${roleLabels[role]}</option>`).join('');
+  // Celular ligado não concede o papel de administrador: a opção some e a página explica onde fazer.
+  const options = ['member','guest',...(access.role === 'owner' && !phone ? ['administrator'] : [])] as Role[];
+  const choices = (except?: Role, chosen?: string) => options.filter(role => role !== except)
+    .map(role => `<option value="${role}"${role === chosen ? ' selected' : ''}>${roleLabels[role]}</option>`).join('');
+  // Só o dono vê a opção Administrador; o bloco abaixo aparece quando ela é escolhida (style.css) e é conferido no servidor.
+  const grant = (form: string) => options.includes('administrator')
+    ? `<div class="reauth"><p>Administrador pode gerenciar pessoas: confirme que é você.</p>${reauthFields(reauth, 'admin_grant', { error: flash?.form === form ? flash.message : undefined })}</div>` : '';
+  const listed = flash && (flash.form === 'invite' || data.members.some(member => member.id === flash.form));
   const endless = data.members.filter(member => member.role === 'guest' && !member.expires_at);
   return page('Gerenciar acesso', `<main id="main-content" tabindex="-1" class="access-panel">
     ${brand}
     <nav aria-label="Navegação"><p><a href="/${query}">Voltar ao workspace</a></p></nav>
     <h1>Gerenciar acesso</h1>
     <p>${escapeHtml(access.workspace_name)}</p>
-    <form action="/access/invites${action}" method="post">
+    ${phone && access.role === 'owner' ? '<p class="hint">Este aparelho está ligado como celular. Convidar ou promover administrador não é feito aqui. Faça isso no computador.</p>' : ''}
+    ${flash && !listed ? `<p class="error" role="alert">${escapeHtml(flash.message)}</p>` : ''}
+    <form class="grant-form" action="/access/invites${action}" method="post">
       <label>Papel<select name="role">
-        ${choices()}
+        ${choices(undefined, flash?.form === 'invite' ? flash.role : undefined)}
       </select></label>
-      <label>Validade do convidado em dias (opcional, de 1 a 365; só vale para o papel Convidado)<input name="days" type="number" min="1" max="365" inputmode="numeric" autocomplete="off"></label>
+      <label>Validade do convidado em dias (opcional, de 1 a 365; só vale para o papel Convidado)<input name="days" type="number" min="1" max="365" inputmode="numeric" autocomplete="off" value="${escapeHtml(flash?.form === 'invite' ? flash.days ?? '' : '')}"></label>
+      ${grant('invite')}
       <button>Criar convite</button>
     </form>
     ${code ? `<p>Compartilhe este código de uso único. Ele expira em 24 horas.</p>
@@ -570,10 +592,11 @@ export function accessPage(access: Access, revision: string, data: { invites: In
     <h2>Membros</h2>
     ${endless.length ? `<p class="warning">Convidados sem validade (o acesso não vence sozinho): ${endless.map(member => '@' + escapeHtml(member.username)).join(', ')}. Defina um prazo abaixo ou revogue o acesso.</p>` : ''}
     <ul>${data.members.map(member => `<li><div><strong>${escapeHtml(member.name)}</strong> · @${escapeHtml(member.username)} · ${roleLabels[member.role]}</div>
-      <form action="/access/role${action}" method="post" data-confirm="Alterar o papel e encerrar os acessos anteriores?">
+      <form class="grant-form" action="/access/role${action}" method="post" data-confirm="Alterar o papel e encerrar os acessos anteriores?">
         <input type="hidden" name="id" value="${member.id}">
-        <label>Novo papel<select name="role">${choices(member.role)}</select></label>
+        <label>Novo papel<select name="role">${choices(member.role, flash?.form === member.id ? flash.role : undefined)}</select></label>
         ${member.role === 'guest' ? '' : `<label>Validade em dias, de 1 a 365 (obrigatória ao mudar para Convidado; deixe em branco nos outros papéis)<input name="days" type="number" min="1" max="365" inputmode="numeric" autocomplete="off"></label>`}
+        ${member.role === 'administrator' ? '' : grant(member.id)}
         <button>Alterar papel</button>
       </form>
       ${member.role === 'guest' ? `${!member.expires_at ? '<p class="warning">Convidado sem validade: o acesso não vence.</p>'
@@ -585,7 +608,7 @@ export function accessPage(access: Access, revision: string, data: { invites: In
         <button>Salvar validade</button>
       </form>` : ''}
       ${revoke('member', member.id, action)}</li>`).join('')}</ul>
-  </main>`);
+  </main>`, reauth.twoFactor && reauth.passkey ? '/passkey.js' : '');
 }
 
 function revoke(kind: 'invite' | 'member', id: string, query: string) {
@@ -595,7 +618,8 @@ function revoke(kind: 'invite' | 'member', id: string, query: string) {
   </form>`;
 }
 
-export function devicesPage(access: Access, devices: Device[], requests: BridgeRequest[], pair?: { code: string; expires: number }, desktop = false) {
+export function devicesPage(access: Access, devices: Device[], requests: BridgeRequest[], pair?: { code: string; expires: number }, desktop = false,
+  reauth: ReauthView = { twoFactor: false, passkey: false }, error?: string) {
   const query = `?workspace=${access.workspace_id}`;
   return page('Dispositivos', `<main id="main-content" tabindex="-1" class="access-panel devices">
     <header>${brand}<nav aria-label="Navegação"><a href="/${query}">← Workspace</a></nav></header>
@@ -603,7 +627,10 @@ export function devicesPage(access: Access, devices: Device[], requests: BridgeR
     <section class="pair-panel">
       <h2>${icon('screen')} Conectar o TalkByte Bridge</h2>
       ${desktop ? '<p class="warning">A janela local aceita apenas este aplicativo. Para vincular outro computador, abra Dispositivos no TalkByte web do seu servidor privado. Selecione Gerar código de pareamento lá e substitua ORIGEM pelo endereço do servidor.</p>' : `
-      <form action="/devices/pair${query}" method="post"><button>Gerar código de pareamento</button></form>`}
+      <p>Parear dá a um computador acesso a este workspace: confirme que é você.</p>
+      <form action="/devices/pair${query}" method="post">
+        ${reauthFields(reauth, 'bridge_pair', { required: true, error })}
+        <button>Gerar código de pareamento</button></form>`}
       ${pair ? `<div data-pair="/devices/pair-state${query}" data-expires="${pair.expires}">
         <input name="pairing-code" readonly value="${pair.code}" type="hidden">
         <p class="pair-code" aria-label="Código de pareamento">${pair.code.match(/.{1,6}/g)?.join(' ')}</p>
@@ -641,7 +668,7 @@ export function devicesPage(access: Access, devices: Device[], requests: BridgeR
       ${request.state === 'pending' ? `<form action="/devices/cancel-request${query}" method="post">
         <input type="hidden" name="id" value="${request.id}"><button>Cancelar solicitação</button>
       </form>` : ''}</li>`).join('')}</ul>
-  </main>`);
+  </main>`, reauth.twoFactor && reauth.passkey ? '/passkey.js' : '');
 }
 
 const requestLabels: Record<BridgeRequest['state'], string> = {

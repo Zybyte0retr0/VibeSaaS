@@ -86,7 +86,7 @@ async function harness(open: () => Promise<Opened>) {
   };
   type Owner = Awaited<ReturnType<typeof account>>;
   const pair = async (owner: Owner, name: string, model = 'fixture-local') => {
-    const html = await (await owner.pc.post('/devices/pair' + owner.scope, {})).text();
+    const html = await (await owner.pc.post('/devices/pair' + owner.scope, { password: 'test-only-passphrase' })).text();
     const code = html.match(/name="pairing-code" readonly value="([\w-]+)"/)![1];
     const device = await (await api('/api/bridge/v1/pair', { code, name })).json() as { id: string; token: string };
     const request = (endpoint: string, fields: Record<string, string>) => api('/api/bridge/v1/agent/' + endpoint, fields, device.token);

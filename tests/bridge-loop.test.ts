@@ -36,7 +36,7 @@ test('o Bridge continua atendendo: aprovação a cada mensagem, reconexão, Ctrl
     const cookie = account.headers.get('set-cookie')!.split(';')[0];
     const web = { Origin: origin, Cookie: cookie, Accept: 'application/json' };
     const workspace = (await (await fetch(origin + '/', { headers: web })).text()).match(/\/devices\?workspace=([\w-]+)/)![1];
-    const page = await (await post('/devices/pair?workspace=' + workspace, {}, web)).text();
+    const page = await (await post('/devices/pair?workspace=' + workspace, { password: 'test-only-passphrase' }, web)).text();
     const code = page.match(/name="pairing-code" readonly value="([\w-]+)"/)![1];
     const device = await (await post('/api/bridge/v1/pair', { code, name: 'PC' })).json() as { id: string; token: string };
 

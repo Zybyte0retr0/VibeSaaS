@@ -48,6 +48,7 @@ import { deviceLinkMigration } from './device-link-migration.ts';
 import { multiAdapterMigration } from './multi-adapter-migration.ts';
 import { sendKeyMigration } from './send-key-migration.ts';
 import { feedSocialMigration } from './feed-social-migration.ts';
+import { credentialReauthMigration } from './credential-reauth-migration.ts';
 import { feedNoticeMigration } from './feed-notice-migration.ts';
 import { guestAccessMigration } from './guest-access-migration.ts';
 import { communityReactionMigration, communityReplyReportMigration } from './community-reaction-migration.ts';
@@ -131,6 +132,7 @@ export const orderedMigrations = [
   feedSocialMigration,
   feedNoticeMigration,
   guestAccessMigration,
+  credentialReauthMigration,
   usernameQuarantineMigration,
   sendKeyMigration
 ];

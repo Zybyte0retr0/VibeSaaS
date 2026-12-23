@@ -150,7 +150,10 @@ function jobs(config: RetentionConfig): Job[] {
         AND s.expires_at > clock_timestamp()) ORDER BY p.family${limit} FOR UPDATE OF p SKIP LOCKED)` },
     { name: 'device_phone', lock: 35, params: [90], sql: `DELETE FROM device_phone WHERE id IN (
       SELECT p.id FROM device_phone p WHERE p.last_used_at < clock_timestamp() - make_interval(days => $1::int)
-        OR NOT EXISTS (SELECT 1 FROM device_link l WHERE l.phone_id = p.id)
+        OR (NOT EXISTS (SELECT 1 FROM device_link l WHERE l.phone_id = p.id)
+          -- Com sessão viva o aparelho fica: apagá-lo tiraria a restrição dela (ela é encerrada no próximo acesso).
+          AND NOT EXISTS (SELECT 1 FROM device_phone_session ps JOIN session s ON s.family = ps.family
+            WHERE ps.phone_id = p.id AND s.expires_at > clock_timestamp()))
       ORDER BY p.created_at${limit} FOR UPDATE OF p SKIP LOCKED)` },
     // Avisos do Feed (migração 1072): lidos ou não, somem depois do prazo.
     { name: 'feed_notification', lock: 36, params: [config.feedNoticeDays], sql: `DELETE FROM feed_notification WHERE id IN (

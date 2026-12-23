@@ -13,8 +13,13 @@ if (watch) {
     if (document.hidden) return;
     const response = await fetch(watch.dataset.watch, { headers: { Accept: 'application/json' }, redirect: 'manual' }).catch(() => null);
     if (!response) return;
-    // Sessão encerrada (pedido recusado ou aparelho revogado).
-    if (response.status === 401) { clearInterval(timer); location.assign('/login'); return; }
+    // Sessão encerrada (pedido recusado, vencido ou aparelho revogado).
+    if (response.status === 401) {
+      clearInterval(timer);
+      const { next } = await response.json().catch(() => ({}));
+      location.assign(next === '/login?vinculo=vencido' ? next : '/login');
+      return;
+    }
     if (!response.ok) return;
     const { pending } = await response.json();
     // No computador, só um pedido novo recarrega (o código na tela não pode sumir à toa). No celular, qualquer mudança.

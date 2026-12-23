@@ -26,6 +26,13 @@ Sem migração. Valores em `apps/web/src/limits.ts` (`rates`, `streamCaps`); jan
 - Pareamento: código de 256 bits, adivinhação inviável; respostas mantidas.
 - Pendente: teste do dono no Windows.
 
+## Proteções para conta comprometida (`claude/seg-conta-comprometida`)
+
+Migração **1074** (só amplia duas listas fechadas; 1073 está reservada). Reautenticação para parear Bridge e conceder o papel de administrador; troca de senha com revogação ampla (`revocation.ts`); sem janela de 7 dias na 2FA; mudança de 2FA ou passkey encerra as outras sessões. A sessão de celular ligado é recusada (403, "Faça isso no computador") nessas ações e na revogação emergencial (`refusePhone`, `access-lock.ts`). Pedido de vínculo que vence sem Permitir encerra a sessão. Contratos em [SECURITY_AUDIT](docs/SECURITY_AUDIT.md#proteções-para-conta-comprometida--claudeseg-conta-comprometida-migração-1074).
+
+- Pendências: teste do dono no Windows; definir um caminho de suporte para quem encontrar uma 2FA ativada por terceiro.
+- Fora deste PR: expiração e rotação do token do Bridge, limites de taxa, origem e convidado vencido.
+
 ## Feed, parte 2: avisos, menções, busca e pessoas (`claude/feed-social-2`)
 
 Migração **1072** (aditiva). `/posts/notifications` com contador ao vivo (também no item Feed da navegação), menções `@usuario`, `/posts/search`, listas de seguidores e seguindo, bloqueio pelo Feed em `/posts/block` e `/posts/blocked`, preferências em `/settings/notifications`.

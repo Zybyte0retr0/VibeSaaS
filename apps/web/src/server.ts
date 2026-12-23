@@ -6,9 +6,9 @@ import { accountBanners, deviceLinks, dangerSection, dateText, securitySection, 
 import { SecretKeyError, SecretUnavailable } from './secret-box.ts';
 import { challengeCookieName, challengeLive, challengeMaxAge, completeChallenge, listTrustedDevices, loginCookie, readCookie, removeTrustedDevices, startChallenge, trustedCookieName, trustedMaxAge, twoFactorActive, useTrustedDevice } from './login.ts';
 import { changePassword, checkPassword, confirmTwoFactor, disableTwoFactor, maxPasswordLength, minPasswordLength, isRecoveryShape, requireFactor, requireStrongFactor, startTwoFactor, twoFactorState } from './two-factor.ts';
-import { lockSession } from './access-lock.ts';
+import { lockSession, PhoneSessionError, refusePhone } from './access-lock.ts';
 import {
-  completeWithPasskey, listPasskeys, loginOptions, loginWithPasskey, passkeySupport, pendingHasPasskey, registerPasskey, registrationOptions,
+  completeWithPasskey, hasPasskey, listPasskeys, loginOptions, loginWithPasskey, passkeySupport, pendingHasPasskey, registerPasskey, registrationOptions,
   removePasskey, secondOptions, stepUpOptions, stepUpVerify, type AssertionPayload
 } from './passkeys.ts';
 import { checkHeadFile, verifyForOfficer } from './audit-chain.ts';
@@ -20,6 +20,7 @@ import { graceSeconds, handleReuse, rotateSession } from './session-rotation.ts'
 import { listAlerts, markSeen, noteLogin, notMe, tryAlert, type AlertKind } from './security-alerts.ts';
 import { securityAlertsPage } from './security-alert-views.ts';
 import { isStepUpPurpose } from './stepup.ts';
+import { ReauthError } from './reauth.ts';
 import { emergencyRevoke, expectedPhrase } from './emergency.ts';
 import { emergencyPage, verifyPage } from './emergency-views.ts';
 import { startRetention } from './retention.ts';
@@ -105,7 +106,7 @@ import { directPeerRemoved, listDirect, readDirect, sendDirect, startDirect, str
 import { directPage, threadPage } from './views.ts';
 import { readChannelThread, sendChannelReply, streamChannelThread } from './threads.ts';
 import { createChannel, sendChannelMessage } from './messages.ts';
-import { createSession, getViewer, listAccess, hashPassword, hashToken, rotateSeconds, verifyPassword, permits, roles, type AuthMethod, type InviteRole } from './auth.ts';
+import { createPasswordSession, getViewer, listAccess, hashPassword, hashToken, rotateSeconds, verifyPassword, permits, roles, type AuthMethod, type InviteRole } from './auth.ts';
 import type { Database, Queryable } from './database.ts';
 import { AgentSessions, renewMs, streamAgentSession, validLocalModel } from './agent-sessions.ts';
 import { getBridgeIdentity, heartbeat, listDevices, newPairing, pairDevice, revokeDevices } from './bridge.ts';
@@ -265,6 +266,8 @@ function isUniqueViolation(error: unknown) {
 
 // A logo da Cezbyte só é servida e mostrada se o arquivo existir quando o servidor inicia.
 const brandDirectory = new URL('brand/', publicDirectory);
+const linkExpired = 'O pedido para ligar este celular venceu sem ser permitido. Entre de novo.';
+
 export function createTalkByteServer(db: Database, publicOrigin?: string, desktopKey?: string, brand = brandDirectory, trustedProxies?: TrustedProxies, pushOptions?: PushOptions, adapters?: readonly string[], allowedHosts?: ReadonlySet<string>) {
   const acceptsHost = hostGuard(publicOrigin, allowedHosts);
   // Endereço de escuta (só existe depois do listen): decide se IPs da rede valem como nome do servidor e se cabe o aviso de texto sem cifra.
@@ -634,7 +637,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       if (path === '/login' || path === '/register') {
         const mode = path === '/login' ? 'login' : 'register';
         if (viewer) return redirect(res, '/');
-        if (method === 'GET') return html(authPage(mode));
+        if (method === 'GET') return html(authPage(mode, mode === 'login' && url.searchParams.get('vinculo') === 'vencido' ? linkExpired : undefined));
         if (method === 'POST') {
           const address = limitKey(req);
           if (mode === 'register') {
@@ -653,6 +656,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           }
           let accountId: string;
           let loginId = '';
+          let passwordHash = ''; // a senha conferida: a sessão só nasce se ela não mudar no caminho
           let rememberedCookie: string | undefined;
           let trustedChecked = false;
           if (mode === 'register') {
@@ -662,7 +666,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
               return html(authPage(mode, 'Revise o apelido ou o nome de usuário. Alguns nomes são reservados.'), 400);
             }
             if (!fields.has('age')) return html(authPage(mode, `Confirme que você tem pelo menos ${minAge()} anos para criar a conta.`), 400);
-            const passwordHash = await hashPassword(password);
+            passwordHash = await hashPassword(password);
             try {
               accountId = await db.transaction(async tx => {
                 const id = await insertAccount(tx, email, name, passwordHash, username, fields.has('visible'), undefined, fields.has('feed_people'));
@@ -708,21 +712,26 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             }
             if (!gate.blocked) await clearMisses(db, loginId);
             accountId = account.id;
+            passwordHash = account.password;
           }
+          const changed = () => html(authPage(mode, 'A senha mudou durante a entrada. Entre de novo.'), 401);
           // Conta com verificação em duas etapas: sem sessão até o segundo fator. Um dispositivo lembrado (cookie por conta) dispensa o código.
           let method: AuthMethod = 'password';
           if (mode === 'login' && await twoFactorActive(db, accountId)) {
             const name = trustedCookieName(accountId, secure);
             const remembered = rememberedCookie;
             if (!remembered || !trustedChecked) {
-              const cookies = [loginCookie(challengeCookieName(secure), await startChallenge(db, accountId), challengeMaxAge, secure)];
+              const challenge = await startChallenge(db, accountId, passwordHash);
+              if (!challenge) return changed();
+              const cookies = [loginCookie(challengeCookieName(secure), challenge, challengeMaxAge, secure)];
               if (remembered) cookies.push(loginCookie(name, '', 0, secure));
               res.setHeader('Set-Cookie', cookies);
               return redirect(res, '/login/code');
             }
             method = 'trusted'; // o código foi dispensado: sessão sem fator forte para acesso privilegiado (privileged.ts)
           }
-          const newToken = await createSession(db, accountId, method);
+          const newToken = await createPasswordSession(db, accountId, method, passwordHash);
+          if (!newToken) return changed();
           if (mode === 'login') await log({ action: 'login.success', actor: accountId, targetKind: 'account', targetRef: accountId });
           await noteDevice(accountId);
           res.setHeader('Set-Cookie', sessionCookie(newToken, 86_400, secure));
@@ -776,7 +785,15 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       }
       // Aparelho ligado (device-link.ts): conferido a cada requisição e retomada.
       const phoneCookie = viewer ? readCookie(req.headers.cookie, phoneCookieName(viewer.id, secure)) : undefined;
-      const phone = viewer ? await phoneScope(db, viewer.id, token, phoneCookie) : undefined;
+      const linked = viewer ? await phoneScope(db, viewer.id, token, phoneCookie) : undefined;
+      if (linked === 'ended') {
+        const next = '/login?vinculo=vencido';
+        res.setHeader('Set-Cookie', sessionCookie('', 0, secure));
+        if (path === '/link/status') return jsonReply(res, 401, { error: linkExpired, next });
+        if (method === 'GET' && req.headers.accept?.includes('text/html')) return redirect(res, next);
+        return html(authPage('login', linkExpired), 401);
+      }
+      const phone = linked;
       if (!viewer) {
         if (method === 'GET' && (path === '/' || path === '/link')) return redirect(res, '/login');
         throw new HttpError(401, 'Entre para continuar.');
@@ -900,7 +917,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         const { rows: [others] } = await db.query<{ n: number }>(
           'SELECT count(*)::int AS n FROM session WHERE account_id=$1 AND token_hash<>$2 AND expires_at>now() AND rotated_to IS NULL', [viewer!.id, hashToken(token)]);
         const view = {
-          username: prefs?.username ?? '', twoFactor: await twoFactorState(db, viewer!.id), otherSessions: others?.n ?? 0,
+          phone: Boolean(phone), username: prefs?.username ?? '', twoFactor: await twoFactorState(db, viewer!.id), otherSessions: others?.n ?? 0,
           trusted: await listTrustedDevices(db, viewer!.id, readCookie(req.headers.cookie, trustedCookieName(viewer!.id, secure))),
           passkeys: await listPasskeys(db, viewer!.id), passkeyUi: { available: passkey.available, reason: passkey.available ? undefined : passkey.reason },
           deletion: prefs?.due && prefs.requested ? { requested: prefs.requested, due: prefs.due,
@@ -1115,7 +1132,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         await log({ action: 'twofactor.disable', actor: viewer.id, targetKind: 'account', targetRef: viewer.id });
         await alertTo(viewer.id, 'twofactor_disable');
         await rotateNow();
-        return await renderSettings({ flash: { notice: 'Verificação em duas etapas desativada.' } });
+        return await renderSettings({ flash: { notice: 'Verificação em duas etapas desativada. As outras sessões foram encerradas.' } });
       }
       // Passkeys (Configurações, Segurança). Criar e remover reconfirmam a senha digitada agora e, com 2FA ativa, um código.
       if (method === 'POST' && path === '/settings/passkeys/options') {
@@ -1148,6 +1165,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         }
         await log({ action: 'passkey.register', actor: viewer.id, targetKind: 'passkey', targetRef: result.id });
         await alertTo(viewer.id, 'passkey_add');
+        await rotateNow();
         return jsonReply(res, 200, { ok: true });
       }
       if (method === 'POST' && path === '/settings/passkeys/remove') {
@@ -1160,8 +1178,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         if (factor !== 'ok') return await renderSettings({ flash: { error: { area: 'passkey', message: codeMessage(factor === 'limited' ? 'limited' : 'code') } } }, factor === 'limited' ? 429 : 403);
         const result = await removePasskey(db, viewer.id, token, id);
         if (!result.ok) throw new HttpError(403, 'Sessão inválida.');
-        if (result.removed) { await log({ action: 'passkey.remove', actor: viewer.id, targetKind: 'passkey', targetRef: id }); await alertTo(viewer.id, 'passkey_remove'); }
-        return await renderSettings({ flash: { notice: result.removed ? 'Passkey removida. O aparelho dela não consegue mais entrar na sua conta.' : 'Essa passkey já tinha sido removida.' } });
+        if (result.removed) { await log({ action: 'passkey.remove', actor: viewer.id, targetKind: 'passkey', targetRef: id }); await alertTo(viewer.id, 'passkey_remove'); await rotateNow(); }
+        return await renderSettings({ flash: { notice: result.removed ? 'Passkey removida. O aparelho dela não consegue mais entrar na sua conta. As outras sessões foram encerradas.' : 'Essa passkey já tinha sido removida.' } });
       }
       if (method === 'POST' && (path === '/settings/trusted/remove' || path === '/settings/trusted/remove-all')) {
         const id = path === '/settings/trusted/remove-all' ? 'all' : (await form(req)).get('id') ?? '';
@@ -1187,11 +1205,12 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         if (!await secure2fa('password', fields, 'current')) return;
         const current = fields.get('current') ?? '';
         const next = fields.get('password') ?? '';
-        const fail = (message: string, status = 400) => renderSettings({ flash: { error: { area: 'password', message } } }, status);
+        const removePasskeys = fields.get('passkeys') === 'remove';
+        const fail = (message: string, status = 400) => renderSettings({ flash: { error: { area: 'password', message }, removePasskeys } }, status);
         if (next.length < minPasswordLength || next.length > maxPasswordLength) return await fail(`A nova senha precisa ter de ${minPasswordLength} a ${maxPasswordLength} caracteres.`);
         if (next !== (fields.get('confirm') ?? '')) return await fail('A confirmação não confere com a nova senha.');
         if (next === current) return await fail('A nova senha precisa ser diferente da atual.');
-        const result = await changePassword(db, viewer.id, token, next, fields.get('code') ?? '');
+        const result = await changePassword(db, viewer.id, token, next, fields.get('code') ?? '', Date.now(), { removePasskeys });
         if (!result.ok) {
           if (result.reason === 'session') throw new HttpError(403, 'Sessão inválida.');
           await log({ action: 'password.change_failure', actor: viewer.id, targetKind: 'account', targetRef: viewer.id, result: 'denied' });
@@ -1199,10 +1218,17 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         }
         await log({ action: 'password.change', actor: viewer.id, targetKind: 'account', targetRef: viewer.id });
         await alertTo(viewer.id, 'password_change');
+        for (const { id, jobs } of result.devices) {
+          agents.forgetDevice(id, jobs);
+          await log({ action: 'device.revoke', actor: viewer.id, targetKind: 'device', targetRef: id });
+        }
+        if (result.passkeysRemoved) await alertTo(viewer.id, 'passkey_remove');
         await rotateNow();
         const sessions = result.revoked === 0 ? 'Nenhuma outra sessão estava aberta.' : result.revoked === 1 ? '1 outra sessão foi encerrada.' : `${result.revoked} outras sessões foram encerradas.`;
         const due = result.deletionDue ? ` Atenção: a exclusão da conta continua agendada para ${dateText(result.deletionDue)}. Ela só é cancelada se você cancelar.` : '';
-        return await renderSettings({ flash: { notice: `Senha alterada. ${sessions}${due}` } });
+        const computers = result.devices.length ? ` ${result.devices.length === 1 ? '1 computador do Bridge foi revogado' : `${result.devices.length} computadores do Bridge foram revogados`}: pareie de novo.` : ' Computadores do Bridge e aparelhos ligados, se houver, precisam ser ligados de novo.';
+        const keys = result.passkeysRemoved ? ' As passkeys foram removidas.' : result.passkeysLeft ? ` Atenção: ${result.passkeysLeft === 1 ? '1 passkey continua' : `${result.passkeysLeft} passkeys continuam`} valendo. Se não reconhecer alguma, remova-a.` : '';
+        return await renderSettings({ flash: { notice: `Senha alterada. ${sessions}${computers}${keys}${due}` } });
       }
       // Exclusão agendada (carência de 7 dias). Não existe mais exclusão imediata.
       if (method === 'POST' && path === '/settings/deletion/request') {
@@ -1335,6 +1361,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         if (path === '/settings/privacy/audit/verify' || path === '/settings/privacy/emergency') {
           const emergency = path === '/settings/privacy/emergency';
           if (!isOfficer(viewer.id)) throw new HttpError(404, 'Página indisponível.');
+          if (emergency) await refusePhone(db, hashToken(token));
           if (method === 'GET') {
             await requireActiveFactor(db, viewer.id, 'officer', token);
             return html(emergency ? emergencyPage({}, {}, await emergencyFactors(db, viewer.id, passkey)) : verifyPage(undefined));
@@ -2421,11 +2448,15 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         }
       }
 
+      // Campos de reautenticação das páginas de dispositivos e de acesso.
+      const reauthView = async () => ({ twoFactor: (await twoFactorState(db, accountId)).status === 'on',
+        passkey: passkey.available && await hasPasskey(db, accountId) });
       if (path === '/devices' || path.startsWith('/devices/')) {
         if (!permits(access.role, 'manage')) throw new HttpError(404, 'Página indisponível.');
-        const renderDevices = async (code?: Exclude<Awaited<ReturnType<typeof newPairing>>, 'limit'>) => html(devicesPage(
-          access, await listDevices(db, workspaceId, accountId), await listBridgeRequests(db, workspaceId, accountId), code, Boolean(desktopKey)
-        ), code ? 201 : 200);
+        const renderDevices = async (code?: Exclude<Awaited<ReturnType<typeof newPairing>>, 'limit'>, error?: ReauthError) => html(devicesPage(
+          access, await listDevices(db, workspaceId, accountId), await listBridgeRequests(db, workspaceId, accountId), code, Boolean(desktopKey),
+          await reauthView(), error?.message
+        ), error?.status ?? (code ? 201 : 200));
         if (method === 'GET' && path === '/devices') return await renderDevices();
         if (method === 'POST' && path === '/devices/pair-state') {
           const code = (await form(req)).get('code') ?? '';
@@ -2441,10 +2472,19 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         }
         if (method === 'POST' && path === '/devices/pair') {
           if (desktopKey) throw new HttpError(403, 'Gere o código no servidor web do Bridge.');
-          const code = await newPairing(db, workspaceId, accountId);
+          const fields = await form(req);
+          let code: Awaited<ReturnType<typeof newPairing>>;
+          try {
+            code = await newPairing(db, workspaceId, accountId, token, { password: fields.get('password') ?? '', code: fields.get('code') ?? '' });
+          } catch (error) {
+            if (!(error instanceof ReauthError)) throw error;
+            await log({ action: 'device.pair', actor: accountId, targetKind: 'workspace', targetRef: workspaceId, workspace: workspaceId, result: 'denied' });
+            return await renderDevices(undefined, error);
+          }
           if (code === 'limit') throw new HttpError(429, 'Muitos códigos de pareamento em aberto. Aguarde o vencimento.');
           if (!code) throw new HttpError(404, 'Workspace indisponível.');
           await log({ action: 'device.pair', actor: accountId, targetKind: 'workspace', targetRef: workspaceId, workspace: workspaceId });
+          await alertTo(accountId, 'bridge_pair', access.workspace_name);
           return await renderDevices(code);
         }
         if (method === 'POST' && (path === '/devices/status' || path === '/devices/cancel-request')) {
@@ -2471,6 +2511,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
 
       if (path === '/access' || path.startsWith('/access/')) {
         if (!permits(access.role, 'members')) throw new HttpError(404, 'Página indisponível.');
+        const renderAccess = async (code?: string, flash?: Parameters<typeof accessPage>[5], status = 200) =>
+          html(accessPage(access, revision, await listCollaboration(db, workspaceId, accountId), code, await reauthView(), flash, Boolean(phone)), status);
         if (method === 'POST' && path === '/access/role') {
           const fields = await form(req);
           const id = fields.get('id') ?? '';
@@ -2479,11 +2521,19 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           if (role === 'guest' ? !/^\d{1,3}$/.test(rawDays) || !validGuestDays(Number(rawDays)) : rawDays !== '') {
             throw new HttpError(400, `Para mudar para Convidado, informe a validade, de 1 a ${maxGuestDays} dias. Os outros papéis não têm validade.`);
           }
-          const changed = roles.includes(role) && uuid.test(id) && await changeMember(db, workspaceId, accountId, token, id, role, rawDays ? Number(rawDays) : null);
+          let changed: boolean | undefined = false;
+          try {
+            changed = roles.includes(role) && uuid.test(id) && await changeMember(db, workspaceId, accountId, token, id, role, rawDays ? Number(rawDays) : null, { password: fields.get('password') ?? '', code: fields.get('code') ?? '' });
+          } catch (error) {
+            if (!(error instanceof ReauthError)) throw error;
+            await log({ action: `member.role_${role}`, actor: accountId, targetKind: 'account', targetRef: id, workspace: workspaceId, result: 'denied' });
+            return await renderAccess(undefined, { form: id, message: error.message, role }, error.status);
+          }
           if (roles.includes(role) && uuid.test(id)) {
             await log({ action: `member.role_${role}`, actor: accountId, targetKind: 'account', targetRef: id, workspace: workspaceId, result: changed ? 'ok' : 'denied' });
           }
           if (!changed) throw new HttpError(404, 'Alteração indisponível.');
+          if (role === 'administrator') await alertTo(accountId, 'admin_promotion', access.workspace_name);
           return redirect(res, accessLocation);
         }
         if (method === 'POST' && path === '/access/guest-expiry') {
@@ -2497,7 +2547,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           return redirect(res, accessLocation);
         }
         if (method === 'GET' && path === '/access') {
-          return html(accessPage(access, revision, await listCollaboration(db, workspaceId, accountId)));
+          return await renderAccess();
         }
         if (method === 'POST' && path === '/access/invites') {
           const fields = await form(req);
@@ -2505,10 +2555,18 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           if (!roles.includes(role)) throw new HttpError(400, 'Papel inválido.');
           const rawDays = (fields.get('days') ?? '').trim();
           if (rawDays && (role !== 'guest' || !/^\d{1,3}$/.test(rawDays) || Number(rawDays) < 1 || Number(rawDays) > maxGuestDays)) throw new HttpError(400, `A validade vale só para convidados, de 1 a ${maxGuestDays} dias.`);
-          const code = await createInvite(db, workspaceId, accountId, token, role, rawDays ? Number(rawDays) : null);
+          let code: string | undefined;
+          try {
+            code = await createInvite(db, workspaceId, accountId, token, role, rawDays ? Number(rawDays) : null, { password: fields.get('password') ?? '', code: fields.get('code') ?? '' });
+          } catch (error) {
+            if (!(error instanceof ReauthError)) throw error;
+            await log({ action: 'invite.create', actor: accountId, targetKind: 'workspace', targetRef: workspaceId, workspace: workspaceId, result: 'denied' });
+            return await renderAccess(undefined, { form: 'invite', message: error.message, role, days: rawDays }, error.status);
+          }
           await log({ action: 'invite.create', actor: accountId, targetKind: 'workspace', targetRef: workspaceId, workspace: workspaceId, result: code ? 'ok' : 'denied' });
           if (!code) throw new HttpError(404, 'Workspace indisponível.');
-          return html(accessPage(access, revision, await listCollaboration(db, workspaceId, accountId), code), 201);
+          if (role === 'administrator') await alertTo(accountId, 'admin_invite', access.workspace_name);
+          return await renderAccess(code, undefined, 201);
         }
         if (method === 'POST' && (path === '/access/revoke-invite' || path === '/access/revoke-member')) {
           const id = (await form(req)).get('id') ?? '';
@@ -2969,7 +3027,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         res.writeHead(403, { 'Content-Type': 'text/html; charset=utf-8' }).end(factorRequiredPage(error.role, error.gap)('classic'));
         return;
       }
-      const known = error instanceof HttpError || error instanceof ResourceLimit;
+      const known = error instanceof HttpError || error instanceof ResourceLimit || error instanceof PhoneSessionError;
       const status = known ? error.status : 500;
       if (status === 500) console.error('Falha interna ao processar requisição.');
       if (known && error.retryAfter) res.setHeader('Retry-After', String(error.retryAfter));
