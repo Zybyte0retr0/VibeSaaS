@@ -1,7 +1,7 @@
 // Bridge do aplicativo de computador. Roda num processo utilitário do Electron (o Node já embutido), iniciado e encerrado pelo
 // processo principal. Fala só com o servidor local do próprio app e com o Ollama em loopback. Não tem terminal: o pedido de
 // aprovação vai ao processo principal, que o mostra numa janela própria, fora do alcance da página.
-import { unlink } from 'node:fs/promises';
+import { readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { createOllamaAdapter } from './adapters/ollama.mjs';
@@ -24,13 +24,16 @@ export function createAppAgent({ send, adapter = createAdapter(), fetcher = fetc
 
   const report = status => send({ type: 'status', status });
   const call = (path, options = {}) => fetcher(new URL('/api/bridge/v1/' + path, config.origin), {
-    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(['pair', 'rotate'].includes(path) ? 10_000 : path === 'heartbeat' ? 3000 : 1000), ...options,
+    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(path === 'pair' ? 10_000 : path === 'heartbeat' ? 3000 : 1000), ...options,
     headers: { 'X-TalkByte-Desktop': config.key, ...options.headers }
   });
 
   const bearer = token => ({ Authorization: `Bearer ${token}` });
   // A credencial troca sozinha, como no Bridge de terminal. A origem guardada é de outra abertura (porta dinâmica): vale a de agora.
-  const credential = openCredential((_origin, token, fields) => call('rotate', { headers: bearer(token), body: new URLSearchParams(fields) }));
+  // Encerrar ou reconfigurar interrompe a troca em andamento: a trava da credencial é solta antes de o processo sair.
+  const credential = openCredential((_origin, token, fields) => call('rotate', {
+    headers: bearer(token), body: new URLSearchParams(fields), signal: AbortSignal.any([generation.signal, AbortSignal.timeout(10_000)])
+  }));
 
   async function inventory(signal) {
     if (!(await adapter.detect()).available) return { ollama: false, models: [] };
@@ -121,7 +124,13 @@ export function createAppAgent({ send, adapter = createAdapter(), fetcher = fetc
     running = loop(generation).catch(() => report({ state: 'credential-error', paired: false, ollama: false, models: [], model: config.model }));
   }
 
-  const forget = () => unlink(join(bridgeDirectory, 'device.json')).catch(error => { if (error.code !== 'ENOENT') throw error; });
+  // Apaga a credencial e as sobras de uma gravação interrompida, que também a contêm.
+  async function forget() {
+    const names = await readdir(bridgeDirectory).catch(error => { if (error.code !== 'ENOENT') throw error; return []; });
+    for (const name of names) {
+      if (name === 'device.json' || /^device\.[\da-f]{12}\.tmp$/.test(name)) await rm(join(bridgeDirectory, name), { force: true });
+    }
+  }
 
   async function pair(code, name) {
     if (!/^[\w-]{43}$/.test(code)) return 'code';

@@ -154,11 +154,14 @@ O protocolo não muda. O processo principal do app inicia `apps/bridge/app-agent
 
 | Assunto | Regra |
 | --- | --- |
-| Pareamento | o código é gerado por `POST /devices/pair` (com as mesmas regras do servidor) e só é resgatado depois de uma confirmação em janela do aplicativo. Ligar não envia nada ao modelo |
+| Pareamento | o código é gerado por `POST /devices/pair` (com as mesmas regras do servidor: senha atual e, com 2FA, código) e só é resgatado depois de uma confirmação em janela do aplicativo. Ligar não envia nada ao modelo |
 | Aprovação | cada mensagem abre uma janela própria (outra partição, sem script, sem preload), com o texto inteiro; sem botão pré-selecionado; Esc, fechar ou prazo vencido não enviam |
 | Página | preload com funções fixas; o processo principal aceita só o quadro principal da origem local e formatos conhecidos. Pedidos da página a `/api/bridge/` são cancelados. A credencial nunca vai à página |
 | Credencial | `<perfil>/bridge/device.json`, como no Bridge de terminal (DPAPI no Windows; 0700/0600 no Linux). Separada de `~/.talkbyte-bridge`. `safeStorage` não é usado: no Linux sem cofre ele recua para uma chave fixa |
 | Origem | a porta local muda a cada abertura; o app usa a origem e a chave da execução atual e ignora a origem gravada |
+| Rotação | a mesma de [Validade e rotação](#validade-e-rotação-do-token-do-bridge-migração-1077) (`openCredential`); encerrar ou reconfigurar interrompe a troca e solta a trava, e a próxima abertura a conclui. Desligar apaga também as sobras de gravação |
+| Revogação | o primeiro 401 para o atendimento e a tela de Dispositivos pede para ligar de novo |
+| Dois Bridges | o do app e o de terminal usam pastas, dispositivos e trocas separados; revogar um não afeta o outro |
 | Adaptadores | só Ollama. Claude Code e Codex entram pela fábrica `createAdapter` de `app-agent.mjs` e por `executableAdapters` no servidor |
 
 ## Registro local e sala de limites

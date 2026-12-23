@@ -47,7 +47,14 @@ Linux, com o `bundle/` preparado como acima e a porta 11434 livre:
 xvfb-run -a node tests/desktop-bridge-smoke.mjs "$PWD/bundle/talkbyte" /tmp/prints
 ```
 
-Cobre: recusar e aceitar o pareamento, recusar e aprovar mensagem, aviso de limite com notificação de texto fixo, fechar e matar o processo principal sem órfão, reabrir ainda ligado, e nenhum pedido fora do loopback em toda a execução (um proxy de vigia anota e recusa). No Windows o roteiro para antes da reabertura e não foi executado ainda.
+Cobre: recusar e aceitar o pareamento, recusar e aprovar mensagem, aviso de limite com notificação de texto fixo, fechar e matar o processo principal sem órfão, reabrir ainda ligado, revogar com aviso na tela, nenhuma credencial ou senha na saída do app nem nos arquivos do perfil (fora `device.json`), e nenhum pedido fora do loopback em toda a execução (um proxy de vigia anota e recusa). No Windows o roteiro para antes da reabertura e não foi executado ainda.
+
+Conferir à mão no Windows (perfil de teste, dados fictícios, Ollama já instalado com um modelo):
+
+1. **Dispositivos**, senha atual, **Ligar este computador**, confirmar na janela. Com 2FA ligada, a tela pede também o código.
+2. No chat da IA, **Recusar** uma mensagem e **Enviar ao modelo** outra. Cada mensagem abre uma janela nova.
+3. Fechar o app e conferir no Gerenciador de Tarefas que nenhum processo do TalkByte ficou. Reabrir: continua ligado.
+4. **Revogar dispositivo** na lista: a tela avisa que o acesso foi revogado. Ligar de novo e, ao fim, **Desligar este computador**.
 
 ## Feed e navegação
 

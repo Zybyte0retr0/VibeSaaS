@@ -82,7 +82,8 @@ Sem migração. O app de computador passa a levar o Bridge (processo utilitário
 
 - Verificado só no Linux, com Ollama **falso**: `tests/desktop-bridge.test.ts` e `tests/desktop-bridge-smoke.mjs` (Electron empacotado, xvfb). Falta Windows nativo, instalador EXE, notificação nativa do Windows e modelo real.
 - Passkeys continuam indisponíveis no app (a tela explica). Celular ligado continua indisponível: **decisão do dono** sobre abrir a rede local por opção.
-- Ao integrar `claude/seg-conta-comprometida`: o formulário "Ligar este computador" (`desktopBridgePanel`, `views.ts`) precisa dos mesmos campos de reautenticação do formulário web.
+- **Ligar este computador** pede a senha atual (e o código, com 2FA), como o pareamento web. A credencial troca sozinha como no Bridge de terminal; app e terminal no mesmo PC têm pastas e dispositivos separados (`tests/desktop-coexist.test.ts`, `tests/desktop-rotation.test.ts`).
+- O aviso de dispositivo revogado aparece em **Dispositivos**; não há janela nem notificação para isso.
 
 ## Feed como rede social de devs (`claude/feed-social`)
 

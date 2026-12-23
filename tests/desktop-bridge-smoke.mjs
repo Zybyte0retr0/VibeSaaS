@@ -18,6 +18,8 @@ const shots = process.argv[3] && resolve(process.argv[3]);
 if (shots) await mkdir(shots, { recursive: true });
 
 const prompts = [];
+const output = []; // tudo que o app escreve no terminal, para provar que não há credencial
+const secrets = [];
 const ollama = createServer((req, res) => {
   if (req.url === '/api/version') return void res.end('{"version":"0.0.0-falso"}');
   if (req.url === '/api/tags') {
@@ -65,7 +67,8 @@ async function alive() {
 function launch() {
   const app = spawn(executable, ['--remote-debugging-pipe', ...(windows ? ['--talkbyte-test-profile=' + profile] : []), '--force-device-scale-factor=2',
     `--proxy-server=http://127.0.0.1:${proxy.address().port}`,
-    ...(root ? ['--no-sandbox'] : [])], { cwd: home ?? process.cwd(), env, stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
+    ...(root ? ['--no-sandbox'] : [])], { cwd: home ?? process.cwd(), env, stdio: ['ignore', 'pipe', 'pipe', 'pipe', 'pipe'] });
+  for (const stream of [app.stdout, app.stderr]) stream.setEncoding('utf8').on('data', chunk => output.push(chunk));
   const pending = new Map();
   const state = { app, exited: once(app, 'exit'), key: '', problems: [] };
   let buffer = '';
@@ -216,6 +219,7 @@ try {
   await page.evaluate(`{ window.__alerts = []; const Native = window.Notification; window.Notification = class extends Native { constructor(title, options) { super(title, options); window.__alerts.push(title + '|' + options.body); } }; true; }`);
   const device = JSON.parse(await readFile(join(profile, 'TalkByte', 'bridge', 'device.json'), 'utf8'));
   if (!windows && ((await stat(join(profile, 'TalkByte', 'bridge', 'device.json'))).mode & 0o777) !== 0o600) throw new Error('permissão da credencial');
+  secrets.push(device.token, password);
   const origin = await page.evaluate('location.origin');
   for (const [index, value] of ['limited', 'available'].entries()) {
     const reply = await fetch(origin + '/api/bridge/v1/agent/limit', { method: 'POST',
@@ -246,6 +250,14 @@ try {
   await page.visit('/settings/notifications');
   await until('consentimento lembrado', () => page.evaluate(`document.querySelector('[data-notify]').textContent.startsWith('Desativar')`));
   step('reabrir: continua ligado e com o consentimento');
+  await page.visit(devices);
+  const revoked = await page.evaluate(`{ const id = document.querySelector('form[action^="/devices/revoke"] input[name=id]').value;
+    fetch('/devices/revoke${scope}', { method: 'POST', body: new URLSearchParams({ id }) }).then(reply => reply.ok); }`);
+  if (!revoked) throw new Error('revogação recusada');
+  await page.visit(devices);
+  await until('aviso de revogado', () => page.evaluate(`document.querySelector('[data-desktop-status]').textContent.includes('foi revogado')`));
+  await page.shot('08-dispositivo-revogado');
+  step('dispositivo revogado: aviso na tela');
   state.app.kill('SIGKILL');
   await state.exited;
   await until('filhos encerrarem após o processo principal morrer', async () => !await alive(), 15000);
@@ -259,6 +271,15 @@ try {
   ollama.closeAllConnections();
   proxy.close();
   proxy.closeAllConnections();
+  // A credencial só pode estar no arquivo dela; a senha, em lugar nenhum (o perfil inclui o banco e os arquivos do Chromium).
+  const leaked = secrets.filter(secret => output.join('').includes(secret));
+  for (const entry of await readdir(profile, { recursive: true, withFileTypes: true }).catch(() => [])) {
+    if (!entry.isFile() || entry.name === 'device.json') continue;
+    const content = await readFile(join(entry.parentPath, entry.name)).catch(() => Buffer.alloc(0));
+    leaked.push(...secrets.filter(secret => content.includes(secret)));
+  }
+  if (leaked.length) failure ??= new Error('credencial ou senha fora do lugar');
+  else if (secrets.length) console.log('ok     nenhuma credencial na saída do app nem nos arquivos do perfil');
   if (home) await rm(home, { recursive: true, force: true });
   if (windows) await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
 }

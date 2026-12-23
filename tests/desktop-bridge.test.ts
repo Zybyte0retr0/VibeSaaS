@@ -201,6 +201,13 @@ test('app instalado de ponta a ponta: ligar, aprovar, responder, recusar, revoga
   assert.doesNotMatch(devices, /talkbyte-bridge pair/);
   const generate = async () => (await (await call('/devices/pair' + scope, cookie, { password: 'synthetic-only' })).text()).match(/data-code="([\w-]{43})"/)![1];
 
+  // Ligar exige a senha atual também no app: sem ela não sai código.
+  const wrong = await call('/devices/pair' + scope, cookie, { password: 'synthetic-wrong' });
+  assert(wrong.status >= 400);
+  const refusedPage = await wrong.text();
+  assert.match(refusedPage, /data-desktop-bridge/);
+  assert.doesNotMatch(refusedPage, /data-code=/);
+
   supervisor.connect({ origin: runtime.origin, key: runtime.key }, false);
   const state = async (): Promise<BridgeStatus> => (await supervisor.handle({ action: 'status' })).status!;
   await until(async () => (await state()).state === 'unpaired', 'sem pareamento');
@@ -249,6 +256,12 @@ test('app instalado de ponta a ponta: ligar, aprovar, responder, recusar, revoga
   assert.match(await finished((await send('pedido aprovado')).events, 'completed'), /resposta falsa/);
   assert.deepEqual(prompts, ['pedido aprovado']);
   assert.equal(windows.at(-1)!.text, 'pedido aprovado');
+  // A aprovação anterior não vale para a próxima: abre outra janela e, sem o clique, nada vai ao modelo.
+  const opened = windows.length;
+  await finished((await send('pedido seguinte')).events, 'denied');
+  assert.equal(windows.length, opened + 1);
+  assert.equal(windows.at(-1)!.text, 'pedido seguinte');
+  assert.deepEqual(prompts, ['pedido aprovado']);
 
   // Ollama fechado: a tela explica; ao voltar, o Bridge retoma sozinho.
   online = false;

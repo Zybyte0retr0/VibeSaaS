@@ -59,6 +59,7 @@
 - **O que muda para quem usa**: no app instalado dá para ligar o próprio computador em Dispositivos, conversar com um modelo do Ollama e receber os avisos de limite, sem terminal. Cada mensagem abre uma janela para aprovar.
 - **Privacidade**: o app deixa de baixar o dicionário do corretor ortográfico de um servidor do Google (`redirector.gvt1.com`). No Linux o corretor fica desligado; no Windows fica o corretor do sistema.
 - **Segurança**: a página não aprova, não vê a credencial e não escolhe programa; ela só pede, e a confirmação é em janela do aplicativo. Nenhuma porta de rede é aberta.
+- **Conta**: ligar o computador pede a senha atual e, com 2FA, o código. A credencial do computador troca sozinha; revogado, a tela de Dispositivos avisa.
 - **Técnico**: `apps/bridge/app-agent.mjs` em `utilityProcess`, `desktop-bridge.ts`, `preload.cjs`, `/desktop-link.js`. `/devices/pair` passa a valer também no app. Sem dependência nova.
 
 ## Ainda sem versão · Feed como rede social de devs (migração 1071, `claude/feed-social`)
