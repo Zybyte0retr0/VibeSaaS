@@ -1,27 +1,31 @@
 import type { Queryable } from '../database.ts';
+import { cursorPage, encodeCursor, type PageCursor } from '../page-cursor.ts';
 import { attachCommunityReactions } from './reactions.ts';
 import type { Community, CommunityMessage, CommunityRole, Membership, MemberState, Room } from './shared.ts';
 
-export type CatalogFilter = { q: string; topic: string; language: string; locale: string; page: number };
+export type CatalogFilter = { q: string; topic: string; language: string; locale: string; cursor?: PageCursor };
 
 export async function listCommunities(db: Queryable, account: string, filter: CatalogFilter) {
   const like = (value: string) => '%' + value.replace(/[\\%_]/g, character => '\\' + character) + '%';
-  // A página (filtros, ordem, LIMIT e OFFSET) é escolhida primeiro, só com ids e o índice community_by_name;
-  // contagem de membros e estado da pessoa são calculados depois, para as 21 linhas devolvidas.
-  const { rows } = await db.query<Community & { state: MemberState | null }>(`
+  // A página (filtros, ordem, cursor e LIMIT) é escolhida primeiro, só com ids e o índice community_by_name;
+  // contagem de membros e estado da pessoa são calculados depois, para as linhas devolvidas.
+  const { cursor } = filter;
+  const direction = cursor?.back ? 'DESC' : 'ASC';
+  const { rows } = await db.query<Community & { state: MemberState | null; sort: string }>(`
     SELECT c.id, c.slug, c.name, c.description, c.topic, c.language, c.locale, c.visibility, c.owner_id,
       (SELECT count(*)::int FROM community_member a WHERE a.community_id=c.id AND a.state='active') AS members,
-      m.state
+      m.state, lower(c.name) AS sort
     FROM (
       SELECT c.id FROM community c
       WHERE ($2='' OR c.name ILIKE $2 OR c.description ILIKE $2)
         AND ($3='' OR lower(c.topic)=lower($3)) AND ($4='' OR lower(c.language)=lower($4)) AND ($5='' OR lower(c.locale)=lower($5))
-      ORDER BY lower(c.name), c.id LIMIT 21 OFFSET $6
+        ${cursor ? `AND (lower(c.name), c.id) ${cursor.back ? '<' : '>'} ($6, $7::uuid)` : ''}
+      ORDER BY lower(c.name) ${direction}, c.id ${direction} LIMIT 21
     ) page JOIN community c ON c.id=page.id
     LEFT JOIN community_member m ON m.community_id=c.id AND m.account_id=$1
-    ORDER BY lower(c.name), c.id
-  `, [account, filter.q ? like(filter.q) : '', filter.topic, filter.language, filter.locale, (filter.page - 1) * 20]);
-  return { items: rows.slice(0, 20), more: rows.length > 20 };
+    ORDER BY lower(c.name) ${direction}, c.id ${direction}
+  `, [account, filter.q ? like(filter.q) : '', filter.topic, filter.language, filter.locale, ...(cursor ? [cursor.key, cursor.id] : [])]);
+  return cursorPage(rows, 20, cursor, row => encodeCursor(row.sort, row.id));
 }
 
 // Um texto em formato de UUID só vale como id: um endereço (slug) igual ao UUID de outra comunidade não a sequestra.
@@ -97,12 +101,17 @@ export type CommunityNews = { id: string; name: string; news: number; latest: Da
 // Novidades desde `since` nas comunidades em que a conta participa. Só tabelas de comunidades e bloqueios:
 // nada de workspace. Mensagens removidas, próprias e de pessoas bloqueadas não contam.
 export async function communityNews(db: Queryable, account: string, since: Date, limit = 10) {
+  // Por comunidade, no máximo 100 mensagens (a tela mostra "99+"), da mais nova para trás pelo índice (community_id, created_at).
   const { rows } = await db.query<CommunityNews>(`
-    SELECT c.id, c.name, count(msg.id)::int AS news, max(msg.created_at) AS latest
+    SELECT c.id, c.name, n.news, n.latest
     FROM community_member me JOIN community c ON c.id=me.community_id
-    JOIN community_message msg ON msg.community_id=c.id AND msg.removed_at IS NULL AND msg.created_at > $2 AND msg.author_id <> $1
-      AND NOT EXISTS (SELECT 1 FROM account_block b WHERE b.blocker_id=$1 AND b.blocked_id=msg.author_id)
-    WHERE me.account_id=$1 AND me.state='active'
-    GROUP BY c.id, c.name ORDER BY count(msg.id) DESC, c.name, c.id LIMIT $3`, [account, since, limit]);
+    CROSS JOIN LATERAL (
+      SELECT count(*)::int AS news, max(recent.created_at) AS latest FROM (
+        SELECT msg.created_at FROM community_message msg
+        WHERE msg.community_id = ANY(ARRAY[c.id]) AND msg.removed_at IS NULL AND msg.created_at > $2 AND msg.author_id <> $1
+          AND NOT EXISTS (SELECT 1 FROM account_block b WHERE b.blocker_id=$1 AND b.blocked_id=msg.author_id)
+        ORDER BY msg.community_id DESC, msg.created_at DESC LIMIT 100) recent) n
+    WHERE me.account_id=$1 AND me.state='active' AND n.news > 0
+    ORDER BY n.news DESC, c.name, c.id LIMIT $3`, [account, since, limit]);
   return rows;
 }

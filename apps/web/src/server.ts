@@ -34,6 +34,7 @@ import { incidentListPage, incidentPage, platformScope, type ViewScope } from '.
 import { acknowledgeNotice, flagWorkspaces, listFlagged, listWorkspaceNotices, noticeSummary } from './incident-notices.ts';
 import { randomUUID } from 'node:crypto';
 import { clientAddress, type TrustedProxies } from './client-ip.ts';
+import { hostGuard, isLoopback } from './host-guard.ts';
 import { isTheme, saveTheme, themes } from './themes.ts';
 import {
   CommunityError, createCommunity, createRoom, decideReport, getCommunity, history, joinCommunity, leaveCommunity, listBlocks,
@@ -66,7 +67,7 @@ import { communityEvents } from './community-live.ts';
 import { blocksPage, catalogPage, joinPage, membersPage, moderationPage, roomPage, communityThreadPage } from './community-views.ts';
 import { workspaceEvents, currentStream } from './workspace-events.ts';
 import { insertWorkspace, maxOwnedWorkspaces, selectWorkspace, WorkspaceLimit } from './workspaces.ts';
-import { findProfile, editProfile, insertAccount, normalizeUsername, PublicCodeExhausted, validNickname, type Profile } from './identity.ts';
+import { findProfile, editProfile, insertAccount, normalizeUsername, PublicCodeExhausted, reservedUsername, validNickname, type Profile } from './identity.ts';
 import { profilePage, settingsPage, workspacesPage, unreadBadge, unreadMarker } from './views.ts';
 import {
   PrivacyError, acceptLegal, consentHistory, decideRequest, deviceLabel, escalateRequest, getMine, isOfficer, isPurpose, legalBody, legalDocuments,
@@ -87,10 +88,12 @@ import { feedPreferences, listNotifications, markNoticesRead, saveFeedPreference
 import { listBlocked, listConnections, searchPeople, searchPosts, setFeedBlock } from './feed-people.ts';
 import { blockedPage, connectionsPage, noticesPage, feedSearchPage } from './feed-people-views.ts';
 import { WebPush, type PushOptions } from './web-push.ts';
+import { hasHidden } from './text-safety.ts';
 import { agentPage, aiNav, type ChatEntry } from './agent-views.ts';
 import { chatMessages, listChats, setRetention } from './agent-chats.ts';
 import { DatabaseUnavailable } from './database.ts';
-import { createFeedSource, exportFeedFavorites, importFeed, InvalidFeed, listFeed, parseAtom, parseRss, removeFeedSource, setFeedFavorite } from './feed.ts';
+import { validFeedCursor, createFeedSource, exportFeedFavorites, importFeed, InvalidFeed, listFeed, parseAtom, parseRss, removeFeedSource, setFeedFavorite } from './feed.ts';
+import { readCursor } from './page-cursor.ts';
 import { cancelRemoteSession, createRemoteSession, isRemoteAction, listRemoteSessions, remoteDeviceSession, transitionRemoteSession } from './remote-sessions.ts';
 import { streamRemoteSession } from './remote-stream.ts';
 import { cancelBridgeRequest, decideBridgeRequest, listBridgeRequests, nextBridgeRequest, requestBridgeStatus } from './bridge-requests.ts';
@@ -102,7 +105,7 @@ import { directPeerRemoved, listDirect, readDirect, sendDirect, startDirect, str
 import { directPage, threadPage } from './views.ts';
 import { readChannelThread, sendChannelReply, streamChannelThread } from './threads.ts';
 import { createChannel, sendChannelMessage } from './messages.ts';
-import { createSession, getViewer, hashPassword, hashToken, rotateSeconds, verifyPassword, permits, roles, type AuthMethod, type InviteRole } from './auth.ts';
+import { createSession, getViewer, listAccess, hashPassword, hashToken, rotateSeconds, verifyPassword, permits, roles, type AuthMethod, type InviteRole } from './auth.ts';
 import type { Database, Queryable } from './database.ts';
 import { AgentSessions, renewMs, streamAgentSession, validLocalModel } from './agent-sessions.ts';
 import { getBridgeIdentity, heartbeat, listDevices, newPairing, pairDevice, revokeDevices } from './bridge.ts';
@@ -115,7 +118,7 @@ import { sendStatic } from './static-files.ts';
 import { rates, ResourceLimit, streamCaps } from './limits.ts';
 import { slowDownPage } from './limit-views.ts';
 import { ipKey, Rate } from './rate-limit.ts';
-import { acceptInvite, changeMember, createInvite, listCollaboration, maxGuestDays, revokeAccess, setGuestExpiry } from "./collaboration.ts";
+import { acceptInvite, changeMember, createInvite, listCollaboration, maxGuestDays, revokeAccess, setGuestExpiry, validGuestDays } from "./collaboration.ts";
 import { ExportDenied, getPolicy, panelCounts, panelReport, setPolicy, workspaceExportChunks, workspaceTrail } from './workspace-policy.ts';
 import { twoFactorBlockedPage, workspacePrivacyPage, type Flash } from './workspace-policy-views.ts';
 import { agePage, accessPage, authPage as authPageBase, loginCodePage as loginCodePageBase, devicesPage, feedPage, remotePage, workspacePage, type Channel, type Message } from './views.ts';
@@ -189,17 +192,31 @@ async function form(req: IncomingMessage, limit = 32_768) {
   return new URLSearchParams(Buffer.concat(chunks).toString('utf8'));
 }
 
-// Publicação com print: multipart lido pelo próprio Node (sem dependência). O excesso é descartado sem acumular na memória.
+// Recusa na hora um corpo grande demais. O resto que o navegador ainda estiver mandando é jogado fora (sem isso ele pode não ler a
+// resposta), com teto de bytes e de tempo; passou, a conexão é derrubada.
+function discardBody(req: IncomingMessage, allowance: number) {
+  setImmediate(() => {
+    if (req.destroyed || req.complete) return;
+    const timer = setTimeout(() => req.destroy(), 10_000).unref();
+    let extra = 0;
+    req.on('data', (chunk: Buffer) => { extra += chunk.length; if (extra > allowance) req.destroy(); });
+    req.once('close', () => clearTimeout(timer)).once('end', () => clearTimeout(timer));
+    req.resume();
+  });
+  return new HttpError(413, 'A imagem deve ter até 5 MB.');
+}
+
+// Publicação com print: multipart lido pelo próprio Node (sem dependência). Acima do limite nada fica na memória.
 async function uploadForm(req: IncomingMessage) {
   const chunks: Buffer[] = [];
   const limit = maxImageBytes + 200_000;
+  if (Number(req.headers['content-length']) > limit) throw discardBody(req, limit * 2);
   let size = 0;
   for await (const chunk of req.iterator({ destroyOnReturn: false })) {
     size += chunk.length;
-    if (size <= limit) chunks.push(chunk);
-    else if (size > limit * 4) break;
+    if (size > limit) throw discardBody(req, limit * 2);
+    chunks.push(chunk);
   }
-  if (size > limit) throw new HttpError(413, 'A imagem deve ter até 5 MB.');
   return new Response(Buffer.concat(chunks), { headers: { 'Content-Type': req.headers['content-type']! } }).formData()
     .catch(() => { throw new HttpError(400, 'Formulário inválido.'); });
 }
@@ -248,7 +265,10 @@ function isUniqueViolation(error: unknown) {
 
 // A logo da Cezbyte só é servida e mostrada se o arquivo existir quando o servidor inicia.
 const brandDirectory = new URL('brand/', publicDirectory);
-export function createTalkByteServer(db: Database, publicOrigin?: string, desktopKey?: string, brand = brandDirectory, trustedProxies?: TrustedProxies, pushOptions?: PushOptions, adapters?: readonly string[]) {
+export function createTalkByteServer(db: Database, publicOrigin?: string, desktopKey?: string, brand = brandDirectory, trustedProxies?: TrustedProxies, pushOptions?: PushOptions, adapters?: readonly string[], allowedHosts?: ReadonlySet<string>) {
+  const acceptsHost = hostGuard(publicOrigin, allowedHosts);
+  // Endereço de escuta (só existe depois do listen): decide se IPs da rede valem como nome do servidor e se cabe o aviso de texto sem cifra.
+  let bound = () => undefined as string | undefined;
   const logoFile = new URL('cezbyte.png', brand);
   const logo = existsSync(logoFile);
   const agents = new AgentSessions(db, undefined, adapters);
@@ -334,8 +354,15 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       res.writeHead(403).end();
       return;
     }
+    // Antes de autenticar: um único Host, e um nome que este servidor conhece. A resposta não repete o que veio.
+    if ((req.rawHeaders?.filter((value, index) => index % 2 === 0 && value.toLowerCase() === 'host').length ?? 1) !== 1 ||
+        !acceptsHost(req.headers.host ?? '', bound(), req.socket.remoteAddress)) {
+      res.writeHead(421, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }).end('Endereço não reconhecido por este servidor TalkByte.');
+      return;
+    }
     try {
-      const origin = publicOrigin ?? `http://${req.headers.host}`;
+      // Forma canônica (minúsculas, sem a porta padrão), a mesma que o navegador manda em Origin.
+      const origin = publicOrigin ?? new URL(`http://${req.headers.host}`).origin;
       const url = new URL(req.url ?? '/', origin);
       const path = url.pathname;
       const method = req.method;
@@ -443,7 +470,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           const fields = await form(req);
           const code = fields.get('code') ?? '';
           const name = (fields.get('name') ?? '').trim();
-          if (!name || name.length > 60 || name.includes('\0') || !/^[\w-]{43}$/.test(code)) {
+          if (!name || name.length > 60 || hasHidden(name) || !/^[\w-]{43}$/.test(code)) {
             throw refused(pairFailures, req, 400, 'Pareamento inválido.');
           }
           const device = await pairDevice(db, code, name);
@@ -630,8 +657,9 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           let trustedChecked = false;
           if (mode === 'register') {
             const username = (fields.get('username') ?? '').trim();
-            if ((username && !normalizeUsername(username)) || !validNickname(name)) {
-              return html(authPage(mode, 'Revise o apelido ou o nome de usuário.'), 400);
+            const handle = normalizeUsername(username);
+            if ((username && (!handle || reservedUsername(handle))) || !validNickname(name)) {
+              return html(authPage(mode, 'Revise o apelido ou o nome de usuário. Alguns nomes são reservados.'), 400);
             }
             if (!fields.has('age')) return html(authPage(mode, `Confirme que você tem pelo menos ${minAge()} anos para criar a conta.`), 400);
             const passwordHash = await hashPassword(password);
@@ -790,7 +818,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         const renderPhones = async (extra: Pick<PhonesView, 'issued' | 'error' | 'notice'> = {}, status = 200) => html(phonesPage({
           computers: phone ? [] : await ownComputers(db, viewer.id), phones: await listPhones(db, viewer.id, phone?.id),
           pending: phone ? [] : await pendingFor(db, who), self: phone?.id, origin, desktop: Boolean(desktopKey),
-          loopback: ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname), ...extra
+          loopback: ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname),
+          cleartext: !secure && !desktopKey && (!isLoopback(url.hostname.replace(/^\[|\]$/g, '')) || !isLoopback(bound() ?? '127.0.0.1')), ...extra
         }), status);
         if (method === 'GET' && path === '/link') return await renderLink();
         if (method === 'GET' && path === '/link/status') {
@@ -880,7 +909,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         const flash = extra.flash ?? (url.searchParams.get('passkey') === 'added' ? { notice: 'Passkey criada. Na próxima vez você pode entrar sem senha.' } : {});
         return html(settingsPage(viewer!.theme, url.searchParams.get('saved') === viewer!.theme, logo,
           { home: prefs?.home_page ?? 'workspace', homeSaved: url.searchParams.has('home'), presenceHidden: prefs?.presence_hidden ?? false, presenceSaved: url.searchParams.has('presence'), exportError: extra.exportError, exportCode: view.twoFactor.status === 'on', exportStepUp: stepUpControl('export', view),
-            security: securitySection(view, flash) + deviceLinks(viewer!.access), passkeyScript: passkey.available, danger: dangerSection(view, flash) }), status);
+            security: securitySection(view, flash) + deviceLinks(await listAccess(db, viewer!.id)), passkeyScript: passkey.available, danger: dangerSection(view, flash) }), status);
       }
       // Reautenticação por senha, com limite de 5 erros em 15 min por conta guardado no banco (vale entre processos).
       async function confirmPassword(password: string) {
@@ -968,13 +997,14 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       }
       // Alvo do clique na notificação: leva à sala num workspace em que a conta administra a própria IA.
       if (method === 'GET' && path === '/notices') {
-        const target = viewer.access.find(item => item.role === 'owner') ?? viewer.access.find(item => permits(item.role, 'manage'));
+        const all = await listAccess(db, viewer.id);
+        const target = all.find(item => item.role === 'owner') ?? all.find(item => permits(item.role, 'manage'));
         if (!target) throw new HttpError(404, 'Página indisponível.');
         return redirect(res, `/agent?workspace=${target.workspace_id}&room=limits`);
       }
       // Painel de integrações por conta (integrations.ts): permissões por dispositivo, pausa e revogação. Cada mudança entra na trilha na mesma transação.
       if (path === '/settings/integrations' || path.startsWith('/settings/integrations/')) {
-        const owned = viewer.access.filter(item => item.role === 'owner').map(item => ({ id: item.workspace_id, name: item.workspace_name }));
+        const owned = (await listAccess(db, viewer.id)).filter(item => item.role === 'owner').map(item => ({ id: item.workspace_id, name: item.workspace_name }));
         const renderIntegrations = async (flash?: { notice?: string; error?: string }, status = 200) => {
           const devices = await listIntegrations(db, viewer.id);
           return html(integrationsPage({ devices, announced: new Map(devices.map(device => [device.id, agents.announced(device.id)] as const)), owned, flash }), status);
@@ -1472,11 +1502,14 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       }
 
       if (path === '/feed' || path.startsWith('/feed/')) {
+        // Links antigos com ?page= abrem a primeira página, com os mesmos filtros.
+        const cursor = readCursor(url.searchParams, validFeedCursor);
+        if (cursor === null) throw new HttpError(400, 'Cursor inválido.');
         const filter = {
           query: (url.searchParams.get('q') ?? '').replaceAll('\0', '').slice(0, 120),
           category: (url.searchParams.get('category') ?? '').replaceAll('\0', '').slice(0, 60),
           favorite: url.searchParams.get('favorites') === '1',
-          page: /^[1-9]\d{0,3}$/.test(url.searchParams.get('page') ?? '') ? Number(url.searchParams.get('page')) : 1
+          cursor
         };
         const showFeed = async (status = '', responseStatus = 200) =>
           html(feedPage(await listFeed(db, viewer.id, filter), filter, status, Boolean(desktopKey)), responseStatus);
@@ -1920,12 +1953,14 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           if (method === 'GET') return html(blocksPage(await listBlocks(db, viewer.id)));
         }
         if (path === '/communities') {
+          const cursor = readCursor(url.searchParams, (name, id) => name.length <= 200 && uuid.test(id));
+          if (cursor === null) throw new HttpError(400, 'Cursor inválido.');
           const filter = {
             q: (url.searchParams.get('q') ?? '').replaceAll('\0', '').trim().slice(0, 80),
             topic: (url.searchParams.get('topic') ?? '').replaceAll('\0', '').trim().slice(0, 40),
             language: (url.searchParams.get('language') ?? '').replaceAll('\0', '').trim().slice(0, 40),
             locale: (url.searchParams.get('locale') ?? '').replaceAll('\0', '').trim().slice(0, 40),
-            page: /^[1-9]\d{0,3}$/.test(url.searchParams.get('page') ?? '') ? Number(url.searchParams.get('page')) : 1
+            cursor
           };
           if (method === 'GET') return html(catalogPage(filter, await listCommunities(db, viewer.id, filter)));
           if (method === 'POST') {
@@ -2175,7 +2210,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         if (prefs?.home_page === 'dashboard') return redirect(res, '/dashboard');
       }
       if (method === 'GET' && (path === '/workspaces' || (!access && path === '/' && !selectedWorkspace))) {
-        return html(workspacesPage(viewer));
+        return html(workspacesPage({ ...viewer, access: await listAccess(db, viewer.id) }));
       }
       if (!access || (selectedWorkspace !== null && selectedWorkspace !== access.workspace_id)) {
         throw new HttpError(404, 'Workspace indisponível.');
@@ -2440,7 +2475,11 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           const fields = await form(req);
           const id = fields.get('id') ?? '';
           const role = fields.get('role') as InviteRole;
-          const changed = roles.includes(role) && uuid.test(id) && await changeMember(db, workspaceId, accountId, token, id, role);
+          const rawDays = (fields.get('days') ?? '').trim();
+          if (role === 'guest' ? !/^\d{1,3}$/.test(rawDays) || !validGuestDays(Number(rawDays)) : rawDays !== '') {
+            throw new HttpError(400, `Para mudar para Convidado, informe a validade, de 1 a ${maxGuestDays} dias. Os outros papéis não têm validade.`);
+          }
+          const changed = roles.includes(role) && uuid.test(id) && await changeMember(db, workspaceId, accountId, token, id, role, rawDays ? Number(rawDays) : null);
           if (roles.includes(role) && uuid.test(id)) {
             await log({ action: `member.role_${role}`, actor: accountId, targetKind: 'account', targetRef: id, workspace: workspaceId, result: changed ? 'ok' : 'denied' });
           }
@@ -2641,7 +2680,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         const { channels, active, messages, pins } = await scopedRead(db, 'chat', accountId, workspaceId, async tx => {
           const { rows: channels } = await tx.query<Channel>(
             `SELECT channel.id, channel.name,
-              (SELECT m.id::text FROM message m WHERE m.channel_id = channel.id ORDER BY m.id DESC LIMIT 1) AS latest
+              -- ANY(ARRAY[…]) com a ordem do índice (channel_id, id DESC): canal parado ou vazio não varre a tabela de mensagens.
+              (SELECT m.id::text FROM message m WHERE m.channel_id = ANY(ARRAY[channel.id]) ORDER BY m.channel_id, m.id DESC LIMIT 1) AS latest
               FROM channel
               JOIN workspace_access ON workspace_access.workspace_id = channel.workspace_id
               WHERE channel.workspace_id = $1 AND account_id = $2 ORDER BY (channel.name = 'geral') DESC, channel.name`,
@@ -2652,7 +2692,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           const { rows: messages } = await tx.query<Message>(`
             SELECT recent.id::text AS id, account.name AS author, recent.author_id, CASE WHEN recent.deleted_at IS NULL THEN recent.body ELSE '' END AS body,
               recent.created_at, recent.edited_at IS NOT NULL AS edited, recent.deleted_at IS NOT NULL AS deleted,
-              recent.pinned_at IS NOT NULL AND recent.deleted_at IS NULL AS pinned
+              recent.pinned_at IS NOT NULL AND recent.deleted_at IS NULL AS pinned,
+              CASE WHEN recent.author_id = $2 THEN split_part(recent.send_key, '.', 1) END AS sent
             FROM (SELECT message.* FROM message JOIN channel ON channel.id = message.channel_id
               JOIN workspace_access ON workspace_access.workspace_id = channel.workspace_id
               WHERE channel_id = $1 AND account_id = $2 ORDER BY message.id DESC LIMIT 100) AS recent
@@ -2664,7 +2705,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         // Abrir o canal marca as mensagens exibidas como lidas (o cursor só avança).
         if (messages.length) await markRead(db, workspaceId, accountId, token, 'channel', active.id, messages[messages.length - 1].id);
         await attachReactions(db, 'channel', messages, accountId);
-        html(workspacePage(signedInViewer, access!, channels, active, messages, error, revision, pins,
+        html(workspacePage({ ...signedInViewer, access: await listAccess(db, accountId) }, access!, channels, active, messages, error, revision, pins,
           permits(access!.role, 'manage') ? aiNav(`/agent?workspace=${access!.workspace_id}`, await aiChats(accountId, access!.workspace_id, phone), undefined, await notices.unread(accountId, hashToken(token))) : ''), status);
       }
 
@@ -2703,11 +2744,12 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         }
         if (method === 'POST' && path === '/threads/reply') {
           if (!permits(access.role, 'write')) throw new HttpError(403, 'Sem permissão para responder.');
-          const body = cleanMessage((await form(req)).get('body') ?? '');
+          const fields = await form(req);
+          const body = cleanMessage(fields.get('body') ?? '');
           if (!body || body.length > 2000 || body.includes('\0')) throw new HttpError(400, 'Resposta inválida.');
           const wait = rate.send.wait(accountId);
-          if (wait) return tooFast(wait, new URLSearchParams({ body }), threadUrl);
-          if (!await sendChannelReply(db, workspaceId, accountId, token, channel, parent, body)) {
+          if (wait) return tooFast(wait, new URLSearchParams({ body, key: fields.get('key') ?? '' }), threadUrl);
+          if (!await sendChannelReply(db, workspaceId, accountId, token, channel, parent, body, fields.get('key'))) {
             throw new HttpError(404, 'Thread indisponível.');
           }
           return redirect(res, threadUrl + '#composer');
@@ -2759,8 +2801,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             throw new HttpError(409, 'Esta conta foi removida: não é possível responder nesta conversa.');
           }
           const wait = rate.send.wait(accountId);
-          if (wait) return tooFast(wait, new URLSearchParams({ conversation: id, body }), directUrl);
-          if (!uuid.test(id) || !await sendDirect(db, workspaceId, accountId, token, id, body)) {
+          if (wait) return tooFast(wait, new URLSearchParams({ conversation: id, body, key: fields.get('key') ?? '' }), directUrl);
+          if (!uuid.test(id) || !await sendDirect(db, workspaceId, accountId, token, id, body, fields.get('key'))) {
             throw new HttpError(404, 'Conversa indisponível.');
           }
           return redirect(res, `${directUrl}&conversation=${id}#composer`);
@@ -2811,7 +2853,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       if (method === 'POST' && path === '/channels') {
         if (!permits(access.role, 'channels')) throw new HttpError(403, 'Sem permissão para criar canais.');
         const name = ((await form(req)).get('name') ?? '').trim().toLowerCase();
-        if (!/^[\p{L}\p{N}][\p{L}\p{N}-]{0,39}$/u.test(name)) {
+        if (!/^[\p{L}\p{N}][\p{L}\p{M}\p{N}-]{0,39}$/u.test(name) || hasHidden(name)) {
           return await renderWorkspace(null, 'Use até 40 letras, números ou hífens.', 400);
         }
         try {
@@ -2835,8 +2877,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           return await renderWorkspace(channel, 'Digite uma mensagem com até 2.000 caracteres.', 400);
         }
         const wait = rate.send.wait(accountId);
-        if (wait) return tooFast(wait, new URLSearchParams({ channel, body }), `/?channel=${channel}${workspaceQuery}`);
-        if (!await sendChannelMessage(db, workspaceId, accountId, token, channel, body)) {
+        if (wait) return tooFast(wait, new URLSearchParams({ channel, body, key: fields.get('key') ?? '' }), `/?channel=${channel}${workspaceQuery}`);
+        if (!await sendChannelMessage(db, workspaceId, accountId, token, channel, body, fields.get('key'))) {
           throw new HttpError(404, 'Canal indisponível.');
         }
         return redirect(res, `/?channel=${channel}${workspaceQuery}#composer`);
@@ -2979,6 +3021,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
     if (req.method !== 'GET' || !(req.url ?? '').split('?')[0].endsWith('/events')) return handle(req, res);
     return openEventStream(req, res);
   });
+  bound = () => { const at = server.address(); return at && typeof at === 'object' ? at.address : undefined; };
   let sweeping = false;
   const cleanup = setInterval(async () => {
     if (sweeping) return;

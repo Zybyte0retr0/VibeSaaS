@@ -79,6 +79,9 @@ test('1007 preserva grafias antigas e só libera a reserva ao sair o último tit
     await db.exec("UPDATE account SET username='outro' WHERE username='charlie'");
     await assert.rejects(reserve(), { code: '23505' });
     await db.exec("DELETE FROM account WHERE username='char1ie'");
+    // Desde a 1076 quem trocou de nome ainda guarda o antigo por 90 dias; a chave só volta a ficar livre no fim do prazo.
+    await assert.rejects(reserve(), { code: '23505' });
+    await db.exec("UPDATE username_quarantine SET expires_at = now() - interval '1 second'");
     assert.ok(await reserve());
   } finally {
     await db.close();

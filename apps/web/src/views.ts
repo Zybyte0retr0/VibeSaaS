@@ -1,3 +1,4 @@
+import { newSendKey } from './send-key.ts';
 import { ageStatement, minAge } from './age.ts';
 import { exportLabels, exportSections, portableSections } from './account-data.ts';
 import { themes, type Theme } from './themes.ts';
@@ -8,7 +9,7 @@ import type { BridgeRequest } from './bridge-requests.ts';
 import type { Device } from './bridge.ts';
 import type { DirectContact } from './direct.ts';
 import type { ChannelThread } from './threads.ts';
-import { hashToken, permits, type Access, type Role, type Viewer } from './auth.ts';
+import { hashToken, permits, type Access, type ListedViewer, type Role, type Viewer } from './auth.ts';
 import type { Invite, Member } from './collaboration.ts';
 import type { Profile } from './identity.ts';
 import { reactionCodes, type Reaction } from './reaction-codes.ts';
@@ -17,7 +18,7 @@ import { stackTables } from './stack-tables.ts';
 import { maxTermLength, minTermLength, type SearchScope } from './message-search.ts';
 
 export type Channel = { id: string; name: string; latest?: string };
-export type Message = { id: string; author: string; author_id?: string; body: string; created_at: Date; edited?: boolean; deleted?: boolean; reactions?: Reaction[]; pinned?: boolean };
+export type Message = { id: string; author: string; author_id?: string; body: string; created_at: Date; edited?: boolean; deleted?: boolean; reactions?: Reaction[]; pinned?: boolean; sent?: string | null };
 
 const entities: Record<string, string> = {
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -282,7 +283,14 @@ export function retentionBanner(access: Pick<Access, 'retention'>) {
   return `<p class="retention-notice" role="note"><strong>Retenção de mensagens:</strong> este workspace apaga mensagens de canais e respostas de threads com mais de ${retention.days} dias, ${future ? 'a partir de' : 'desde'} <time datetime="${retention.from.toISOString()}">${escapeHtml(dateFormatter.format(retention.from))}</time>, por decisão do dono. O que for apagado não volta; copie antes o que precisar guardar. Mensagens diretas não são afetadas. <a href="/settings/privacy#powers">Poderes e limites</a></p>`;
 }
 
-export function workspacePage(viewer: Viewer, access: Access, channels: Channel[], active: Channel, messages: Message[], error = '', scope = '', pins: Pin[] = [], aiSection = '') {
+// Campos de envio de um formulário de mensagem: chave de idempotência nova a cada página e, para o rascunho da aba (live.js),
+// o destino (com a conta) e as chaves das próprias mensagens já gravadas, que confirmam o envio.
+function sendFields(account: string, kind: 'channel' | 'thread' | 'direct', target: string, shown: Message[]) {
+  const sent = shown.flatMap(message => message.sent ? [message.sent] : []).join(' ');
+  return `<input type="hidden" name="key" value="${newSendKey()}" data-draft="${account}:${kind}:${escapeHtml(target)}" data-confirmed="${escapeHtml(sent)}">`;
+}
+
+export function workspacePage(viewer: ListedViewer, access: Access, channels: Channel[], active: Channel, messages: Message[], error = '', scope = '', pins: Pin[] = [], aiSection = '') {
   const actionQuery = `?workspace=${access.workspace_id}&amp;v=${scope}`;
   const channelQuery = `&amp;workspace=${access.workspace_id}`;
   const threadBase = `/threads?workspace=${access.workspace_id}&amp;channel=${active.id}`;
@@ -329,7 +337,7 @@ export function workspacePage(viewer: Viewer, access: Access, channels: Channel[
         ${messages.length ? messages.map(message => messageArticle(message, { threadLink: `${threadBase}&amp;message=${message.id}`, viewer: viewer.id, kind: 'channel', action: actionQuery, react: permits(access.role, 'write'), pin: permits(access.role, 'channels') })).join('') : '<div class="empty"><span aria-hidden="true">#</span><h2>Comece a conversa</h2><p>Envie a primeira mensagem neste canal.</p></div>'}
       </section>
       ${permits(access.role, 'write') ? `<form class="composer" id="composer" method="post" action="/messages${actionQuery}">
-        <input type="hidden" name="channel" value="${active.id}">
+        <input type="hidden" name="channel" value="${active.id}">${sendFields(viewer.id, 'channel', active.id, messages)}
         <label>Mensagem<textarea name="body" required maxlength="2000" rows="1" placeholder="Mensagem em #${escapeHtml(active.name)}"></textarea></label>
         <button>${icon('send')}Enviar</button>
       </form>` : '<p class="read-only">Seu papel permite ler mensagens.</p>'}
@@ -435,7 +443,7 @@ export function threadPage(viewer: Viewer, access: Access, thread: ChannelThread
         ${thread.replies.length ? thread.replies.map(message => messageArticle(message, { viewer: viewer.id, kind: 'thread', action: `?workspace=${access.workspace_id}&amp;v=${revision}`, react: permits(access.role, 'write') })).join('') :
           '<p class="empty">Nenhuma resposta nesta página.</p>'}
       </section>
-      ${archive ? '' : `${permits(access.role, 'write') ? `<form class="composer" id="composer" method="post" action="/threads/reply${scope}&amp;v=${revision}">
+      ${archive ? '' : `${permits(access.role, 'write') ? `<form class="composer" id="composer" method="post" action="/threads/reply${scope}&amp;v=${revision}">${sendFields(viewer.id, 'thread', thread.parent.id, thread.replies)}
         <label>Resposta<textarea name="body" required maxlength="2000" rows="1" placeholder="Escreva uma mensagem"></textarea></label>
         <button>Responder</button>
       </form>` : '<p class="read-only">Seu papel permite ler respostas.</p>'}
@@ -490,7 +498,7 @@ export function directPage(
         </section>
         ${thread.removed ? '<p class="empty" role="status">Esta conta foi removida: não é possível responder nesta conversa. O histórico continua aqui para você.</p>' : ''}
         ${thread.archive || thread.removed ? '' : `<form class="composer" id="composer" method="post" action="/direct/send${query}&amp;v=${scope}">
-          <input name="conversation" type="hidden" value="${thread.id}">
+          <input name="conversation" type="hidden" value="${thread.id}">${sendFields(viewer.id, 'direct', thread.id, thread.messages)}
           <label>Mensagem<textarea name="body" required maxlength="2000" rows="1" placeholder="Escreva uma mensagem"></textarea></label>
           <button>${icon('send')}Enviar</button>
         </form>`}
@@ -506,7 +514,7 @@ const stateLabels: Record<Invite['state'], string> = {
   active: 'Ativo', expired: 'Expirado', revoked: 'Revogado', used: 'Usado'
 };
 
-export function workspacesPage(viewer: Viewer) {
+export function workspacesPage(viewer: ListedViewer) {
   const active = viewer.active;
   return page('Workspaces', `<main id="main-content" class="access-panel spaces" tabindex="-1">
     <header>${brand}<nav aria-label="Navegação"><a href="/settings">Configurações</a></nav></header>
@@ -541,6 +549,7 @@ export function accessPage(access: Access, revision: string, data: { invites: In
   const options = ['member','guest',...(access.role === 'owner' ? ['administrator'] : [])] as Role[];
   const choices = (except?: Role) => options.filter(role => role !== except)
     .map(role => `<option value="${role}">${roleLabels[role]}</option>`).join('');
+  const endless = data.members.filter(member => member.role === 'guest' && !member.expires_at);
   return page('Gerenciar acesso', `<main id="main-content" tabindex="-1" class="access-panel">
     ${brand}
     <nav aria-label="Navegação"><p><a href="/${query}">Voltar ao workspace</a></p></nav>
@@ -556,16 +565,20 @@ export function accessPage(access: Access, revision: string, data: { invites: In
     ${code ? `<p>Compartilhe este código de uso único. Ele expira em 24 horas.</p>
       <label>Código do convite<input name="invite-code" readonly value="${code}"></label>` : ''}
     <h2>Convites</h2>
-    <ul>${data.invites.map(invite => `<li>${roleLabels[invite.role]}${invite.guest_days ? ` (validade de ${invite.guest_days} dias)` : ''} · ${stateLabels[invite.state]} · ${dateFormatter.format(invite.expires_at)}
+    <ul>${data.invites.map(invite => `<li>${roleLabels[invite.role]}${invite.guest_days ? ` (validade de ${invite.guest_days} dias)` : invite.role === 'guest' ? ' (sem validade)' : ''} · ${stateLabels[invite.state]} · ${dateFormatter.format(invite.expires_at)}
       ${invite.state === 'active' ? revoke('invite', invite.id, action) : ''}</li>`).join('')}</ul>
     <h2>Membros</h2>
+    ${endless.length ? `<p class="warning">Convidados sem validade (o acesso não vence sozinho): ${endless.map(member => '@' + escapeHtml(member.username)).join(', ')}. Defina um prazo abaixo ou revogue o acesso.</p>` : ''}
     <ul>${data.members.map(member => `<li><div><strong>${escapeHtml(member.name)}</strong> · @${escapeHtml(member.username)} · ${roleLabels[member.role]}</div>
       <form action="/access/role${action}" method="post" data-confirm="Alterar o papel e encerrar os acessos anteriores?">
         <input type="hidden" name="id" value="${member.id}">
         <label>Novo papel<select name="role">${choices(member.role)}</select></label>
+        ${member.role === 'guest' ? '' : `<label>Validade em dias, de 1 a 365 (obrigatória ao mudar para Convidado; deixe em branco nos outros papéis)<input name="days" type="number" min="1" max="365" inputmode="numeric" autocomplete="off"></label>`}
         <button>Alterar papel</button>
       </form>
-      ${member.role === 'guest' ? `<p>${member.expires_at ? `Acesso até ${dateFormatter.format(member.expires_at)}` : 'Convidado sem validade'}</p>
+      ${member.role === 'guest' ? `${!member.expires_at ? '<p class="warning">Convidado sem validade: o acesso não vence.</p>'
+        : member.expired ? `<p class="warning">Acesso vencido em ${dateFormatter.format(member.expires_at)}. Salve um novo prazo para devolver o acesso; sem isso a associação é removida em instantes.</p>`
+          : `<p>Acesso até ${dateFormatter.format(member.expires_at)}</p>`}
       <form action="/access/guest-expiry${action}" method="post" data-confirm="Alterar a validade deste convidado?">
         <input type="hidden" name="id" value="${member.id}">
         <label>Validade a partir de agora, em dias (em branco: sem validade)<input name="days" type="number" min="1" max="365" inputmode="numeric" autocomplete="off"></label>
@@ -669,10 +682,10 @@ export function remotePage(access: Access, devices: Device[], sessions: RemoteSe
 }
 
 export function feedPage(data: Awaited<ReturnType<typeof listFeed>>, filter: FeedFilter, status = '', desktop = false) {
-  const { entries, sources, history, more } = data;
-  const pageUrl = (page: number) => '/feed?' + new URLSearchParams({
-    q: filter.query, category: filter.category, favorites: filter.favorite ? '1' : '0', page: String(page)
-  });
+  const { entries, sources, history, previous, next } = data;
+  const pageUrl = (cursor: string) => '/feed?' + new URLSearchParams({
+    q: filter.query, category: filter.category, favorites: filter.favorite ? '1' : '0'
+  }) + (cursor ? '&' + cursor : '');
   return page('Fontes', `<main id="main-content" tabindex="-1" class="access-panel feed">
     <header class="feed-title">${brand}<nav aria-label="Feed"><a href="/posts">Feed</a><a href="/posts/saved">Salvos</a><a href="/posts/people">Pessoas</a>
       <a href="/posts/profile">Meu perfil</a><a href="/feed" aria-current="page">Fontes</a><a href="/">Voltar ao workspace</a></nav></header>
@@ -714,8 +727,8 @@ export function feedPage(data: Awaited<ReturnType<typeof listFeed>>, filter: Fee
           </form>
         </div></article>`;
     }).join('') : '<p>Nenhuma publicação encontrada. Importe um feed ou revise os filtros.</p>'}
-    ${filter.page > 1 ? `<a href="${escapeHtml(pageUrl(filter.page - 1))}">Página anterior</a>` : ''}
-    ${more ? `<a href="${escapeHtml(pageUrl(filter.page + 1))}">Próxima página</a>` : ''}
+    ${previous !== undefined ? `<a href="${escapeHtml(pageUrl(previous))}">Página anterior</a>` : ''}
+    ${next ? `<a href="${escapeHtml(pageUrl(next))}">Próxima página</a>` : ''}
     </section>
     <div class="sources"><h2>Fontes</h2><p class="feed-info">Organize as importações por origem e categoria. A atualização é manual.</p>
     <form action="/feed/sources" method="post">

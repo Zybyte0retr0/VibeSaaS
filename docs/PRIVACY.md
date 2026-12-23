@@ -86,7 +86,7 @@ Responsáveis de privacidade e moderadores do Feed precisam de um segundo fator 
 
 **Incidentes do workspace e aviso ao controlador (modelo B).** No workspace de empresa o dono é o controlador. Em `/workspace-privacy` ele registra e acompanha os incidentes do próprio workspace (mesmos campos e regras da plataforma: categorias e contagens, sem dados pessoais; guarda mínima de 5 anos, PENDENTE_DE_VALIDACAO) e decide o que comunicar à ANPD e aos titulares; a CEZBYTE não lê esse registro. Quando um incidente da plataforma afeta workspaces, os responsáveis de privacidade (2FA ativa) marcam os workspaces e escrevem uma mensagem ao dono; o aviso aparece no painel e na central, e o dono registra a ciência (uma vez). O prazo de ciência é de referência (padrão 2 dias úteis, `TALKBYTE_INCIDENT_ACK_BUSINESS_DAYS`, PENDENTE_DE_VALIDACAO com o contrato). O sistema não envia e-mail: o aviso só existe dentro do TalkByte; o canal real (e-mail, telefone) e o prazo contratual dependem de dados e decisão da CEZBYTE.
 
-**Convidados com validade.** O convite de convidado aceita validade de 1 a 365 dias (contada da aceitação) e dono ou administrador ajusta a validade depois. O agendador de retenção remove o convidado vencido (dado: associação ao workspace; guarda: nenhuma) e registra `member.expire` (conta, workspace e hora, sem nome nem e-mail). Há atraso de até o intervalo do agendador (padrão 10 minutos). Mudar o papel tira a validade.
+**Convidados com validade.** O convite de convidado aceita validade de 1 a 365 dias (contada da aceitação) e dono ou administrador ajusta a validade depois. O agendador de retenção remove o convidado vencido (dado: associação ao workspace; guarda: nenhuma) e registra `member.expire` (conta, workspace e hora, sem nome nem e-mail). O acesso de leitura e escrita acaba no instante do prazo (migração 1073); só a remoção da linha e o registro têm atraso de até o intervalo do agendador (padrão 10 minutos). Mudar um papel para convidado exige validade. Mudar o papel tira a validade.
 
 **Relatório do painel.** Contagens do próprio workspace (papéis, 2FA, convites abertos, pedidos por situação, incidentes, convidados com validade), sem dados pessoais.
 
@@ -98,7 +98,7 @@ Responsáveis de privacidade e moderadores do Feed precisam de um segundo fator 
 |---|---|---|
 | Incidente do workspace | art. 48, guarda mínima de 5 anos (PENDENTE_DE_VALIDACAO) | sem expurgo automático |
 | Aviso ao dono (`incident_workspace`) | mesma guarda do incidente | só a ciência muda |
-| Associação de convidado vencido | removida no vencimento | trilha `member.expire` |
+| Associação de convidado vencido | sem acesso no vencimento; linha removida na varredura seguinte | trilha `member.expire` |
 | Declaração de idade | comprovação de consentimento (art. 8, §2) | `consent_record`, apagada com a conta |
 | Backups | prazo PENDENTE_DE_VALIDACAO (referência: 35 dias) | `scripts/prune-backups.mjs` |
 

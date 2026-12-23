@@ -158,7 +158,7 @@ test('PostgreSQL: mudança de papel invalida o stream em outra instância após 
   const bind = workspaceEvents(second);
   assert(await bind(response, viewer, viewer.active, token));
   response.writeHead(200);
-  assert(await changeMember(first, space, owner.id, ownerToken, member.id, 'guest'));
+  assert(await changeMember(first, space, owner.id, ownerToken, member.id, 'guest', 30));
   for (let i = 0; i < 100 && !response.writableEnded; i++) await delay(10);
   assert(response.writableEnded);
 });

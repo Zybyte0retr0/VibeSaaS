@@ -86,7 +86,7 @@ export const reportReasons = { spam: 'Spam', abuse: 'Abuso', harassment: 'Asséd
 
 export async function reportCommunity(db: Database, reporter: string, token: string, community: string,
   target: { message?: string; account?: string; reply?: string }, reason: string) {
-  if (!(reason in reportReasons)) throw new CommunityError(400, 'Motivo inválido.');
+  if (!Object.hasOwn(reportReasons, reason)) throw new CommunityError(400, 'Motivo inválido.');
   if (target.message !== undefined && !/^\d{1,18}$/.test(target.message)) throw unavailable();
   if (target.reply !== undefined && !/^\d{1,18}$/.test(target.reply)) throw unavailable();
   return run(db, async tx => {

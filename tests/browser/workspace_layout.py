@@ -3,6 +3,7 @@
 import json
 import math
 import subprocess
+import time
 from tempfile import TemporaryDirectory
 import shutil
 from auth_forms import SERVER, ROOT, submit
@@ -50,6 +51,14 @@ with (
             res = p.request.post(
                 origin + path, form=fields, headers={"Origin": origin}, max_redirects=0
             )
+            # O preenchimento passa da taxa de envio: espera o prazo que o servidor pede, como uma pessoa faria.
+            for _ in range(20):
+                if res.status != 429:
+                    break
+                time.sleep(int(res.headers["retry-after"]))
+                res = p.request.post(
+                    origin + path, form=fields, headers={"Origin": origin}, max_redirects=0
+                )
             assert res.status == 303, (path, res.status)
 
         for name in [

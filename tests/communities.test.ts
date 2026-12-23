@@ -71,10 +71,10 @@ function suite(label: string, open: () => Promise<Opened>, skip = false) {
       await rejects(createCommunity(db, other.id, other.token, input('Dev com SI')), 409);
       await rejects(createCommunity(db, other.id, 'x'.repeat(43), input('Outra')), 403);
       await rejects(createCommunity(db, other.id, other.token, { ...input('Ok'), visibility: 'secret' }), 400);
-      const found = await listCommunities(db, other.id, { q: '', topic: 'si e agi', language: 'GERAL', locale: 'Português', page: 1 });
+      const found = await listCommunities(db, other.id, { q: '', topic: 'si e agi', language: 'GERAL', locale: 'Português' });
       assert.deepEqual(found.items.map(item => item.name), ['Dev com SI']);
-      assert.equal((await listCommunities(db, other.id, { q: '%', topic: '', language: '', locale: '', page: 1 })).items.length, 0);
-      assert.equal((await listCommunities(db, other.id, { q: '', topic: '', language: 'rust', locale: '', page: 1 })).items.length, 0);
+      assert.equal((await listCommunities(db, other.id, { q: '%', topic: '', language: '', locale: '' })).items.length, 0);
+      assert.equal((await listCommunities(db, other.id, { q: '', topic: '', language: 'rust', locale: '' })).items.length, 0);
 
       for (let index = 2; index <= 19; index++) await createRoom(db, owner.id, owner.token, id, `sala-${index}`);
       await rejects(createRoom(db, other.id, other.token, id, 'intrusa'), 403);
