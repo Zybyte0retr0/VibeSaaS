@@ -547,7 +547,7 @@ button, svg { flex-shrink: 0; }
 .post time { display: inline-block; margin-left: var(--space-2); }
 .post img { max-width: 100%; height: auto; }
 .post button { padding-inline: var(--space-2); }
-.post button[aria-pressed=true], .post button:hover, .devices .warning, [data-feedback], [data-state] { color: var(--highlight); }
+.post button[aria-pressed=true], .post button:hover, .access-panel .warning, [data-feedback], [data-state] { color: var(--highlight); }
 .pair-panel h2 { margin-top: 0; }
 .device-name { flex: 1 1 12rem; }
 .device-name small, [data-pair] time { display: block; }

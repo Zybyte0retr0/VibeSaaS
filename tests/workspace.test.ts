@@ -636,7 +636,7 @@ test('migração registra o esquema legado sem perder o workspace existente', as
       assert.equal(legacyAccount.discoverable, false);
       const { rows: versions } = await updated.query<{ version: number }>('SELECT version FROM talkbyte_migration');
       assert.deepEqual(versions.map(item => item.version).sort((a, b) => a - b),
-        [...migrations.map((_, index) => index + 1), 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1016, 1018, 1019, 1020, 1021, 1022, 1024, 1026, 1027, 1028, 1029, 1030, 1031, 1032, 1033, 1034, 1035, 1036, 1037, 1038, 1039, 1040, 1041, 1042, 1043, 1044, 1045, 1046, 1047, 1048, 1049, 1050, 1051, 1052, 1053, 1054, 1055, 1056, 1060, 1061, 1062, 1063, 1064, 1067, 1068, 1069, 1070, 1071, 1072]);
+        [...migrations.map((_, index) => index + 1), 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1016, 1018, 1019, 1020, 1021, 1022, 1024, 1026, 1027, 1028, 1029, 1030, 1031, 1032, 1033, 1034, 1035, 1036, 1037, 1038, 1039, 1040, 1041, 1042, 1043, 1044, 1045, 1046, 1047, 1048, 1049, 1050, 1051, 1052, 1053, 1054, 1055, 1056, 1060, 1061, 1062, 1063, 1064, 1067, 1068, 1069, 1070, 1071, 1072, 1073]);
     } finally {
       await updated.close();
     }
@@ -1246,7 +1246,7 @@ test('admin limitado, troca de papel, saída e readmissão invalidam os contexto
     assert.equal((await app.get('/devices' + scope, admin)).status, 404);
     assert.equal((await accept(member, await invite(admin, 'member'))).status, 303);
     const target = (await current(member)).id;
-    const change = (actor: string, id: string, role: string) => app.post('/access/role' + scope, { id, role }, actor);
+    const change = (actor: string, id: string, role: string) => app.post('/access/role' + scope, { id, role, ...(role === 'guest' ? { days: '30' } : {}) }, actor);
     assert.equal((await change(admin, target, 'administrator')).status, 404);
     const { rows: [channel] } = await db.query<{id:string}>('SELECT id FROM channel WHERE workspace_id=$1', [space]);
     const actor = await current(member);

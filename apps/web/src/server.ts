@@ -114,7 +114,7 @@ import { canType, canTypeInCommunity, canTypeInThread, setPresenceHidden } from 
 import { applySecurityHeaders, sessionCookieName } from './security-headers.ts';
 import { sendStatic } from './static-files.ts';
 import { ResourceLimit } from './limits.ts';
-import { acceptInvite, changeMember, createInvite, listCollaboration, maxGuestDays, revokeAccess, setGuestExpiry } from "./collaboration.ts";
+import { acceptInvite, changeMember, createInvite, listCollaboration, maxGuestDays, revokeAccess, setGuestExpiry, validGuestDays } from "./collaboration.ts";
 import { ExportDenied, getPolicy, panelCounts, panelReport, setPolicy, workspaceExportChunks, workspaceTrail } from './workspace-policy.ts';
 import { twoFactorBlockedPage, workspacePrivacyPage, type Flash } from './workspace-policy-views.ts';
 import { agePage, accessPage, authPage as authPageBase, loginCodePage as loginCodePageBase, devicesPage, feedPage, remotePage, workspacePage, type Channel, type Message } from './views.ts';
@@ -2430,7 +2430,11 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           const fields = await form(req);
           const id = fields.get('id') ?? '';
           const role = fields.get('role') as InviteRole;
-          const changed = roles.includes(role) && uuid.test(id) && await changeMember(db, workspaceId, accountId, token, id, role);
+          const rawDays = (fields.get('days') ?? '').trim();
+          if (role === 'guest' ? !/^\d{1,3}$/.test(rawDays) || !validGuestDays(Number(rawDays)) : rawDays !== '') {
+            throw new HttpError(400, `Para mudar para Convidado, informe a validade, de 1 a ${maxGuestDays} dias. Os outros papéis não têm validade.`);
+          }
+          const changed = roles.includes(role) && uuid.test(id) && await changeMember(db, workspaceId, accountId, token, id, role, rawDays ? Number(rawDays) : null);
           if (roles.includes(role) && uuid.test(id)) {
             await log({ action: `member.role_${role}`, actor: accountId, targetKind: 'account', targetRef: id, workspace: workspaceId, result: changed ? 'ok' : 'denied' });
           }

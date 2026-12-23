@@ -1,5 +1,11 @@
 # Alterações
 
+## Ainda sem versão · Convidado vencido (migração 1073, `claude/seg-convidado-vencido`)
+
+- **O que muda para quem usa**: o convidado perde o acesso no instante do prazo, não até 10 minutos depois. Mudar alguém para Convidado pede a validade em dias. A tela "Gerenciar acesso" avisa quem é convidado sem validade e quem já venceu.
+- **Corrigido**: páginas continuavam legíveis entre o vencimento e a varredura; rebaixar para convidado criava acesso sem prazo sem avisar.
+- **Técnico**: `guest-access-migration.ts` (view `workspace_access`), `changeMember(..., guestDays)`, seleção de workspace conferida pela view. Contagens de convidados do painel ignoram vencidos.
+
 ## Ainda sem versão · Endereços aceitos e HTTPS (`claude/seg-origem`)
 
 - **O que muda para quem usa**: o servidor só responde pelos endereços que reconhece; quem acessa pela rede usando um nome precisa listá-lo em `TALKBYTE_ALLOWED_HOSTS`. Sem HTTPS na rede há aviso no console e em Aparelhos ligados. Exposição em endereço público sem HTTPS não inicia.

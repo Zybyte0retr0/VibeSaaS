@@ -1,5 +1,14 @@
 # Handoff do TalkByte
 
+## Convidado vencido e prazo ao rebaixar (`claude/seg-convidado-vencido`)
+
+Migração **1073** (depois da 1072 do #141, já na `main`). Só recria a view `workspace_access`; nenhum dado muda.
+
+- A leitura e a escrita de convidado acabam no instante do prazo (relógio do banco), sem esperar a varredura. A linha fica até a varredura, que registra `member.expire`; salvar novo prazo antes disso devolve o acesso.
+- Mudar um papel para Convidado exige prazo de 1 a 365 dias. Tirar o prazo continua sendo escolha explícita em "Salvar validade" (campo em branco) e o convite sem dias continua criando convidado sem prazo, como antes. Quem já é convidado sem prazo não muda; a tela de acesso lista esses convidados.
+- Limitações: até a varredura (10 min por padrão) um convite novo para a conta vencida ainda falha (renove o prazo ou espere) e a exportação da conta já não lista o workspace vencido.
+- Pendente: teste do dono no Windows; decidir se o convite de convidado deve passar a exigir prazo.
+
 ## Host e origem (`claude/seg-origem`)
 
 Sem migração. `host-guard.ts` valida o `Host` de toda requisição (421) e as regras de partida; `main.ts` recusa origem pública `http` fora da rede local e escuta pública sem `https` (escape `TALKBYTE_ALLOW_PUBLIC_HTTP=1`). Variável opcional nova `TALKBYTE_ALLOWED_HOSTS`. Contrato em [REMOTE_PROTOCOL](docs/REMOTE_PROTOCOL.md#cabeçalho-host-todas-as-rotas).
