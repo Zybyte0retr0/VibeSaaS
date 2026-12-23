@@ -1,6 +1,6 @@
 import { retireDeviceLinks } from './device-link.ts';
 import { randomBytes } from 'node:crypto';
-import { denyConflict, lockSession } from './access-lock.ts';
+import { denyConflict, lockSession, refusePhone } from './access-lock.ts';
 import { hashToken } from './auth.ts';
 import { ownsWorkspace, proveFactor, provePassword, ReauthError, type Proof, type ReauthReason } from './reauth.ts';
 import { revokeDeviceJobs } from './revocation.ts';
@@ -44,6 +44,7 @@ export async function newPairing(db: Database, workspace: string, owner: string,
   type Outcome = { code: string; expires: number } | 'limit' | { denied: ReauthReason } | undefined;
   const outcome = await db.transaction(async (tx): Promise<Outcome> => {
     if (!await lockSession(tx, owner, hashToken(token), workspace)) return;
+    await refusePhone(tx, hashToken(token));
     const denied = await proveFactor(db, tx, owner, token, proof, 'bridge_pair');
     if (denied) return { denied };
     await lock(tx, workspace);

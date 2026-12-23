@@ -6,7 +6,7 @@ import { accountBanners, deviceLinks, dangerSection, dateText, securitySection, 
 import { SecretKeyError, SecretUnavailable } from './secret-box.ts';
 import { challengeCookieName, challengeLive, challengeMaxAge, completeChallenge, listTrustedDevices, loginCookie, readCookie, removeTrustedDevices, startChallenge, trustedCookieName, trustedMaxAge, twoFactorActive, useTrustedDevice } from './login.ts';
 import { changePassword, checkPassword, confirmTwoFactor, disableTwoFactor, maxPasswordLength, minPasswordLength, isRecoveryShape, requireFactor, requireStrongFactor, startTwoFactor, twoFactorState } from './two-factor.ts';
-import { lockSession } from './access-lock.ts';
+import { lockSession, PhoneSessionError, refusePhone } from './access-lock.ts';
 import {
   completeWithPasskey, hasPasskey, listPasskeys, loginOptions, loginWithPasskey, passkeySupport, pendingHasPasskey, registerPasskey, registrationOptions,
   removePasskey, secondOptions, stepUpOptions, stepUpVerify, type AssertionPayload
@@ -100,7 +100,7 @@ import { directPeerRemoved, listDirect, readDirect, sendDirect, startDirect, str
 import { directPage, threadPage } from './views.ts';
 import { readChannelThread, sendChannelReply, streamChannelThread } from './threads.ts';
 import { createChannel, sendChannelMessage } from './messages.ts';
-import { createSession, getViewer, hashPassword, hashToken, rotateSeconds, verifyPassword, permits, roles, type AuthMethod, type InviteRole } from './auth.ts';
+import { createPasswordSession, getViewer, hashPassword, hashToken, rotateSeconds, verifyPassword, permits, roles, type AuthMethod, type InviteRole } from './auth.ts';
 import type { Database, Queryable } from './database.ts';
 import { AgentSessions, renewMs, streamAgentSession, validLocalModel } from './agent-sessions.ts';
 import { getBridgeIdentity, heartbeat, listDevices, newPairing, pairDevice, revokeDevices } from './bridge.ts';
@@ -616,6 +616,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           }
           let accountId: string;
           let loginId = '';
+          let passwordHash = ''; // a senha conferida: a sessão só nasce se ela não mudar no caminho
           let rememberedCookie: string | undefined;
           let trustedChecked = false;
           if (mode === 'register') {
@@ -624,7 +625,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
               return html(authPage(mode, 'Revise o apelido ou o nome de usuário.'), 400);
             }
             if (!fields.has('age')) return html(authPage(mode, `Confirme que você tem pelo menos ${minAge()} anos para criar a conta.`), 400);
-            const passwordHash = await hashPassword(password);
+            passwordHash = await hashPassword(password);
             try {
               accountId = await db.transaction(async tx => {
                 const id = await insertAccount(tx, email, name, passwordHash, username, fields.has('visible'));
@@ -664,21 +665,26 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             }
             if (!gate.blocked) await clearMisses(db, loginId);
             accountId = account.id;
+            passwordHash = account.password;
           }
+          const changed = () => html(authPage(mode, 'A senha mudou durante a entrada. Entre de novo.'), 401);
           // Conta com verificação em duas etapas: sem sessão até o segundo fator. Um dispositivo lembrado (cookie por conta) dispensa o código.
           let method: AuthMethod = 'password';
           if (mode === 'login' && await twoFactorActive(db, accountId)) {
             const name = trustedCookieName(accountId, secure);
             const remembered = rememberedCookie;
             if (!remembered || !trustedChecked) {
-              const cookies = [loginCookie(challengeCookieName(secure), await startChallenge(db, accountId), challengeMaxAge, secure)];
+              const challenge = await startChallenge(db, accountId, passwordHash);
+              if (!challenge) return changed();
+              const cookies = [loginCookie(challengeCookieName(secure), challenge, challengeMaxAge, secure)];
               if (remembered) cookies.push(loginCookie(name, '', 0, secure));
               res.setHeader('Set-Cookie', cookies);
               return redirect(res, '/login/code');
             }
             method = 'trusted'; // o código foi dispensado: sessão sem fator forte para acesso privilegiado (privileged.ts)
           }
-          const newToken = await createSession(db, accountId, method);
+          const newToken = await createPasswordSession(db, accountId, method, passwordHash);
+          if (!newToken) return changed();
           if (mode === 'login') await log({ action: 'login.success', actor: accountId, targetKind: 'account', targetRef: accountId });
           await noteDevice(accountId);
           res.setHeader('Set-Cookie', sessionCookie(newToken, 86_400, secure));
@@ -853,7 +859,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         const { rows: [others] } = await db.query<{ n: number }>(
           'SELECT count(*)::int AS n FROM session WHERE account_id=$1 AND token_hash<>$2 AND expires_at>now() AND rotated_to IS NULL', [viewer!.id, hashToken(token)]);
         const view = {
-          username: prefs?.username ?? '', twoFactor: await twoFactorState(db, viewer!.id), otherSessions: others?.n ?? 0,
+          phone: Boolean(phone), username: prefs?.username ?? '', twoFactor: await twoFactorState(db, viewer!.id), otherSessions: others?.n ?? 0,
           trusted: await listTrustedDevices(db, viewer!.id, readCookie(req.headers.cookie, trustedCookieName(viewer!.id, secure))),
           passkeys: await listPasskeys(db, viewer!.id), passkeyUi: { available: passkey.available, reason: passkey.available ? undefined : passkey.reason },
           deletion: prefs?.due && prefs.requested ? { requested: prefs.requested, due: prefs.due,
@@ -1290,6 +1296,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         if (path === '/settings/privacy/audit/verify' || path === '/settings/privacy/emergency') {
           const emergency = path === '/settings/privacy/emergency';
           if (!isOfficer(viewer.id)) throw new HttpError(404, 'Página indisponível.');
+          if (emergency) await refusePhone(db, hashToken(token));
           if (method === 'GET') {
             await requireActiveFactor(db, viewer.id, 'officer', token);
             return html(emergency ? emergencyPage({}, {}, await emergencyFactors(db, viewer.id, passkey)) : verifyPage(undefined));
@@ -2367,7 +2374,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       if (path === '/access' || path.startsWith('/access/')) {
         if (!permits(access.role, 'members')) throw new HttpError(404, 'Página indisponível.');
         const renderAccess = async (code?: string, flash?: Parameters<typeof accessPage>[5], status = 200) =>
-          html(accessPage(access, revision, await listCollaboration(db, workspaceId, accountId), code, await reauthView(), flash), status);
+          html(accessPage(access, revision, await listCollaboration(db, workspaceId, accountId), code, await reauthView(), flash, Boolean(phone)), status);
         if (method === 'POST' && path === '/access/role') {
           const fields = await form(req);
           const id = fields.get('id') ?? '';
@@ -2866,7 +2873,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         res.writeHead(403, { 'Content-Type': 'text/html; charset=utf-8' }).end(factorRequiredPage(error.role, error.gap)('classic'));
         return;
       }
-      const known = error instanceof HttpError || error instanceof ResourceLimit;
+      const known = error instanceof HttpError || error instanceof ResourceLimit || error instanceof PhoneSessionError;
       const status = known ? error.status : 500;
       if (status === 500) console.error('Falha interna ao processar requisição.');
       if (known && error.retryAfter) res.setHeader('Retry-After', String(error.retryAfter));

@@ -1,4 +1,4 @@
-import { denyConflict, lockSession } from './access-lock.ts';
+import { denyConflict, lockSession, refusePhone } from './access-lock.ts';
 import { hashToken } from './auth.ts';
 import { recordAuditStrict } from './audit.ts';
 import type { Database, Queryable } from './database.ts';
@@ -47,6 +47,7 @@ export async function emergencyRevoke(db: Database, actor: string, token: string
   if (incident && !codePattern.test(incident)) throw new PrivacyError(400, 'Código de incidente inválido.');
   return db.transaction(async (tx): Promise<EmergencyCounts> => {
     if (!await lockSession(tx, actor, hashToken(token))) throw new PrivacyError(403, 'Sessão inválida.');
+    await refusePhone(tx, hashToken(token));
     if (!isOfficer(actor)) throw new PrivacyError(404, 'Página indisponível.');
     await requireActiveFactor(tx, actor, 'officer', token);
     if (account) {

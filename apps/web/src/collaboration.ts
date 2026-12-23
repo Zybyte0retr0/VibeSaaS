@@ -1,7 +1,7 @@
 import { invalidate } from './workspace-events.ts';
 import { randomBytes } from 'node:crypto';
 import { hashToken, roles, type InviteRole, type Role } from './auth.ts';
-import { accessLockError, denyConflict, lockSession } from './access-lock.ts';
+import { accessLockError, denyConflict, lockSession, refusePhone } from './access-lock.ts';
 import type { Database, Queryable } from './database.ts';
 import { lockRate, maxActiveInvites, ResourceLimit } from './limits.ts';
 import { ownsWorkspace, proveFactor, provePassword, ReauthError, type Proof, type ReauthReason } from './reauth.ts';
@@ -62,6 +62,7 @@ export async function createInvite(db: Database, workspace: string, actor: strin
   }
   const outcome = await sessionWrite(db, actor, token, async (tx): Promise<string | { denied: ReauthReason } | undefined> => {
     if (privileged) {
+      await refusePhone(tx, hashToken(token));
       const denied = await proveFactor(db, tx, actor, token, proof, 'admin_grant');
       if (denied) return { denied };
     }
@@ -120,6 +121,7 @@ export async function changeMember(db: Database, workspace: string, actor: strin
   const outcome = await sessionWrite(db, actor, token, async (tx): Promise<boolean | { denied: ReauthReason }> => {
     if ((actor === id) !== (action === 'leave')) return false;
     if (privileged) {
+      await refusePhone(tx, hashToken(token));
       const denied = await proveFactor(db, tx, actor, token, proof, 'admin_grant');
       if (denied) return { denied };
     }

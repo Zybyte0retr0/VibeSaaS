@@ -122,7 +122,7 @@ export function redeemCode(db: Database, who: Who, raw: string, label: string, p
     const { rows: [known] } = await tx.query<{ id: string; phone_hash: string }>(`
       SELECT d.id::text, d.phone_hash FROM device_phone d WHERE d.owner_id = $1 AND (d.phone_hash = $2
         OR d.id = (SELECT phone_id FROM device_phone_session WHERE family = $3::uuid))
-      ORDER BY (d.phone_hash = $2) DESC LIMIT 1`, [who.account, phoneToken ? hashToken(phoneToken) : '', family]);
+      ORDER BY (d.id = (SELECT phone_id FROM device_phone_session WHERE family = $3::uuid)) DESC NULLS LAST, (d.phone_hash = $2) DESC LIMIT 1`, [who.account, phoneToken ? hashToken(phoneToken) : '', family]);
     const token = phoneToken && known?.phone_hash === hashToken(phoneToken) ? phoneToken : newPhoneToken();
     let phone = known?.id;
     if (phone) await tx.query('UPDATE device_phone SET phone_hash = $2, label = $3, last_used_at = clock_timestamp() WHERE id = $1', [phone, hashToken(token), name || 'Celular']);

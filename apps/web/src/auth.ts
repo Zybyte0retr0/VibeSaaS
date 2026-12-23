@@ -36,6 +36,15 @@ export async function createSession(db: Queryable, accountId: string, method: Au
   return token;
 }
 
+// Depois de conferir a senha (scrypt, fora de transação): a sessão só nasce se ela ainda for a mesma. A trava na conta faz esperar uma
+// troca em curso; sem isso um login com a senha antiga sobreviveria à troca (num celular que era ligado, sem a restrição).
+export const samePassword = async (tx: Queryable, accountId: string, passwordHash: string) =>
+  (await tx.query('SELECT 1 FROM account WHERE id = $1 AND password = $2 FOR SHARE', [accountId, passwordHash])).rows.length > 0;
+
+export function createPasswordSession(db: Database, accountId: string, method: AuthMethod, passwordHash: string): Promise<string | undefined> {
+  return db.transaction(async tx => await samePassword(tx, accountId, passwordHash) ? createSession(tx, accountId, method) : undefined);
+}
+
 export const roles = ['administrator', 'member', 'guest'] as const;
 export type InviteRole = typeof roles[number];
 export type Role = 'owner' | InviteRole;

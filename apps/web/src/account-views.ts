@@ -18,7 +18,7 @@ export const dateText = (date: Date) => new Intl.DateTimeFormat('pt-BR', {
 const time = (date: Date) => `<time datetime="${date.toISOString()}">${esc(dateText(date))}</time>`;
 
 export type SecurityView = {
-  username: string; twoFactor: TwoFactorState; otherSessions: number; trusted?: TrustedDevice[];
+  phone?: boolean; username: string; twoFactor: TwoFactorState; otherSessions: number; trusted?: TrustedDevice[];
   passkeys?: Passkey[]; passkeyUi?: { available: boolean; reason?: string };
   deletion?: { requested: Date; due: Date; blockKind?: 'workspace' | 'community'; blockName?: string };
 };
@@ -78,6 +78,9 @@ export function accountBanners(notice: AccountNotice | undefined) {
   return out;
 }
 
+// Celular ligado: os controles de senha, 2FA e passkeys nem aparecem (o servidor também recusa).
+const onComputer = '<p class="hint">Este aparelho está ligado como celular. Faça isso no computador.</p>';
+
 function passkeySection(view: SecurityView, flash: SecurityFlash) {
   const list = view.passkeys ?? [];
   const ui = view.passkeyUi ?? { available: false };
@@ -90,7 +93,7 @@ function passkeySection(view: SecurityView, flash: SecurityFlash) {
       <p>Entre sem senha, com o PIN, a biometria ou a chave de segurança do aparelho. Uma passkey com verificação do usuário vale como senha mais segundo fator: dispensa o código do aplicativo. A chave privada nunca sai do aparelho; o TalkByte guarda só a chave pública. Trocar a senha só apaga passkeys se você marcar essa opção; remova aqui as de aparelhos que você perdeu. Criar ou remover uma passkey encerra as outras sessões da conta.</p>
       ${list.length ? `<ul class="trusted-list">${items}</ul>` : '<p>Nenhuma passkey cadastrada.</p>'}
       ${err(flash, 'passkey')}
-      ${ui.available ? `${list.length < maxPasskeys ? `<form method="post" action="/settings/passkeys/options" data-passkey-register>
+      ${view.phone ? onComputer : ui.available ? `${list.length < maxPasskeys ? `<form method="post" action="/settings/passkeys/options" data-passkey-register>
         <label>Nome da passkey (opcional)<input name="label" maxlength="40" autocomplete="off" placeholder="Ex.: Notebook do trabalho"></label>
         ${reauth(true)}
         <button type="button" data-passkey="register" hidden>Criar passkey</button>
@@ -120,10 +123,28 @@ function trustedSection(view: SecurityView) {
     : '<p>Nenhum dispositivo lembrado.</p>'}`;
 }
 
+function passwordForm(view: SecurityView, flash: SecurityFlash) {
+  const { twoFactor } = view;
+  return `      <p>Trocar a senha revoga tudo o que dá acesso à conta, menos esta sessão: as outras sessões, os dispositivos lembrados, os computadores do Bridge (e códigos de pareamento), os aparelhos ligados, os avisos push e os convites de administrador que você deixou pendentes. <strong>Os computadores terão de ser pareados de novo</strong>${twoFactor.status === 'on' ? '. Exige também um código da verificação em duas etapas' : ''}. Uma exclusão agendada não é cancelada por isso.</p>
+      <form method="post" action="/settings/password">
+        <label>Senha atual<input type="password" name="current" autocomplete="current-password" required maxlength="128"${describe(flash, 'password')}></label>
+        <label>Nova senha (12 a 128 caracteres)<input type="password" name="password" autocomplete="new-password" required minlength="12" maxlength="128"></label>
+        <label>Confirmar a nova senha<input type="password" name="confirm" autocomplete="new-password" required minlength="12" maxlength="128"></label>
+        ${view.passkeys?.length ? `<p>Passkeys desta conta (continuam valendo se você não marcar a opção):</p>
+        <ul class="trusted-list">${view.passkeys.map(item => `<li><span><strong>${esc(item.label)}</strong><br><small>Criada em ${time(item.created)}</small></span></li>`).join('')}</ul>
+        <label><input type="checkbox" name="passkeys" value="remove"${flash.removePasskeys ? ' checked' : ''}> Remover também as passkeys</label>` : ''}
+        ${twoFactor.status === 'on' ? `<label>Código do aplicativo ou de recuperação<input name="code" autocomplete="one-time-code" required maxlength="16" spellcheck="false"></label>
+        ${stepUpControl('password', view)}` : ''}
+        <button>Trocar senha</button>${err(flash, 'password')}
+      </form>`;
+}
+
 export function securitySection(view: SecurityView, flash: SecurityFlash = {}) {
   const { twoFactor } = view;
   let factor: string;
-  if (flash.codes) {
+  if (view.phone) {
+    factor = `<p>${twoFactor.status === 'on' ? `<strong>Ativada</strong> em ${time(twoFactor.enabledAt as Date)}.` : 'Desativada.'}</p>${onComputer}`;
+  } else if (flash.codes) {
     factor = `<div class="recovery" role="status">
       <p><strong>Verificação em duas etapas ativada.</strong> Guarde estes ${flash.codes.length} códigos de recuperação em um lugar seguro. Cada um vale uma vez e <strong>esta é a única vez em que aparecem</strong>.</p>
       <ul class="recovery-codes">${flash.codes.map(code => `<li><code>${esc(code)}</code></li>`).join('')}</ul>
@@ -171,18 +192,7 @@ export function securitySection(view: SecurityView, flash: SecurityFlash = {}) {
       ${passkeySection(view, flash)}
       ${trustedSection(view)}
       <h3 id="password">Senha</h3>
-      <p>Trocar a senha revoga tudo o que dá acesso à conta, menos esta sessão: as outras sessões, os dispositivos lembrados, os computadores do Bridge (e códigos de pareamento), os aparelhos ligados, os avisos push e os convites de administrador que você deixou pendentes. <strong>Os computadores terão de ser pareados de novo</strong>${twoFactor.status === 'on' ? '. Exige também um código da verificação em duas etapas' : ''}. Uma exclusão agendada não é cancelada por isso.</p>
-      <form method="post" action="/settings/password">
-        <label>Senha atual<input type="password" name="current" autocomplete="current-password" required maxlength="128"${describe(flash, 'password')}></label>
-        <label>Nova senha (12 a 128 caracteres)<input type="password" name="password" autocomplete="new-password" required minlength="12" maxlength="128"></label>
-        <label>Confirmar a nova senha<input type="password" name="confirm" autocomplete="new-password" required minlength="12" maxlength="128"></label>
-        ${view.passkeys?.length ? `<p>Passkeys desta conta (continuam valendo se você não marcar a opção):</p>
-        <ul class="trusted-list">${view.passkeys.map(item => `<li><span><strong>${esc(item.label)}</strong><br><small>Criada em ${time(item.created)}</small></span></li>`).join('')}</ul>
-        <label><input type="checkbox" name="passkeys" value="remove"${flash.removePasskeys ? ' checked' : ''}> Remover também as passkeys</label>` : ''}
-        ${twoFactor.status === 'on' ? `<label>Código do aplicativo ou de recuperação<input name="code" autocomplete="one-time-code" required maxlength="16" spellcheck="false"></label>
-        ${stepUpControl('password', view)}` : ''}
-        <button>Trocar senha</button>${err(flash, 'password')}
-      </form>
+      ${view.phone ? onComputer : passwordForm(view, flash)}
       <h3>Sessões</h3>
       <p>${view.otherSessions === 0 ? 'Não há outras sessões abertas nesta conta.' : view.otherSessions === 1 ? 'Há 1 outra sessão aberta nesta conta.' : `Há ${view.otherSessions} outras sessões abertas nesta conta.`}</p>
       <form method="post" action="/settings/sessions/revoke-others">

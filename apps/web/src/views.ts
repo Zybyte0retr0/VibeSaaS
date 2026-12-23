@@ -541,10 +541,11 @@ function reauthFields(view: ReauthView, purpose: 'bridge_pair' | 'admin_grant', 
 }
 
 export function accessPage(access: Access, revision: string, data: { invites: Invite[]; members: Member[] }, code?: string,
-  reauth: ReauthView = { twoFactor: false, passkey: false }, flash?: AccessFlash) {
+  reauth: ReauthView = { twoFactor: false, passkey: false }, flash?: AccessFlash, phone = false) {
   const query = `?workspace=${access.workspace_id}`;
   const action = query + '&amp;v=' + revision;
-  const options = ['member','guest',...(access.role === 'owner' ? ['administrator'] : [])] as Role[];
+  // Celular ligado não concede o papel de administrador: a opção some e a página explica onde fazer.
+  const options = ['member','guest',...(access.role === 'owner' && !phone ? ['administrator'] : [])] as Role[];
   const choices = (except?: Role, chosen?: string) => options.filter(role => role !== except)
     .map(role => `<option value="${role}"${role === chosen ? ' selected' : ''}>${roleLabels[role]}</option>`).join('');
   // Só o dono vê a opção Administrador; o bloco abaixo aparece quando ela é escolhida (style.css) e é conferido no servidor.
@@ -556,6 +557,7 @@ export function accessPage(access: Access, revision: string, data: { invites: In
     <nav aria-label="Navegação"><p><a href="/${query}">Voltar ao workspace</a></p></nav>
     <h1>Gerenciar acesso</h1>
     <p>${escapeHtml(access.workspace_name)}</p>
+    ${phone && access.role === 'owner' ? '<p class="hint">Este aparelho está ligado como celular. Convidar ou promover administrador não é feito aqui. Faça isso no computador.</p>' : ''}
     ${flash && !listed ? `<p class="error" role="alert">${escapeHtml(flash.message)}</p>` : ''}
     <form class="grant-form" action="/access/invites${action}" method="post">
       <label>Papel<select name="role">

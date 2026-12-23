@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { isIP } from 'node:net';
-import { accessLockError, denyConflict, endOtherSessions, lockAccountSessions, lockSession } from './access-lock.ts';
+import { accessLockError, denyConflict, endOtherSessions, lockAccountSessions, lockSession, refusePhone } from './access-lock.ts';
 import { createSession, hashToken } from './auth.ts';
 import type { Database, Queryable } from './database.ts';
 import { challengeAttempts, deviceLabel } from './login.ts';
@@ -98,6 +98,7 @@ export function registrationOptions(db: Database, account: string, token: string
   Promise<RegisterOptions | { error: 'session' | 'limit' }> {
   return db.transaction(async tx => {
     if (!await lockSession(tx, account, hashToken(token))) return { error: 'session' as const };
+    await refusePhone(tx, hashToken(token));
     await lockAccount(tx, account);
     const { rows: existing } = await tx.query<{ credential_id: string }>('SELECT credential_id FROM account_passkey WHERE account_id = $1 ORDER BY created_at, id', [account]);
     if (existing.length >= maxPasskeys) return { error: 'limit' as const };
@@ -133,6 +134,7 @@ export async function registerPasskey(db: Database, account: string, token: stri
   const label = cleanLabel(payload.label, deviceLabel(userAgent));
   return db.transaction(async (tx): Promise<RegisterResult> => {
     if (!await lockAccountSessions(tx, account, hashToken(token))) return { ok: false, reason: 'session' };
+    await refusePhone(tx, hashToken(token));
     await lockAccount(tx, account);
     const { rows: [count] } = await tx.query<{ n: number }>('SELECT count(*)::int AS n FROM account_passkey WHERE account_id = $1', [account]);
     if ((count?.n ?? 0) >= maxPasskeys) return { ok: false, reason: 'limit' };
@@ -148,6 +150,7 @@ export async function registerPasskey(db: Database, account: string, token: stri
 export function removePasskey(db: Database, account: string, token: string, id: string) {
   return db.transaction(async tx => {
     if (!await lockAccountSessions(tx, account, hashToken(token))) return { ok: false as const };
+    await refusePhone(tx, hashToken(token));
     await lockAccount(tx, account);
     const { rows } = await tx.query('DELETE FROM account_passkey WHERE account_id = $1 AND id = $2::uuid RETURNING id', [account, id]);
     if (rows.length) await endOtherSessions(tx, account, hashToken(token));

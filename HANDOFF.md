@@ -2,9 +2,9 @@
 
 ## Proteções para conta comprometida (`claude/seg-conta-comprometida`)
 
-Migração **1074** (só amplia duas listas fechadas; 1072 é do PR #141 e 1073 está reservada). Reautenticação para parear Bridge e conceder o papel de administrador; troca de senha com revogação ampla (`revocation.ts`); sem janela de 7 dias na 2FA; mudança de 2FA ou passkey encerra as outras sessões. Contratos em [SECURITY_AUDIT](docs/SECURITY_AUDIT.md#proteções-para-conta-comprometida--claudeseg-conta-comprometida-migração-1074).
+Migração **1074** (só amplia duas listas fechadas; 1072 é do PR #141 e 1073 está reservada). Reautenticação para parear Bridge e conceder o papel de administrador; troca de senha com revogação ampla (`revocation.ts`); sem janela de 7 dias na 2FA; mudança de 2FA ou passkey encerra as outras sessões. A sessão de celular ligado é recusada (403, "Faça isso no computador") nessas ações e na revogação emergencial (`refusePhone`, `access-lock.ts`). Contratos em [SECURITY_AUDIT](docs/SECURITY_AUDIT.md#proteções-para-conta-comprometida--claudeseg-conta-comprometida-migração-1074).
 
-- Pendências: teste do dono no Windows; decidir se um celular ligado (sessão restrita) deve poder trocar a senha (hoje pode, com senha e 2FA, e o vínculo é desfeito); definir um caminho de suporte para quem encontrar uma 2FA ativada por terceiro.
+- Pendências: teste do dono no Windows; decidir se um pedido de vínculo que vence sem resposta deve encerrar a sessão do celular (hoje ela volta a ser uma sessão comum, como antes do pedido); definir um caminho de suporte para quem encontrar uma 2FA ativada por terceiro.
 - Fora deste PR: expiração e rotação do token do Bridge, limites de taxa, origem e convidado vencido.
 
 ## Feed como rede social de devs (`claude/feed-social`)

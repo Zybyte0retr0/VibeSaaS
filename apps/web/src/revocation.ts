@@ -32,6 +32,10 @@ export async function revokeCredentials(tx: Queryable, scope: RevokeScope) {
     await tx.query("SELECT pg_advisory_xact_lock(hashtext('talkbyte.account.passkey'), hashtext($1))", [account]);
     passkeys = (await tx.query('DELETE FROM account_passkey WHERE account_id = $1::uuid RETURNING id', [account])).rows.length;
   }
+  // Trava antes de apagar, em comando separado: uma rotação em curso termina primeiro e o DELETE seguinte já enxerga o token novo.
+  // Sem isso a sessão trocada sobreviveria (e a de um celular ligado, sem a restrição, porque o aparelho é apagado logo abaixo).
+  await tx.query(`SELECT token_hash FROM session WHERE ($1::uuid IS NULL OR account_id = $1::uuid) ORDER BY token_hash FOR UPDATE`, [account])
+    .catch(accessLockError);
   const sessions = await tx.query<{ live: boolean }>(`DELETE FROM session WHERE ($1::uuid IS NULL OR account_id = $1::uuid) AND ($2::text IS NULL OR token_hash <> $2::text)
     RETURNING pg_notify('talkbyte_access', scope_version::text), (rotated_to IS NULL) AS live`, [account, scope.keep ?? null]).catch(accessLockError);
   const trusted = await tx.query('DELETE FROM account_trusted_device WHERE ($1::uuid IS NULL OR account_id = $1::uuid) RETURNING id', [account]);

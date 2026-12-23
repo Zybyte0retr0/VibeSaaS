@@ -18,7 +18,7 @@ Threads nas salas de comunidade (migração 1055, `claude/threads-pins`): respon
 Reações em mensagens (migração 1054, `claude/reacoes`): seis reações fixas (curtir, amei, engraçado, comemorar, estou vendo, feito) em mensagens de canal, respostas de thread e conversas diretas, com contagem ao vivo pelo evento `updated`, `POST /messages/react` (só quem escreve; 60 por minuto por conta; mesma negativa para inexistente, apagada e sem acesso), exclusão junto com a mensagem (gatilho) e com a conta, exportação e inventário de dados. Comunidades ficam de fora. O teto de 120 edições por hora passou a contar `edited_at` e `deleted_at` (reações movem `changed_at`).
 ## Proteções para conta comprometida · `claude/seg-conta-comprometida`
 
-Migração 1074. Reautenticação para parear Bridge e conceder administrador, revogação ampla na troca de senha, fim da janela de 7 dias da 2FA e encerramento das outras sessões ao mudar 2FA ou passkeys. Validado em PGlite, PostgreSQL 16 descartável e Chromium (1280 e 390 px); falta o teste do dono no Windows. Limitações em SECURITY_AUDIT.
+Migração 1074. Reautenticação para parear Bridge e conceder administrador, revogação ampla na troca de senha, fim da janela de 7 dias da 2FA e encerramento das outras sessões ao mudar 2FA ou passkeys. Celular ligado não executa essas ações nem perde a restrição na disputa com elas. Validado em PGlite, PostgreSQL 16 descartável e Chromium (1280 e 390 px); falta o teste do dono no Windows. Limitações em SECURITY_AUDIT.
 
 ## Integração revisada dos rascunhos #112–#115
 

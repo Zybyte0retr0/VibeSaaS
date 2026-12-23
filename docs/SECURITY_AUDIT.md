@@ -440,9 +440,12 @@ Aceito e documentado: (1) quem sabe a senha consegue gastar as 5 tentativas de c
 | --- | --- | --- |
 | Reautenticação | Parear Bridge, convite de administrador e promoção a administrador exigem a senha e, com 2FA, código, recuperação ou passkey de finalidade própria, conferidos no servidor; limites de 5 erros em 15 min | `reauth`, `reauth-postgres` |
 | Troca de senha | Na mesma transação revoga outras sessões, dispositivos lembrados, desafios de login, Bridge e jobs, pareamentos, aparelhos ligados e códigos, assinaturas push e convites de administrador pendentes; passkeys só se marcado | `reauth`, `reauth-postgres` |
+| Celular ligado | A sessão restrita não troca senha, não muda 2FA nem passkeys, não pareia, não concede administrador e não faz revogação emergencial; recusa na transação que trava a sessão | `reauth-phone` |
+| Restrição preservada | A revogação trava as sessões antes de apagá-las (rotação em curso não sobrevive); sessão e desafio de login só nascem se a senha conferida continuar a mesma; um segundo código não troca o aparelho de uma sessão já restrita | `reauth-phone` |
 | 2FA ativa | Desativar e trocar a senha sempre pedem o segundo fator | `account-security`, `reauth` |
 | Sessões | Ligar ou desligar 2FA e criar ou remover passkey encerram as outras sessões e os fluxos ao vivo delas | `reauth`, `reauth-postgres` |
 
 Ordem de travas: sessão (todas as da conta, `FOR UPDATE` por `token_hash`, quando a ação encerra as outras) → segundo fator da conta → taxa → associação → recurso.
 
 Riscos residuais: quem tomou a conta e ativou a própria 2FA não é mais desfeito só com a senha, e hoje não há caminho na interface para o dono recuperar (depende do responsável pelo servidor). A troca de senha não desfaz papéis já concedidos nem convites de membro ou convidado; revise a página de acesso. Um login só com senha em curso no mesmo instante da ativação da 2FA pode não ser encerrado. A sessão atual continua aberta.
+- Celular ligado: um pedido de vínculo que vence sem ser permitido deixa de restringir a sessão, e um navegador sem o cookie do aparelho entra como sessão comum (o vínculo restringe, não autentica). Trocar a senha continua sendo a resposta a um celular perdido com a senha exposta.

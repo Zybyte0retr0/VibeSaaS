@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { denyConflict, endOtherSessions, lockAccountSessions, lockSession } from './access-lock.ts';
+import { denyConflict, endOtherSessions, lockAccountSessions, lockSession, refusePhone } from './access-lock.ts';
 import { hashPassword, hashToken, verifyPassword } from './auth.ts';
 import type { Database, Queryable } from './database.ts';
 import { revokeCredentials } from './revocation.ts';
@@ -156,6 +156,7 @@ export type StartResult = { ok: true; secret: string; uri: string } | { ok: fals
 export function startTwoFactor(db: Database, account: string, token: string, username: string): Promise<StartResult> {
   return db.transaction(async (tx): Promise<StartResult> => {
     if (!await lockSession(tx, account, hashToken(token))) return { ok: false, reason: 'session' };
+    await refusePhone(tx, hashToken(token));
     await tx.query("SELECT pg_advisory_xact_lock(hashtext('talkbyte.account.2fa'), hashtext($1))", [account]);
     const { rows: [current] } = await tx.query<{ enabled: boolean }>(
       'SELECT enabled_at IS NOT NULL AS enabled FROM account_totp WHERE account_id = $1 FOR UPDATE', [account]);
@@ -173,6 +174,7 @@ export function confirmTwoFactor(db: Database, account: string, token: string, c
   const box = boxOf(db);
   return db.transaction(async (tx): Promise<ConfirmResult> => {
     if (!await lockAccountSessions(tx, account, hashToken(token))) return { ok: false, reason: 'session' };
+    await refusePhone(tx, hashToken(token));
     const factor = await checkFactor(box, tx, account, code, 'pending', nowMs);
     if (factor !== 'ok') return { ok: false, reason: factor === 'off' ? 'none' : factor === 'limited' ? 'limited' : 'code' };
     const codes = Array.from({ length: recoveryCodeCount }, () => base32Encode(randomBytes(7)).slice(0, 10));
@@ -194,6 +196,7 @@ export function disableTwoFactor(db: Database, account: string, token: string, c
   const box = boxOf(db);
   return db.transaction(async (tx): Promise<DisableResult> => {
     if (!await lockAccountSessions(tx, account, hashToken(token))) return { ok: false, reason: 'session' };
+    await refusePhone(tx, hashToken(token));
     const factor = await checkFactorOrStepUp(box, tx, account, hashToken(token), code, 'twofactor_disable', nowMs);
     if (factor !== 'ok') return { ok: false, reason: factor === 'limited' ? 'limited' : factor === 'off' ? 'none' : 'code' };
     await tx.query('DELETE FROM account_totp WHERE account_id = $1', [account]);
@@ -272,6 +275,7 @@ export function changePassword(db: Database, account: string, token: string, new
   return hashPassword(newPassword).then(hash => db.transaction(async (tx): Promise<ChangeResult> => {
     const own = hashToken(token);
     if (!await lockAccountSessions(tx, account, own)) return { ok: false, reason: 'session' };
+    await refusePhone(tx, own);
     const { rows: [fa] } = await tx.query('SELECT 1 FROM account_totp WHERE account_id = $1 AND enabled_at IS NOT NULL', [account]);
     if (fa) {
       const factor = await checkFactorOrStepUp(box, tx, account, own, code, 'password', nowMs);
