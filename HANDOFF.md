@@ -1,5 +1,14 @@
 # Handoff do TalkByte
 
+## Feed, parte 2: avisos, menções, busca e pessoas (`claude/feed-social-2`)
+
+Migração **1072** (aditiva). `/posts/notifications` com contador ao vivo (também no item Feed da navegação), menções `@usuario`, `/posts/search`, listas de seguidores e seguindo, bloqueio pelo Feed em `/posts/block` e `/posts/blocked`, preferências em `/settings/notifications`.
+
+- **Mudança de comportamento:** no Feed o bloqueio vale nos dois sentidos, inclusive para bloqueios feitos nas Comunidades. Comunidades continuam como antes.
+- **Consentimento (aprovado pelo dono):** `discoverable` segue em `v1` e só vale para usuário ou código exato. Busca por parte do nome, aparecer nas listas para terceiros e receber menção pedem a finalidade `feed_people` (`v1`, desligada, coluna `account.feed_people`, só junto de `discoverable`). Cadastro e perfil têm caixa própria; contas anteriores veem um convite dispensável no Feed.
+- Contratos: [PROJECT_STATE](docs/PROJECT_STATE.md) e [migração 1072](docs/POSTGRES_COMPATIBILITY.md#migração-1072--avisos-do-feed). Retenção: `TALKBYTE_RETENTION_FEED_NOTICE_DAYS` (90, piso 7).
+- Pendente: teste do dono no Windows e em celular.
+
 ## Desempenho e envio confiável (`claude/desempenho-envio`)
 
 Migração **1078** (aditiva). Envio de canal, thread e direta com chave por formulário (`send-key.ts`; o resumo do texto sai da coluna por gatilho ao editar, apagar ou reter, e a exclusão de conta a anula); rascunho só em `sessionStorage` (`live.js`); cursor no catálogo de comunidades e em Fontes; `getViewer` só com o workspace ativo; não lidas com teto de 100 por sala. Orçamento de consultas em `tests/desempenho-envio.test.ts`; roteiro `tests/browser/envio_rascunho.py`.

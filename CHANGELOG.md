@@ -1,5 +1,13 @@
 # Alterações
 
+## Ainda sem versão · Feed, parte 2: avisos, menções, busca e pessoas (migração 1072, `claude/feed-social-2`)
+
+- **O que muda para quem usa**: avisos de comentário, resposta, curtida, reação, novo seguidor e menção, com contador ao vivo; `@usuario` vira link; busca de publicações e pessoas; listas de seguidores e seguindo; bloquear e desbloquear pelo Feed.
+- **Muda o que já existia**: bloqueio no Feed vale nos dois sentidos e as contagens ignoram quem está bloqueado. "Ser encontrado" continua como era (usuário ou código exato).
+- **Escolha nova, desligada**: "Aparecer na busca por nome, nas listas de seguidores e receber menções no Feed", no cadastro, no perfil e em Privacidade; quem já tinha conta vê um convite dispensável no Feed.
+- **Privacidade e segurança**: aviso não copia texto; some com conteúdo removido, suspensão ou bloqueio; quem não escolheu aparecer não recebe menção nem é revelado; avisos e a escolha entram na exportação e na exclusão; avisos saem após 90 dias.
+- **Técnico**: `feed_notification`, quatro colunas em `notification_pref`, índices; `feed-notices.ts`, `feed-people.ts`, `feed-visibility.ts`, `mentions.ts`; evento `unread` em `/posts/events` (`inbox=1`); rotas `/posts/notifications`, `/posts/notifications/read`, `/posts/search`, `/posts/u/:usuario/(followers|following)`, `/posts/block`, `/posts/blocked`, `/settings/notifications/feed`.
+
 ## Ainda sem versão · Rápido com muito conteúdo e envio sem duplicar (migração 1078, `claude/desempenho-envio`)
 
 - **O que muda para quem usa**: clicar duas vezes, voltar e reenviar ou reenviar depois de uma queda de rede não repete a mensagem (canal, thread e direta); o texto ainda não confirmado continua na aba após erro, sessão encerrada ou recarga, e é apagado quando enviado e ao sair. Painel e listas abrem mais rápido. Contagens de não lidas param em "99+". As páginas de Comunidades e Fontes seguem por cursor; link antigo com `?page=` abre o começo.

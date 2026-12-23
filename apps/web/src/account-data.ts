@@ -7,6 +7,7 @@ import { invalidate } from './workspace-events.ts';
 import { normalizeUsername } from './identity.ts';
 import { loginKey } from './login-limit.ts';
 import { purgeImages, readImage } from './feed-images.ts';
+import { visibleNotice } from './feed-notices.ts';
 
 // Dados da conta (LGPD): exportação em JSON por páginas e exclusão por anonimização, agendada com 7 dias de carência (ver "Exclusão agendada").
 // A linha de `account` NÃO some: é esvaziada (e-mail, nome, usuário, código e senha trocados por valores aleatórios
@@ -122,7 +123,12 @@ const sections: Section[] = [
     WHERE w.owner_id = $1 AND m.device_id::text || '/' || m.provider || '/' || m.model > $2::text COLLATE "C"
     ORDER BY m.device_id::text || '/' || m.provider || '/' || m.model COLLATE "C" LIMIT ${pageSize}` },
   { name: 'notification_preferences', start: nil, sql: `
-    SELECT account_id::text AS k, limit_restored, limit_estimated FROM notification_pref WHERE account_id = $1 AND account_id > $2::uuid LIMIT ${pageSize}` },
+    SELECT account_id::text AS k, limit_restored, limit_estimated, feed_comments, feed_reactions, feed_follows, feed_mentions FROM notification_pref WHERE account_id = $1 AND account_id > $2::uuid LIMIT ${pageSize}` },
+  // Avisos do Feed recebidos. O nome de quem causou só sai enquanto o aviso ainda é visível na tela (mesma regra da lista).
+  { name: 'feed_notifications', start: '0', sql: `
+    SELECT n.id::text AS k, n.kind, n.post_id::text AS post_id, n.comment_id::text AS comment_id, n.created_at, n.read_at,
+      (SELECT a.name FROM account a WHERE a.id = n.actor_id AND ${visibleNotice}) AS from_name
+    FROM feed_notification n WHERE n.account_id = $1 AND n.id > $2::bigint ORDER BY n.id LIMIT ${pageSize}` },
   { name: 'push_devices', start: nil, sql: `
     SELECT id::text AS k, id, label, created_at, last_sent_at FROM push_subscription
     WHERE account_id = $1 AND id > $2::uuid ORDER BY id LIMIT ${pageSize}` },
@@ -208,7 +214,7 @@ export const exportLabels: Record<string, string> = {
   legal_acceptances: 'Aceites de documentos', channel_messages: 'Mensagens de canais', thread_replies: 'Respostas em threads',
   direct_messages: 'Mensagens diretas que escrevi', community_messages: 'Mensagens em comunidades', community_replies: 'Respostas em fios de comunidades', posts: 'Publicações', comments: 'Comentários', post_reactions: 'Reações em publicações', post_images: 'Prints anexados (com o arquivo)',
   likes: 'Curtidas', saved_posts: 'Publicações salvas', following: 'Quem eu sigo', followers: 'Quem me segue', blocked: 'Pessoas bloqueadas',
-  communities: 'Comunidades', ai_chats: 'Chats de IA', ai_chat_messages: 'Mensagens de chats de IA com histórico ligado', limit_notices: 'Avisos de limite', linked_phones: 'Aparelhos ligados (celular)', limit_meters: 'Últimos estados de cota informados', notification_preferences: 'Preferências de notificação', push_devices: 'Aparelhos com notificação push', skills: 'Skills', trusted_devices: 'Dispositivos lembrados', passkeys: 'Passkeys (só metadados)',
+  communities: 'Comunidades', ai_chats: 'Chats de IA', ai_chat_messages: 'Mensagens de chats de IA com histórico ligado', limit_notices: 'Avisos de limite', linked_phones: 'Aparelhos ligados (celular)', limit_meters: 'Últimos estados de cota informados', notification_preferences: 'Preferências de notificação', feed_notifications: 'Avisos do Feed', push_devices: 'Aparelhos com notificação push', skills: 'Skills', trusted_devices: 'Dispositivos lembrados', passkeys: 'Passkeys (só metadados)',
   feed_sources: 'Fontes do Feed', feed_favorites: 'Favoritos do Feed'
 };
 export type ExportMode = 'access' | 'portability';
@@ -225,7 +231,7 @@ export function exportPlan(options: ExportOptions = {}) {
 export async function* exportChunks(db: Database, account: string, options: ExportOptions = {}): AsyncGenerator<string> {
   const plan = exportPlan(options);
   const { rows: [profile] } = await db.query(`
-    SELECT id, email, name, username, public_code, discoverable, theme, home_page, registered_at, preferred_workspace
+    SELECT id, email, name, username, public_code, discoverable, feed_people, theme, home_page, registered_at, preferred_workspace
     FROM account WHERE id = $1`, [account]);
   const { rows: [dev] } = await db.query(
     'SELECT headline, bio, languages, updated_at FROM dev_profile WHERE account_id = $1', [account]);
@@ -386,6 +392,7 @@ export function eraseDueAccount(db: Database, account: string, sweepLock = false
       'DELETE FROM channel_reaction WHERE account_id = $1', 'DELETE FROM thread_reaction WHERE account_id = $1', 'DELETE FROM direct_reaction WHERE account_id = $1',
       'DELETE FROM community_reaction WHERE account_id = $1', 'DELETE FROM community_reply_reaction WHERE account_id = $1',
       'DELETE FROM account_follow WHERE follower_id = $1 OR followed_id = $1',
+      'DELETE FROM feed_notification WHERE account_id = $1 OR actor_id = $1',
       'DELETE FROM account_block WHERE blocker_id = $1 OR blocked_id = $1',
       'DELETE FROM dev_profile WHERE account_id = $1', 'DELETE FROM dashboard_visit WHERE account_id = $1',
       'DELETE FROM channel_read WHERE account_id = $1', 'DELETE FROM direct_read WHERE account_id = $1',
@@ -417,7 +424,7 @@ export function eraseDueAccount(db: Database, account: string, sweepLock = false
     const unusable = `${randomBytes(16).toString('hex')}:${randomBytes(64).toString('hex')}`;
     await tx.query(`UPDATE account SET email = 'removida-' || gen_random_uuid() || '@talkbyte.invalid', name = $2, password = $3,
       username = 'removida-' || substr(replace(gen_random_uuid()::text, '-', ''), 1, 12), public_code = talkbyte_public_code(),
-      discoverable = false, processing_blocked_at = NULL, removed_at = clock_timestamp(), preferred_workspace = NULL, theme = 'classic', home_page = 'workspace',
+      discoverable = false, feed_people = false, processing_blocked_at = NULL, removed_at = clock_timestamp(), preferred_workspace = NULL, theme = 'classic', home_page = 'workspace',
       deletion_requested_at = NULL, deletion_due_at = NULL, deletion_retry_at = NULL, deletion_block_kind = NULL, deletion_block_name = NULL WHERE id = $1`,
     [account, removedName, unusable]);
     return { ok: true };
