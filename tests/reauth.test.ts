@@ -159,7 +159,7 @@ test('convite e promoção a administrador exigem reautenticação; os demais pa
     assert.equal(invited.status, 201);
     const invite = (await invited.text()).match(/name="invite-code" readonly value="([\w-]+)"/)![1];
     assert.equal((await post('/invites/accept', { code: invite }, beto.cookie)).status, 303);
-    assert.equal((await post('/access/role' + ana.scope, { id: beto.id, role: 'guest' }, ana.cookie)).status, 303);
+    assert.equal((await post('/access/role' + ana.scope, { id: beto.id, role: 'guest', days: '30' }, ana.cookie)).status, 303);
     assert.equal((await post('/access/role' + ana.scope, { id: beto.id, role: 'member' }, ana.cookie)).status, 303);
 
     const refuse = async (path: string, fields: Record<string, string>, message = /Senha incorreta\./, status = 403) => {

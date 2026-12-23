@@ -255,7 +255,7 @@ test('trilha do workspace: convites, papéis, remoções e canais, sem conteúdo
     await join(ana, adm, 'administrator'); await join(ana, beto, 'member');
     await join(caio, dani, 'member'); // evento de OUTRO workspace
     assert.equal((await post(`/channels?workspace=${ana.ws}`, { name: 'segredo-do-projeto' }, ana.cookie)).status, 303);
-    assert.equal((await post(`/access/role?workspace=${ana.ws}`, { id: beto.id, role: 'guest' }, adm.cookie)).status, 303);
+    assert.equal((await post(`/access/role?workspace=${ana.ws}`, { id: beto.id, role: 'guest', days: '30' }, adm.cookie)).status, 303);
     assert.equal((await post(`/access/role?workspace=${ana.ws}`, { id: beto.id, role: 'administrator' }, adm.cookie)).status, 404, 'administrador não promove administrador');
     const { rows: [invite] } = await db.query<{ id: string }>("INSERT INTO invitation (workspace_id, creator_id, role, token_hash) VALUES ($1,$2,'guest','h-sintetico') RETURNING id", [ana.ws, ana.id]);
     assert.equal((await post(`/access/revoke-invite?workspace=${ana.ws}`, { id: invite.id }, ana.cookie)).status, 303);

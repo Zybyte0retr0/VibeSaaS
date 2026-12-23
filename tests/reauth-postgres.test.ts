@@ -77,7 +77,7 @@ test('PostgreSQL: convite e promoção a administrador x troca de senha: nada pe
     const f = await fixture();
     const [code, promoted, changed] = await Promise.all([
       settle(createInvite(db, f.ws, f.owner, f.other, 'administrator', null, proof)),
-      settle(changeMember(db, f.ws, f.owner, f.other, f.member, 'administrator', proof)),
+      settle(changeMember(db, f.ws, f.owner, f.other, f.member, 'administrator', null, proof)),
       changePassword(db, f.owner, f.own, 'nova-senha-bem-longa', '')]);
     assert.equal(changed.ok, true, `rodada ${round}`);
     assert.equal(await count("SELECT 1 FROM invitation WHERE creator_id = $1 AND role = 'administrator' AND revoked_at IS NULL", [f.owner]), 0, `rodada ${round} ${typeof code}`);

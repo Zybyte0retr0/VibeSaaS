@@ -72,6 +72,7 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT,
         expect(peer.locator(".connected")).to_be_visible()
         owner.reload()
         owner.get_by_label("Novo papel").select_option("guest")
+        owner.get_by_label("Validade em dias, de 1 a 365").fill("30")
         owner.once("dialog", lambda d: d.accept())
         owner.get_by_role("button", name="Alterar papel").click()
         expect(peer.get_by_text("Escolher workspace")).to_be_visible()

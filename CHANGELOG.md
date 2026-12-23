@@ -1,5 +1,26 @@
 # Alterações
 
+## Ainda sem versão · Convidado vencido (migração 1073, `claude/seg-convidado-vencido`)
+
+- **O que muda para quem usa**: o convidado perde o acesso no instante do prazo, não até 10 minutos depois. Mudar alguém para Convidado pede a validade em dias. A tela "Gerenciar acesso" avisa quem é convidado sem validade e quem já venceu.
+- **Corrigido**: páginas continuavam legíveis entre o vencimento e a varredura; rebaixar para convidado criava acesso sem prazo sem avisar.
+- **Técnico**: `guest-access-migration.ts` (view `workspace_access`), `changeMember(..., guestDays)`, seleção de workspace conferida pela view. Contagens de convidados do painel ignoram vencidos.
+
+## Ainda sem versão · Endereços aceitos e HTTPS (`claude/seg-origem`)
+
+- **O que muda para quem usa**: o servidor só responde pelos endereços que reconhece; quem acessa pela rede usando um nome precisa listá-lo em `TALKBYTE_ALLOWED_HOSTS`. Sem HTTPS na rede há aviso no console e em Aparelhos ligados. Exposição em endereço público sem HTTPS não inicia.
+- **Técnico**: `host-guard.ts`, resposta 421, regras de partida em `main.ts`. Sem migração nem dependência.
+
+## Ainda sem versão · Validação do que entra no servidor (migração 1076, `claude/seg-entradas`)
+
+- **O que muda para quem usa**: nomes que passariam por oficiais (admin, suporte, talkbyte, moderação) não podem ser escolhidos; o nome de usuário antigo fica reservado por 90 dias depois de uma troca (até 5); nomes de exibição, workspace, comunidade e perfil recusam caracteres invisíveis ou de direção, e passam a aceitar emoji compostos; comentários do Feed têm até 4 links; print até 10.000 pixels por lado e 20 megapixels, sem animação; skill com caractere de direção ganha um aviso.
+- **Técnico**: `text-safety.ts`; PNG conferido pelo conteúdo descompactado; envio grande recusado assim que passa do limite; `Object.hasOwn` nos motivos de denúncia. Publicações e comentários deixam de separar emoji compostos. Contas existentes não mudam.
+
+## Ainda sem versão · Limites de taxa e de conexões (`claude/seg-abuso`)
+
+- **O que muda para quem usa**: envios, edições, fixações, curtidas, salvos, seguidores e favoritos têm limite folgado por conta; quem passar recebe o aviso com o tempo de espera e não perde o texto. Senha certa e computador já pareado não são mais bloqueados por erros de outras pessoas na mesma rede. Um convite apresentado por quem já é membro fica consumido.
+- **Técnico**: `rate-limit.ts` (janela deslizante com memória limitada, IPv6 por /64), valores em `limits.ts`; fluxos ao vivo conferem a sessão antes da fila e têm teto global (5.000 físicos, 20.000 canais). Sem migração. Limites em memória, por processo.
+
 ## Ainda sem versão · Proteções para conta comprometida (migração 1074, `claude/seg-conta-comprometida`)
 
 - **O que muda para quem usa**: parear um Bridge, convidar ou promover um administrador pede a senha (e, com 2FA, código ou passkey). Trocar a senha revoga computadores do Bridge, pareamentos, aparelhos ligados, avisos push, outras sessões, dispositivos lembrados e convites de administrador pendentes: **os computadores precisam ser pareados de novo**; há a opção de remover também as passkeys. Com 2FA ativa, desativar a 2FA e trocar a senha pedem sempre o segundo fator (acabou a janela de 7 dias). Ligar ou desligar a 2FA e criar ou remover passkey encerram as outras sessões. Um celular ligado não faz nada disso: a tela pede "Faça isso no computador" e o servidor recusa. Um pedido de vínculo que vence sem ser permitido encerra a sessão do celular.
@@ -12,6 +33,12 @@
 - **Escolha nova, desligada**: "Aparecer na busca por nome, nas listas de seguidores e receber menções no Feed", no cadastro, no perfil e em Privacidade; quem já tinha conta vê um convite dispensável no Feed.
 - **Privacidade e segurança**: aviso não copia texto; some com conteúdo removido, suspensão ou bloqueio; quem não escolheu aparecer não recebe menção nem é revelado; avisos e a escolha entram na exportação e na exclusão; avisos saem após 90 dias.
 - **Técnico**: `feed_notification`, quatro colunas em `notification_pref`, índices; `feed-notices.ts`, `feed-people.ts`, `feed-visibility.ts`, `mentions.ts`; evento `unread` em `/posts/events` (`inbox=1`); rotas `/posts/notifications`, `/posts/notifications/read`, `/posts/search`, `/posts/u/:usuario/(followers|following)`, `/posts/block`, `/posts/blocked`, `/settings/notifications/feed`.
+
+## Ainda sem versão · Rápido com muito conteúdo e envio sem duplicar (migração 1078, `claude/desempenho-envio`)
+
+- **O que muda para quem usa**: clicar duas vezes, voltar e reenviar ou reenviar depois de uma queda de rede não repete a mensagem (canal, thread e direta); o texto ainda não confirmado continua na aba após erro, sessão encerrada ou recarga, e é apagado quando enviado e ao sair. Painel e listas abrem mais rápido. Contagens de não lidas param em "99+". As páginas de Comunidades e Fontes seguem por cursor; link antigo com `?page=` abre o começo.
+- **Privacidade**: ao editar, apagar, vencer o prazo ou excluir a conta, o resumo do texto usado contra a duplicação é removido. Um formulário antigo cuja mensagem foi editada ou apagada não grava de novo.
+- **Técnico**: coluna `send_key` e índice único parcial por autor e destino; `page-cursor.ts`; `getViewer` carrega só o workspace ativo (`listAccess` nas telas que mostram todos).
 
 ## Ainda sem versão · Feed como rede social de devs (migração 1071, `claude/feed-social`)
 

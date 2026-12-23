@@ -149,7 +149,7 @@ Legenda: C = credencial (Bearer de 43 caracteres, hash no banco, `revoked_at IS 
 
 | Rota | Auth | Vínculo | Limites | Notas |
 | --- | --- | --- | --- | --- |
-| `POST /api/bridge/v1/pair` | código de 256 bits, uso único, 10 min | consome o código no workspace dono | 15/min por IP; 10 dispositivos ativos por workspace (achado 2); formulário 32 KiB | `limit` não gasta o código |
+| `POST /api/bridge/v1/pair` | código de 256 bits, uso único, 10 min | consome o código no workspace dono | 15 falhas/min por IP (código válido sempre passa); 10 dispositivos ativos por workspace (achado 2); formulário 32 KiB | `limit` não gasta o código |
 | `POST …/heartbeat`, `requests/next`, `requests/decide`, `sessions/next`, `sessions/transition` | C | D (por `token_hash`; `FOR UPDATE` na transição) | transição só com `sequence` e estado esperados | decisão por id de outro dispositivo dá 404/409 |
 | `POST …/agent/limit` | C | D | 5 campos exatos; 32 por dispositivo, 1024 no total | não registra worker nem autoriza execução |
 | `POST …/agent/next` | C | D | modelo `[\w./:-]{1,100}` sem `-cloud`; 64 dispositivos anunciados | prompt só para o dispositivo do job |
@@ -433,6 +433,28 @@ Aceito e documentado: (1) quem sabe a senha consegue gastar as 5 tentativas de c
 - **Autorização**: a imagem passa pela mesma regra de visibilidade da publicação a cada pedido.
 - **Máscara**: só padrões óbvios no texto; não é garantia e não lê o print.
 - **Residual**: sem decodificação completa de JPEG e WebP (um arquivo malformado chega ao decodificador do navegador de quem vê); limite de envio em memória por processo.
+
+## Convidado vencido e prazo ao rebaixar · `claude/seg-convidado-vencido` (migração 1073)
+
+| Ameaça | Controle | Teste |
+|---|---|---|
+| Leitura depois do prazo, antes da varredura | A view `workspace_access` filtra convidado vencido pelo relógio do banco; o dono vem de `workspace` e não vence | `tests/guest-expired.test.ts`, `tests/route-matrix.test.ts` (todas as rotas de workspace) |
+| Selecionar o workspace vencido | `selectWorkspace` confere a view depois da trava da associação | `tests/route-matrix.test.ts` |
+| Rebaixamento criar acesso sem prazo | `changeMember` para convidado exige 1 a 365 dias, no servidor | `tests/guest-expired.test.ts` |
+| Convidado sem prazo esquecido | Aviso na tela de acesso; nada muda sozinho | idem |
+
+Consultas que leem `membership` direto foram revistas: travas de associação são seguidas de checagem pela view; a varredura, a exclusão de conta e a lista do painel de acesso precisam enxergar a linha vencida; o canal de privacidade já filtrava o prazo. Residual: a linha vencida permanece até a varredura (convite novo falha nesse intervalo).
+
+## Host, origem e exposição sem HTTPS · `claude/seg-origem`
+
+| Ameaça | Controle | Teste |
+|---|---|---|
+| Nome arbitrário em `Host` alimentando Origin, link, rpId e cookie | Lista de nomes aceitos; 421 antes da autenticação, sem refletir | `tests/host-guard.test.ts` |
+| `Host` ausente ou repetido | 421 (ou 400 do Node) | idem |
+| Origem pública em `http` fora da rede local | Partida recusada | idem |
+| Servir na internet sem HTTPS sem perceber | Partida recusada com endereço público; aviso no console e em Aparelhos ligados na rede local | idem |
+
+Residual: na rede local o HTTP segue sem cifra (escolha para o celular); a detecção de endereço público é só na partida; com origem `https` e `HOST` de rede, a porta HTTP continua aberta para quem souber o nome (restrinja no firewall ou escute em 127.0.0.1).
 
 ## Proteções para conta comprometida · `claude/seg-conta-comprometida` (migração 1074)
 
