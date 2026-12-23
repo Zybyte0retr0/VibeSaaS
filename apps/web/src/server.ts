@@ -156,7 +156,8 @@ const assets = new Map([
   ['/community.js', ['community.js', 'text/javascript']],
   ['/community-thread.js', ['community-thread.js', 'text/javascript']],
   ['/community-reactions.js', ['community-reactions.js', 'text/javascript']],
-  ['/passkey.js', ['passkey.js', 'text/javascript']]
+  ['/passkey.js', ['passkey.js', 'text/javascript']],
+  ['/desktop-link.js', ['desktop-link.js', 'text/javascript']]
 ]);
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -2389,7 +2390,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           if (job && (job.chat !== chat?.id || (phone && !phone.devices.includes(job.device)))) job = undefined;
           const hidden = !job || job.state === 'revoked' || job.state === 'interrupted';
           return html(agentPage({
-            viewer, access, revision, chats, chat, alerts, limits: room === 'limits',
+            viewer, access, revision, chats, chat, alerts, limits: room === 'limits', desktop: Boolean(desktopKey),
             unread: alerts.filter(item => item.unread).length, account: noticeAccount(accountId),
             messages: chat?.retention_days ? await chatMessages(db, accountId, workspaceId, chat.id) : [],
             attempt: job && { id: job.id, state: job.state, expiresAt: job.expiresAt, sent: hidden ? undefined : agents.sentOf(job.id) },
@@ -2537,7 +2538,6 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           return;
         }
         if (method === 'POST' && path === '/devices/pair') {
-          if (desktopKey) throw new HttpError(403, 'Gere o código no servidor web do Bridge.');
           const fields = await form(req);
           let code: Awaited<ReturnType<typeof newPairing>>;
           try {
