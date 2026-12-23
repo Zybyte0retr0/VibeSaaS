@@ -19,6 +19,15 @@ Atualizado em 23/12/2026 sobre a `main` com #134–#151 (merge, sem rebase). `cl
 - O Claude Code não informa cota ao Bridge: não há aviso de limite real dele.
 - Pendente do dono: roteiro Windows do PR. Não fazer merge antes.
 
+## Ensaio de atualização (`claude/ensaio-atualizacao`)
+
+Sem migração. Banco criado pelo app em `889bebb` (PGlite e PostgreSQL 16) e aberto com a árvore do #149: 1073, 1074, 1076, 1077 e 1078 aplicadas uma vez, nenhuma linha anterior alterada pela migração, acessos antigos (senha, 2FA, passkey, sessão, Bridge, celular, convites) funcionando.
+
+- Corrigido: comandos de manutenção criavam banco vazio com caminho errado; agora recusam. No Windows usavam `.talkbyte/postgres` e o servidor o AppData: os dois passam a usar `serverData` (`desktop.ts`).
+- Restauração: o arquivo de `TALKBYTE_DELETION_LEDGER_FILE` é atualizado na abertura e a cada ciclo de retenção (10 min). Antes de restaurar, pare o servidor e rode `node scripts/reapply-deletions.mjs` sobre o banco atual para gravar o registro completo.
+- Contas sem declaração de idade continuam passando pela tela `/age` no próximo login (regra anterior).
+- Pendente: repetir no Windows (DPAPI do Bridge, app de computador) e em celular físico.
+
 ## Convidado vencido e prazo ao rebaixar (`claude/seg-convidado-vencido`)
 
 Migração **1073** (depois da 1072 do #141, já na `main`). Só recria a view `workspace_access`; nenhum dado muda.
