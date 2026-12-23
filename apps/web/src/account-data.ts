@@ -1,3 +1,4 @@
+import { Limiter } from './rate-limit.ts';
 import { randomBytes } from 'node:crypto';
 import { hashToken } from './auth.ts';
 import { accessLockError, denyConflict, lockSession } from './access-lock.ts';
@@ -19,25 +20,7 @@ import { visibleNotice } from './feed-notices.ts';
 export const removedName = 'Conta removida';
 
 // Janela deslizante simples por chave (processo único, como os demais limites do servidor).
-export class Limiter {
-  private hits = new Map<string, number[]>();
-  private max: number;
-  private windowMs: number;
-  constructor(max: number, windowMs: number) { this.max = max; this.windowMs = windowMs; }
-  private live(key: string, now: number) {
-    const list = (this.hits.get(key) ?? []).filter(at => at > now - this.windowMs);
-    if (list.length) this.hits.set(key, list); else this.hits.delete(key);
-    return list;
-  }
-  blocked(key: string, now = Date.now()) { return this.live(key, now).length >= this.max; }
-  take(key: string, now = Date.now()) {
-    const list = this.live(key, now);
-    if (list.length >= this.max) return false;
-    this.hits.set(key, [...list, now]);
-    return true;
-  }
-  reset(key: string) { this.hits.delete(key); }
-}
+export { Limiter };
 
 // ---- Exportação ---------------------------------------------------------------------------------------------------------
 
@@ -132,6 +115,9 @@ const sections: Section[] = [
   { name: 'push_devices', start: nil, sql: `
     SELECT id::text AS k, id, label, created_at, last_sent_at FROM push_subscription
     WHERE account_id = $1 AND id > $2::uuid ORDER BY id LIMIT ${pageSize}` },
+  { name: 'reserved_usernames', start: '', sql: `
+    SELECT visual_key AS k, visual_key AS reserved_name, expires_at FROM username_quarantine
+    WHERE account_id = $1 AND visual_key > $2::text COLLATE "C" ORDER BY visual_key LIMIT ${pageSize}` },
   { name: 'posts', start: '0', sql: `
     SELECT id::text AS k, id::text AS id, kind, topic, body, code_language, code, created_at, edited_at, removed_at
     FROM post WHERE author_id = $1 AND id > $2::bigint ORDER BY id LIMIT ${pageSize}` },
@@ -216,7 +202,7 @@ export const exportLabels: Record<string, string> = {
   direct_reactions: 'Reações em mensagens diretas', community_reactions: 'Reações em comunidades', community_reply_reactions: 'Reações em fios de comunidades', post_images: 'Prints anexados (com o arquivo)',
   likes: 'Curtidas', saved_posts: 'Publicações salvas', following: 'Quem eu sigo', followers: 'Quem me segue', blocked: 'Pessoas bloqueadas',
   communities: 'Comunidades', ai_chats: 'Chats de IA', ai_chat_messages: 'Mensagens de chats de IA com histórico ligado', limit_notices: 'Avisos de limite', linked_phones: 'Aparelhos ligados (celular)', limit_meters: 'Últimos estados de cota informados', notification_preferences: 'Preferências de notificação', feed_notifications: 'Avisos do Feed', push_devices: 'Aparelhos com notificação push', skills: 'Skills', trusted_devices: 'Dispositivos lembrados', passkeys: 'Passkeys (só metadados)',
-  feed_sources: 'Fontes do Feed', feed_favorites: 'Favoritos do Feed'
+  feed_sources: 'Fontes do Feed', feed_favorites: 'Favoritos do Feed', reserved_usernames: 'Nomes de usuário antigos reservados'
 };
 export type ExportMode = 'access' | 'portability';
 export type ExportOptions = { mode?: ExportMode; only?: readonly string[] };
@@ -386,6 +372,9 @@ export function eraseDueAccount(db: Database, account: string, sweepLock = false
       'DELETE FROM skill WHERE owner_id = $1', 'DELETE FROM skill_report WHERE reporter_id = $1',
       'DELETE FROM post_report WHERE reporter_id = $1', 'DELETE FROM profile_report WHERE reporter_id = $1 OR target_id = $1', 'DELETE FROM profile_notice WHERE target_id = $1', 'DELETE FROM community_report WHERE reporter_id = $1',
       'DELETE FROM post_like WHERE account_id = $1', 'DELETE FROM post_reaction WHERE account_id = $1', 'DELETE FROM post_save WHERE account_id = $1',
+      // O texto fica na sala dos outros, mas a chave de envio (com o resumo dele) não serve mais a uma conta sem sessão.
+      'UPDATE message SET send_key = NULL WHERE author_id = $1 AND send_key IS NOT NULL', 'UPDATE channel_reply SET send_key = NULL WHERE author_id = $1 AND send_key IS NOT NULL',
+      'UPDATE direct_message SET send_key = NULL WHERE author_id = $1 AND send_key IS NOT NULL',
       'UPDATE message SET pinned_by = NULL WHERE pinned_by = $1', 'UPDATE community_message SET pinned_by = NULL WHERE pinned_by = $1',
       'DELETE FROM channel_reaction WHERE account_id = $1', 'DELETE FROM thread_reaction WHERE account_id = $1', 'DELETE FROM direct_reaction WHERE account_id = $1',
       'DELETE FROM community_reaction WHERE account_id = $1', 'DELETE FROM community_reply_reaction WHERE account_id = $1',

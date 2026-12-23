@@ -166,14 +166,20 @@ test('orçamento de desempenho das rotas principais', { timeout: heavy ? 600000 
 
   await measure('abrir workspace', () => page(`/?workspace=${ws}`, /Mensagem sintética/));
   await measure('histórico do canal', () => page(`/?workspace=${ws}&channel=${channel}`, /Mensagem sintética/));
-  await measure('enviar mensagem', index => send('/messages', { channel, body: `Envio ${index}` }));
+  // Contas alternadas: o limite de envio é por conta e o ensaio mede a rota, não a taxa.
+  await measure('enviar mensagem', index => send('/messages', { channel, body: `Envio ${index}` }, cookies[index % cookies.length]));
   await measure('retomar SSE com cursor', index => resume(`/events?workspace=${ws}&channel=${channel}`, latest, index));
   await measure('DM: lista', () => page(`/direct?workspace=${ws}`, /Conta 2/));
   await measure('DM: conversa', () => page(`/direct?workspace=${ws}&conversation=${conversation}`, /Direta sintética/));
   const oldestShown = await id('SELECT min(id)::text AS id FROM (SELECT id FROM direct_message WHERE conversation_id = $1 ORDER BY id DESC LIMIT 50) x', [conversation]);
   await measure('DM: histórico com cursor', () =>
     page(`/direct?workspace=${ws}&conversation=${conversation}&before=${oldestShown}`, /Direta sintética/));
-  await measure('DM: enviar', () => send('/direct/send', { conversation, body: 'Resposta' }));
+  const { rows: participants } = await db.query<{ id: string }>(
+    'SELECT account_id AS id FROM direct_access WHERE id = $1 AND workspace_id = $2', [conversation, ws]);
+  const talkers = await Promise.all(participants.map(async ({ id: account }) => 'tb_session=' + await createSession(db, account)));
+  await db.query('UPDATE session SET active_workspace = $1', [ws]);
+  assert.equal(talkers.length, 2);
+  await measure('DM: enviar', index => send('/direct/send', { conversation, body: 'Resposta' }, talkers[index % 2]));
   await measure('Feed recentes', () => page('/posts?tab=recentes', /data-post=/));
   await measure('Feed seguindo', () => page('/posts?tab=seguindo', /data-post=/));
   await measure('Feed tópico', () => page('/posts?tab=topicos&topic=ia', /data-post=/));

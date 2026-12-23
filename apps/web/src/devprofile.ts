@@ -4,6 +4,7 @@ import type { Database, Queryable } from './database.ts';
 import { countLinks } from './communities.ts';
 import { activeAccount, noBlock } from './feed-visibility.ts';
 import { validNickname } from './identity.ts';
+import { stripHidden } from './text-safety.ts';
 import { PostError, pageSize, postCursorPattern, postLanguages, postSelect, type PostItem } from './posts.ts';
 
 // Perfil público de dev (migração 1027). Só lê e grava dev_profile, account, account_follow, account_block,
@@ -20,8 +21,7 @@ const conflict = Symbol('conflict');
 
 function clean(raw: unknown, max: number, multiline: boolean) {
   if (typeof raw !== 'string') return undefined;
-  const value = raw.replace(/\r\n?/g, '\n')
-    .replace(/[\0\p{Cc}\p{Cf}]/gu, character => multiline && character === '\n' ? '\n' : ' ').trim();
+  const value = stripHidden(raw.replace(/\r\n?/g, '\n'), character => multiline && character === '\n' ? '\n' : ' ').trim();
   return value.length <= max ? value : undefined;
 }
 
