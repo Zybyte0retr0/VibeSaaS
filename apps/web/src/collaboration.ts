@@ -85,7 +85,11 @@ export function acceptInvite(db: Database, account: string, token: string, code:
       SELECT id,$2,$3,CASE WHEN $3='guest' AND $4::int > 0 THEN clock_timestamp()+make_interval(days=>$4::int) END
         FROM workspace WHERE id=$1 AND owner_id<>$2 ON CONFLICT DO NOTHING
     `, [source.workspace_id, account, invite.role, invite.guest_days ?? 0]);
-    if (!result.affectedRows) return;
+    // Quem já é membro também consome o código (e mantém o papel atual): um convite apresentado não fica valendo para depois de uma remoção.
+    if (!result.affectedRows) {
+      const { rows: [current] } = await tx.query('SELECT 1 FROM workspace_access WHERE workspace_id=$1 AND account_id=$2', [source.workspace_id, account]);
+      if (!current) return;
+    }
     const used = await tx.query(`UPDATE invitation SET used_at=clock_timestamp()
       WHERE id=$1 AND expires_at>clock_timestamp()`, [invite.id]);
     if (!used.affectedRows) throw new ExpiredAccess();

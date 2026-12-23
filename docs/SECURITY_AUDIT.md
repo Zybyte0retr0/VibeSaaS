@@ -149,7 +149,7 @@ Legenda: C = credencial (Bearer de 43 caracteres, hash no banco, `revoked_at IS 
 
 | Rota | Auth | Vínculo | Limites | Notas |
 | --- | --- | --- | --- | --- |
-| `POST /api/bridge/v1/pair` | código de 256 bits, uso único, 10 min | consome o código no workspace dono | 15/min por IP; 10 dispositivos ativos por workspace (achado 2); formulário 32 KiB | `limit` não gasta o código |
+| `POST /api/bridge/v1/pair` | código de 256 bits, uso único, 10 min | consome o código no workspace dono | 15 falhas/min por IP (código válido sempre passa); 10 dispositivos ativos por workspace (achado 2); formulário 32 KiB | `limit` não gasta o código |
 | `POST …/heartbeat`, `requests/next`, `requests/decide`, `sessions/next`, `sessions/transition` | C | D (por `token_hash`; `FOR UPDATE` na transição) | transição só com `sequence` e estado esperados | decisão por id de outro dispositivo dá 404/409 |
 | `POST …/agent/limit` | C | D | 5 campos exatos; 32 por dispositivo, 1024 no total | não registra worker nem autoriza execução |
 | `POST …/agent/next` | C | D | modelo `[\w./:-]{1,100}` sem `-cloud`; 64 dispositivos anunciados | prompt só para o dispositivo do job |

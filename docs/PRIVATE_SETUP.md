@@ -16,7 +16,7 @@ Se usar um proxy reverso HTTPS, configure `TALKBYTE_PUBLIC_ORIGIN` com a origem 
 
 ### Limite de login atrás de proxy (`TALKBYTE_TRUSTED_PROXIES`)
 
-O limite de tentativas de login, cadastro e pareamento é por endereço IP. Por padrão o servidor usa só o endereço da conexão TCP e **ignora** `X-Forwarded-For`, pois qualquer cliente poderia forjá-lo. Atrás de um proxy reverso isso faz todos os usuários compartilharem o IP do proxy (15 tentativas falhas bloqueiam todo mundo por um minuto). Para corrigir, liste os proxies confiáveis, separados por vírgula, com IPs ou CIDR IPv4/IPv6:
+O limite de tentativas de login, cadastro e pareamento é por endereço IP. Por padrão o servidor usa só o endereço da conexão TCP e **ignora** `X-Forwarded-For`, pois qualquer cliente poderia forjá-lo. Atrás de um proxy reverso isso faz todos os usuários compartilharem o IP do proxy (os tetos por endereço, como 60 logins por minuto e 30 cadastros por hora, passam a valer para todo mundo junto). Para corrigir, liste os proxies confiáveis, separados por vírgula, com IPs ou CIDR IPv4/IPv6:
 
 ```
 TALKBYTE_TRUSTED_PROXIES=192.0.2.0/24,2001:db8::/32

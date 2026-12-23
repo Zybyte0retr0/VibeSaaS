@@ -16,6 +16,16 @@ Sem migração. `host-guard.ts` valida o `Host` de toda requisição (421) e as 
 - Mudança de comportamento: acesso na rede **por nome** (ou por IP de outro equipamento, como o portproxy do WSL) passa a exigir `TALKBYTE_ALLOWED_HOSTS`.
 - O app desktop e o uso local não mudam. Falta testar no Windows, em celular físico, WSL e atrás de um proxy real.
 
+## Limites de taxa e de conexões (`claude/seg-abuso`)
+
+Sem migração. Valores em `apps/web/src/limits.ts` (`rates`, `streamCaps`); janela em `rate-limit.ts`, por processo (zera no reinício; com mais de um processo precisa ir para o banco).
+
+- Escritas por conta: envio 20/10 s e 60/min (canal, thread e direta juntos); alteração 20/10 s e 120/h, contando cada edição; fixar 10/10 s e 30/min; curtir, salvar, seguir e favorito 30/10 s e 120/min. Comunidades mantêm a cota de envio própria, agora sem perder o texto.
+- Antes do login, por endereço: senha 60/min e 900/h no total (teto de custo do scrypt) e 15 falhas/min; cadastro 30 contas/h e 15 recusas/10 min. Sem proxy declarado em `TALKBYTE_TRUSTED_PROXIES`, todos dividem o endereço do proxy.
+- Cadastro repetido continua 409: o cadastro abre a sessão na hora, então o resultado é sempre observável. Uniformizar exige confirmação por e-mail, que o produto não tem.
+- Pareamento: código de 256 bits, adivinhação inviável; respostas mantidas.
+- Pendente: teste do dono no Windows.
+
 ## Feed, parte 2: avisos, menções, busca e pessoas (`claude/feed-social-2`)
 
 Migração **1072** (aditiva). `/posts/notifications` com contador ao vivo (também no item Feed da navegação), menções `@usuario`, `/posts/search`, listas de seguidores e seguindo, bloqueio pelo Feed em `/posts/block` e `/posts/blocked`, preferências em `/settings/notifications`.

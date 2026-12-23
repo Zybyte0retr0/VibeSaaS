@@ -277,6 +277,7 @@ for (const [engine, open] of engines) {
   test(`${engine}: repetir o envio do mesmo formulário não duplica (canal, thread e direta)`, { timeout: 180000 }, async () => {
     const { db, close } = await open();
     const app = await start(db);
+    const servers: Awaited<ReturnType<typeof start>>[] = [];
     try {
       const ana = await person(db, 'Ana');
       const bia = await person(db, 'Bia');
@@ -298,6 +299,9 @@ for (const [engine, open] of engines) {
           path: `/direct/send?workspace=${ws}`, fields: { conversation } }
       ];
       for (const item of cases) {
+        // Um servidor por caso: a taxa de envio (20 em 10 s por conta, em memória) não é o assunto daqui.
+        const app = await start(db);
+        servers.push(app);
         const composer = async () => {
           const html = await app.page(item.page, a);
           const found = html.match(/name="key" value="([0-9a-f-]{36})" data-draft="([^"]+)" data-confirmed="([^"]*)"/);
@@ -333,12 +337,12 @@ for (const [engine, open] of engines) {
       assert(await sendChannelMessage(db, ws, bia, b, channel, 'antes', key));
       await db.query('DELETE FROM membership WHERE workspace_id=$1 AND account_id=$2', [ws, bia]);
       assert.equal(await sendChannelMessage(db, ws, bia, b, channel, 'antes', key), false);
-    } finally { await app.close(); await close(); }
+    } finally { for (const server of [app, ...servers]) await server.close(); await close(); }
   });
 
   test(`${engine}: editar, apagar, retenção e exclusão de conta tiram o resumo do texto, e o formulário original não recria a mensagem`, { timeout: 180000 }, async () => {
     const { db, close } = await open();
-    const app = await start(db);
+    let app = await start(db);
     try {
       const ana = await person(db, 'Ana');
       const bia = await person(db, 'Bia');
@@ -379,6 +383,9 @@ for (const [engine, open] of engines) {
         assert.equal(await send('dois', removed), 303);
         assert.equal((await rows(item.table)).length, 3, item.table);
       }
+      // Servidor novo: a taxa de envio (20 em 10 s por conta, em memória) não é o assunto daqui.
+      await app.close();
+      app = await start(db);
       // Retenção do workspace (canal e thread; diretas ficam de fora).
       const old = randomUUID();
       for (const item of cases.slice(0, 2)) assert.equal((await app.post(item.path, { ...item.fields, body: 'vence', key: old }, a)).status, 303);

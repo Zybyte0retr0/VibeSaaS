@@ -115,7 +115,9 @@ import { createGate, liveHub } from './live-hub.ts';
 import { canType, canTypeInCommunity, canTypeInThread, setPresenceHidden } from './presence.ts';
 import { applySecurityHeaders, sessionCookieName } from './security-headers.ts';
 import { sendStatic } from './static-files.ts';
-import { ResourceLimit } from './limits.ts';
+import { rates, ResourceLimit, streamCaps } from './limits.ts';
+import { slowDownPage } from './limit-views.ts';
+import { ipKey, Rate } from './rate-limit.ts';
 import { acceptInvite, changeMember, createInvite, listCollaboration, maxGuestDays, revokeAccess, setGuestExpiry, validGuestDays } from "./collaboration.ts";
 import { ExportDenied, getPolicy, panelCounts, panelReport, setPolicy, workspaceExportChunks, workspaceTrail } from './workspace-policy.ts';
 import { twoFactorBlockedPage, workspacePrivacyPage, type Flash } from './workspace-policy-views.ts';
@@ -289,7 +291,6 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
   const bindStream = workspaceEvents(db);
   const communityStream = communityEvents(db);
   const streams = new Map<string, number>();
-  const attempts = new Map<string, { count: number; until: number }>();
   function reserveMessageStream(account: string, res: ServerResponse) {
     if (virtualResponses.has(res)) return;
     const current = streams.get(account) ?? 0;
@@ -304,29 +305,24 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
   const clientIp = (req: IncomingMessage) => clientAddress(req.socket.remoteAddress, req.headers['x-forwarded-for'], trustedProxies);
   // Trilha de auditoria (audit.ts): só ator, ação, alvo e resultado. O id de correlação e o prefixo do IP vêm do contexto da requisição.
   const log = (entry: AuditEntry) => recordAudit(db, entry);
-  // Credenciais de dispositivo inválidas: só as falhas contam (o sondeio legítimo não), 15 por minuto por IP resolvido.
-  const deviceMisses = new Map<string, { count: number; until: number }>();
-  function deviceGate(req: IncomingMessage) {
-    const entry = deviceMisses.get(clientIp(req));
-    if (entry && entry.until > Date.now() && entry.count >= 15) throw new HttpError(429, 'Aguarde um minuto e tente novamente.');
+  // Taxas (valores em limits.ts). Antes do login a chave é o endereço; depois, a conta.
+  const limitKey = (req: IncomingMessage) => ipKey(clientIp(req));
+  const rate = Object.fromEntries(Object.entries(rates).map(([name, windows]) => [name, new Rate(windows)])) as Record<keyof typeof rates, Rate>;
+  // Baldes separados por finalidade: um formulário nunca gasta a cota do outro.
+  const pairFailures = new Rate(rates.secretFailure), trackFailures = new Rate(rates.secretFailure), deviceFailures = new Rate(rates.secretFailure);
+  const accountForms = new Map(['privacy', 'profile', 'devprofile', 'profilereport', 'profileappeal', 'feedblock'].map(name => [name, new Rate(rates.accountForm)]));
+  const later = 'Aguarde um minuto e tente novamente.';
+  function limit(bucket: Rate, key: string, message = later) {
+    const wait = bucket.wait(key);
+    if (wait) throw new HttpError(429, message, wait);
   }
-  function deviceRefused(req: IncomingMessage) {
-    const now = Date.now();
-    for (const [key, entry] of deviceMisses) if (entry.until <= now) deviceMisses.delete(key);
-    const ip = clientIp(req);
-    const entry = deviceMisses.get(ip) ?? { count: 0, until: now + 60_000 };
-    entry.count++;
-    deviceMisses.set(ip, entry);
-    return new HttpError(401, 'Dispositivo indisponível.');
+  const limitForm = (name: string, account: string) => limit(accountForms.get(name)!, account);
+  // Segredo recusado: conta a falha; passou do teto, responde 429. Quem apresenta o segredo certo nunca chega aqui.
+  function refused(bucket: Rate, req: IncomingMessage, status: number, message: string) {
+    const wait = bucket.wait(limitKey(req));
+    return wait ? new HttpError(429, later, wait) : new HttpError(status, message);
   }
-  function limitAuth(ip: string) {
-    const now = Date.now();
-    for (const [key, entry] of attempts) if (entry.until <= now) attempts.delete(key);
-    const entry = attempts.get(ip) ?? { count: 0, until: now + 60_000 };
-    if (entry.count >= 15) throw new HttpError(429, 'Aguarde um minuto e tente novamente.');
-    entry.count++;
-    attempts.set(ip, entry);
-  }
+  const deviceRefused = (req: IncomingMessage) => refused(deviceFailures, req, 401, 'Dispositivo indisponível.');
 
   const exportLimit = new Limiter(3, 3_600_000);
   const feedEvents = feedLive(db);
@@ -416,7 +412,6 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
 
       if (method === 'POST' && agentApi) {
         const fields = await form(req);
-        deviceGate(req);
         const credential = req.headers.authorization?.match(/^Bearer ([\w-]{43})$/)?.[1];
         const device = credential && await getBridgeIdentity(db, credential);
         if (!device) throw deviceRefused(req);
@@ -472,20 +467,18 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
 
       if (method === 'POST' && bridgeApi) {
         if (path.endsWith('/pair')) {
-          limitAuth('bridge:' + clientIp(req));
           const fields = await form(req);
           const code = fields.get('code') ?? '';
           const name = (fields.get('name') ?? '').trim();
           if (!name || name.length > 60 || hasHidden(name) || !/^[\w-]{43}$/.test(code)) {
-            throw new HttpError(400, 'Pareamento inválido.');
+            throw refused(pairFailures, req, 400, 'Pareamento inválido.');
           }
           const device = await pairDevice(db, code, name);
           if (device === 'limit') throw new HttpError(429, 'Limite de dispositivos do workspace atingido.');
-          if (!device) throw new HttpError(404, 'Pareamento indisponível.');
+          if (!device) throw refused(pairFailures, req, 404, 'Pareamento indisponível.');
           res.writeHead(201, { 'Content-Type': 'application/json' }).end(JSON.stringify(device));
           return;
         }
-        deviceGate(req);
         const credential = req.headers.authorization?.match(/^Bearer ([\w-]{43})$/)?.[1];
         if (!credential || !await heartbeat(db, credential)) throw deviceRefused(req);
         if (path === '/api/bridge/v1/sessions/next') {
@@ -577,6 +570,11 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         return unreadCount(db, viewer.id).then(count => send(content.replaceAll(unreadMarker, unreadBadge(count))),
           () => send(content));
       };
+      // Envio rápido demais: 429 com o que foi digitado, pronto para reenviar.
+      const tooFast = (wait: number, fields: URLSearchParams, back: string) => {
+        res.setHeader('Retry-After', String(wait));
+        html(slowDownPage(wait, path + url.search, fields, back), 429);
+      };
       // Canal público de privacidade (LGPD): vale sem login. Só tipo, texto curto e contato opcional; limite de taxa por IP.
       if (path === '/privacidade' || path.startsWith('/privacidade/')) {
         const asPrivacy = (error: unknown) => { if (error instanceof PrivacyError) throw new HttpError(error.status, error.message); throw error; };
@@ -593,8 +591,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           }
         }
         if (method === 'GET' && path === '/privacidade/acompanhar') {
-          limitAuth('privacy-track:' + clientIp(req));
           const found = await trackPublic(db, (url.searchParams.get('protocol') ?? '').trim().toUpperCase(), (url.searchParams.get('code') ?? '').trim());
+          if (!found) { const wait = trackFailures.wait(limitKey(req)); if (wait) throw new HttpError(429, later, wait); }
           return html(trackPage(found), found ? 200 : 404);
         }
         const doc = method === 'GET' ? path.match(/^\/privacidade\/documentos\/([0-9a-f-]{36})$/) : null;
@@ -609,7 +607,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       if (method === 'POST' && (path === '/login/passkey/options' || path === '/login/passkey/verify' || path === '/login/code/passkey/options' || path === '/login/code/passkey/verify')) {
         if (viewer) return jsonReply(res, 409, { error: 'Você já está com a sessão aberta.' });
         if (!passkey.available) return jsonReply(res, 400, { error: passkey.reason });
-        limitAuth(clientIp(req));
+        limit(rate.passkey, limitKey(req));
         const second = path === '/login/code/passkey/options' || path === '/login/code/passkey/verify';
         const pending = second ? readCookie(req.headers.cookie, challengeCookieName(secure)) : undefined;
         if (second && (!pending || !await challengeLive(db, pending))) return jsonReply(res, 401, { error: 'O login expirou. Entre de novo com e-mail e senha.' });
@@ -638,7 +636,12 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         if (viewer) return redirect(res, '/');
         if (method === 'GET') return html(authPage(mode));
         if (method === 'POST') {
-          limitAuth(clientIp(req));
+          const address = limitKey(req);
+          if (mode === 'register') {
+            const wait = Math.max(rate.signupCreated.retryAfter(address), rate.signupRefused.retryAfter(address));
+            if (wait) throw new HttpError(429, 'Muitos cadastros deste endereço. Tente mais tarde.', wait);
+          }
+          limit(rate.passwordCost, address);
           const fields = await form(req);
           const email = (fields.get('email') ?? '').trim().toLowerCase();
           const password = fields.get('password') ?? '';
@@ -667,12 +670,15 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
                 await insertWorkspace(tx, id, `Workspace de ${name}`);
                 return id;
               });
+              rate.signupCreated.wait(address);
             } catch (error) {
               if (error instanceof PublicCodeExhausted) {
                 return html(authPage(mode, 'Não foi possível criar a conta agora. Tente novamente.'), 503);
               }
               if (!isUniqueViolation(error)) throw error;
-              return html(authPage(mode, 'Não foi possível criar a conta com esses dados.'), 409);
+              // O cadastro abre a sessão na hora, então sucesso e recusa são sempre distinguíveis; o que limita a sondagem é a taxa.
+              rate.signupRefused.wait(address);
+              return html(authPage(mode, 'Não foi possível criar a conta com esses dados. Se você já tem conta, use Entrar; se escolheu um nome de usuário, tente outro.'), 409);
             }
           } else {
             // Limite por conta no banco (login-limit.ts): a mesma sequência de consultas e o mesmo custo de senha para conta existente ou não.
@@ -695,6 +701,9 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
                 if (account && total === loginMissLimit) await log({ action: 'login.limit', actor: account.id, targetKind: 'account', targetRef: account.id, result: 'denied' });
               }
               await log({ action: 'login.failure', actor: account?.id, targetKind: 'account', targetRef: account?.id, result: 'denied' });
+              // Só a falha pesa no endereço: a senha certa de outra pessoa na mesma rede continua entrando.
+              const wait = rate.loginFailure.wait(address);
+              if (wait) throw new HttpError(429, later, wait);
               return html(authPage(mode, 'E-mail ou senha inválidos. Depois de muitos erros seguidos, aguarde alguns minutos antes de tentar de novo.'), 401);
             }
             if (!gate.blocked) await clearMisses(db, loginId);
@@ -734,7 +743,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         const offer = await pendingHasPasskey(db, pending);
         if (method === 'GET') return html(loginCodePage(url.searchParams.get('recovery') === '1', '', offer));
         if (method === 'POST') {
-          limitAuth(clientIp(req));
+          limit(rate.codeCost, limitKey(req));
           const fields = await form(req);
           const recovery = fields.get('mode') === 'recovery';
           const code = (fields.get('code') ?? '').trim();
@@ -743,6 +752,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           const { rows: [challenged] } = await db.query<{ account_id: string }>('SELECT account_id::text FROM account_login_challenge WHERE token_hash = $1', [hashToken(pending)]);
           const result = await completeChallenge(db, pending, code, fields.get('remember') === '1', req.headers['user-agent']);
           if (!result.ok) {
+            const wait = rate.codeFailure.wait(limitKey(req));
+            if (wait) throw new HttpError(429, later, wait);
             if (result.reason !== 'expired') await log({ action: result.reason === 'limited' ? 'login.code_limited' : 'login.code_failure', actor: challenged?.account_id,
               targetKind: 'account', targetRef: challenged?.account_id, result: 'denied' });
             if (result.reason === 'bad') {
@@ -1283,7 +1294,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           return redirect(res, '/settings/privacy?ok=1#documents');
         }
         if (method === 'POST' && path === '/settings/privacy/requests') {
-          limitAuth('privacy-request:' + viewer.id);
+          limitForm('privacy', viewer.id);
           const fields = await form(req);
           try {
             const protocol = await openRequest(db, viewer.id, token, { kind: fields.get('kind') ?? '', detail: fields.get('detail') ?? '',
@@ -1485,7 +1496,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         if (method === 'GET') {
           const { rows: [me] } = await db.query<Profile>('SELECT username,name,public_code,discoverable,feed_people FROM account WHERE id=$1', [viewer.id]);
           const q = url.searchParams.get('q')?.trim();
-          if (q) limitAuth('profile:' + viewer.id);
+          if (q) limitForm('profile', viewer.id);
           return html(profilePage(me, q ? await findProfile(db, q, url.searchParams.get('by') === 'code') ?? null : undefined));
         }
       }
@@ -1555,6 +1566,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           const fields = await form(req);
           const entry = fields.get('url') ?? '';
           const favorite = fields.get('favorite');
+          limit(rate.toggle, viewer.id, 'Muitas ações seguidas. Aguarde um pouco.');
           if (!entry || entry.length > 2048 || entry.includes('\0') || !['0', '1'].includes(favorite ?? '') ||
               !await setFeedFavorite(db, viewer.id, entry, favorite === '1')) {
             throw new HttpError(404, 'Publicação indisponível.');
@@ -1649,7 +1661,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           if (method === 'GET') return html(editDevProfilePage(moderator, me.username, await mine(),
             url.searchParams.has('appealed') ? 'Recurso enviado à moderação.' : url.searchParams.has('saved') ? 'Perfil salvo.' : '', false, await listNotices(db, viewer.id)));
           if (method === 'POST') {
-            limitAuth('devprofile:' + viewer.id);
+            limitForm('devprofile', viewer.id);
             const fields = await form(req);
             const value = { headline: fields.get('headline') ?? '', bio: fields.get('bio') ?? '', languages: fields.getAll('language') };
             try {
@@ -1719,7 +1731,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           if (path === '/posts/block') {
             const action = fields.get('action');
             if (action !== 'block' && action !== 'unblock') throw new HttpError(400, 'Ação inválida.');
-            limitAuth('feedblock:' + viewer.id);
+            limitForm('feedblock', viewer.id);
             await setFeedBlock(db, viewer.id, token, fields.get('account') ?? '', action === 'block').catch(fail);
             const to = /^\/posts(?:\/people)?$/.test(fields.get('back') ?? '') ? fields.get('back')! : '/posts/blocked';
             return redirect(res, action === 'block' && to === '/posts/blocked' ? to + '?done=1' : to);
@@ -1728,6 +1740,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             const account = fields.get('account') ?? undefined;
             const action = fields.get('action');
             if (action !== 'follow' && action !== 'unfollow') throw new HttpError(400, 'Ação inválida.');
+            limit(rate.toggle, viewer.id, 'Muitas ações seguidas. Aguarde um pouco.');
             const destination = /^\/posts(?:\/\d{1,18}|\/people|\/u\/[a-z][a-z0-9_-]{2,29})?$/.test(fields.get('back') ?? '') ? fields.get('back')! : back('/posts');
             try {
               await setFollow(db, viewer.id, token, { id: account, who: fields.get('who') ?? '' }, action === 'follow');
@@ -1739,13 +1752,13 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           }
           const profileReport = path.match(/^\/posts\/u\/([a-z][a-z0-9_-]{2,29})\/report$/);
           if (profileReport) {
-            limitAuth('profilereport:' + viewer.id);
+            limitForm('profilereport', viewer.id);
             await reportProfile(db, viewer.id, token, profileReport[1], fields.get('reason') ?? '').catch(fail);
             return redirect(res, `/posts/u/${profileReport[1]}?reported=1`);
           }
           const appeal = path.match(/^\/posts\/profile\/notices\/([0-9a-f-]{36})\/appeal$/);
           if (appeal) {
-            limitAuth('profileappeal:' + viewer.id);
+            limitForm('profileappeal', viewer.id);
             await appealNotice(db, viewer.id, token, appeal[1], fields.get('text') ?? '').catch(fail);
             return redirect(res, '/posts/profile?appealed=1');
           }
@@ -1788,6 +1801,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           const action = path.match(/^\/posts\/(\d{1,18})\/(like|unlike|save|unsave|report|remove|comments|react|edit)$/);
           if (!action) throw new HttpError(404, 'Página indisponível.');
           const [, id, verb] = action;
+          if (/^(?:un)?(?:like|save)$/.test(verb)) limit(rate.toggle, viewer.id, 'Muitas ações seguidas. Aguarde um pouco.');
           if (verb === 'like' || verb === 'unlike') await setLike(db, viewer.id, token, id, verb === 'like').catch(fail);
           else if (verb === 'save' || verb === 'unsave') await setSave(db, viewer.id, token, id, verb === 'save').catch(fail);
           else if (verb === 'react') {
@@ -2049,6 +2063,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             const message = fields.get('message') ?? '';
             const pin = fields.get('pin');
             if (pin !== '0' && pin !== '1') throw new HttpError(400, 'Ação inválida.');
+            limit(rate.pin, viewer.id, 'Muitas fixações seguidas. Aguarde um pouco.');
             try {
               await setCommunityPin(db, viewer.id, token, id, pinning[1], message, pin === '1');
             } catch (error) {
@@ -2073,6 +2088,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           }
           const replyChange = rest.match(/^replies\/(\d{1,18})\/(edit|remove)$/);
           if (replyChange) {
+            const wait = rate.change.wait(viewer.id);
+            if (wait) return tooFast(wait, fields, `${base}`);
             const home = replyChange[2] === 'edit'
               ? await editReply(db, viewer.id, token, id, replyChange[1], fields.get('body') ?? '').catch(fail)
               : await removeReply(db, viewer.id, token, id, replyChange[1]).catch(fail);
@@ -2085,6 +2102,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
               return redirect(res, `${base}/rooms/${reply[1]}/threads/${reply[2]}#composer`);
             } catch (error) {
               if (!(error instanceof CommunityError) || error.status === 404) return fail(error);
+              if (error.status === 429) return tooFast(error.retryAfter ?? 60, fields, `${base}/rooms/${reply[1]}/threads/${reply[2]}`);
               const root = await threadRoot(db, viewer.id, id, reply[1], reply[2]);
               const rooms = await listRooms(db, id);
               const room = rooms.find(item => item.id === reply[1]);
@@ -2101,6 +2119,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
               return redirect(res, `${base}/rooms/${send[1]}#composer`);
             } catch (error) {
               if (!(error instanceof CommunityError) || error.status === 404) return fail(error);
+              if (error.status === 429) return tooFast(error.retryAfter ?? 60, fields, `${base}/rooms/${send[1]}`);
               const messages = await history(db, viewer.id, id, send[1]);
               const room = (await listRooms(db, id)).find(item => item.id === send[1]);
               if (!messages || !room) return fail(error);
@@ -2161,8 +2180,11 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
 
       if (method === 'POST' && path === '/invites/accept') {
         const code = ((await form(req)).get('code') ?? '').trim();
+        // Reserva a tentativa antes de consultar (vale em concorrência); o aceite devolve a marca.
+        limit(rate.inviteFailure, viewer.id, 'Muitos códigos de convite recusados. Aguarde alguns minutos.');
         const workspace = /^[\w-]{43}$/.test(code) && await acceptInvite(db, viewer.id, token, code);
         if (!workspace) throw new HttpError(404, 'Convite indisponível.');
+        rate.inviteFailure.refund(viewer.id);
         await log({ action: 'invite.accept', actor: viewer.id, targetKind: 'workspace', targetRef: workspace, workspace });
         return redirect(res, `/?workspace=${workspace}`);
       }
@@ -2725,6 +2747,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           const fields = await form(req);
           const body = cleanMessage(fields.get('body') ?? '');
           if (!body || body.length > 2000 || body.includes('\0')) throw new HttpError(400, 'Resposta inválida.');
+          const wait = rate.send.wait(accountId);
+          if (wait) return tooFast(wait, new URLSearchParams({ body, key: fields.get('key') ?? '' }), threadUrl);
           if (!await sendChannelReply(db, workspaceId, accountId, token, channel, parent, body, fields.get('key'))) {
             throw new HttpError(404, 'Thread indisponível.');
           }
@@ -2776,6 +2800,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           if (uuid.test(id) && await directPeerRemoved(db, workspaceId, accountId, id)) {
             throw new HttpError(409, 'Esta conta foi removida: não é possível responder nesta conversa.');
           }
+          const wait = rate.send.wait(accountId);
+          if (wait) return tooFast(wait, new URLSearchParams({ conversation: id, body, key: fields.get('key') ?? '' }), directUrl);
           if (!uuid.test(id) || !await sendDirect(db, workspaceId, accountId, token, id, body, fields.get('key'))) {
             throw new HttpError(404, 'Conversa indisponível.');
           }
@@ -2850,6 +2876,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         if (!body || body.length > 2000 || body.includes('\0')) {
           return await renderWorkspace(channel, 'Digite uma mensagem com até 2.000 caracteres.', 400);
         }
+        const wait = rate.send.wait(accountId);
+        if (wait) return tooFast(wait, new URLSearchParams({ channel, body, key: fields.get('key') ?? '' }), `/?channel=${channel}${workspaceQuery}`);
         if (!await sendChannelMessage(db, workspaceId, accountId, token, channel, body, fields.get('key'))) {
           throw new HttpError(404, 'Canal indisponível.');
         }
@@ -2865,6 +2893,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         const editing = path === '/messages/edit';
         const body = editing ? cleanMessage(fields.get('body') ?? '') : null;
         if (body !== null && (!body || body.length > 2000 || body.includes('\0'))) throw new HttpError(400, 'Mensagem inválida.');
+        const wait = rate.change.wait(accountId);
+        if (wait) return tooFast(wait, fields, `/?workspace=${workspaceId}`);
         const where = await changeMessage(db, workspaceId, accountId, token, kind, id, body);
         if (!where) throw new HttpError(404, 'Mensagem indisponível.');
         // Editar ou apagar a mensagem raiz pela página da thread volta para a thread (o endereço vem do servidor).
@@ -2880,6 +2910,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         const id = fields.get('id') ?? '';
         const pin = fields.get('pin');
         if (!validCursor(id) || (pin !== '0' && pin !== '1')) throw new HttpError(404, 'Mensagem indisponível.');
+        limit(rate.pin, accountId, 'Muitas fixações seguidas. Aguarde um pouco.');
         try {
           const result = await setChannelPin(db, workspaceId, accountId, token, id, pin === '1');
           if (!result) throw new HttpError(404, 'Mensagem indisponível.');
@@ -2947,15 +2978,48 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
     }
   };
   // Aberturas de stream entram em fila (2 por vez): uma rajada de reconexões não estoura a fila do pool com 503.
+  // Antes da fila só passa sessão viva: uma consulta barata, com porta própria. Quem insiste com sessão inválida cai numa via lenta
+  // do próprio endereço, sem bloquear quem tem sessão válida na mesma rede.
+  // Aberturas de stream entram em fila (2 por vez): uma rajada de reconexões não estoura a fila do pool com 503.
   const openGate = createGate(2, 2000, 15_000);
+  const sessionGate = createGate(4, 4000, 15_000);
+  const suspectGate = createGate(1, 500, 10_000);
+  const staleStreams = new Rate(rates.anonymousStream);
+  let openStreams = 0;
+  const refuseStream = (res: ServerResponse, status: number, wait: number, message: string) => {
+    res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8', 'Retry-After': String(wait) }).end(message);
+  };
+  const busy = (res: ServerResponse, wait = 2) => refuseStream(res, 503, wait, 'Servidor ocupado. Tente novamente.');
+  async function openEventStream(req: IncomingMessage, res: ServerResponse) {
+    const address = limitKey(req);
+    const sent = req.headers.cookie?.match(publicOrigin?.startsWith('https://') ? hostCookie : plainCookie)?.[1];
+    if (!sent) {
+      // Sem cookie nada é consultado nem enfileirado: a rota só recusa.
+      const wait = rate.anonymousStream.wait(address);
+      return wait ? refuseStream(res, 429, wait, later) : handle(req, res);
+    }
+    const releaseCheck = await (staleStreams.retryAfter(address) ? suspectGate : sessionGate)();
+    if (!releaseCheck) return busy(res);
+    try {
+      const { rows } = await db.query('SELECT 1 FROM session WHERE token_hash = $1 AND expires_at > now()', [hashToken(sent)]);
+      if (!rows.length) {
+        const wait = staleStreams.wait(address);
+        return wait ? refuseStream(res, 429, wait, later) : await handle(req, res);
+      }
+    } catch {
+      return busy(res);
+    } finally { releaseCheck(); }
+    if (res.destroyed) return;
+    if (openStreams >= streamCaps.physical) return busy(res, 10);
+    openStreams++;
+    res.once('close', () => { openStreams--; });
+    const release = await openGate();
+    if (!release) return busy(res);
+    try { if (!req.destroyed) await handle(req, res); } finally { release(); }
+  }
   const server = createServer(async (req, res) => {
     if (req.method !== 'GET' || !(req.url ?? '').split('?')[0].endsWith('/events')) return handle(req, res);
-    const release = await openGate();
-    if (!release) {
-      res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8', 'Retry-After': '2' }).end('Servidor ocupado. Tente novamente.');
-      return;
-    }
-    try { if (!req.destroyed) await handle(req, res); } finally { release(); }
+    return openEventStream(req, res);
   });
   bound = () => { const at = server.address(); return at && typeof at === 'object' ? at.address : undefined; };
   let sweeping = false;

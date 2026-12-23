@@ -16,6 +16,11 @@
 - **O que muda para quem usa**: nomes que passariam por oficiais (admin, suporte, talkbyte, moderação) não podem ser escolhidos; o nome de usuário antigo fica reservado por 90 dias depois de uma troca (até 5); nomes de exibição, workspace, comunidade e perfil recusam caracteres invisíveis ou de direção, e passam a aceitar emoji compostos; comentários do Feed têm até 4 links; print até 10.000 pixels por lado e 20 megapixels, sem animação; skill com caractere de direção ganha um aviso.
 - **Técnico**: `text-safety.ts`; PNG conferido pelo conteúdo descompactado; envio grande recusado assim que passa do limite; `Object.hasOwn` nos motivos de denúncia. Publicações e comentários deixam de separar emoji compostos. Contas existentes não mudam.
 
+## Ainda sem versão · Limites de taxa e de conexões (`claude/seg-abuso`)
+
+- **O que muda para quem usa**: envios, edições, fixações, curtidas, salvos, seguidores e favoritos têm limite folgado por conta; quem passar recebe o aviso com o tempo de espera e não perde o texto. Senha certa e computador já pareado não são mais bloqueados por erros de outras pessoas na mesma rede. Um convite apresentado por quem já é membro fica consumido.
+- **Técnico**: `rate-limit.ts` (janela deslizante com memória limitada, IPv6 por /64), valores em `limits.ts`; fluxos ao vivo conferem a sessão antes da fila e têm teto global (5.000 físicos, 20.000 canais). Sem migração. Limites em memória, por processo.
+
 ## Ainda sem versão · Feed, parte 2: avisos, menções, busca e pessoas (migração 1072, `claude/feed-social-2`)
 
 - **O que muda para quem usa**: avisos de comentário, resposta, curtida, reação, novo seguidor e menção, com contador ao vivo; `@usuario` vira link; busca de publicações e pessoas; listas de seguidores e seguindo; bloquear e desbloquear pelo Feed.
