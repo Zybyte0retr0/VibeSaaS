@@ -7,6 +7,7 @@
   const permission = document.querySelector('[data-permission]');
   const push = document.querySelector('[data-push]');
   const pushStatus = document.querySelector('[data-push-status]');
+  const desktop = window.talkbyteDesktop;
   const consentKey = 'talkbyte.browser-notices';
   const lastKey = 'talkbyte.last-notice';
   const windows = { session: 'de sessão', daily: 'diário', weekly: 'semanal', monthly: 'mensal' };
@@ -32,11 +33,17 @@
     try {
       if (consented()) localStorage.removeItem(consentKey);
       else if (Notification.permission === 'granted' || await Notification.requestPermission() === 'granted') localStorage.setItem(consentKey, account);
+      await desktop?.setNoticeConsent(consented() ? account : '');
     } catch { /* armazenamento indisponível: continua desativado */ }
     showConsent();
   });
   window.addEventListener('storage', showConsent);
   showConsent();
+  // App de computador: o endereço local muda a cada abertura e leva o localStorage junto; o sim fica guardado pelo aplicativo.
+  void desktop?.noticeConsent().then(saved => {
+    try { if (saved.consent && saved.consent === account) localStorage.setItem(consentKey, account); } catch { /* sem armazenamento */ }
+    showConsent();
+  }).catch(() => {});
 
   const subscription = async () => 'serviceWorker' in navigator && 'PushManager' in window
     ? (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription() : null;

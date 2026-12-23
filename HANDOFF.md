@@ -8,6 +8,16 @@ Sem migração (os índices por sala e id já existiam; a 1080 reservada não fo
 - Limitações: acima de 500 mensagens o link navega; a página antiga não é ao vivo nem tem caixa de envio; com JavaScript a hora continua sem a data na linha (a data completa fica na dica); o painel do Dashboard continua marcando a menção até o canal ser aberto no fim.
 - Pendente: teste do dono no Windows e em celular físico, com leitor de tela.
 
+## Ensaio de atualização (`claude/ensaio-atualizacao`)
+
+Sem migração. Banco criado pelo app em `889bebb` (PGlite e PostgreSQL 16) e aberto com a árvore do #149: 1073, 1074, 1076, 1077 e 1078 aplicadas uma vez, nenhuma linha anterior alterada pela migração, acessos antigos (senha, 2FA, passkey, sessão, Bridge, celular, convites) funcionando.
+
+- Corrigido: comandos de manutenção criavam banco vazio com caminho errado; agora recusam. No Windows usavam `.talkbyte/postgres` e o servidor o AppData: os dois passam a usar `serverData` (`desktop.ts`).
+- Restauração: o arquivo de `TALKBYTE_DELETION_LEDGER_FILE` é atualizado na abertura e a cada ciclo de retenção (10 min). Antes de restaurar, pare o servidor e rode `node scripts/reapply-deletions.mjs` sobre o banco atual para gravar o registro completo.
+- Contas sem declaração de idade continuam passando pela tela `/age` no próximo login (regra anterior).
+- Pendente: repetir no Windows (DPAPI do Bridge, app de computador) e em celular físico.
+
+
 ## Convidado vencido e prazo ao rebaixar (`claude/seg-convidado-vencido`)
 
 Migração **1073** (depois da 1072 do #141, já na `main`). Só recria a view `workspace_access`; nenhum dado muda.
@@ -83,6 +93,16 @@ Migração **1078** (aditiva). Envio de canal, thread e direta com chave por for
 ## Validação de entradas (`claude/seg-entradas`)
 
 Migração **1076** (`username_quarantine`). `text-safety.ts` é a única regra de caracteres invisíveis em nomes. Publicações e comentários usam a mesma regra para controles, sem separar emoji compostos. Pendências: o nome de conta excluída continua livre na hora (decisão do dono); os domínios de push do Google não foram reconferidos na documentação oficial (acesso bloqueado nesta sessão).
+
+## App instalado com Bridge (`claude/desktop-completo`)
+
+Sem migração. O app de computador passa a levar o Bridge (processo utilitário do Electron): ligar o computador, chat por IA com Ollama e sala de avisos funcionam nele. Contrato em [REMOTE_PROTOCOL](docs/REMOTE_PROTOCOL.md#bridge-dentro-do-aplicativo-de-computador).
+
+- Verificado só no Linux, com Ollama **falso**: `tests/desktop-bridge.test.ts` e `tests/desktop-bridge-smoke.mjs` (Electron empacotado, xvfb). Falta Windows nativo, instalador EXE, notificação nativa do Windows e modelo real.
+- Passkeys continuam indisponíveis no app (a tela explica). Celular ligado continua indisponível: **decisão do dono** sobre abrir a rede local por opção.
+- **Ligar este computador** pede a senha atual (e o código, com 2FA), como o pareamento web. A credencial troca sozinha como no Bridge de terminal; app e terminal no mesmo PC têm pastas e dispositivos separados (`tests/desktop-coexist.test.ts`, `tests/desktop-rotation.test.ts`).
+- O aviso de dispositivo revogado aparece em **Dispositivos**; não há janela nem notificação para isso.
+- Janelas até 40rem de altura: aviso de alertas limitado e rolagem única no chat de IA (`agent.js` escolhe quem rola). Geometria: `python tests/browser/csp_guard.py tests/browser/short_window.py`.
 
 ## Feed como rede social de devs (`claude/feed-social`)
 

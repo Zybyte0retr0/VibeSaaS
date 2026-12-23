@@ -17,7 +17,7 @@ function issuer(view: PhonesView) {
   if (view.self) return '';
   if (view.desktop) {
     return `<section class="privacy-zone" id="link"><h2>Ligar um celular</h2>
-      <p>Indisponível no aplicativo de computador: o servidor dele só responde a este computador, então o celular não o alcança. Para ligar um celular, use o servidor web do TalkByte na sua rede.</p></section>`;
+      <p>Ainda não disponível no aplicativo de computador. O servidor dele só responde a este computador; para o celular alcançá-lo seria preciso abrir uma porta na sua rede, e o aplicativo não abre portas nem altera o firewall. Para ligar um celular, use o servidor web do TalkByte na sua rede.</p></section>`;
   }
   const form = !view.computers.length
     ? '<p>Primeiro pareie o Bridge deste computador em Dispositivos, dentro de um workspace seu.</p>'

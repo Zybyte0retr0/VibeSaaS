@@ -5,6 +5,12 @@
 - **O que muda para quem usa**: canais, threads, conversas diretas, salas e fios de comunidade ganham "Mensagens mais antigas" no topo. As anteriores entram sem tirar você do lugar e a tela avisa "Início da conversa". Busca, menções, fixadas e voltas de reação ou edição abrem na mensagem certa, mesmo antiga. Sem JavaScript o link abre a página anterior.
 - **Técnico**: `?before=<id>` validado (400), páginas de 50 sem OFFSET, acesso conferido em cada página; a página antiga não marca como lida nem abre fluxo ao vivo. Até 500 mensagens na tela; depois o link navega. Sem migração, rota ou dependência.
 
+## Ainda sem versão · Ensaio de atualização (`claude/ensaio-atualizacao`)
+
+- **O que muda para quem usa**: os comandos de manutenção (`reapply-deletions`, `emergency-revoke`, `verify-audit-chain`) recusam um caminho sem banco. Antes criavam um banco vazio e respondiam como se tivessem tratado o verdadeiro. No Windows, sem `TALKBYTE_DATA`, eles passam a usar a mesma pasta do servidor.
+- **Técnico**: `tests/upgrade.test.ts` cobre a atualização desde a 1072 e a restauração de um backup antigo; o roteiro de teclado recomeça do topo quando o endereço tem âncora. Sem migração.
+
+
 ## Ainda sem versão · Convidado vencido (migração 1073, `claude/seg-convidado-vencido`)
 
 - **O que muda para quem usa**: o convidado perde o acesso no instante do prazo, não até 10 minutos depois. Mudar alguém para Convidado pede a validade em dias. A tela "Gerenciar acesso" avisa quem é convidado sem validade e quem já venceu.
@@ -58,6 +64,15 @@
 - **O que muda para quem usa**: clicar duas vezes, voltar e reenviar ou reenviar depois de uma queda de rede não repete a mensagem (canal, thread e direta); o texto ainda não confirmado continua na aba após erro, sessão encerrada ou recarga, e é apagado quando enviado e ao sair. Painel e listas abrem mais rápido. Contagens de não lidas param em "99+". As páginas de Comunidades e Fontes seguem por cursor; link antigo com `?page=` abre o começo.
 - **Privacidade**: ao editar, apagar, vencer o prazo ou excluir a conta, o resumo do texto usado contra a duplicação é removido. Um formulário antigo cuja mensagem foi editada ou apagada não grava de novo.
 - **Técnico**: coluna `send_key` e índice único parcial por autor e destino; `page-cursor.ts`; `getViewer` carrega só o workspace ativo (`listAccess` nas telas que mostram todos).
+
+## Ainda sem versão · App de computador com a IA local (`claude/desktop-completo`)
+
+- **O que muda para quem usa**: no app instalado dá para ligar o próprio computador em Dispositivos, conversar com um modelo do Ollama e receber os avisos de limite, sem terminal. Cada mensagem abre uma janela para aprovar.
+- **Privacidade**: o app deixa de baixar o dicionário do corretor ortográfico de um servidor do Google (`redirector.gvt1.com`). No Linux o corretor fica desligado; no Windows fica o corretor do sistema.
+- **Segurança**: a página não aprova, não vê a credencial e não escolhe programa; ela só pede, e a confirmação é em janela do aplicativo. Nenhuma porta de rede é aberta.
+- **Conta**: ligar o computador pede a senha atual e, com 2FA, o código. A credencial do computador troca sozinha; revogado, a tela de Dispositivos avisa.
+- **Janela pequena**: o cabeçalho da conversa não corta mais os atalhos; o aviso de alertas fica em até um terço de uma janela baixa, com os botões à vista; no chat de IA a conversa passa a ter uma só rolagem.
+- **Técnico**: `apps/bridge/app-agent.mjs` em `utilityProcess`, `desktop-bridge.ts`, `preload.cjs`, `/desktop-link.js`. `/devices/pair` passa a valer também no app. Sem dependência nova.
 
 ## Ainda sem versão · Feed como rede social de devs (migração 1071, `claude/feed-social`)
 
