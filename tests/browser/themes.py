@@ -2,6 +2,7 @@
 import shutil
 import subprocess
 from playwright.sync_api import expect, sync_playwright
+from signup import signup
 from auth_forms import ROOT, SERVER, submit
 
 with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT,
@@ -15,7 +16,7 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT,
         page.get_by_label("E-mail").fill("theme@example.test")
         page.get_by_label("Senha").fill("synthetic-theme-form")
         page.evaluate("() => document.querySelectorAll('input[name=age]').forEach(box => { box.checked = true; })")
-        submit(page, "Criar workspace", "/register", origin)
+        signup(page, origin)
         page.get_by_role("link", name="Configurações", exact=True).click()
         page.set_viewport_size({"width": 360, "height": 720})
         for theme in ("light", "ocean", "orbit", "graphite", "midnight", "contrast", "terminal", "classic"):

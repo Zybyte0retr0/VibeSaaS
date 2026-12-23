@@ -7,6 +7,7 @@ Rode com: python tests/browser/csp_guard.py tests/browser/device_link.py
 import os, shutil, socket, subprocess
 from urllib.parse import urlparse
 from playwright.sync_api import expect, sync_playwright
+from signup import signup
 from auth_forms import ROOT, submit
 
 SHOTS = os.environ.get("SHOTS")
@@ -85,7 +86,7 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER, HOST], cwd=R
         pc.get_by_label("E-mail").fill("ana@example.test")
         pc.get_by_label("Senha").fill("synthetic-edit-form-pass")
         pc.locator('input[name="age"]').check()
-        submit(pc, "Criar workspace", "/register", origin)
+        signup(pc, origin)
         app.stdin.write("SEED\n"); app.stdin.flush()
         ws = app.stdout.readline().strip()
         pc.wait_for_timeout(800)

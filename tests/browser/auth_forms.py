@@ -4,6 +4,7 @@ import subprocess
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
+from signup import signup
 
 ROOT = Path(__file__).resolve().parents[2]
 SERVER = """
@@ -32,7 +33,7 @@ def verify():
                 page.get_by_label('E-mail').fill('qa@example.test')
                 page.get_by_label('Senha').fill('synthetic-auth-form')
                 page.locator('input[name="age"]').check()
-                submit(page, 'Criar workspace', '/register', origin)
+                signup(page, origin)
                 submit(page, 'Sair', '/logout', origin)
                 page.get_by_label('E-mail').fill('qa@example.test')
                 page.get_by_label('Senha').fill('synthetic-auth-form')

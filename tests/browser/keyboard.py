@@ -10,6 +10,7 @@ import shutil
 import subprocess
 
 from playwright.sync_api import expect, sync_playwright
+from signup import LATER
 from auth_forms import ROOT, SERVER
 
 THEMES = os.environ.get("KEYBOARD_THEMES", "classic,light,terminal").split(",")
@@ -214,6 +215,7 @@ def new_user(browser, origin, theme, width, n, errors):
     fill(page, page.get_by_label("Senha"), "synthetic-keyboard-form")
     page.locator("input[name=age]").check()
     press(page, page.get_by_role("button", name="Criar workspace", exact=True))
+    press(page, page.get_by_role("link", name=LATER, exact=True))
     assert page.url.rstrip("/") == origin, page.url
     return page, tag
 

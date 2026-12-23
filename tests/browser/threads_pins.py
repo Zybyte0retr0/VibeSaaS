@@ -12,6 +12,7 @@ import subprocess
 from urllib.parse import urlparse
 
 from playwright.sync_api import expect, sync_playwright
+from signup import signup
 from auth_forms import ROOT, submit
 
 SHOTS = os.environ.get("SHOTS")
@@ -40,7 +41,7 @@ def register(browser, origin, name, email, viewport, external):
     page.get_by_label("E-mail").fill(email)
     page.get_by_label("Senha").fill("synthetic-thread-form-pass")
     page.locator('input[name="age"]').check()
-    submit(page, "Criar workspace", "/register", origin)
+    signup(page, origin)
     return page
 
 

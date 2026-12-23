@@ -1,5 +1,10 @@
 # Alterações
 
+## Ainda sem versão · Recuperação de conta sem e-mail (migração 1079, `claude/recuperacao-conta`)
+
+- **O que muda para quem usa**: o cadastro mostra uma chave de recuperação (uma vez); a tela de entrada ganha "Perdi o acesso"; Configurações ganha a seção da chave. Quem não tem chave pode pedir uma (vale em 7 dias) ou recorrer ao responsável do servidor (código com espera de 72 h).
+- **Técnico**: `recovery.ts`, `recovery-views.ts`, `scripts/recovery-code.mjs`; alertas `recovery_*`, ações `recovery.*` e `recovery_operator.*`; registro de exclusões aceita `recovery_key` e `recovery_pending` (um servidor anterior recusa o arquivo externo com esses tipos). Contrato em [RECUPERACAO_DE_CONTA](docs/RECUPERACAO_DE_CONTA.md).
+
 ## Ainda sem versão · Convidado vencido (migração 1073, `claude/seg-convidado-vencido`)
 
 - **O que muda para quem usa**: o convidado perde o acesso no instante do prazo, não até 10 minutos depois. Mudar alguém para Convidado pede a validade em dias. A tela "Gerenciar acesso" avisa quem é convidado sem validade e quem já venceu.

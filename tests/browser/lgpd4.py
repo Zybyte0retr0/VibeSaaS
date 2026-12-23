@@ -11,6 +11,7 @@ import subprocess
 from urllib.parse import urlparse
 
 from playwright.sync_api import expect, sync_playwright
+from signup import after_signup
 from auth_forms import ROOT
 
 SHOTS = os.environ.get("SHOTS")
@@ -59,6 +60,7 @@ def register(browser, origin, name, email, viewport, external):
     page.evaluate("() => document.querySelectorAll('input[name=age]').forEach(box => { box.checked = true; })")
     with page.expect_response(lambda r: r.url == origin + "/register" and r.request.method == "POST"):
         page.get_by_role("button", name="Criar workspace", exact=True).click()
+    after_signup(page, origin)
     return page
 
 

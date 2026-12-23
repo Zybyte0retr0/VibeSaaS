@@ -8,6 +8,7 @@ Rode com: python tests/browser/csp_guard.py tests/browser/stream_mux.py
 import json, os, shutil, subprocess, time
 from urllib.parse import parse_qs, urlparse
 from playwright.sync_api import expect, sync_playwright
+from signup import signup
 from auth_forms import ROOT, submit
 
 SHOTS = os.environ.get("SHOTS")
@@ -90,7 +91,7 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT, s
         first.get_by_label("E-mail").fill("ana@example.test")
         first.get_by_label("Senha").fill("synthetic-edit-form-pass")
         first.locator('input[name="age"]').check()
-        submit(first, "Criar workspace", "/register", origin)
+        signup(first, origin)
         app.stdin.write("SEED\n"); app.stdin.flush()
         ws = app.stdout.readline().strip()
         time.sleep(1.2)
@@ -145,7 +146,7 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT, s
         author.get_by_label("E-mail").fill("beto@example.test")
         author.get_by_label("Senha").fill("synthetic-edit-form-pass")
         author.locator('input[name="age"]').check()
-        submit(author, "Criar workspace", "/register", origin)
+        signup(author, origin)
         author.goto(origin + "/posts")
         form = author.locator("form.composer-card[action='/posts']")
         form.get_by_label("Texto", exact=True).fill("Publicação para o aviso ao vivo")

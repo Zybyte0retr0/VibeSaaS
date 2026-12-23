@@ -7,6 +7,7 @@ Rode com: python tests/browser/csp_guard.py tests/browser/agent_chats.py
 import os, re, shutil, subprocess
 from urllib.parse import urlparse
 from playwright.sync_api import expect, sync_playwright
+from signup import signup
 from auth_forms import ROOT, submit
 
 SHOTS = os.environ.get("SHOTS")
@@ -65,7 +66,7 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT, s
         page.get_by_label("E-mail").fill("ana@example.test")
         page.get_by_label("Senha").fill("synthetic-edit-form-pass")
         page.locator('input[name="age"]').check()
-        submit(page, "Criar workspace", "/register", origin)
+        signup(page, origin)
         app.stdin.write("SEED\n"); app.stdin.flush()
         ws = app.stdout.readline().strip()
         page.wait_for_timeout(800)

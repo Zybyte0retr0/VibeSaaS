@@ -2,6 +2,7 @@
 import shutil
 import subprocess
 from playwright.sync_api import expect, sync_playwright
+from signup import signup
 from auth_forms import ROOT, SERVER, submit
 
 THEMES = ("classic", "light", "orbit", "ocean", "graphite", "midnight", "contrast", "terminal", "system")
@@ -18,7 +19,7 @@ def register(browser, origin, email, viewport=None, **options):
     page.get_by_label("E-mail").fill(email)
     page.get_by_label("Senha").fill("synthetic-appearance")
     page.locator('input[name="age"]').check()
-    submit(page, "Criar workspace", "/register", origin)
+    signup(page, origin)
     return page
 
 

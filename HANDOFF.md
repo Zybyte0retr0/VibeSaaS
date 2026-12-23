@@ -1,5 +1,12 @@
 # Handoff do TalkByte
 
+## Recuperação de conta sem e-mail (`claude/recuperacao-conta`)
+
+Migração **1079**. Contrato e limitações em [RECUPERACAO_DE_CONTA](docs/RECUPERACAO_DE_CONTA.md). Ordem de travas do uso: todas as sessões da conta → `talkbyte.account.recovery` → linhas.
+
+- Contas existentes não têm chave: a primeira só vale depois de 7 dias (as sessões duram 24 h, então não há "sessão antiga" que prove o dono).
+- Pendente: teste do dono no Windows; decisões em aberto: prazos (7 dias, 72 h, 48 h) e o que fazer com quem perde a senha e a chave.
+
 ## Convidado vencido e prazo ao rebaixar (`claude/seg-convidado-vencido`)
 
 Migração **1073** (depois da 1072 do #141, já na `main`). Só recria a view `workspace_access`; nenhum dado muda.
