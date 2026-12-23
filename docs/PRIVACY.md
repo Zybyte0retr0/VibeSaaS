@@ -67,6 +67,10 @@ Responsáveis de privacidade e moderadores do Feed precisam de um segundo fator 
 | Concessão de passkey (`account_stepup_grant`) | autenticação; 5 minutos ou até o uso | sem dado da passkey |
 | Cópia externa da ponta da trilha (`TALKBYTE_AUDIT_HEAD_FILE`) | integridade da trilha; até o dono apagar | só sequência, hash e hora |
 
+## Recuperação de conta (migração 1079)
+
+Guarda-se o SHA-256 com sal da chave e do código, as datas e o estado. A exportação traz só datas e estado. A exclusão da conta apaga tudo; código vencido sai pelo agendador. Finalidade: segurança e recuperação da conta (base PENDENTE_DE_VALIDACAO).
+
 ## Fase 6: passkeys, integridade da trilha e revogação emergencial (migrações 1047 a 1049)
 
 **Passkeys.** Opcionais, em Configurações, Segurança. O servidor guarda só dado público: identificador da credencial, chave pública, contador, rótulo (você escolhe; padrão "Navegador em Sistema"), datas e se a passkey é sincronizada. A chave privada e qualquer dado biométrico ficam no aparelho; o TalkByte nunca os recebe. Finalidade: autenticação (art. 7, V, execução do serviço; PENDENTE_DE_VALIDACAO). Prazo: até você remover ou excluir a conta; o desafio de login dura 5 minutos. A exportação dos dados lista rótulo e datas, sem credencial nem chave. Trocar a senha não apaga passkeys: elas não derivam da senha, e quem só sabe a senha não as possui. No app desktop e em acesso por IP o navegador não oferece WebAuthn (o rpId é o nome do host e não pode ser IP); use `http://localhost:3000` ou o endereço https do servidor.

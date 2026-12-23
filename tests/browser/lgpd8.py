@@ -10,6 +10,7 @@ import subprocess
 from urllib.parse import urlparse
 
 from playwright.sync_api import expect, sync_playwright
+from signup import after_signup
 from auth_forms import ROOT
 
 SHOTS = os.environ.get("SHOTS")
@@ -104,6 +105,7 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT, s
             page.get_by_label("Declaro ter pelo menos 18 anos de idade.").check()
             with page.expect_response(lambda r: r.url == origin + "/register" and r.request.method == "POST"):
                 fill_auth(page, email, PASSWORD, "Criar workspace")
+            after_signup(page, origin)
             assert say(app, f"DEVICE {email} Notebook-da-Ana") == "ok"
             workspace = say(app, f"WS {email}")
 

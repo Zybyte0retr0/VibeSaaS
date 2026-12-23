@@ -117,6 +117,9 @@ function jobs(config: RetentionConfig): Job[] {
     // Contadores de senha errada por conta (migração 1060): a janela do limite é de 15 minutos; o resto é só margem.
     { name: 'login_miss', lock: 27, params: [config.loginMissDays], sql: `DELETE FROM login_miss WHERE id IN (
       SELECT id FROM login_miss WHERE at < clock_timestamp() - make_interval(days => $1::int) ORDER BY at${limit} FOR UPDATE SKIP LOCKED)` },
+    // Código do responsável vencido (migração 1079): some; o identificador fica no registro de exclusões.
+    { name: 'recovery_code', lock: 40, params: [1], sql: `DELETE FROM account_recovery_pending WHERE id IN (
+      SELECT id FROM account_recovery_pending WHERE expires_at < clock_timestamp() AND $1::int > 0 ORDER BY expires_at${limit} FOR UPDATE SKIP LOCKED)` },
     { name: 'stepup_grant', lock: 26, params: [1], sql: `DELETE FROM account_stepup_grant WHERE (family, purpose) IN (
       SELECT family, purpose FROM account_stepup_grant WHERE expires_at < clock_timestamp() - make_interval(days => $1::int)
       ORDER BY expires_at${limit} FOR UPDATE SKIP LOCKED)` },

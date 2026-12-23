@@ -4,6 +4,7 @@ import { hashToken } from './auth.ts';
 import type { Database, Queryable } from './database.ts';
 import { reauthAlertKinds } from './credential-reauth-migration.ts';
 import { bridgeAlertKind } from './credential-migration.ts';
+import { recoveryAlertKinds } from './recovery-migration.ts';
 import { loginAlertKind } from './login-limit-migration.ts';
 import { securityAlertKinds } from './security-alert-migration.ts';
 import { revokeLoginTrust } from './two-factor.ts';
@@ -15,7 +16,7 @@ import { revokeLoginTrust } from './two-factor.ts';
 // já existem na lista de sessões e na trilha. Para saber se um aparelho é novo guarda-se só um SHA-256 do par rótulo + prefixo.
 // Ordem de travas: sessão (FOR SHARE) -> trava consultiva da conta ('talkbyte.account.devices') -> linhas.
 
-export type AlertKind = typeof securityAlertKinds[number] | typeof loginAlertKind | typeof reauthAlertKinds[number] | typeof bridgeAlertKind;
+export type AlertKind = typeof securityAlertKinds[number] | typeof loginAlertKind | typeof reauthAlertKinds[number] | typeof bridgeAlertKind | typeof recoveryAlertKinds[number];
 export const maxSeenDevices = 50;
 
 export const alertTitles: Record<AlertKind, string> = {
@@ -33,7 +34,11 @@ export const alertTitles: Record<AlertKind, string> = {
   emergency_revoke: 'Uma revogação emergencial encerrou todas as sessões e credenciais',
   login_limit: 'Muitas senhas erradas na conta: novos acessos de aparelhos desconhecidos ficam em espera por alguns minutos',
   token_reuse: 'Um token de sessão antigo foi reutilizado; as sessões desse navegador foram encerradas',
-  bridge_reuse: 'Uma credencial antiga do Bridge foi reutilizada; o computador foi desconectado. Se você não reconhece o uso, confira-o e pareie de novo'
+  bridge_reuse: 'Uma credencial antiga do Bridge foi reutilizada; o computador foi desconectado. Se você não reconhece o uso, confira-o e pareie de novo',
+  recovery_used: 'A conta foi recuperada: senha trocada, verificação em duas etapas e passkeys removidas, sessões e computadores encerrados',
+  recovery_key_created: 'Uma chave de recuperação da conta foi criada ou trocada',
+  recovery_key_requested: 'Foi pedida uma nova chave de recuperação sem a chave antiga; ela só passa a valer depois de 7 dias',
+  recovery_operator_code: 'O responsável do servidor emitiu um código de recuperação para esta conta'
 };
 
 export async function raiseAlert(db: Queryable, account: string, kind: AlertKind, detail: string | null) {
@@ -99,6 +104,8 @@ export function notMe(db: Database, account: string, token: string, which: strin
     await tx.query('SELECT token_hash FROM session WHERE account_id = $1 ORDER BY token_hash FOR UPDATE', [account]);
     const gone = await tx.query(`DELETE FROM session WHERE account_id = $1 AND family <> $2::uuid RETURNING pg_notify('talkbyte_access', scope_version::text)`, [account, own?.family ?? '00000000-0000-0000-0000-000000000000']);
     await revokeLoginTrust(tx, account);
+    // Troca de chave ou código do responsável ainda não usados também caem (recovery.ts).
+    await tx.query(`DELETE FROM account_recovery_pending WHERE account_id = $1 AND (kind = 'operator' OR ready_at > clock_timestamp())`, [account]);
     return { revoked: gone.affectedRows ?? gone.rows.length };
   }).catch(denyConflict<{ revoked: number } | undefined>(undefined));
 }

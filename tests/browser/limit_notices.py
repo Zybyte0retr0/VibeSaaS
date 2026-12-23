@@ -8,6 +8,7 @@ Rode com: python tests/browser/csp_guard.py tests/browser/limit_notices.py
 import os, shutil, subprocess
 from urllib.parse import urlparse
 from playwright.sync_api import expect, sync_playwright
+from signup import signup
 from auth_forms import ROOT, submit
 
 SHOTS = os.environ.get("SHOTS")
@@ -62,7 +63,7 @@ def register(page, origin, name):
     page.get_by_label("E-mail").fill(name.lower() + "@example.test")
     page.get_by_label("Senha").fill("synthetic-edit-form-pass")
     page.locator('input[name="age"]').check()
-    submit(page, "Criar workspace", "/register", origin)
+    signup(page, origin)
 
 with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as app, sync_playwright() as pw:
     def send(line):

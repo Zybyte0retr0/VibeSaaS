@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
+from signup import after_signup
 from auth_forms import ROOT
 
 # Servidor de teste: o canal stdin só existe aqui (executa SQL fictício para montar o cenário), nunca na aplicação.
@@ -190,7 +191,7 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT, s
                 other.get_by_label("Senha").fill("synthetic-dashboard-1")
                 other.evaluate("() => document.querySelectorAll('input[name=age]').forEach(box => { box.checked = true; })")
                 other.get_by_role("button", name="Criar workspace", exact=True).click()
-                other.wait_for_url(origin + "/")
+                after_signup(other, origin)
                 other.goto("/dashboard")
                 expect(other.get_by_text("Ninguém mencionou você")).to_be_visible()
                 expect(other.get_by_text("Nenhuma mensagem direta nova")).to_be_visible()

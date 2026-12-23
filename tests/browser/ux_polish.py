@@ -10,6 +10,7 @@ import shutil
 import subprocess
 
 from playwright.sync_api import expect, sync_playwright
+from signup import signup
 from auth_forms import ROOT, submit
 
 SHOTS = os.environ.get("SHOTS")
@@ -66,7 +67,7 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT, s
             expect(page.locator('input[name="age"]')).not_to_be_checked()
             expect(page.locator('input[name="visible"]')).not_to_be_checked()
             page.locator('input[name="age"]').check()
-            submit(page, "Criar workspace", "/register", origin)
+            signup(page, origin)
             return page
 
         ana = register("Ana", "ana@example.test")

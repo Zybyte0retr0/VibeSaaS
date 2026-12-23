@@ -1172,11 +1172,17 @@ article[data-pinned] > .message > strong::after, .community-history article[data
 /* Janelas pequenas. O cabeçalho da conversa nunca encolhe abaixo do próprio conteúdo (em duas linhas, os ícones eram cortados). */
 .conversation > header { flex: none; }
 .account-alerts > a { display: inline-block; margin: var(--space-2) var(--space-3) 0 0; }
+/* Recuperação em espera: o texto é longo; rola dentro do aviso em vez de empurrar a tela (a regra de janela baixa abaixo é mais justa). */
+@media (max-width: 40rem) { .account-recovery > p { max-height: 16dvh; overflow-y: auto; } }
 /* Janela baixa: o aviso de alertas fica em até um terço dela (o texto rola; o link e os botões ficam à vista) e, nos chats de IA,
    a conversa inteira é uma só rolagem, em vez de histórico e campo rolando cada um no seu pedaço (agent.js acompanha). */
 @media (max-height: 40rem) {
-  .account-alerts > p { max-height: max(3rem, calc(33dvh - 6rem)); overflow-y: auto; }
+  .account-alerts > p, .account-recovery > p { max-height: max(3rem, calc(33dvh - 6rem)); overflow-y: auto; }
   .ai-workspace .conversation { overflow-y: auto; overscroll-behavior: contain; }
   .ai-workspace .history { flex: 1 0 auto; overflow: visible; }
   .ai-workspace .ai-footer { flex: none; max-height: none; overflow: visible; }
 }
+
+/* Recuperação de conta: tela da chave. */
+.recovery-key-panel { display: grid; gap: var(--space-3); width: min(100%, 25rem); }
+.recovery-key-panel p { margin: 0; }

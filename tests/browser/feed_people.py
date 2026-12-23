@@ -11,6 +11,7 @@ import tempfile
 from urllib.parse import urlparse
 
 from playwright.sync_api import expect, sync_playwright
+from signup import signup
 from auth_forms import ROOT, submit
 
 SERVER = """
@@ -56,7 +57,7 @@ def register(browser, origin, name, username, viewport, external, people=True):
     page.get_by_label("E-mail").fill(username + "@example.test")
     page.get_by_label("Senha").fill("synthetic-feed-form")
     page.evaluate("() => document.querySelectorAll('input[name=age]').forEach(box => { box.checked = true; })")
-    submit(page, "Criar workspace", "/register", origin)
+    signup(page, origin)
     page.goto(origin + "/posts")
     return page
 

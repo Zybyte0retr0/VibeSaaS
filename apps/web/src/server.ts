@@ -124,6 +124,8 @@ import { sendStatic } from './static-files.ts';
 import { rates, ResourceLimit, streamCaps } from './limits.ts';
 import { slowDownPage } from './limit-views.ts';
 import { ipKey, Rate } from './rate-limit.ts';
+import { cancelRecovery, confirmRecoveryKey, createRecoveryKey, displayKey, isKeyShape, issueFirstKey, normalizeKey, recoverAccount, recoveryState } from './recovery.ts';
+import { recoverPage, recoveryKeyPage, recoverySection, type RecoveryFlash } from './recovery-views.ts';
 import { acceptInvite, changeMember, createInvite, listCollaboration, maxGuestDays, revokeAccess, setGuestExpiry, validGuestDays } from "./collaboration.ts";
 import { ExportDenied, getPolicy, panelCounts, panelReport, setPolicy, workspaceExportChunks, workspaceTrail } from './workspace-policy.ts';
 import { twoFactorBlockedPage, workspacePrivacyPage, type Flash } from './workspace-policy-views.ts';
@@ -792,8 +794,41 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           if (mode === 'login') await log({ action: 'login.success', actor: accountId, targetKind: 'account', targetRef: accountId });
           await noteDevice(accountId);
           res.setHeader('Set-Cookie', sessionCookie(newToken, 86_400, secure));
+          // Chave de recuperação: mostrada uma vez, na própria resposta do cadastro feito pelo navegador.
+          if (mode === 'register' && req.headers.accept?.includes('text/html')) {
+            const shown = await issueFirstKey(db, accountId, newToken);
+            if (shown) return html(recoveryKeyPage(shown, 'signup'));
+          }
           // Conta anterior à regra de idade mínima: pede a declaração no próximo acesso, sem trancar fora ("agora não" segue para o workspace).
           return redirect(res, mode === 'login' && await needsAgeDeclaration(db, accountId) ? '/age' : '/');
+        }
+      }
+      // "Perdi o acesso" (recovery.ts). Resposta e custo iguais para conta inexistente, sem chave e chave errada.
+      if (path === '/recover') {
+        if (viewer) return redirect(res, '/');
+        if (method === 'GET') return html(recoverPage());
+        if (method === 'POST') {
+          const address = limitKey(req);
+          limit(rate.recovery, address, 'Muitas tentativas deste endereço. Aguarde alguns minutos.');
+          limit(rate.passwordCost, address);
+          const fields = await form(req);
+          const identifier = (fields.get('identifier') ?? '').trim();
+          const secret = fields.get('key') ?? '';
+          const password = fields.get('password') ?? '';
+          if (!identifier || identifier.length > 254 || !secret || secret.length > 64) return html(recoverPage('Confira os dados do formulário.', identifier), 400);
+          if (password.length < minPasswordLength || password.length > maxPasswordLength) return html(recoverPage(`A nova senha precisa ter de ${minPasswordLength} a ${maxPasswordLength} caracteres.`, identifier), 400);
+          if (password !== (fields.get('confirm') ?? '')) return html(recoverPage('A confirmação não confere com a nova senha.', identifier), 400);
+          limit(rate.recoveryAccount, `${address}|${loginKey(identifier)}`, 'Muitas tentativas. Aguarde alguns minutos.');
+          const result = await recoverAccount(db, identifier, secret, password);
+          if (!result.ok) {
+            await log({ action: 'recovery.failure', actor: result.account, targetKind: 'account', targetRef: result.account, result: 'denied' });
+            return html(recoverPage('Não foi possível recuperar com esses dados. Confira o e-mail ou usuário e a chave. Um código do responsável só vale depois da espera.', identifier), 400);
+          }
+          for (const { id, jobs } of result.devices) agents.forgetDevice(id, jobs);
+          agents.forgetOwner(result.account);
+          await noteDevice(result.account);
+          res.setHeader('Set-Cookie', [sessionCookie(result.session, 86_400, secure), loginCookie(trustedCookieName(result.account, secure), '', 0, secure)]);
+          return html(recoveryKeyPage(result.shown, 'recovered'));
         }
       }
       if (path === '/login/code') {
@@ -966,7 +1001,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           return redirect(res, '/settings?saved=' + theme);
         }
       }
-      async function renderSettings(extra: { exportError?: string; flash?: SecurityFlash } = {}, status = 200) {
+      async function renderSettings(extra: { exportError?: string; flash?: SecurityFlash; recovery?: RecoveryFlash } = {}, status = 200) {
         const { rows: [prefs] } = await db.query<{ home_page: HomePage; presence_hidden: boolean; username: string; requested: Date | null; due: Date | null;
           kind: 'workspace' | 'community' | null; blocked: string | null }>(`
           SELECT home_page, presence_hidden, username, deletion_requested_at AS requested, deletion_due_at AS due,
@@ -983,7 +1018,9 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         const flash = extra.flash ?? (url.searchParams.get('passkey') === 'added' ? { notice: 'Passkey criada. Na próxima vez você pode entrar sem senha.' } : {});
         return html(settingsPage(viewer!.theme, url.searchParams.get('saved') === viewer!.theme, logo,
           { home: prefs?.home_page ?? 'workspace', homeSaved: url.searchParams.has('home'), presenceHidden: prefs?.presence_hidden ?? false, presenceSaved: url.searchParams.has('presence'), exportError: extra.exportError, exportCode: view.twoFactor.status === 'on', exportStepUp: stepUpControl('export', view),
-            security: securitySection(view, flash) + deviceLinks(await listAccess(db, viewer!.id)), passkeyScript: passkey.available, danger: dangerSection(view, flash) }), status);
+            security: securitySection(view, flash)
+              + recoverySection(await recoveryState(db, viewer!.id, token), { phone: view.phone, twoFactor: view.twoFactor.status === 'on' }, extra.recovery ?? (url.searchParams.has('recovery') ? { notice: url.searchParams.get('recovery') === 'cancelled' ? 'Pedido cancelado.' : 'Chave de recuperação confirmada.' } : {}))
+              + deviceLinks(await listAccess(db, viewer!.id)), passkeyScript: passkey.available, danger: dangerSection(view, flash) }), status);
       }
       // Reautenticação por senha, com limite de 5 erros em 15 min por conta guardado no banco (vale entre processos).
       async function confirmPassword(password: string) {
@@ -1157,6 +1194,40 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         }
         return true;
       };
+      // Chave de recuperação (recovery.ts): senha e, com 2FA, código. Nunca por celular ligado (conferido dentro da transação).
+      if (method === 'POST' && path === '/settings/recovery') {
+        const fields = await form(req);
+        const password = fields.get('password') ?? '';
+        const fail = (error: string, status: number) => renderSettings({ recovery: { error } }, status);
+        if (!password || password.length > 128 || !await confirmPassword(password)) return await fail('Senha incorreta.', 403);
+        const result = await createRecoveryKey(db, viewer.id, token, { code: fields.get('code') ?? '', oldKey: fields.get('old') ?? '' });
+        if (!result.ok) {
+          if (result.reason === 'session') throw new HttpError(403, 'Sessão inválida.');
+          if (result.reason === 'old') return await fail('A chave atual não confere. Deixe em branco para pedir uma nova com espera.', 403);
+          if (result.reason === 'pending') return await fail('Já há um pedido em espera. Cancele-o antes de pedir outro.', 409);
+          return await fail(codeMessage(result.reason), result.reason === 'limited' ? 429 : 403);
+        }
+        return html(recoveryKeyPage(result.shown, 'settings'));
+      }
+      if (method === 'POST' && path === '/settings/recovery/confirm') {
+        const fields = await form(req);
+        if (!fields.has('saved')) throw new HttpError(400, 'Marque que guardou a chave, ou volte sem confirmar.');
+        if (!await confirmRecoveryKey(db, viewer.id, token, fields.get('id') ?? '')) throw new HttpError(403, 'Sessão inválida.');
+        return redirect(res, fields.get('next') === 'settings' ? '/settings?recovery=confirmed#recovery' : '/');
+      }
+      if (method === 'POST' && path === '/settings/recovery/download') {
+        const key = (await form(req)).get('key') ?? '';
+        if (!isKeyShape(key)) throw new HttpError(400, 'Chave inválida.');
+        res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Disposition': 'attachment; filename="talkbyte-chave-de-recuperacao.txt"' })
+          .end(`Chave de recuperação do TalkByte\r\n${displayKey(normalizeKey(key))}\r\n\r\nUse em "Perdi o acesso", na tela de entrada. Guarde fora do computador e não compartilhe.\r\n`);
+        return;
+      }
+      if (method === 'POST' && path === '/settings/recovery/cancel') {
+        const notMeFlag = (await form(req)).get('notme') === '1';
+        const done = await cancelRecovery(db, viewer.id, token, notMeFlag);
+        if (!done) throw new HttpError(403, 'Sessão inválida.');
+        return redirect(res, notMeFlag ? `/settings/alerts?notme=1&ended=${done.revoked}` : '/settings?recovery=cancelled#recovery');
+      }
       if (method === 'POST' && path === '/settings/2fa/start') {
         if (!await secure2fa('start', await form(req))) return;
         const { rows: [me] } = await db.query<{ username: string }>('SELECT username FROM account WHERE id=$1', [viewer.id]);

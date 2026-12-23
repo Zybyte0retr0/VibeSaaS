@@ -36,6 +36,10 @@ Reações em mensagens (migração 1054, `claude/reacoes`): seis reações fixas
 
 Histórico paginado por cursor (`before`) em canal, thread, conversa direta, sala e fio. Testado em PGlite e PostgreSQL (`tests/older-messages.test.ts`) e em Chromium a 1280 e 390 px com 700 e 5.000 mensagens fictícias. Sem migração.
 
+## Recuperação de conta sem e-mail (migração 1079)
+
+Feito: chave da pessoa, "Perdi o acesso", troca com espera e código do responsável por linha de comando (`tests/recovery.test.ts`, PGlite e PostgreSQL). Falta: teste do dono no Windows. Limitações em [RECUPERACAO_DE_CONTA](RECUPERACAO_DE_CONTA.md).
+
 ## Proteções para conta comprometida · `claude/seg-conta-comprometida`
 
 Migração 1074. Reautenticação para parear Bridge e conceder administrador, revogação ampla na troca de senha, fim da janela de 7 dias da 2FA e encerramento das outras sessões ao mudar 2FA ou passkeys. Celular ligado não executa essas ações nem perde a restrição na disputa com elas. Validado em PGlite, PostgreSQL 16 descartável e Chromium (1280 e 390 px); falta o teste do dono no Windows. Limitações em SECURITY_AUDIT.
