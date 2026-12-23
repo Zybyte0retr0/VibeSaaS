@@ -2,6 +2,9 @@ import { scopedRead } from './row-security.ts';
 import { cleanMessage } from './message-text.ts';
 import { hasSecret, labelsOf, maskPersonal, scanText } from './secret-scan.ts';
 import { cancelDeletion, exportChunks, type ExportOptions, Limiter, requestDeletion } from './account-data.ts';
+import { errorPage } from './error-views.ts';
+import { readiness } from './health.ts';
+import { httpLimits } from './http-limits.ts';
 import { accountBanners, deviceLinks, dangerSection, dateText, securitySection, stepUpControl, type SecurityFlash } from './account-views.ts';
 import { SecretKeyError, SecretUnavailable } from './secret-box.ts';
 import { challengeCookieName, challengeLive, challengeMaxAge, completeChallenge, listTrustedDevices, loginCookie, readCookie, removeTrustedDevices, startChallenge, trustedCookieName, trustedMaxAge, twoFactorActive, useTrustedDevice } from './login.ts';
@@ -36,7 +39,7 @@ import { acknowledgeNotice, flagWorkspaces, listFlagged, listWorkspaceNotices, n
 import { randomUUID } from 'node:crypto';
 import { clientAddress, type TrustedProxies } from './client-ip.ts';
 import { hostGuard, isLoopback } from './host-guard.ts';
-import { isTheme, saveTheme, themes } from './themes.ts';
+import { isTheme, saveTheme, themes, type Theme } from './themes.ts';
 import {
   CommunityError, createCommunity, createRoom, decideReport, getCommunity, history, joinCommunity, leaveCommunity, listBlocks,
   createReply, editReply, listCommunityPins, setCommunityPin, listCommunities, listMembers, listReplies, listRooms, moderate, removeReply, replyCounts, threadRoot, moderationActions, moderationQueue, myReports, readable, removeMessage,
@@ -363,6 +366,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
   // Verificação da cadeia da trilha: relê a tabela inteira, então 4 por minuto por responsável.
   const verifyLimit = new Limiter(4, 60_000);
   const dummyPassword = hashPassword('dummy-password-for-timing');
+  const ready = readiness(() => db.query('SELECT 1'));
   // Cada requisição ganha um id de correlação (também no cabeçalho X-Request-Id) e o contexto que a trilha de auditoria usa.
   const handle = (req: IncomingMessage, res: ServerResponse) => {
     const correlation = randomUUID();
@@ -383,6 +387,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       res.writeHead(421, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }).end('Endereço não reconhecido por este servidor TalkByte.');
       return;
     }
+    let errorTheme: Theme = 'classic';
     try {
       // Forma canônica (minúsculas, sem a porta padrão), a mesma que o navegador manda em Origin.
       const origin = publicOrigin ?? new URL(`http://${req.headers.host}`).origin;
@@ -427,8 +432,13 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=3600' }).end(await readFile(logoFile));
         return;
       }
-      if (method === 'GET' && path === '/health') {
-        await db.query('SELECT 1');
+      // /health/live: o processo atende. /health/ready: o banco responde. /health segue como sempre (prontidão, para quem já usa).
+      if (method === 'GET' && (path === '/health' || path === '/health/live' || path === '/health/ready')) {
+        if (path === '/health') await ready();
+        if (path === '/health/ready' && !await ready().then(() => true, () => false)) {
+          jsonReply(res, 503, { status: 'unavailable' });
+          return;
+        }
         res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"status":"ok"}');
         return;
       }
@@ -553,6 +563,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       // Em https só vale o cookie __Host-: um tb_session sem prefixo (injetado por subdomínio) é ignorado.
       let token = req.headers.cookie?.match(secure ? hostCookie : plainCookie)?.[1] ?? '';
       const viewer = await getViewer(db, token, rotateSeconds());
+      errorTheme = viewer?.theme ?? errorTheme;
       // Rotação do token (session-rotation.ts): em GET, quando o token passou da idade, troca por um novo e manda o cookie. O antigo vale só pela
       // janela de tolerância; reaparecer depois dela, com a família ainda viva, encerra a família (reutilização) e o cookie é limpo.
       // Canal virtual do fluxo único: a rotação é do pedido físico, o único que entrega o cookie.
@@ -3051,6 +3062,10 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       const status = known ? error.status : 500;
       if (status === 500) console.error('Falha interna ao processar requisição.');
       if (known && error.retryAfter) res.setHeader('Retry-After', String(error.retryAfter));
+      if (known && (status === 401 || status === 404) && req.method === 'GET' && req.headers.accept?.includes('text/html')) {
+        res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8' }).end(errorPage(status, error.message)(errorTheme));
+        return;
+      }
       res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8' })
         .end(known ? error.message : 'Erro interno.');
     }
@@ -3095,11 +3110,13 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
     if (!release) return busy(res);
     try { if (!req.destroyed) await handle(req, res); } finally { release(); }
   }
-  const server = createServer(async (req, res) => {
+  const { maxHeadersCount, ...limits } = httpLimits;
+  const server = createServer(limits, async (req, res) => {
     if (req.method !== 'GET' || !(req.url ?? '').split('?')[0].endsWith('/events')) return handle(req, res);
     return openEventStream(req, res);
   });
   bound = () => { const at = server.address(); return at && typeof at === 'object' ? at.address : undefined; };
+  server.maxHeadersCount = maxHeadersCount;
   let sweeping = false;
   const cleanup = setInterval(async () => {
     if (sweeping) return;

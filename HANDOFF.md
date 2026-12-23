@@ -41,6 +41,14 @@ Sem migração e sem mudança de regra de acesso.
 - Campo de arquivo em português; Fontes importa arquivo `.xml` (mesmo teto de 32 KB); ponto do Dashboard só com novidade; "Revogar todos" desabilitado sem o que revogar; Remote Control com passos quando não há computador; cadastro em três grupos.
 - Pendente: teste do dono no Windows e no celular. Próximo: o Feed pode passar a usar `splitLinks` (hoje o Feed ainda aceita endereço com usuário e senha como link).
 
+## Operação e qualidade (`claude/operacao-qualidade`, 22/12)
+
+Sem migração. **Começo daqui**: a `main` vai até a migração 1072 (#141); #132, #133, #140 e os PRs de segurança e desempenho (migrações 1073 a 1078) seguem abertos.
+
+- Versão da prévia só em `scripts/desktop/release.json` (agora 13). O rascunho sai só por execução manual do dono do fluxo desktop, digitando a versão; versão existente nunca é sobrescrita. Se o #140 entrar, resolver os conflitos em `desktop.yml`, `scripts/desktop` e `tests/desktop-packaging.test.ts` mantendo esta versão.
+- `/health/live` e `/health/ready`, prazos do servidor HTTP, página 401/404, hash das migrações publicadas (`node scripts/freeze-migrations.mjs` após merge de migração), limite de processos em `npm test`.
+- Roteiros de navegador que falhavam na `main` corrigidos; defeitos do app: nomes internos na exportação de dados, células das tabelas de privacidade em tela estreita e texto do aviso de máscara.
+
 ## Feed, parte 2: avisos, menções, busca e pessoas (`claude/feed-social-2`)
 
 Migração **1072** (aditiva). `/posts/notifications` com contador ao vivo (também no item Feed da navegação), menções `@usuario`, `/posts/search`, listas de seguidores e seguindo, bloqueio pelo Feed em `/posts/block` e `/posts/blocked`, preferências em `/settings/notifications`.

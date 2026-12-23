@@ -32,9 +32,16 @@ createInterface({ input: process.stdin }).on('line', async line => {
     const { id } = await one("SELECT id FROM account WHERE email = 'dan@example.test'");
     process.env.TALKBYTE_PRIVACY_OFFICERS = id;
     await db.query("INSERT INTO account_totp (account_id, secret, enabled_at) VALUES ($1, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567', clock_timestamp()) ON CONFLICT (account_id) DO UPDATE SET enabled_at = clock_timestamp()", [id]);
+    // Acesso privilegiado exige sessão aberta com fator forte (privileged.ts), como em tests/strong-session.ts.
+    await db.query("UPDATE session SET auth_method = 'totp' WHERE account_id = $1", [id]);
     console.log('ok');
   }
-  if (line === 'DAN_SESSION') console.log(await createSession(db, (await one("SELECT id FROM account WHERE email = 'dan@example.test'")).id));
+  if (line === 'DAN_SESSION') {
+    const { id } = await one("SELECT id FROM account WHERE email = 'dan@example.test'");
+    const token = await createSession(db, id);
+    await db.query("UPDATE session SET auth_method = 'totp' WHERE account_id = $1", [id]);
+    console.log(token);
+  }
   if (line === 'FORGET_AGE') {
     await db.transaction(async tx => {
       await tx.query("SELECT set_config('talkbyte.erasing', 'on', true)");

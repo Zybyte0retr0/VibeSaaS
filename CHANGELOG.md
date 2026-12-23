@@ -30,6 +30,11 @@
 
 - **O que muda para quem usa**: as ações de cada mensagem (reagir, abrir thread, fixar, editar e apagar) aparecem numa barra compacta ao passar o mouse ou pelo teclado, e num botão único no celular; endereços viram links; envio de arquivo em português; Fontes aceita arquivo `.xml`; o ponto vermelho do Dashboard só aparece com novidade; Remote Control explica como ligar o primeiro computador; cadastro agrupado.
 
+## Ainda sem versão · Operação e qualidade (`claude/operacao-qualidade`)
+
+- **O que muda para quem usa**: endereço errado ou sessão encerrada mostram uma página em português, não texto solto; as partes da exportação de dados com reações aparecem com nome em português; tabelas de privacidade no celular deixam de partir protocolos e versões.
+- **Técnico**: versão do desktop em um único arquivo e rascunho só por execução manual do dono; `/health/live` e `/health/ready`; prazos e tetos do servidor HTTP; hash das migrações publicadas; `npm test` com paralelismo limitado.
+
 ## Ainda sem versão · Feed, parte 2: avisos, menções, busca e pessoas (migração 1072, `claude/feed-social-2`)
 
 - **O que muda para quem usa**: avisos de comentário, resposta, curtida, reação, novo seguidor e menção, com contador ao vivo; `@usuario` vira link; busca de publicações e pessoas; listas de seguidores e seguindo; bloquear e desbloquear pelo Feed.

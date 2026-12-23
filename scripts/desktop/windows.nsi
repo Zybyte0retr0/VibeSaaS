@@ -1,8 +1,16 @@
 Unicode true
-!define AppName "TalkByte Preview 7"
-!define UninstallKey "Software\Microsoft\Windows\CurrentVersion\Uninstall\TalkBytePreview7"
-Name "TalkByte 0.1.0 Preview 7"
-OutFile "..\..\packages\TalkByte-0.1.0-preview.7-win-x64.exe"
+; makensis no Linux não trata a barra invertida como separador nos caminhos de compilação.
+!ifdef NSIS_WIN32_MAKENSIS
+  !define SEP "\"
+!else
+  !define SEP "/"
+!endif
+; Versão: scripts/desktop/release.json, gravada por uninstall-list.mjs.
+!include "..${SEP}..${SEP}packages${SEP}version.nsh"
+!define AppName "TalkByte Preview ${Preview}"
+!define UninstallKey "Software\Microsoft\Windows\CurrentVersion\Uninstall\TalkBytePreview${Preview}"
+Name "TalkByte ${BaseVersion} Preview ${Preview}"
+OutFile "..${SEP}..${SEP}packages${SEP}TalkByte-${Version}-win-x64.exe"
 InstallDir "$LOCALAPPDATA\Programs\${AppName}"
 RequestExecutionLevel user
 SetCompressor lzma
@@ -18,11 +26,11 @@ Function .onInit
 FunctionEnd
 Section
   SetOutPath "$INSTDIR"
-  File /r "..\..\bundle\*"
+  File /r "..${SEP}..${SEP}bundle${SEP}*"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortcut "$SMPROGRAMS\${AppName}.lnk" "$INSTDIR\TalkByte.exe"
   WriteRegStr HKCU "${UninstallKey}" "DisplayName" "${AppName}"
-  WriteRegStr HKCU "${UninstallKey}" "DisplayVersion" "0.1.0-preview.7"
+  WriteRegStr HKCU "${UninstallKey}" "DisplayVersion" "${Version}"
   WriteRegStr HKCU "${UninstallKey}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegDWORD HKCU "${UninstallKey}" "NoModify" 1
   WriteRegDWORD HKCU "${UninstallKey}" "NoRepair" 1
@@ -36,7 +44,7 @@ Section "Uninstall"
   MessageBox MB_OK|MB_ICONSTOP "Feche o TalkByte e tente novamente."
   Abort
   removeFiles:
-  !include "..\..\packages\remove.nsh"
+  !include "..${SEP}..${SEP}packages${SEP}remove.nsh"
   Delete "$SMPROGRAMS\${AppName}.lnk"
   DeleteRegKey HKCU "${UninstallKey}"
   Delete "$INSTDIR\Uninstall.exe"

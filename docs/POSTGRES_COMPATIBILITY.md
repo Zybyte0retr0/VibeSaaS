@@ -1,5 +1,7 @@
 # Verificação de esquema PostgreSQL
 
+O SQL das migrações publicadas é conferido por hash (`tests/migration-hashes.json`, `tests/migration-frozen.test.ts`): correção de esquema é sempre uma versão nova. Depois do merge de uma migração, registre-a na `main` com `node scripts/freeze-migrations.mjs` (só acrescenta) e versione o arquivo.
+
 PGlite continua padrão. Este teste executa o SQL das migrações em PostgreSQL convencional e verifica a visão de acesso ao workspace, a unicidade de sessão ativa e a rejeição de sequência repetida. A base precisa ser descartável. O cenário usa registros sintéticos em uma transação revertida, mas mantém o esquema para testar reaplicação.
 
 Em um contêiner local isolado, sem porta publicada, verifique a instalação duas vezes e use um segundo banco descartável para testar o restore.

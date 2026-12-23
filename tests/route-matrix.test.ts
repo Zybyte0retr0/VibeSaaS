@@ -56,7 +56,7 @@ const secret = 'segredo-da-conta-A';
 
 export const ROUTES: Entry[] = [
   // Públicas
-  pub('/login'), pub('/register'), pub('/health'), pub('/brand/cezbyte.png'),
+  pub('/login'), pub('/register'), pub('/health'), pub('/health/live'), pub('/health/ready'), pub('/brand/cezbyte.png'),
   ...assetPaths.map(path => pub(path)),
   { ...post('/login', []), cls: 'public', anon: 400, body: () => ({ email: 'x', password: 'x' }), alsoGet: true },
   { ...post('/login/code', ['/login/code']), cls: 'public', anon: 401, body: () => ({ mode: 'totp', code: '000000' }), alsoGet: true },

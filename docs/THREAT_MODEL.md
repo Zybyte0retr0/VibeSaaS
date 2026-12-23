@@ -1,16 +1,18 @@
-# Modelo inicial de ameaças
+# Modelo de ameaças
 
-Os ativos desta fase são e-mails, hashes de senha, sessões, canais e mensagens. O navegador é uma origem não confiável. O servidor autentica e autoriza ações antes de acessar o PostgreSQL embarcado. O diretório de dados pertence ao ambiente que executa a aplicação.
+A tabela e a seção "Situação em 22/12/2026" valem para a `main`. As seções seguintes registram cada etapa como foi avaliada na época.
+
+Os ativos são e-mails, hashes de senha, sessões, segredos de 2FA e passkeys, mensagens, publicações, dados de privacidade e a trilha de auditoria. O navegador é uma origem não confiável. O servidor autentica e autoriza ações antes de acessar o PostgreSQL embarcado. O diretório de dados pertence ao ambiente que executa a aplicação.
 
 | Ameaça | Controle implementado | Risco residual |
 | --- | --- | --- |
 | Acesso de outra conta a um canal | Consultas escopadas pelo workspace autenticado, teste HTTP de leitura e escrita | Revisar isolamento no banco antes de adicionar papéis e serviços |
-| Comprometimento de senhas e sessões | scrypt com salt, identificadores aleatórios de sessão, hash da sessão no banco, expiração e logout revogável | Autenticação sem MFA ou recuperação. Use TLS fora do loopback |
-| Força bruta | Limite por IP e validação de tamanho | Limite em memória e local ao processo. Atrás de proxy, o IP do proxy compartilha o limite |
-| CSRF e XSS | Origem exata em POST, cookie SameSite e HttpOnly, saída escapada, CSP | Preservar os controles ao adicionar JavaScript, uploads e APIs |
+| Comprometimento de senhas e sessões | scrypt com salt, sessão aleatória com hash no banco, rotação, expiração e revogação; 2FA TOTP e passkeys; alertas de segurança | 2FA é opcional para contas comuns e não há recuperação por e-mail. Use TLS fora do loopback |
+| Força bruta | Limite por IP em memória e limite por conta no banco (`login-limit.ts`) | O limite por IP é local ao processo. Atrás de proxy, configure `TALKBYTE_TRUSTED_PROXIES` |
+| CSRF e XSS | Origem exata em POST, cookie SameSite e HttpOnly, saída escapada, CSP; HSTS com origem pública https | Preservar os controles em novas telas e envios |
 | Segredos no Git | Exclusões preventivas e Gitleaks | Rotacionar credenciais expostas e tratar o histórico conforme a política do repositório |
-| Exposição de dados locais | Diretório ignorado, sem conteúdo de mensagens nos logs | Criptografia em repouso, retenção, exclusão e backups ainda exigem definição |
-| Execução remota | Nenhum endpoint de execução nesta fase | Qualquer adaptador futuro exige identidade do dispositivo, concessões explícitas, isolamento e revogação |
+| Exposição de dados locais | Diretório ignorado pelo Git, sem conteúdo de mensagens nos logs, segredos de 2FA cifrados, retenção e exclusão de dados | Mensagens sem cifra em repouso; backups dependem do operador |
+| Execução remota | Só geração de texto pelo Bridge, com aprovação no computador e concessão de uso único | Adaptadores com ferramentas exigem nova avaliação |
 
 A implantação pública ainda exige avaliação de privacidade, limites de carga, verificação de conta e revisão da autenticação e do isolamento.
 
@@ -23,6 +25,13 @@ A fronteira experimental de inferência só conecta ao endpoint fixo do Ollama e
 Geração remota aceita apenas texto para um modelo anunciado pelo Bridge. A identidade do dispositivo é conferida a cada chamada e o navegador precisa da sessão do proprietário. Aprovação depende do terminal local, e o backend guarda os eventos somente em RAM por prazo limitado. O provedor deve ser administrado pelo operador, e o aborto da conexão não comprova que a inferência terminou no provedor. Evite enviar dados sensíveis em ambientes de teste.
 
 Na v6.5, locks e restrições do banco serializam operações de um mesmo dispositivo e limitam uma sessão ativa por proprietário e dispositivo (desde a migração 1067: uma por dispositivo e até quatro por proprietário). O histórico contém metadados, inclusive nomes de modelo, por sete dias. A recuperação pressupõe um backend por banco. A aplicação continua sem confirmação de parada do cálculo no provedor após fechar o transporte.
+
+## Situação em 22/12/2026
+
+- Servidor HTTP com prazos de cabeçalho (20 s), pedido (300 s) e ociosidade (65 s) e teto de cabeçalhos. Conexões simultâneas e taxa por rota são limites à parte.
+- `/health/live` não consulta o banco; `/health` e `/health/ready` guardam o sucesso por 1 s. Nenhuma devolve detalhe do erro.
+- Visitante recebe a mesma resposta 401 em rota protegida ou inexistente.
+- O SQL das migrações publicadas tem hash conferido em teste.
 
 ## Auditoria crítica v7.2
 

@@ -1,13 +1,18 @@
 # Roadmap
 
-1. **Verified** — Fundação, convites revogáveis, papéis e colaboração entre contas, entrega de mensagens por SSE.
-2. **Verified** — Pareamento de uso único, identidade de dispositivo, heartbeat e revogação pelo Bridge.
-3. **Verified** — Primeira operação estruturada do Bridge com aprovação ou recusa local, cancelamento, expiração e revogação. **Verified** — Sessão de diagnóstico com eventos ordenados e revogação em andamento. **Pending** — Sessões de provedores com concessões por operação.
-4. **Pending** — Primeiro adaptador real autorizado e matriz de capacidades. Avaliar Codex local e Claude Code com documentação e execução oficiais. Codex Cloud depende de verificação do contrato público.
-5. **Pending** — Feed RSS inicial, OAuth do X quando viável, PWA, comunicação complementar, produtividade e preparação comercial.
+Visão curta do que já está na `main` em 22/12/2026. A ordem e o detalhe do que falta estão no [plano mestre](MASTER_PLAN.md); o registro antigo está no [arquivo](arquivo/README.md).
 
-6. **Experimental** — Contrato Ollama para geração de texto local. Validar um modelo real, vincular a autorização por sessão remota e medir cancelamento efetivo antes de habilitar execução remota de IA.
+## Na `main`
 
-7. **Experimental** — Fluxo web até o Bridge para geração remota de texto. Validado com transporte controlado. **Pending** — Medir cancelamento real no servidor Ollama e validar um modelo local autorizado.
+Contas com 2FA e passkeys, workspaces com papéis, canais, threads, mensagens diretas, reações, fixados e busca; identidade e perfil de desenvolvedor; comunidades; Feed (publicações e leitor RSS/Atom); catálogo de skills; chats de IA pelo Bridge (só Ollama executável), avisos de limite e vínculo com o celular; privacidade (LGPD), trilha de auditoria e resposta a incidentes; app desktop em prévia para Windows e Linux.
 
-8. **Implementado** — Metadados duráveis, histórico e recuperação sem reexecução. **Pendente** — Execução real autorizada e confirmação do cancelamento no provedor. Avaliar leases antes de operar múltiplas instâncias.
+## Pendente
+
+- Adaptadores Claude Code e Codex (rascunhos #132 e #133) e teste com modelo real.
+- Teste do dono no Windows e no celular. Acesso de fora de casa (decisão D2).
+- Decisões do dono: canal de relato de segurança, assinatura dos instaladores e publicação de prévias.
+- Antes de uso comercial: [critérios de produção](PRODUCTION_READINESS.md).
+
+## Versões
+
+Uma única série: `0.1.0-preview.N`. O número em preparo está em `scripts/desktop/release.json` e vale para pacotes, instaladores e rascunho de release. O `package.json` traz só a base `0.1.0`. O que o [CHANGELOG](../CHANGELOG.md) marca como "Ainda sem versão" entra na próxima prévia.

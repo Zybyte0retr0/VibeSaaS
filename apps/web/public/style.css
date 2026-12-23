@@ -966,7 +966,7 @@ aside footer > a:first-child .name { display: block; white-space: nowrap; overfl
 .table-scroll { overflow-x: auto; max-width: 100%; }
 .privacy-table caption { text-align: start; color: var(--muted); padding-block-end: var(--space-1); }
 .privacy-table th, .privacy-table td { text-align: start; padding: var(--space-2); border-bottom: 1px solid var(--border); vertical-align: top; overflow-wrap: break-word; word-break: normal; }
-.privacy-table .nw, .privacy .nw, .privacy code { white-space: nowrap; }
+.privacy-table .nw, .privacy .nw, .privacy code, .privacy-table .nb { white-space: nowrap; }
 .privacy-table th[scope="col"] { white-space: nowrap; }
 .privacy .facts { display: grid; grid-template-columns: minmax(8rem, max-content) 1fr; gap: var(--space-1) var(--space-3); }
 .privacy .facts dt { color: var(--muted); }
@@ -985,14 +985,21 @@ aside footer > a:first-child .name { display: block; white-space: nowrap; overfl
 @media (max-width: 45rem) {
   .privacy-table[data-stack], .privacy-table[data-stack] tbody, .privacy-table[data-stack] tr, .privacy-table[data-stack] caption { display: block; width: 100%; }
   .privacy-table[data-stack] thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  /* Cabeçalho escondido (1 px) não quebra linha, e identificadores curtos (protocolo, versão) não se partem no hífen. */
+  .privacy-table[data-stack] thead th { white-space: nowrap; overflow-wrap: normal; }
   .privacy-table[data-stack] tr { margin-block: var(--space-2); padding: var(--space-1) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
   .privacy-table[data-stack] th, .privacy-table[data-stack] td { display: grid; grid-template-columns: minmax(5.5rem, 34%) minmax(0, 1fr); gap: var(--space-2);
     min-width: 0; padding: var(--space-2) 0; border-bottom: 1px solid var(--border); white-space: normal; overflow-wrap: anywhere; }
   .privacy-table[data-stack] tr > :last-child { border-bottom: 0; }
   .privacy-table[data-stack] th[scope="row"] { display: block; font-weight: 700; color: var(--text); }
   .privacy-table[data-stack] td:not([data-label]) { display: block; }
+  /* Célula com texto e elemento (ex.: tipo do alvo e protocolo): o elemento fica na coluna do valor, não na estreita do rótulo. */
+  .privacy-table[data-stack] td[data-label] > * { grid-column: 2; min-width: 0; justify-self: start; }
   .privacy-table[data-stack] td[data-label]::before { content: attr(data-label); content: attr(data-label) / ""; color: var(--muted); font-size: var(--fs-xs); font-weight: 700; }
   .privacy-table[data-stack] .nw, .privacy .privacy-table[data-stack] code { white-space: normal; }
+  .privacy-table[data-stack] th[scope="row"] a { white-space: nowrap; }
+  /* Identificador longo (UUID) como título do bloco: letra menor para caber inteiro em 390 px. */
+  .privacy .privacy-table[data-stack] th[scope="row"] > code:only-child { font-size: var(--fs-xs); }
   .privacy .powers-table[data-stack] td, .privacy .powers-table[data-stack] th { min-width: 0; }
 }
 .qr-box { width: fit-content; max-width: 100%; padding: var(--space-2); border: 2px solid var(--accent); border-radius: var(--radius-md, 6px); background: white; }
