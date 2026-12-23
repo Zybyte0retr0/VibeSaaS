@@ -76,6 +76,7 @@ function splitLinks(text) {
   return parts;
 }
 // links:fim
+const inDesktop = /\bElectron\//.test(navigator.userAgent);
 
 // Texto da mensagem: links, menções em destaque e blocos de código com cópia. Sempre por nós de texto, nunca por HTML.
 function renderText(text, source) {
@@ -84,7 +85,8 @@ function renderText(text, source) {
   let start = 0;
   function prose(value) {
     for (const piece of splitLinks(value)) {
-      if (!piece.link) { marks(piece.text); continue; }
+      // No app de computador a janela recusa abrir endereços: fica como texto, igual ao Feed.
+      if (!piece.link || inDesktop) { marks(piece.text); continue; }
       const link = element('a', piece.text);
       link.href = piece.text;
       link.target = '_blank';

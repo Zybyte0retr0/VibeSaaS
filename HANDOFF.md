@@ -4,7 +4,7 @@
 
 Sem migração e sem mudança de regra de acesso.
 
-- Mensagens (canal, thread, direta): ações numa barra que aparece com o mouse ou o foco; no toque, um botão de 44 px abre uma folha (`popover` nativo, sem script). Endereços http/https viram links (`apps/web/src/links.ts`, copiado em `public/live.js`; um teste compara). Comunidades não mudaram.
+- Mensagens (canal, thread, direta): ações numa barra que aparece com o mouse ou o foco; no toque, um botão de 44 px abre uma folha (`popover` nativo, sem script). Endereços http/https viram links (`apps/web/src/links.ts`, copiado em `public/live.js`; um teste compara). Comunidades não mudaram. No app de computador os endereços seguem como texto.
 - Campo de arquivo em português; Fontes importa arquivo `.xml` (mesmo teto de 32 KB); ponto do Dashboard só com novidade; "Revogar todos" desabilitado sem o que revogar; Remote Control com passos quando não há computador; cadastro em três grupos.
 - Pendente: teste do dono no Windows e no celular. Depois do #141, o Feed pode passar a usar `splitLinks` (hoje o Feed ainda aceita endereço com usuário e senha como link).
 

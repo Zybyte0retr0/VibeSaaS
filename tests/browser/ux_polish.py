@@ -141,14 +141,37 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT, s
         expect(article.locator(".pin-form button")).to_be_hidden()
         no_scroll(phone, "canal 390")
 
+        # Mensagem própria no toque: reagir fecha a folha; "Opções" abre a edição dentro dela.
+        phone.get_by_label("Mensagem", exact=True).fill("mensagem da Ana no celular")
+        with phone.expect_navigation():
+            phone.get_by_role("button", name="Enviar").tap()
+        mine = phone.locator(".history article").nth(1)
+        mine.get_by_role("button", name="Opções de Ana").tap()
+        mine.locator(".react-add summary").tap()
+        mine.locator(".react-menu button").first.tap()
+        expect(mine.locator(".reactions > .react-form")).to_have_count(1)
+        expect(mine.locator(".pin-form button")).to_be_hidden()
+        mine.get_by_role("button", name="Opções de Ana").tap()
+        mine.locator(".msg-tools summary").tap()
+        expect(mine.locator(".msg-tools textarea")).to_be_visible()
+        shot(phone, "depois-canal-toque-opcoes-390")
+        no_scroll(phone, "opções 390")
+        mine.get_by_role("button", name="Fechar").tap()
+
+        # ---- App de computador (Electron): endereços ficam como texto ----
+        desktop = context(1280, storage_state=state, user_agent="Mozilla/5.0 Electron/40.0").new_page()
+        desktop.goto(origin + "/")
+        expect(desktop.locator(".history article p").first).to_contain_text("https://example.test/novo")
+        expect(desktop.locator(".history article p a")).to_have_count(0)
+
         # ---- Sem script: o botão continua abrindo e o formulário nativo fixa ----
         plain = context(390, has_touch=True, is_mobile=True, java_script_enabled=False, storage_state=state).new_page()
         plain.goto(origin + "/")
         plain.get_by_role("button", name="Opções de Beto").tap()
         with plain.expect_navigation():
-            plain.locator(".history article .pin-form button").tap()
+            plain.locator(".history article").first.locator(".pin-form button").tap()
         expect(plain.locator("[data-pins] li")).to_have_count(1)
-        expect(plain.locator(".history article p a")).to_have_attribute("href", "https://example.test/novo")
+        expect(plain.locator(".history article p a").first).to_have_attribute("href", "https://example.test/novo")
 
         # ---- Painel: ponto só onde há novidade ----
         ana.goto(origin + "/dashboard")
