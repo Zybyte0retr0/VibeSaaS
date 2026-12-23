@@ -31,6 +31,10 @@ Migração **1078** (aditiva). Envio de canal, thread e direta com chave por for
 
 - Pendente: teste do dono no Windows. Salas e threads de comunidade ainda não têm chave de envio; canal mostra só as 100 últimas mensagens e sala de comunidade as 50 (sem "anteriores").
 
+## Validação de entradas (`claude/seg-entradas`)
+
+Migração **1076** (`username_quarantine`). `text-safety.ts` é a única regra de caracteres invisíveis em nomes. Publicações e comentários usam a mesma regra para controles, sem separar emoji compostos. Pendências: o nome de conta excluída continua livre na hora (decisão do dono); os domínios de push do Google não foram reconferidos na documentação oficial (acesso bloqueado nesta sessão).
+
 ## Feed como rede social de devs (`claude/feed-social`)
 
 Migração **1071** (aditiva; 1065 e 1066 seguem reservadas a #132 e #133). A aba Feed (`/posts`) ganhou tipos de publicação (Projeto, Erro, Pedido de conselho), print de tela, reações, edição, denúncia de comentário e aviso ao vivo; o leitor RSS/Atom virou a subaba **Fontes** (`/feed`, sem mudança de função).

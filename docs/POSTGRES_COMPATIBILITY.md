@@ -146,6 +146,10 @@ Três tabelas (`channel_reaction`, `thread_reaction`, `direct_reaction`) com cha
 
 1055: `community_reply` (chaves compostas para a mensagem, a sala e o vínculo do autor, `CHECK` de texto e remoção, `changed_at` do cursor) e o índice único `community_message(room_id, id)`. 1056: colunas anuláveis `pinned_at`, `pinned_by` (e `pin_changed_at` nas salas) em `message` e `community_message`, com índices parciais. Ambas aditivas. Respostas: sessão, taxa (advisory por conta, junto da cota de mensagens), associação, sala `FOR UPDATE`, mensagem-mãe `FOR SHARE`. Fixar: sessão, taxa, associação, canal ou sala `FOR UPDATE`, mensagem `FOR UPDATE`, sob `READ COMMITTED`; o papel `talkbyte_chat` só lê (a coluna nova entra no `SELECT` já concedido). Ensaio: `tests/community-threads.test.ts` com `TALKBYTE_TEST_SOCKET`.
 
+## Migração 1076 · nome de usuário antigo
+
+Aditiva: tabela `username_quarantine` (chave visual, conta, prazo), função e gatilho `account_quarantine_username` (depois de `account_guard_username`, que já serializa quem disputa o mesmo nome). Sem GRANT novo: só a conexão normal escreve em `account`. `READ COMMITTED`. Retenção: trava 39. Ensaio: `tests/input-validation.test.ts` com `TALKBYTE_TEST_SOCKET`.
+
 ## Migração 1072 · avisos do Feed
 
 `account.feed_people` (boolean, `false`, `CHECK (NOT feed_people OR discoverable)`) e `consent_record` passa a aceitar a finalidade `feed_people`; os índices trigram de usuário e nome são parciais nela. Menção trava a linha da conta citada com `FOR SHARE` e a retirada usa `FOR UPDATE`: retirada confirmada não gera aviso novo.

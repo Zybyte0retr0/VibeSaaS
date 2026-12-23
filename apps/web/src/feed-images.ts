@@ -4,12 +4,15 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { crc32 } from 'node:zlib';
+import { crc32, inflateSync } from 'node:zlib';
 import type { Database } from './database.ts';
 
 export const maxImageBytes = 5 * 1024 * 1024;
-const maxSide = 12_000;
-const maxPixels = 40_000_000;
+// Teto para print de tela (5K tem 14,7 megapixels; captura longa de página cabe com folga).
+const maxSide = 10_000;
+const maxPixels = 20_000_000;
+// Teto do PNG descompactado, conferido em memória (20 megapixels em RGBA de 8 bits).
+const maxRawBytes = 81_000_000;
 
 export class InvalidImage extends Error {
   status: number;
@@ -19,19 +22,49 @@ export type CleanImage = { mime: 'image/png' | 'image/jpeg' | 'image/webp'; widt
 
 const broken = () => new InvalidImage('Arquivo de imagem inválido ou corrompido. Envie um PNG, JPEG ou WebP.');
 
+const animated = () => new InvalidImage('Imagem animada não é aceita. Envie um print parado.');
+
 function sized(width: number, height: number) {
   if (width < 1 || height < 1) throw broken();
   if (width > maxSide || height > maxSide || width * height > maxPixels) {
-    throw new InvalidImage(`Imagem grande demais. Use até ${maxSide} pixels por lado e 40 megapixels.`, 413);
+    throw new InvalidImage(`Imagem grande demais. Use até ${maxSide} pixels por lado e ${maxPixels / 1_000_000} megapixels.`, 413);
   }
 }
 
 const pngSignature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const pngKeep = new Set(['IHDR', 'PLTE', 'IDAT', 'IEND', 'tRNS', 'gAMA', 'cHRM', 'sRGB', 'sBIT', 'bKGD', 'pHYs']);
 
+// Tamanho que os pixels descompactados precisam ter para as dimensões do cabeçalho (inclui o entrelaçamento Adam7).
+function pngRawBytes(header: Buffer) {
+  const width = header.readUInt32BE(0), height = header.readUInt32BE(4);
+  const [depth, color, compression, filter, interlace] = header.subarray(8, 13);
+  const depths: Record<number, number[]> = { 0: [1, 2, 4, 8, 16], 2: [8, 16], 3: [1, 2, 4, 8], 4: [8, 16], 6: [8, 16] };
+  if (!depths[color]?.includes(depth) || compression || filter || interlace > 1) throw broken();
+  const bits = depth * [1, 0, 3, 1, 2, 0, 4][color];
+  const passes = interlace ? [[0, 0, 8, 8], [4, 0, 8, 8], [0, 4, 4, 8], [2, 0, 4, 4], [0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2]] : [[0, 0, 1, 1]];
+  return passes.reduce((total, [x, y, stepX, stepY]) => {
+    const w = Math.ceil((width - x) / stepX), h = Math.ceil((height - y) / stepY);
+    return w > 0 && h > 0 ? total + h * (1 + Math.ceil(w * bits / 8)) : total;
+  }, 0);
+}
+
+// Os blocos IDAT precisam formar um único fluxo zlib com exatamente os pixels anunciados, sem sobra escondida.
+function checkPixels(chunks: Buffer[], expected: number) {
+  if (expected > maxRawBytes) throw new InvalidImage('Imagem grande demais. Salve o print em 8 bits por cor ou reduza o tamanho.', 413);
+  const packed = Buffer.concat(chunks);
+  let raw: Buffer, used: number;
+  try {
+    const result = inflateSync(packed, { maxOutputLength: expected, info: true }) as unknown as { buffer: Buffer; engine: { bytesWritten: number } };
+    raw = result.buffer;
+    used = result.engine.bytesWritten;
+  } catch { throw broken(); }
+  if (raw.length !== expected || used !== packed.length) throw broken();
+}
+
 function png(input: Buffer): CleanImage {
   const out: Buffer[] = [pngSignature];
-  let offset = 8, width = 0, height = 0, data = false;
+  const pixels: Buffer[] = [];
+  let offset = 8, width = 0, height = 0, expected = 0;
   for (;;) {
     if (offset + 12 > input.length) throw broken();
     const length = input.readUInt32BE(offset);
@@ -44,15 +77,18 @@ function png(input: Buffer): CleanImage {
       width = input.readUInt32BE(offset + 8);
       height = input.readUInt32BE(offset + 12);
       sized(width, height);
+      expected = pngRawBytes(input.subarray(offset + 8, offset + 21));
     } else if (type === 'IHDR') throw broken();
+    if (type === 'acTL' || type === 'fcTL' || type === 'fdAT') throw animated();
     // Bloco crítico desconhecido (inicial maiúscula) muda o significado da imagem: recusado em vez de descartado.
     if (!pngKeep.has(type) && type[0] === type[0].toUpperCase()) throw broken();
     if (pngKeep.has(type)) out.push(input.subarray(offset, end));
-    if (type === 'IDAT') data = true;
+    if (type === 'IDAT') pixels.push(input.subarray(offset + 8, end - 4));
     offset = end;
     if (type === 'IEND') break;
   }
-  if (!data) throw broken();
+  if (!pixels.length) throw broken();
+  checkPixels(pixels, expected);
   return { mime: 'image/png', width, height, data: Buffer.concat(out) };
 }
 
@@ -78,6 +114,7 @@ function jpeg(input: Buffer): CleanImage {
     const adobe = marker === 0xee && length === 14 && input.toString('latin1', offset + 4, offset + 9) === 'Adobe';
     const metadata = (marker >= 0xe0 && marker <= 0xef) || marker >= 0xf0;
     if (marker === 0xda) {
+      if (!width) throw broken();
       // Dados comprimidos vão até o próximo marcador que não seja byte escapado, reinício ou preenchimento.
       while (end + 1 < input.length && !(input[end] === 0xff && input[end + 1] !== 0x00 && input[end + 1] !== 0xff && !(input[end + 1] >= 0xd0 && input[end + 1] <= 0xd7))) end++;
       if (end + 1 >= input.length) throw broken();
@@ -101,7 +138,7 @@ function webp(input: Buffer): CleanImage {
     const end = offset + 8 + length + (length & 1);
     if (end > total) throw broken();
     const body = input.subarray(offset + 8, offset + 8 + length);
-    if (type === 'ANIM' || type === 'ANMF') throw new InvalidImage('Imagem animada não é aceita. Envie um print parado.');
+    if (type === 'ANIM' || type === 'ANMF') throw animated();
     if (type === 'VP8X') {
       if (offset !== 12 || length < 10 || (body[0] & 0x02)) throw broken();
       width = 1 + body.readUIntLE(4, 3);
@@ -122,8 +159,10 @@ function webp(input: Buffer): CleanImage {
         w = 1 + (bits & 0x3fff);
         h = 1 + ((bits >>> 14) & 0x3fff);
       }
-      width ||= w;
-      height ||= h;
+      // As dimensões anunciadas no cabeçalho estendido têm de ser as do quadro.
+      if (width && (width !== w || height !== h)) throw broken();
+      width = w;
+      height = h;
       sized(w, h);
       chunks.push(input.subarray(offset, end));
     } else if (type === 'ALPH') chunks.push(input.subarray(offset, end));

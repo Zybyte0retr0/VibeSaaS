@@ -136,6 +136,9 @@ function jobs(config: RetentionConfig): Job[] {
       SELECT p.id FROM push_subscription p WHERE $1::int > 0 AND NOT EXISTS (SELECT 1 FROM session s WHERE s.account_id = p.account_id
         AND s.family = p.session_family AND s.expires_at > clock_timestamp())
       ORDER BY p.created_at${limit} FOR UPDATE OF p SKIP LOCKED)` },
+    // Nome de usuário antigo reservado após troca (migração 1076): sai no fim do prazo.
+    { name: 'username_quarantine', lock: 39, params: [1], sql: `DELETE FROM username_quarantine WHERE visual_key IN (
+      SELECT visual_key FROM username_quarantine WHERE expires_at < clock_timestamp() AND $1::int > 0 ORDER BY expires_at${limit} FOR UPDATE SKIP LOCKED)` },
     // Vínculo celular x computador (migração 1069): código vencido, pedido sem resposta, família de sessão que não existe mais e
     // aparelho sem uso há 90 dias ou sem computador.
     { name: 'device_link_code', lock: 32, params: [1], sql: `DELETE FROM device_link_code WHERE id IN (

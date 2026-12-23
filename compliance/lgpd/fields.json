@@ -753,6 +753,14 @@
       "Prazo e descarte a validar"
     ],
     [
+      "username_quarantine",
+      "visual_key, account_id, expires_at",
+      "Conta",
+      "Impedir que outra conta assuma o nome de usuário antigo após uma troca",
+      "Pessoal",
+      "90 dias, anonimização ou exclusão da conta → exclusão"
+    ],
+    [
       "workspace",
       "id, owner_id, name",
       "Organização",

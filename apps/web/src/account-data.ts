@@ -132,6 +132,9 @@ const sections: Section[] = [
   { name: 'push_devices', start: nil, sql: `
     SELECT id::text AS k, id, label, created_at, last_sent_at FROM push_subscription
     WHERE account_id = $1 AND id > $2::uuid ORDER BY id LIMIT ${pageSize}` },
+  { name: 'reserved_usernames', start: '', sql: `
+    SELECT visual_key AS k, visual_key AS reserved_name, expires_at FROM username_quarantine
+    WHERE account_id = $1 AND visual_key > $2::text COLLATE "C" ORDER BY visual_key LIMIT ${pageSize}` },
   { name: 'posts', start: '0', sql: `
     SELECT id::text AS k, id::text AS id, kind, topic, body, code_language, code, created_at, edited_at, removed_at
     FROM post WHERE author_id = $1 AND id > $2::bigint ORDER BY id LIMIT ${pageSize}` },
@@ -215,7 +218,7 @@ export const exportLabels: Record<string, string> = {
   direct_messages: 'Mensagens diretas que escrevi', community_messages: 'Mensagens em comunidades', community_replies: 'Respostas em fios de comunidades', posts: 'Publicações', comments: 'Comentários', post_reactions: 'Reações em publicações', post_images: 'Prints anexados (com o arquivo)',
   likes: 'Curtidas', saved_posts: 'Publicações salvas', following: 'Quem eu sigo', followers: 'Quem me segue', blocked: 'Pessoas bloqueadas',
   communities: 'Comunidades', ai_chats: 'Chats de IA', ai_chat_messages: 'Mensagens de chats de IA com histórico ligado', limit_notices: 'Avisos de limite', linked_phones: 'Aparelhos ligados (celular)', limit_meters: 'Últimos estados de cota informados', notification_preferences: 'Preferências de notificação', feed_notifications: 'Avisos do Feed', push_devices: 'Aparelhos com notificação push', skills: 'Skills', trusted_devices: 'Dispositivos lembrados', passkeys: 'Passkeys (só metadados)',
-  feed_sources: 'Fontes do Feed', feed_favorites: 'Favoritos do Feed'
+  feed_sources: 'Fontes do Feed', feed_favorites: 'Favoritos do Feed', reserved_usernames: 'Nomes de usuário antigos reservados'
 };
 export type ExportMode = 'access' | 'portability';
 export type ExportOptions = { mode?: ExportMode; only?: readonly string[] };

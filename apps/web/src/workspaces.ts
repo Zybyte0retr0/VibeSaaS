@@ -2,6 +2,7 @@ import { invalidate } from './workspace-events.ts';
 import { hashToken } from './auth.ts';
 import type { Database, Queryable } from './database.ts';
 import { accessLockError, denyConflict } from './access-lock.ts';
+import { hasHidden } from './text-safety.ts';
 
 export async function insertWorkspace(tx: Queryable, account: string, name: string) {
   const { rows: [space] } = await tx.query<{ id: string }>(
@@ -26,7 +27,7 @@ export function selectWorkspace(db: Database, account: string, token: string, ch
     let id: string;
     if ('create' in choice) {
       const name = choice.create.trim();
-      if (!name || name.length > 80 || /[\p{Cc}\p{Cf}]/u.test(name)) return;
+      if (!name || name.length > 80 || hasHidden(name)) return;
       // Ordem de travas: sessão (acima) → taxa por conta (advisory) → contagem. Duas abas não passam do teto juntas.
       await tx.query("SELECT pg_advisory_xact_lock(hashtext('talkbyte.workspace.create'), hashtext($1))", [account]);
       const { rows: [owned] } = await tx.query<{ total: number }>('SELECT count(*)::int AS total FROM workspace WHERE owner_id=$1', [account]);

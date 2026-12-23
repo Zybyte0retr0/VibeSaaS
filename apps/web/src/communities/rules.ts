@@ -1,3 +1,4 @@
+import { hasHidden } from '../text-safety.ts';
 import type { Visibility } from './shared.ts';
 
 export function messageLimit() {
@@ -40,6 +41,7 @@ export function validateInput(input: CommunityInput) {
   const language = clean(input.language, 40);
   const locale = clean(input.locale, 40);
   const slug = slugify(input.slug?.trim() || input.name);
+  if ([name, topic, language, locale].some(item => item && hasHidden(item))) return;
   if (!name || name.length < 2 || description === undefined || !topic || !language || !locale ||
       slug.length < 2 || (input.visibility !== 'public' && input.visibility !== 'approval')) return;
   return { name, description, topic, language, locale, slug, visibility: input.visibility as Visibility };

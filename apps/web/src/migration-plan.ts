@@ -51,6 +51,7 @@ import { feedSocialMigration } from './feed-social-migration.ts';
 import { feedNoticeMigration } from './feed-notice-migration.ts';
 import { guestAccessMigration } from './guest-access-migration.ts';
 import { communityReactionMigration, communityReplyReportMigration } from './community-reaction-migration.ts';
+import { usernameQuarantineMigration } from './username-quarantine-migration.ts';
 
 // Keep the same migration order in PGlite and the PostgreSQL schema check.
 // Installed versions are a set: v70-core can already have 1005 without 1003/1004.
@@ -130,6 +131,7 @@ export const orderedMigrations = [
   feedSocialMigration,
   feedNoticeMigration,
   guestAccessMigration,
+  usernameQuarantineMigration,
   sendKeyMigration
 ];
 if (new Set(orderedMigrations.map(item => item.version)).size !== orderedMigrations.length) {

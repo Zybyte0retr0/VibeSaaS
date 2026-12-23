@@ -67,7 +67,7 @@ import { communityEvents } from './community-live.ts';
 import { blocksPage, catalogPage, joinPage, membersPage, moderationPage, roomPage, communityThreadPage } from './community-views.ts';
 import { workspaceEvents, currentStream } from './workspace-events.ts';
 import { insertWorkspace, maxOwnedWorkspaces, selectWorkspace, WorkspaceLimit } from './workspaces.ts';
-import { findProfile, editProfile, insertAccount, normalizeUsername, PublicCodeExhausted, validNickname, type Profile } from './identity.ts';
+import { findProfile, editProfile, insertAccount, normalizeUsername, PublicCodeExhausted, reservedUsername, validNickname, type Profile } from './identity.ts';
 import { profilePage, settingsPage, workspacesPage, unreadBadge, unreadMarker } from './views.ts';
 import {
   PrivacyError, acceptLegal, consentHistory, decideRequest, deviceLabel, escalateRequest, getMine, isOfficer, isPurpose, legalBody, legalDocuments,
@@ -88,6 +88,7 @@ import { feedPreferences, listNotifications, markNoticesRead, saveFeedPreference
 import { listBlocked, listConnections, searchPeople, searchPosts, setFeedBlock } from './feed-people.ts';
 import { blockedPage, connectionsPage, noticesPage, feedSearchPage } from './feed-people-views.ts';
 import { WebPush, type PushOptions } from './web-push.ts';
+import { hasHidden } from './text-safety.ts';
 import { agentPage, aiNav, type ChatEntry } from './agent-views.ts';
 import { chatMessages, listChats, setRetention } from './agent-chats.ts';
 import { DatabaseUnavailable } from './database.ts';
@@ -189,17 +190,31 @@ async function form(req: IncomingMessage, limit = 32_768) {
   return new URLSearchParams(Buffer.concat(chunks).toString('utf8'));
 }
 
-// Publicação com print: multipart lido pelo próprio Node (sem dependência). O excesso é descartado sem acumular na memória.
+// Recusa na hora um corpo grande demais. O resto que o navegador ainda estiver mandando é jogado fora (sem isso ele pode não ler a
+// resposta), com teto de bytes e de tempo; passou, a conexão é derrubada.
+function discardBody(req: IncomingMessage, allowance: number) {
+  setImmediate(() => {
+    if (req.destroyed || req.complete) return;
+    const timer = setTimeout(() => req.destroy(), 10_000).unref();
+    let extra = 0;
+    req.on('data', (chunk: Buffer) => { extra += chunk.length; if (extra > allowance) req.destroy(); });
+    req.once('close', () => clearTimeout(timer)).once('end', () => clearTimeout(timer));
+    req.resume();
+  });
+  return new HttpError(413, 'A imagem deve ter até 5 MB.');
+}
+
+// Publicação com print: multipart lido pelo próprio Node (sem dependência). Acima do limite nada fica na memória.
 async function uploadForm(req: IncomingMessage) {
   const chunks: Buffer[] = [];
   const limit = maxImageBytes + 200_000;
+  if (Number(req.headers['content-length']) > limit) throw discardBody(req, limit * 2);
   let size = 0;
   for await (const chunk of req.iterator({ destroyOnReturn: false })) {
     size += chunk.length;
-    if (size <= limit) chunks.push(chunk);
-    else if (size > limit * 4) break;
+    if (size > limit) throw discardBody(req, limit * 2);
+    chunks.push(chunk);
   }
-  if (size > limit) throw new HttpError(413, 'A imagem deve ter até 5 MB.');
   return new Response(Buffer.concat(chunks), { headers: { 'Content-Type': req.headers['content-type']! } }).formData()
     .catch(() => { throw new HttpError(400, 'Formulário inválido.'); });
 }
@@ -461,7 +476,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           const fields = await form(req);
           const code = fields.get('code') ?? '';
           const name = (fields.get('name') ?? '').trim();
-          if (!name || name.length > 60 || name.includes('\0') || !/^[\w-]{43}$/.test(code)) {
+          if (!name || name.length > 60 || hasHidden(name) || !/^[\w-]{43}$/.test(code)) {
             throw new HttpError(400, 'Pareamento inválido.');
           }
           const device = await pairDevice(db, code, name);
@@ -639,8 +654,9 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           let trustedChecked = false;
           if (mode === 'register') {
             const username = (fields.get('username') ?? '').trim();
-            if ((username && !normalizeUsername(username)) || !validNickname(name)) {
-              return html(authPage(mode, 'Revise o apelido ou o nome de usuário.'), 400);
+            const handle = normalizeUsername(username);
+            if ((username && (!handle || reservedUsername(handle))) || !validNickname(name)) {
+              return html(authPage(mode, 'Revise o apelido ou o nome de usuário. Alguns nomes são reservados.'), 400);
             }
             if (!fields.has('age')) return html(authPage(mode, `Confirme que você tem pelo menos ${minAge()} anos para criar a conta.`), 400);
             const passwordHash = await hashPassword(password);
@@ -2811,7 +2827,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       if (method === 'POST' && path === '/channels') {
         if (!permits(access.role, 'channels')) throw new HttpError(403, 'Sem permissão para criar canais.');
         const name = ((await form(req)).get('name') ?? '').trim().toLowerCase();
-        if (!/^[\p{L}\p{N}][\p{L}\p{N}-]{0,39}$/u.test(name)) {
+        if (!/^[\p{L}\p{N}][\p{L}\p{M}\p{N}-]{0,39}$/u.test(name) || hasHidden(name)) {
           return await renderWorkspace(null, 'Use até 40 letras, números ou hífens.', 400);
         }
         try {
