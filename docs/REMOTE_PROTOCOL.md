@@ -148,6 +148,22 @@ Limitação: dois processos do mesmo adaptador no mesmo computador continuam com
 5. 1065 e 1066 não conflitam com a 1070. Elas continuam responsáveis pelo CHECK de `agent_job.adapter`.
 6. Retirar dos ensaios desta base o `ALTER TABLE` e a lista injetada.
 
+## Bridge dentro do aplicativo de computador
+
+O protocolo não muda. O processo principal do app inicia `apps/bridge/app-agent.mjs` num processo utilitário (Node embutido no Electron), reinicia no máximo 3 vezes em 5 minutos e o encerra ao sair; se o processo principal morre, o filho morre junto.
+
+| Assunto | Regra |
+| --- | --- |
+| Pareamento | o código é gerado por `POST /devices/pair` (com as mesmas regras do servidor: senha atual e, com 2FA, código) e só é resgatado depois de uma confirmação em janela do aplicativo. Ligar não envia nada ao modelo |
+| Aprovação | cada mensagem abre uma janela própria (outra partição, sem script, sem preload), com o texto inteiro; sem botão pré-selecionado; Esc, fechar ou prazo vencido não enviam |
+| Página | preload com funções fixas; o processo principal aceita só o quadro principal da origem local e formatos conhecidos. Pedidos da página a `/api/bridge/` são cancelados. A credencial nunca vai à página |
+| Credencial | `<perfil>/bridge/device.json`, como no Bridge de terminal (DPAPI no Windows; 0700/0600 no Linux). Separada de `~/.talkbyte-bridge`. `safeStorage` não é usado: no Linux sem cofre ele recua para uma chave fixa |
+| Origem | a porta local muda a cada abertura; o app usa a origem e a chave da execução atual e ignora a origem gravada |
+| Rotação | a mesma de [Validade e rotação](#validade-e-rotação-do-token-do-bridge-migração-1077) (`openCredential`); encerrar ou reconfigurar interrompe a troca e solta a trava, e a próxima abertura a conclui. Desligar apaga também as sobras de gravação |
+| Revogação | o primeiro 401 para o atendimento e a tela de Dispositivos pede para ligar de novo |
+| Dois Bridges | o do app e o de terminal usam pastas, dispositivos e trocas separados; revogar um não afeta o outro |
+| Adaptadores | só Ollama. Claude Code e Codex entram pela fábrica `createAdapter` de `app-agent.mjs` e por `executableAdapters` no servidor |
+
 ## Registro local e sala de limites
 
 `apps/bridge/adapters/registry.mjs` aceita fábricas revisadas no código do Bridge. A execução v2 permanece restrita ao adaptador Ollama. Integrações com `readLimit(model)` podem enviar uma observação oficial normalizada via POST autenticado em `/api/bridge/v1/agent/limit`.

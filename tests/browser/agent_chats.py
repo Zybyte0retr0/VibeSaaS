@@ -167,6 +167,19 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT, s
         expect(page.get_by_text("Histórico: desligado")).to_be_visible()
         assert dialogs and "apagar" in dialogs[-1]
         assert "Mensagem que fica guardada" not in page.content()
+
+        # Janela baixa: quem rola é a conversa inteira; o fim da resposta que está chegando continua à vista.
+        page.set_viewport_size({"width": 640, "height": 512})
+        page.get_by_label("Nova mensagem").fill("Janela pequena, responda devagar")
+        page.get_by_role("button", name="Solicitar aprovação").click()
+        answer = page.locator('.ai-message[data-role="assistant"]').last
+        expect(answer).to_contain_text("Trecho 30.", timeout=30000)
+        expect(answer).to_be_in_viewport()
+        end = answer.bounding_box()
+        assert 0 < end["y"] + end["height"] <= 513, end
+        shot(page, "640-streaming")
+        answer.get_by_role("button", name="Parar").click()
+        expect(answer).to_contain_text(re.compile("Transporte interrompido|Interrupção do transporte"), timeout=15000)
         assert not external, external
         assert not errors, errors
         print("agent_chats: ok")

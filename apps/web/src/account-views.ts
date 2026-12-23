@@ -55,19 +55,18 @@ export function accountBanners(notice: AccountNotice | undefined) {
   const since = notice.twoFactorSince;
   const activation = since && `Verificação em duas etapas ativada em ${time(since)}. Não foi você? <a href="/settings#password">Troque a senha</a> e avise o responsável pelo servidor: desativar exige um código da própria verificação. Se você perdeu o acesso, a saída é a <a href="/settings#recovery">chave de recuperação</a>.`;
   const current = since && notice.alerts?.items.find(item => item.kind === 'twofactor_enable' && item.at >= since);
-  if (notice.alerts) {
-    const { total, items } = notice.alerts;
-    out += `<div class="account-banner account-banner-danger" role="region" aria-label="Alertas de segurança da conta">
-      <p><strong>${total === 1 ? '1 alerta de segurança não visto' : `${total} alertas de segurança não vistos`}.</strong> ${items.map(item => item === current ? activation : `${esc(alertTitles[item.kind as AlertKind] ?? 'Alerta de segurança')}${item.detail ? `: ${esc(item.detail)}` : ''} (${time(item.at)}).`).join(' ')}${total > items.length ? ' E outros.' : ''}
-        <a href="/settings/alerts">Ver e responder</a></p>
-      <form method="post" action="/settings/alerts/seen"><input type="hidden" name="id" value="all"><button class="secondary">Marcar como visto</button></form>
-      <form method="post" action="/settings/alerts/not-me"><input type="hidden" name="id" value="all"><button class="secondary">Não fui eu</button></form>
-    </div>`;
-  }
-  for (const item of notice.recovery ?? []) {
-    out += `<div class="account-banner account-banner-danger" role="region" aria-label="Recuperação de conta em espera">
-      <p><strong>${item.kind === 'operator' ? 'O responsável do servidor emitiu um código de recuperação desta conta' : 'Foi pedida uma nova chave de recuperação sem a chave antiga'}.</strong> Passa a valer em ${time(item.ready)}. Não foi você? Cancele e <a href="/settings#password">troque a senha</a>.</p>
-      <form method="post" action="/settings/recovery/cancel"><input type="hidden" name="notme" value="1"><button class="secondary">Não fui eu</button></form>
+  // Um só aviso para alertas e recuperação em espera: em janela baixa ele continua com até um terço da altura (style.css).
+  const waiting = notice.recovery ?? [];
+  if (notice.alerts || waiting.length) {
+    const { total, items } = notice.alerts ?? { total: 0, items: [] };
+    const recovery = waiting.map(item => `<strong>${item.kind === 'operator' ? 'O responsável do servidor emitiu um código de recuperação desta conta' : 'Foi pedida uma nova chave de recuperação sem a chave antiga'}.</strong> Passa a valer em ${time(item.ready)}. Não foi você? Toque em "Não fui eu" e troque a senha.`).join(' ');
+    const summary = total ? ` <strong>${total === 1 ? '1 alerta de segurança não visto' : `${total} alertas de segurança não vistos`}.</strong> ${items.map(item => item === current ? activation : `${esc(alertTitles[item.kind as AlertKind] ?? 'Alerta de segurança')}${item.detail ? `: ${esc(item.detail)}` : ''} (${time(item.at)}).`).join(' ')}${total > items.length ? ' E outros.' : ''}` : '';
+    out += `<div class="account-banner account-banner-danger account-alerts${waiting.length ? ' account-recovery' : ''}" role="region" aria-label="${waiting.length ? 'Recuperação de conta em espera' : 'Alertas de segurança da conta'}">
+      <p>${recovery}${summary}</p>
+      <a href="/settings/alerts">Ver e responder</a>${waiting.length ? '\n      <a href="/settings#password">Trocar a senha</a>' : ''}
+      ${total ? '<form method="post" action="/settings/alerts/seen"><input type="hidden" name="id" value="all"><button class="secondary">Marcar como visto</button></form>' : ''}
+      ${waiting.length ? '<form method="post" action="/settings/recovery/cancel"><input type="hidden" name="notme" value="1"><button class="secondary">Não fui eu</button></form>'
+    : '<form method="post" action="/settings/alerts/not-me"><input type="hidden" name="id" value="all"><button class="secondary">Não fui eu</button></form>'}
     </div>`;
   }
   if (notice.deletionDue) {
