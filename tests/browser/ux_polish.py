@@ -186,6 +186,7 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT, s
         ana.goto(origin + "/devices?workspace=" + workspace)
         expect(ana.get_by_role("button", name="Revogar todos")).to_be_disabled()
         shot(ana, "depois-dispositivos-1280", True)
+        ana.get_by_label("Sua senha atual").fill("senha-ficticia-123")
         ana.get_by_role("button", name="Gerar código de pareamento").click()
         expect(ana.get_by_role("button", name="Revogar todos")).to_be_enabled()
         ana.goto(origin + "/remote?workspace=" + workspace)

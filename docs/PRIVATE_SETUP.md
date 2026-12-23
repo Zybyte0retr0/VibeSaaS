@@ -16,7 +16,7 @@ Se usar um proxy reverso HTTPS, configure `TALKBYTE_PUBLIC_ORIGIN` com a origem 
 
 ### Limite de login atrás de proxy (`TALKBYTE_TRUSTED_PROXIES`)
 
-O limite de tentativas de login, cadastro e pareamento é por endereço IP. Por padrão o servidor usa só o endereço da conexão TCP e **ignora** `X-Forwarded-For`, pois qualquer cliente poderia forjá-lo. Atrás de um proxy reverso isso faz todos os usuários compartilharem o IP do proxy (15 tentativas falhas bloqueiam todo mundo por um minuto). Para corrigir, liste os proxies confiáveis, separados por vírgula, com IPs ou CIDR IPv4/IPv6:
+O limite de tentativas de login, cadastro e pareamento é por endereço IP. Por padrão o servidor usa só o endereço da conexão TCP e **ignora** `X-Forwarded-For`, pois qualquer cliente poderia forjá-lo. Atrás de um proxy reverso isso faz todos os usuários compartilharem o IP do proxy (os tetos por endereço, como 60 logins por minuto e 30 cadastros por hora, passam a valer para todo mundo junto). Para corrigir, liste os proxies confiáveis, separados por vírgula, com IPs ou CIDR IPv4/IPv6:
 
 ```
 TALKBYTE_TRUSTED_PROXIES=192.0.2.0/24,2001:db8::/32
@@ -53,3 +53,10 @@ Os scripts Bash e PowerShell chamam o mesmo assistente Node e aceitam um diretó
 
 O servidor escuta em `127.0.0.1` por padrão. Para o celular da mesma rede alcançá-lo, inicie com `HOST=0.0.0.0` só naquela execução e abra no computador o endereço de rede (`http://IP-DO-COMPUTADOR:3000`) antes de gerar o código em Configurações → Aparelhos ligados. O sistema pode pedir liberação no firewall; a decisão é sua. Sem HTTPS, senha e textos passam sem cifra pela rede: use apenas rede própria e não exponha a porta à internet. O Bridge no mesmo computador continua em `http://127.0.0.1:3000`.
 
+## Endereços aceitos e HTTPS
+
+- **Só neste computador** (padrão): `http://127.0.0.1:3000` ou `http://localhost:3000`.
+- **Celular pelo IP**: com `HOST=0.0.0.0` (ou o IP privado), os IPs das interfaces desta máquina são aceitos sozinhos, mesmo que mudem. O console e a página Aparelhos ligados avisam que não há cifra.
+- **Por nome ou por um IP que não é desta máquina** (ex.: `http://NOME-DO-PC:3000`, `pc.local`, Docker, ou o encaminhamento `netsh portproxy` do Windows para o WSL): liste em `TALKBYTE_ALLOWED_HOSTS`, separados por vírgula, sem `http://` nem porta. Só vale quando o servidor escuta na rede. Sem isso a resposta é 421.
+- **`TALKBYTE_PUBLIC_ORIGIN`**: precisa ser `https://`, exceto `localhost` e IPs privados. Só o nome dela é aceito (e loopback para conexões do próprio computador, como `/health` e o Bridge local). Um proxy reverso deve repassar esse nome no `Host` ou usar `127.0.0.1` na própria máquina.
+- **Endereço público sem HTTPS**: se `HOST` alcança um IP público (inclusive IPv6 global com `HOST=::`) e a origem pública não é `https`, o servidor não inicia. `TALKBYTE_ALLOW_PUBLIC_HTTP=1` assume o risco. A conferência é feita na partida; um IP público que apareça depois não é detectado.

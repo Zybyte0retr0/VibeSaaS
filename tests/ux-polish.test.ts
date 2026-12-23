@@ -35,7 +35,7 @@ test('acabamento: links no HTML, painel sem ponto, revogação e Remote vazios, 
     const devices = `/devices?workspace=${workspace}`;
     assert.match(await get(devices), /value="workspace" disabled aria-describedby="revoke-all-help"/);
     assert.match(await get(`/remote?workspace=${workspace}`), /Nenhum computador ligado ainda\./);
-    await fetch(`${origin}/devices/pair?workspace=${workspace}`, { method: 'POST', headers, body: new URLSearchParams() });
+    await fetch(`${origin}/devices/pair?workspace=${workspace}`, { method: 'POST', headers, body: new URLSearchParams({ password: 'test-only-passphrase' }) });
     assert.doesNotMatch(await get(devices), /revoke-all-help/, 'código em aberto ainda pode ser revogado');
 
     const send = (file: Blob | undefined, pasted = '') => {

@@ -1,6 +1,9 @@
 import { retireDeviceLinks } from './device-link.ts';
 import { randomBytes } from 'node:crypto';
+import { denyConflict, lockSession, refusePhone } from './access-lock.ts';
 import { hashToken } from './auth.ts';
+import { ownsWorkspace, proveFactor, provePassword, ReauthError, type Proof, type ReauthReason } from './reauth.ts';
+import { revokeDeviceJobs } from './revocation.ts';
 import type { Database, Queryable } from './database.ts';
 
 export type DeviceJob = { adapter: string; state: 'pending' | 'running' | 'cancelling' };
@@ -38,13 +41,19 @@ export async function hasOpenPairing(db: Database, workspace: string, owner: str
   return rows.length > 0;
 }
 
-export async function newPairing(db: Database, workspace: string, owner: string): Promise<
+// Sessão → segundo fator → trava dos pareamentos. A senha (e o código, com 2FA) é exigida aqui: lança ReauthError.
+export async function newPairing(db: Database, workspace: string, owner: string, token: string, proof?: Proof): Promise<
   { code: string; expires: number } | 'limit' | undefined
 > {
+  if (!await ownsWorkspace(db, workspace, owner)) return;
+  await provePassword(db, owner, proof);
   const code = randomBytes(32).toString('base64url');
-  return db.transaction(async tx => {
-    const { rows: [found] } = await tx.query('SELECT 1 FROM workspace WHERE id = $1 AND owner_id = $2', [workspace, owner]);
-    if (!found) return;
+  type Outcome = { code: string; expires: number } | 'limit' | { denied: ReauthReason } | undefined;
+  const outcome = await db.transaction(async (tx): Promise<Outcome> => {
+    if (!await lockSession(tx, owner, hashToken(token), workspace)) return;
+    await refusePhone(tx, hashToken(token));
+    const denied = await proveFactor(db, tx, owner, token, proof, 'bridge_pair');
+    if (denied) return { denied };
     await lock(tx, workspace);
     await tx.query('DELETE FROM device_pairing WHERE workspace_id = $1 AND expires_at <= now()', [workspace]);
     const { rows: [open] } = await tx.query<{ count: number }>(
@@ -55,7 +64,9 @@ export async function newPairing(db: Database, workspace: string, owner: string)
       SELECT $3, id FROM workspace WHERE id = $1 AND owner_id = $2 RETURNING expires_at
     `, [workspace, owner, hashToken(code)]);
     return result.rows[0] && { code, expires: result.rows[0].expires_at.getTime() };
-  });
+  }).catch(denyConflict<Outcome>(undefined));
+  if (typeof outcome === 'object' && 'denied' in outcome) throw new ReauthError(outcome.denied);
+  return outcome;
 }
 
 // Devolve 'limit' sem consumir o código quando o workspace já tem o máximo de dispositivos ativos.
@@ -102,21 +113,7 @@ export async function revokeDevices(db: Database, workspace: string, owner: stri
       await tx.query(`DELETE FROM device_pairing USING workspace WHERE workspace.id=$1 AND workspace.owner_id=$2
         AND device_pairing.workspace_id=workspace.id`, [workspace, owner]);
     }
-    const revoked = [];
-    for (const { id } of result.rows) {
-      const { rows } = await tx.query<{ session_id: string }>(`
-        WITH changed AS (
-          UPDATE agent_job SET state = 'revoked', sequence = sequence + 1, finished_at = now(),
-            end_reason = 'device_revoked'
-          WHERE device_id = $1 AND state IN ('pending', 'running', 'cancelling')
-          RETURNING id, sequence, state, end_reason
-        )
-        INSERT INTO agent_job_event (session_id, sequence, state, kind, reason)
-        SELECT id, sequence, state, 'state', end_reason FROM changed RETURNING session_id
-      `, [id]);
-      revoked.push({ id, jobs: rows.map(row => row.session_id) });
-    }
-    return revoked;
+    return revokeDeviceJobs(tx, result.rows.map(row => row.id));
   });
 }
 

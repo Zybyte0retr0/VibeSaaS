@@ -50,11 +50,11 @@ Responsáveis de privacidade e moderadores do Feed precisam de um segundo fator 
 
 ## Fase 7: rotação do token, alertas de segurança, passkey nas ações sensíveis e cookies (migrações 1050 a 1052)
 
-**Token de sessão.** Trocado a cada 6 horas de uso e depois de trocar a senha ou ligar ou desligar a 2FA, sem ampliar as 24 horas da sessão. O token antigo vale 30 segundos (requisições em voo e conexões ao vivo). Se reaparecer depois disso, o servidor entende que o cookie foi copiado, encerra as sessões daquele navegador, grava `session.reuse_detected` na trilha e avisa a conta. Dado novo: uma família (identificador aleatório), a data de emissão e, nas linhas trocadas, o hash do sucessor e a data, por até 2 dias depois do vencimento.
+**Token de sessão.** Trocado a cada 6 horas de uso e depois de trocar a senha, ligar ou desligar a 2FA ou criar ou remover uma passkey (essas três últimas e a 2FA também encerram as outras sessões), sem ampliar as 24 horas da sessão. O token antigo vale 30 segundos (requisições em voo e conexões ao vivo). Se reaparecer depois disso, o servidor entende que o cookie foi copiado, encerra as sessões daquele navegador, grava `session.reuse_detected` na trilha e avisa a conta. Dado novo: uma família (identificador aleatório), a data de emissão e, nas linhas trocadas, o hash do sucessor e a data, por até 2 dias depois do vencimento.
 
 **Alertas de segurança.** Finalidade: segurança da conta e aviso ao titular (art. 6, VII e art. 46; base PENDENTE_DE_VALIDACAO). Dados: tipo do alerta, hora e, só no aviso de novo acesso, o rótulo resumido do navegador e o prefixo da rede (IPv4 /24 ou IPv6 /48), os mesmos que a lista de sessões e a trilha já usam. Para saber se um aparelho é novo guarda-se apenas um SHA-256 do par rótulo e prefixo (no máximo 50 por conta), sem o rótulo nem o IP. Prazo: alertas por 90 dias e impressões digitais por 180 dias sem uso, apagados pelo agendador; a exclusão da conta apaga tudo e a exportação inclui os alertas. Não há e-mail: o aviso é uma faixa no topo das páginas e a página Configurações, Alertas de segurança.
 
-**Passkey nas ações sensíveis.** Quem tem passkey pode prová-la (com verificação do usuário) no lugar do código do aplicativo ao exportar os dados, agendar a exclusão e trocar a senha. A concessão (conta, sessão, finalidade, validade de 5 minutos) é apagada ao ser usada. A senha continua exigida.
+**Passkey nas ações sensíveis.** Quem tem passkey pode prová-la (com verificação do usuário) no lugar do código do aplicativo ao exportar os dados, agendar a exclusão, trocar a senha, desativar a 2FA, parear um Bridge e conceder o papel de administrador. A concessão (conta, sessão, finalidade, validade de 5 minutos) é apagada ao ser usada. A senha continua exigida.
 
 **Cookies.** Apenas os estritamente necessários, todos HttpOnly e de primeira parte: sessão (até 24 horas), login pendente (5 minutos, só com 2FA) e dispositivo lembrado (30 dias, só se marcado). Não há cookie opcional, então não existe banner de consentimento; a central de privacidade lista cada cookie e o armazenamento do navegador (aparência e cache offline). Não há script, pixel nem fonte de terceiros (CSP `default-src 'none'`, testado em `tests/cookies.test.ts`).
 
@@ -86,7 +86,7 @@ Responsáveis de privacidade e moderadores do Feed precisam de um segundo fator 
 
 **Incidentes do workspace e aviso ao controlador (modelo B).** No workspace de empresa o dono é o controlador. Em `/workspace-privacy` ele registra e acompanha os incidentes do próprio workspace (mesmos campos e regras da plataforma: categorias e contagens, sem dados pessoais; guarda mínima de 5 anos, PENDENTE_DE_VALIDACAO) e decide o que comunicar à ANPD e aos titulares; a CEZBYTE não lê esse registro. Quando um incidente da plataforma afeta workspaces, os responsáveis de privacidade (2FA ativa) marcam os workspaces e escrevem uma mensagem ao dono; o aviso aparece no painel e na central, e o dono registra a ciência (uma vez). O prazo de ciência é de referência (padrão 2 dias úteis, `TALKBYTE_INCIDENT_ACK_BUSINESS_DAYS`, PENDENTE_DE_VALIDACAO com o contrato). O sistema não envia e-mail: o aviso só existe dentro do TalkByte; o canal real (e-mail, telefone) e o prazo contratual dependem de dados e decisão da CEZBYTE.
 
-**Convidados com validade.** O convite de convidado aceita validade de 1 a 365 dias (contada da aceitação) e dono ou administrador ajusta a validade depois. O agendador de retenção remove o convidado vencido (dado: associação ao workspace; guarda: nenhuma) e registra `member.expire` (conta, workspace e hora, sem nome nem e-mail). Há atraso de até o intervalo do agendador (padrão 10 minutos). Mudar o papel tira a validade.
+**Convidados com validade.** O convite de convidado aceita validade de 1 a 365 dias (contada da aceitação) e dono ou administrador ajusta a validade depois. O agendador de retenção remove o convidado vencido (dado: associação ao workspace; guarda: nenhuma) e registra `member.expire` (conta, workspace e hora, sem nome nem e-mail). O acesso de leitura e escrita acaba no instante do prazo (migração 1073); só a remoção da linha e o registro têm atraso de até o intervalo do agendador (padrão 10 minutos). Mudar um papel para convidado exige validade. Mudar o papel tira a validade.
 
 **Relatório do painel.** Contagens do próprio workspace (papéis, 2FA, convites abertos, pedidos por situação, incidentes, convidados com validade), sem dados pessoais.
 
@@ -98,7 +98,7 @@ Responsáveis de privacidade e moderadores do Feed precisam de um segundo fator 
 |---|---|---|
 | Incidente do workspace | art. 48, guarda mínima de 5 anos (PENDENTE_DE_VALIDACAO) | sem expurgo automático |
 | Aviso ao dono (`incident_workspace`) | mesma guarda do incidente | só a ciência muda |
-| Associação de convidado vencido | removida no vencimento | trilha `member.expire` |
+| Associação de convidado vencido | sem acesso no vencimento; linha removida na varredura seguinte | trilha `member.expire` |
 | Declaração de idade | comprovação de consentimento (art. 8, §2) | `consent_record`, apagada com a conta |
 | Backups | prazo PENDENTE_DE_VALIDACAO (referência: 35 dias) | `scripts/prune-backups.mjs` |
 

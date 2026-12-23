@@ -6,7 +6,7 @@ import { openStream } from '../apps/web/src/live.ts';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { test, type TestContext } from 'node:test';
-import { hashToken } from '../apps/web/src/auth.ts';
+import { hashToken, hashPassword } from '../apps/web/src/auth.ts';
 import { insertAccount } from '../apps/web/src/identity.ts';
 import { orderedMigrations, prepareMigration } from '../apps/web/src/migration-plan.ts';
 import { createChannel, sendChannelMessage } from '../apps/web/src/messages.ts';
@@ -539,9 +539,12 @@ test(`PostgreSQL: sessão que expira na fila de ${target} não autoriza a escrit
 test('PostgreSQL: convite vencido na fila desfaz a associação e convite revogado não pode ser usado', { skip }, async () => {
   await withConnections(async ({ setup, writer, revoker, observer, f }) => {
     await setup.query('INSERT INTO session(token_hash,account_id) VALUES ($1,$2)', [hashToken(f.token), f.member]);
-    assert.equal(await createInvite(setup, f.workspace, f.owner, f.token, 'administrator'), undefined);
+    // Convite de administrador exige a senha do dono (sintética).
+    const proof = { password: 'test-only-passphrase' };
+    await setup.query('UPDATE account SET password=$2 WHERE id=$1', [f.owner, await hashPassword(proof.password)]);
+    assert.equal(await createInvite(setup, f.workspace, f.owner, f.token, 'administrator', null, proof), undefined);
     for (const mode of ['expire', 'revoke', 'logout']) {
-      const code = await createInvite(setup, f.workspace, f.owner, f.ownerToken, 'administrator');
+      const code = await createInvite(setup, f.workspace, f.owner, f.ownerToken, 'administrator', null, proof);
       assert(code);
       const hash = hashToken(code);
       const { rows: [invite] } = await setup.query<{id: string}>('SELECT id FROM invitation WHERE token_hash=$1', [hash]);

@@ -14,7 +14,7 @@ function watchPairing(panel) {
   const feedback = panel.querySelector('[data-copied]');
   const state = panel.querySelector('[data-state]');
   const clock = panel.querySelector('time');
-  const generate = document.querySelector('.pair-panel button');
+  const generate = document.querySelector('.pair-panel form button:not([type=button])');
   let end = Number(panel.dataset.expires);
   let closed = false;
   let timeout;

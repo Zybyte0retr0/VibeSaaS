@@ -36,7 +36,7 @@ Na v6.5, locks e restrições do banco serializam operações de um mesmo dispos
 
 ## Ameaça: terceiro com a senha apaga ou toma a conta
 
-Cenário: amigo ou invasor que sabe a senha. Controles: exclusão só agendada por 7 dias, banner vermelho em todas as sessões, cancelamento só com a senha; 2FA TOTP opcional exigida no pedido e na desativação após 7 dias; nos 7 primeiros dias da 2FA, desativação só com a senha e banner de alerta, para que o invasor não tranque o dono fora; limite de 5 códigos errados em 15 min e anti-replay. Residual: sem 2FA a pessoa ainda agenda a exclusão (o dono precisa ver o aviso dentro da carência), o login não exige 2FA, a troca de senha só exige código fora dos 7 dias iniciais da 2FA e o segredo TOTP fica cifrado no banco (AES-256-GCM, chave `server-secret.key` ou `TALKBYTE_SECRET_KEY`): um dump ou backup do banco isolado não revela os segredos, mas quem tiver banco e chave os obtém (ver SECURITY_AUDIT).
+Cenário: amigo ou invasor que sabe a senha. Controles: exclusão só agendada por 7 dias, banner vermelho em todas as sessões, cancelamento só com a senha; 2FA TOTP opcional exigida no pedido, na desativação e na troca de senha (sem janela inicial); parear Bridge e conceder administrador pedem senha e 2FA; trocar a senha revoga computadores, aparelhos e convites de administrador; mudar 2FA ou passkeys encerra as outras sessões. Risco residual: uma 2FA ativada por terceiro só é desfeita com o segundo fator dele; recuperar depende do responsável pelo servidor.
 
 ## Situação conferida em 14/12/2026
 
@@ -46,6 +46,8 @@ Auditoria crítica v7.2: revalidação antes do despacho, 403 no Chromium e conc
 
 - **Código interceptado ou adivinhado**: vale 5 minutos, uma vez, só para a mesma conta, com 5 tentativas; ainda exige o Permitir no navegador que o gerou, com número de conferência nas duas telas.
 - **Celular perdido**: revogar encerra sessões, fluxos e tarefas. O vínculo não é uma credencial: quem tem a senha entra como navegador comum, sem a restrição. Por isso trocar a senha continua necessário.
+- **Sessão restrita tentando se liberar**: senha, 2FA, passkeys, pareamento, papel de administrador e revogação emergencial são recusados no servidor para a sessão de celular ligado.
+- **Pedido deixado vencer**: não libera a sessão; ela termina e é preciso entrar de novo.
 - **Cookie do aparelho copiado**: não autentica; só restringe quem o apresentar junto de um login válido.
 - **Rede local**: sem HTTPS, senha, sessão e textos podem ser lidos por quem está na mesma rede. Use só em rede própria; acesso externo depende da decisão D2.
 
