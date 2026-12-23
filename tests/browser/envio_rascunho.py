@@ -73,8 +73,8 @@ def check(browser, origin, width, email):
 
     # Sessão encerrada no meio: depois de entrar de novo na mesma aba, o texto está lá.
     box.fill("escrito antes de vencer")
+    # Sem clique aqui: a página pode perceber o fim da sessão e remover o formulário sozinha, antes do envio.
     context.clear_cookies()
-    button.click()
     page.goto(origin + "/login")
     page.get_by_label("E-mail").fill(email)
     page.get_by_label("Senha").fill("synthetic-draft-pass")
