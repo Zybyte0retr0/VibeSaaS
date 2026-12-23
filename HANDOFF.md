@@ -2,7 +2,7 @@
 
 ## Desempenho e envio confiável (`claude/desempenho-envio`)
 
-Migração **1078** (aditiva). Envio de canal, thread e direta com chave por formulário (`send-key.ts`); rascunho só em `sessionStorage` (`live.js`); cursor no catálogo de comunidades e em Fontes; `getViewer` só com o workspace ativo; não lidas com teto de 100 por sala. Orçamento de consultas em `tests/desempenho-envio.test.ts`; roteiro `tests/browser/envio_rascunho.py`.
+Migração **1078** (aditiva). Envio de canal, thread e direta com chave por formulário (`send-key.ts`; o resumo do texto sai da coluna por gatilho ao editar, apagar ou reter, e a exclusão de conta a anula); rascunho só em `sessionStorage` (`live.js`); cursor no catálogo de comunidades e em Fontes; `getViewer` só com o workspace ativo; não lidas com teto de 100 por sala. Orçamento de consultas em `tests/desempenho-envio.test.ts`; roteiro `tests/browser/envio_rascunho.py`.
 
 - Pendente: teste do dono no Windows. Salas e threads de comunidade ainda não têm chave de envio; canal mostra só as 100 últimas mensagens e sala de comunidade as 50 (sem "anteriores").
 

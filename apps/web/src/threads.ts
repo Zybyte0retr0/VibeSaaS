@@ -81,7 +81,7 @@ export async function sendChannelReply(
     if (!allowed) return false;
 
     await restrictRows(db, tx, 'chat', account, workspace, tokenHash);
-    if (stored && (await tx.query('SELECT id FROM channel_reply WHERE parent_id = $1 AND author_id = $2 AND send_key = $3', [parent, account, stored])).rows.length) return true;
+    if (stored && (await tx.query('SELECT id FROM channel_reply WHERE parent_id = $1 AND author_id = $2 AND send_key IN ($3, split_part($3, \'.\', 1))', [parent, account, stored])).rows.length) return true;
     const result = await tx.query(`
       INSERT INTO channel_reply (parent_id, author_id, body, send_key)
       SELECT $1, $2, $3, NULLIF($5::text, '') FROM session

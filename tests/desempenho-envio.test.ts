@@ -12,6 +12,9 @@ import { communityNews, listCommunities } from '../apps/web/src/communities.ts';
 import { listFeed, validFeedCursor } from '../apps/web/src/feed.ts';
 import { readCursor } from '../apps/web/src/page-cursor.ts';
 import { sendChannelMessage } from '../apps/web/src/messages.ts';
+import { eraseDueAccount } from '../apps/web/src/account-data.ts';
+import { changeMessage, type ChangeKind } from '../apps/web/src/message-edit.ts';
+import { runRetention } from '../apps/web/src/retention.ts';
 import { createTalkByteServer } from '../apps/web/src/server.ts';
 
 // Desempenho com muito conteúdo e envio sem duplicar. Dados fictícios gerados aqui, em banco temporário.
@@ -330,6 +333,77 @@ for (const [engine, open] of engines) {
       assert(await sendChannelMessage(db, ws, bia, b, channel, 'antes', key));
       await db.query('DELETE FROM membership WHERE workspace_id=$1 AND account_id=$2', [ws, bia]);
       assert.equal(await sendChannelMessage(db, ws, bia, b, channel, 'antes', key), false);
+    } finally { await app.close(); await close(); }
+  });
+
+  test(`${engine}: editar, apagar, retenção e exclusão de conta tiram o resumo do texto, e o formulário original não recria a mensagem`, { timeout: 180000 }, async () => {
+    const { db, close } = await open();
+    const app = await start(db);
+    try {
+      const ana = await person(db, 'Ana');
+      const bia = await person(db, 'Bia');
+      const ws = await space(db, ana, 'Meu', [bia]);
+      const channel = await channelOf(db, ws, 'geral');
+      const a = await createSession(db, ana);
+      const b = await createSession(db, bia);
+      await db.query('UPDATE session SET active_workspace=$1', [ws]);
+      const parent = await id(db, "INSERT INTO message (channel_id, author_id, body) VALUES ($1,$2,'raiz') RETURNING id::text AS id", [channel, bia]);
+      const started = await app.post(`/direct/start?workspace=${ws}`, { peer: bia }, a);
+      const conversation = new URL(started.headers.get('location')!, 'http://x').searchParams.get('conversation')!;
+      const cases: { kind: ChangeKind; table: string; path: string; fields: Record<string, string> }[] = [
+        { kind: 'channel', table: 'message', path: `/messages?workspace=${ws}`, fields: { channel } },
+        { kind: 'thread', table: 'channel_reply', path: `/threads/reply?workspace=${ws}&channel=${channel}&message=${parent}`, fields: {} },
+        { kind: 'direct', table: 'direct_message', path: `/direct/send?workspace=${ws}`, fields: { conversation } }
+      ];
+      const rows = async (table: string) => (await db.query<{ id: string; author: string; body: string; key: string | null }>(
+        `SELECT id::text AS id, author_id::text AS author, body, send_key AS key FROM ${table} WHERE author_id IN ($1,$2) AND body <> 'raiz' ORDER BY ${table}.id`, [ana, bia])).rows;
+      for (const item of cases) {
+        const send = async (body: string, key: string, token = a) => (await app.post(item.path, { ...item.fields, body, key }, token)).status;
+        const change = async (row: string, body: string | null) => assert(await changeMessage(db, ws, ana, a, item.kind, row, body), item.table);
+        // Editar: sobra só a chave, e o formulário original não traz o texto antigo de volta.
+        const edited = randomUUID();
+        assert.equal(await send('sim', edited), 303);
+        assert.match((await rows(item.table))[0].key!, new RegExp(`^${edited}\\.[0-9a-f]{32}$`));
+        await change((await rows(item.table))[0].id, 'outra coisa');
+        assert.equal((await rows(item.table))[0].key, edited, item.table);
+        await change((await rows(item.table))[0].id, 'mais uma');
+        assert.equal(await send('sim', edited), 303);
+        assert.deepEqual((await rows(item.table)).map(row => [row.body, row.key]), [['mais uma', edited]], item.table);
+        // Apagar, inclusive duas mensagens do mesmo formulário com textos diferentes (a chave pura fica numa só).
+        const removed = randomUUID();
+        assert.equal(await send('um', removed), 303);
+        assert.equal(await send('dois', removed), 303);
+        for (const row of (await rows(item.table)).slice(1)) await change(row.id, null);
+        assert.deepEqual((await rows(item.table)).slice(1).map(row => [row.body, row.key]), [['.', removed], ['.', null]], item.table);
+        assert.equal(await send('um', removed), 303);
+        assert.equal(await send('dois', removed), 303);
+        assert.equal((await rows(item.table)).length, 3, item.table);
+      }
+      // Retenção do workspace (canal e thread; diretas ficam de fora).
+      const old = randomUUID();
+      for (const item of cases.slice(0, 2)) assert.equal((await app.post(item.path, { ...item.fields, body: 'vence', key: old }, a)).status, 303);
+      await db.query("UPDATE message SET created_at = now() - interval '40 days' WHERE channel_id=$1", [channel]);
+      await db.query("UPDATE channel_reply SET created_at = now() - interval '40 days'");
+      await db.query("INSERT INTO workspace_policy (workspace_id, message_retention_days, retention_effective_at) VALUES ($1,30,now() - interval '1 day')", [ws]);
+      await runRetention(db, {});
+      for (const item of cases.slice(0, 2)) {
+        const last = (await rows(item.table)).at(-1)!;
+        assert.deepEqual([last.body, last.key], ['.', old], item.table);
+        const before = (await rows(item.table)).length;
+        assert.equal((await app.post(item.path, { ...item.fields, body: 'vence', key: old }, a)).status, 303);
+        assert.equal((await rows(item.table)).length, before, item.table);
+      }
+      // Exclusão de conta: o texto de quem saiu fica na sala alheia, sem chave nem resumo, e a sessão apagada não reenvia.
+      await db.query('DELETE FROM workspace_policy');
+      const gone = randomUUID();
+      for (const item of cases) assert.equal((await app.post(item.path, { ...item.fields, body: 'fica', key: gone }, b)).status, 303);
+      assert((await eraseDueAccount(db, bia, false, true)).ok);
+      for (const item of cases) {
+        const before = await rows(item.table);
+        assert.deepEqual(before.filter(row => row.author === bia && row.body !== '.').map(row => [row.body, row.key]), [['fica', null]], item.table);
+        assert.notEqual((await app.post(item.path, { ...item.fields, body: 'fica', key: gone }, b)).status, 200);
+        assert.equal((await rows(item.table)).length, before.length, item.table);
+      }
     } finally { await app.close(); await close(); }
   });
 }

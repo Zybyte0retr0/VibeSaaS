@@ -107,7 +107,7 @@ export async function sendDirect(db: Database, workspace: string, account: strin
     `, [workspace, account, conversation]);
     if (!locked) return false;
     await restrictRows(db, tx, 'chat', account, workspace, tokenHash);
-    if (stored && (await tx.query('SELECT id FROM direct_message WHERE conversation_id = $1 AND author_id = $2 AND send_key = $3',
+    if (stored && (await tx.query('SELECT id FROM direct_message WHERE conversation_id = $1 AND author_id = $2 AND send_key IN ($3, split_part($3, \'.\', 1))',
       [conversation, account, stored])).rows.length) return true;
     const result = await tx.query(`
       INSERT INTO direct_message (conversation_id, author_id, body, send_key)

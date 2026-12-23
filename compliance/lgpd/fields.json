@@ -190,7 +190,7 @@
       "Mensagens",
       "Comunicação e leitura",
       "Restrito, potencialmente pessoal",
-      "Política do workspace → remoção do conteúdo"
+      "Política do workspace → remoção do conteúdo; send_key: chave do formulário e resumo do texto, o resumo sai ao editar, apagar ou vencer o prazo e a coluna é anulada na exclusão da conta"
     ],
     [
       "community",
@@ -374,7 +374,7 @@
       "Mensagens",
       "Comunicação e leitura",
       "Restrito, potencialmente pessoal",
-      "Prazo e descarte a validar"
+      "Prazo e descarte a validar; send_key: chave do formulário e resumo do texto, o resumo sai ao editar, apagar ou vencer o prazo e a coluna é anulada na exclusão da conta"
     ],
     [
       "direct_reaction",
@@ -510,7 +510,7 @@
       "Mensagens",
       "Comunicação e leitura",
       "Restrito, potencialmente pessoal",
-      "Política do workspace → remoção do conteúdo"
+      "Política do workspace → remoção do conteúdo; send_key: chave do formulário e resumo do texto, o resumo sai ao editar, apagar ou vencer o prazo e a coluna é anulada na exclusão da conta"
     ],
     [
       "notification_pref",

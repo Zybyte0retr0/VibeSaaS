@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
 import type { ServerResponse } from 'node:http';
 import type { Database } from '../apps/web/src/database.ts';
@@ -184,6 +185,20 @@ test('PostgreSQL descartável: RLS do titular, eventos, concorrência e rollback
     await db.query('DELETE FROM workspace_ai_policy');
     await db.query('DELETE FROM device WHERE id=$1', [mineDevice.id]);
     assert.equal((await db.query("SELECT 1 FROM audit_event WHERE action IN ('integration.permission','workspace.ai_policy')")).rows.length, 2);
+  });
+
+  await t.test('chave de envio: o papel de chat não escreve a coluna e mesmo assim editar e apagar tiram o resumo', async () => {
+    const key = randomUUID();
+    const { rows: [room] } = await db.query<{ id: string }>("INSERT INTO channel (workspace_id, name) VALUES ($1,'chave') RETURNING id", [one.id]);
+    assert(await sendChannelMessage(db, one.id, a.id, ta, room.id, 'curto', key));
+    const stored = async () => (await db.query<{ id: string; key: string }>('SELECT id::text AS id, send_key AS key FROM message WHERE channel_id=$1', [room.id])).rows;
+    const [{ id }] = await stored();
+    await assert.rejects(scopedRead(db, 'chat', a.id, one.id, tx => tx.query('UPDATE message SET send_key=NULL WHERE id=$1', [id]), ta), { code: '42501' });
+    assert(await changeMessage(db, one.id, a.id, ta, 'channel', id, 'editado'));
+    assert.deepEqual(await stored(), [{ id, key }]);
+    assert(await changeMessage(db, one.id, a.id, ta, 'channel', id, null));
+    assert(await sendChannelMessage(db, one.id, a.id, ta, room.id, 'curto', key));
+    assert.deepEqual(await stored(), [{ id, key }]);
   });
 
   await t.test('mensagens, respostas e conversas respeitam participação e revogação', async t => {

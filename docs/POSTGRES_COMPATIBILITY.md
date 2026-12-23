@@ -148,7 +148,7 @@ Três tabelas (`channel_reaction`, `thread_reaction`, `direct_reaction`) com cha
 
 ## Migração 1078 · envio sem duplicar
 
-Aditiva: coluna anulável `send_key` em `message`, `channel_reply` e `direct_message`, com índice único parcial (destino, autor, chave). A criação do índice trava cada tabela contra escrita pelo tempo da construção. Com o isolamento opcional já instalado, a migração concede ao papel `talkbyte_chat` o `INSERT` só da coluna nova (`scripts/setup/scoped-rls.sql` também). Sem trava nova: a consulta da chave roda depois da trava do destino (canal, mensagem-mãe ou conversa) que já serializa o INSERT. `READ COMMITTED`. Ensaio: `tests/desempenho-envio.test.ts` com `TALKBYTE_TEST_SOCKET`.
+Aditiva: coluna anulável `send_key` em `message`, `channel_reply` e `direct_message`, com índice único parcial (destino, autor, chave). A criação do índice trava cada tabela contra escrita pelo tempo da construção. Com o isolamento opcional já instalado, a migração concede ao papel `talkbyte_chat` o `INSERT` só da coluna nova (`scripts/setup/scoped-rls.sql` também). O valor é a chave do formulário mais o resumo do texto; um gatilho `BEFORE UPDATE OF body, deleted_at` em cada tabela deixa só a chave na mesma escrita que mexe no corpo (edição, exclusão, retenção, reaplicação de exclusões), sem permissão de `UPDATE` na coluna para o papel de chat, e a exclusão de conta anula a coluna. A chave pura continua bloqueando a repetição do formulário original. Sem trava nova: a consulta da chave roda depois da trava do destino (canal, mensagem-mãe ou conversa) que já serializa o INSERT. `READ COMMITTED`. Ensaio: `tests/desempenho-envio.test.ts` com `TALKBYTE_TEST_SOCKET`.
 
 ## Migração 1071 · Feed social
 

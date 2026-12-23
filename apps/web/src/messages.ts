@@ -24,7 +24,7 @@ export async function sendChannelMessage(db: Database, workspace: string, accoun
     if (!allowed) return false;
     await restrictRows(db, tx, 'chat', account, workspace, tokenHash);
     // Repetição do mesmo formulário: o envio original vale (a trava do canal acima serializa as duas tentativas).
-    if (stored && (await tx.query('SELECT id FROM message WHERE channel_id = $1 AND author_id = $2 AND send_key = $3', [channel, account, stored])).rows.length) return true;
+    if (stored && (await tx.query('SELECT id FROM message WHERE channel_id = $1 AND author_id = $2 AND send_key IN ($3, split_part($3, \'.\', 1))', [channel, account, stored])).rows.length) return true;
     const { rows: [created] } = await tx.query<{ id: string }>(
       `INSERT INTO message (channel_id, author_id, body, send_key)
        SELECT $1, $2, $3, NULLIF($5::text, '') FROM session
