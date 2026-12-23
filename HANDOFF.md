@@ -1,5 +1,21 @@
 # Handoff do TalkByte
 
+## Convidado vencido e prazo ao rebaixar (`claude/seg-convidado-vencido`)
+
+Migração **1073** (depois da 1072 do #141, já na `main`). Só recria a view `workspace_access`; nenhum dado muda.
+
+- A leitura e a escrita de convidado acabam no instante do prazo (relógio do banco), sem esperar a varredura. A linha fica até a varredura, que registra `member.expire`; salvar novo prazo antes disso devolve o acesso.
+- Mudar um papel para Convidado exige prazo de 1 a 365 dias. Tirar o prazo continua sendo escolha explícita em "Salvar validade" (campo em branco) e o convite sem dias continua criando convidado sem prazo, como antes. Quem já é convidado sem prazo não muda; a tela de acesso lista esses convidados.
+- Limitações: até a varredura (10 min por padrão) um convite novo para a conta vencida ainda falha (renove o prazo ou espere) e a exportação da conta já não lista o workspace vencido.
+- Pendente: teste do dono no Windows; decidir se o convite de convidado deve passar a exigir prazo.
+
+## Host e origem (`claude/seg-origem`)
+
+Sem migração. `host-guard.ts` valida o `Host` de toda requisição (421) e as regras de partida; `main.ts` recusa origem pública `http` fora da rede local e escuta pública sem `https` (escape `TALKBYTE_ALLOW_PUBLIC_HTTP=1`). Variável opcional nova `TALKBYTE_ALLOWED_HOSTS`. Contrato em [REMOTE_PROTOCOL](docs/REMOTE_PROTOCOL.md#cabeçalho-host-todas-as-rotas).
+
+- Mudança de comportamento: acesso na rede **por nome** (ou por IP de outro equipamento, como o portproxy do WSL) passa a exigir `TALKBYTE_ALLOWED_HOSTS`.
+- O app desktop e o uso local não mudam. Falta testar no Windows, em celular físico, WSL e atrás de um proxy real.
+
 ## Feed, parte 2: avisos, menções, busca e pessoas (`claude/feed-social-2`)
 
 Migração **1072** (aditiva). `/posts/notifications` com contador ao vivo (também no item Feed da navegação), menções `@usuario`, `/posts/search`, listas de seguidores e seguindo, bloqueio pelo Feed em `/posts/block` e `/posts/blocked`, preferências em `/settings/notifications`.
@@ -8,6 +24,12 @@ Migração **1072** (aditiva). `/posts/notifications` com contador ao vivo (tamb
 - **Consentimento (aprovado pelo dono):** `discoverable` segue em `v1` e só vale para usuário ou código exato. Busca por parte do nome, aparecer nas listas para terceiros e receber menção pedem a finalidade `feed_people` (`v1`, desligada, coluna `account.feed_people`, só junto de `discoverable`). Cadastro e perfil têm caixa própria; contas anteriores veem um convite dispensável no Feed.
 - Contratos: [PROJECT_STATE](docs/PROJECT_STATE.md) e [migração 1072](docs/POSTGRES_COMPATIBILITY.md#migração-1072--avisos-do-feed). Retenção: `TALKBYTE_RETENTION_FEED_NOTICE_DAYS` (90, piso 7).
 - Pendente: teste do dono no Windows e em celular.
+
+## Desempenho e envio confiável (`claude/desempenho-envio`)
+
+Migração **1078** (aditiva). Envio de canal, thread e direta com chave por formulário (`send-key.ts`; o resumo do texto sai da coluna por gatilho ao editar, apagar ou reter, e a exclusão de conta a anula); rascunho só em `sessionStorage` (`live.js`); cursor no catálogo de comunidades e em Fontes; `getViewer` só com o workspace ativo; não lidas com teto de 100 por sala. Orçamento de consultas em `tests/desempenho-envio.test.ts`; roteiro `tests/browser/envio_rascunho.py`.
+
+- Pendente: teste do dono no Windows. Salas e threads de comunidade ainda não têm chave de envio; canal mostra só as 100 últimas mensagens e sala de comunidade as 50 (sem "anteriores").
 
 ## Validação de entradas (`claude/seg-entradas`)
 

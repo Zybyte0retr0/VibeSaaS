@@ -38,7 +38,9 @@ export function selectWorkspace(db: Database, account: string, token: string, ch
       const { rows } = await tx.query(
         'SELECT role FROM membership WHERE account_id=$1 AND workspace_id=$2 FOR SHARE',
         [account, id]).catch(accessLockError);
-      if (!rows.length && !(await tx.query('SELECT id FROM workspace WHERE owner_id=$1 AND id=$2', [account, id])).rows.length) return;
+      // A view (dono ou associação ainda válida) decide depois da trava: convidado vencido não seleciona o workspace.
+      if (rows.length ? !(await tx.query('SELECT 1 FROM workspace_access WHERE account_id=$1 AND workspace_id=$2', [account, id])).rows.length
+        : !(await tx.query('SELECT id FROM workspace WHERE owner_id=$1 AND id=$2', [account, id])).rows.length) return;
     }
     await tx.query('UPDATE account SET preferred_workspace=$2 WHERE id=$1', [account, id]);
     const saved = await tx.query(`UPDATE session SET active_workspace=$2,scope_version=gen_random_uuid()

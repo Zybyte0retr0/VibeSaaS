@@ -46,8 +46,10 @@ import { limitNoticesMigration } from './limit-notices-migration.ts';
 import { agentChatMigration } from './agent-chat-migration.ts';
 import { deviceLinkMigration } from './device-link-migration.ts';
 import { multiAdapterMigration } from './multi-adapter-migration.ts';
+import { sendKeyMigration } from './send-key-migration.ts';
 import { feedSocialMigration } from './feed-social-migration.ts';
 import { feedNoticeMigration } from './feed-notice-migration.ts';
+import { guestAccessMigration } from './guest-access-migration.ts';
 import { communityReactionMigration, communityReplyReportMigration } from './community-reaction-migration.ts';
 import { usernameQuarantineMigration } from './username-quarantine-migration.ts';
 
@@ -128,7 +130,9 @@ export const orderedMigrations = [
   multiAdapterMigration,
   feedSocialMigration,
   feedNoticeMigration,
-  usernameQuarantineMigration
+  guestAccessMigration,
+  usernameQuarantineMigration,
+  sendKeyMigration
 ];
 if (new Set(orderedMigrations.map(item => item.version)).size !== orderedMigrations.length) {
   throw new Error('Identificadores de migração duplicados.');

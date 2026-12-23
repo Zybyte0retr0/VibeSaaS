@@ -46,9 +46,11 @@ export type Access = { workspace_id: string; workspace_name: string; role: Role;
 // Avisos que aparecem em todas as páginas de todas as sessões da conta (exclusão agendada, 2FA recém-ativada).
 export type SecurityAlertNotice = { id: string; kind: string; detail: string | null; at: Date };
 export type AccountNotice = {
-  remote?: Access[]; alerts?: { total: number; items: SecurityAlertNotice[] }; deletionDue?: Date; blockKind?: 'workspace' | 'community'; blockName?: string; twoFactorSince?: Date;
+  remote?: Pick<Access, 'workspace_id' | 'workspace_name'>[]; alerts?: { total: number; items: SecurityAlertNotice[] }; deletionDue?: Date; blockKind?: 'workspace' | 'community'; blockName?: string; twoFactorSince?: Date;
 };
-export type Viewer = { rotateDue?: boolean; id: string; name: string; access: Access[]; active: Access | undefined; scope: string; theme: Theme; notice?: AccountNotice };
+// getViewer roda em toda requisição e por isso carrega só o workspace ativo. A lista completa (listAccess) é lida só pelas telas que a mostram.
+export type Viewer = { rotateDue?: boolean; id: string; name: string; active: Access | undefined; scope: string; theme: Theme; notice?: AccountNotice };
+export type ListedViewer = Viewer & { access: Access[] };
 
 const permissions = {
   owner: ['read', 'write', 'channels', 'members', 'manage'],
@@ -69,46 +71,72 @@ export function rotateSeconds(env: NodeJS.ProcessEnv = process.env) {
   return /^\d{1,6}$/.test(raw) && Number(raw) >= 1 ? Number(raw) : defaultRotateSeconds;
 }
 
+type AccessRow = Omit<Access, 'blocked' | 'retention'> &
+  { policy_two_factor: boolean | null; retention_days: number | null; retention_from: Date | null };
+
+function toAccess({ workspace_id, workspace_name, role, access_version, policy_two_factor, retention_days, retention_from }: AccessRow, hasTotp: boolean): Access {
+  return {
+    workspace_id, workspace_name, role, access_version,
+    ...(policy_two_factor && role !== 'owner' && !hasTotp ? { blocked: 'two_factor' as const } : {}),
+    ...(retention_days !== null && retention_from ? { retention: { days: retention_days, from: retention_from } } : {})
+  };
+}
+
+const accessColumns = `workspace.id AS workspace_id, workspace.name AS workspace_name, access.role, access.access_version,
+  policy.require_two_factor AS policy_two_factor, policy.message_retention_days AS retention_days, policy.retention_effective_at AS retention_from`;
+const accessOrder = `ORDER BY (access.role = 'owner') DESC, workspace.name, workspace.id`;
+
+// Todos os workspaces da conta, na ordem das telas. Lido no momento, sem cache.
+export async function listAccess(db: Queryable, account: string): Promise<Access[]> {
+  const { rows } = await db.query<AccessRow & { has_totp: boolean }>(`
+    SELECT ${accessColumns},
+      EXISTS (SELECT 1 FROM account_totp t WHERE t.account_id = $1 AND t.enabled_at IS NOT NULL) AS has_totp
+    FROM workspace_access access
+    JOIN workspace ON workspace.id = access.workspace_id
+    LEFT JOIN workspace_policy policy ON policy.workspace_id = workspace.id
+    WHERE access.account_id = $1
+    ${accessOrder}
+  `, [account]);
+  return rows.map(row => toAccess(row, row.has_totp));
+}
+
 export async function getViewer(db: Database, token: string, rotateAfter = rotateSeconds()): Promise<Viewer | undefined> {
   if (!token) return undefined;
-  const { rows } = await db.query<{ id: string; name: string; active_workspace: string | null; scope_version: string; theme: Theme;
+  // O ativo é o da sessão; sem escolha, o primeiro da ordem das telas. Ativo perdido: a conta continua conectada, sem workspace ativo.
+  // O acesso é conferido no banco a cada requisição: remoção, bloqueio e vencimento valem na seguinte.
+  const { rows: [first] } = await db.query<{ id: string; name: string; scope_version: string; theme: Theme;
     deletion_due_at: Date | null; deletion_block_kind: 'workspace' | 'community' | null; deletion_block_name: string | null; totp_since: Date | null;
-    policy_two_factor: boolean | null; has_totp: boolean; rotate_due: boolean; unseen_alerts: number; retention_days: number | null; retention_from: Date | null } & Access>(`
+    has_totp: boolean; rotate_due: boolean; unseen_alerts: number } & (AccessRow | { workspace_id: null })>(`
     SELECT account.id, account.name, account.theme, account.deletion_due_at, account.deletion_block_kind, account.deletion_block_name,
       (SELECT t.enabled_at FROM account_totp t WHERE t.account_id = account.id AND t.enabled_at > now() - interval '7 days') AS totp_since,
       EXISTS (SELECT 1 FROM account_totp t WHERE t.account_id = account.id AND t.enabled_at IS NOT NULL) AS has_totp,
       (session.rotated_to IS NULL AND COALESCE(session.issued_at, session.created_at, '-infinity'::timestamptz) <= clock_timestamp() - make_interval(secs => $2::int)) AS rotate_due,
       (SELECT count(*)::int FROM security_alert a WHERE a.account_id = account.id AND a.seen_at IS NULL) AS unseen_alerts,
-      policy.require_two_factor AS policy_two_factor, policy.message_retention_days AS retention_days, policy.retention_effective_at AS retention_from,
-      workspace.id AS workspace_id,
-      workspace.name AS workspace_name, access.role, access.access_version, session.active_workspace, session.scope_version
+      session.scope_version, chosen.*
     FROM session
     JOIN account ON account.id = session.account_id
-    JOIN workspace_access access ON access.account_id = account.id
-    JOIN workspace ON workspace.id = access.workspace_id
-    LEFT JOIN workspace_policy policy ON policy.workspace_id = workspace.id
+    LEFT JOIN LATERAL (
+      SELECT ${accessColumns}
+      FROM workspace_access access
+      JOIN workspace ON workspace.id = access.workspace_id
+      LEFT JOIN workspace_policy policy ON policy.workspace_id = workspace.id
+      WHERE access.account_id = account.id AND (session.active_workspace IS NULL OR access.workspace_id = session.active_workspace)
+      ${accessOrder} LIMIT 1
+    ) chosen ON true
     WHERE session.token_hash = $1 AND session.expires_at > now()
-    ORDER BY (access.role = 'owner') DESC, workspace.name, workspace.id
+      AND EXISTS (SELECT 1 FROM workspace_access any_access WHERE any_access.account_id = account.id)
   `, [hashToken(token), rotateAfter]);
-  const first = rows[0];
   if (!first) return;
-  const access = rows.map(({ workspace_id, workspace_name, role, access_version, policy_two_factor, has_totp, retention_days, retention_from }): Access => ({
-    workspace_id, workspace_name, role, access_version,
-    ...(policy_two_factor && role !== 'owner' && !has_totp ? { blocked: 'two_factor' as const } : {}),
-    ...(retention_days !== null && retention_from ? { retention: { days: retention_days, from: retention_from } } : {})
-  }));
-  const active = first.active_workspace === null ? access[0] : access.find(item => item.workspace_id === first.active_workspace);
+  const active = first.workspace_id === null ? undefined : toAccess(first, first.has_totp);
   const notice: AccountNotice = {};
-  const owned = access.filter(item => item.role === 'owner');
-  if (owned.length) {
-    const activeDevices = await db.query<{ workspace_id: string }>(`
-      SELECT DISTINCT d.workspace_id FROM device d WHERE d.workspace_id = ANY($1::uuid[]) AND d.revoked_at IS NULL
-        AND (EXISTS (SELECT 1 FROM remote_session r WHERE r.device_id=d.id AND r.state='running' AND r.expires_at>now())
-          OR EXISTS (SELECT 1 FROM agent_job j WHERE j.device_id=d.id AND j.state IN ('running','cancelling') AND j.expires_at>now()))`,
-    [owned.map(item => item.workspace_id)]);
-    const ids = new Set(activeDevices.rows.map(row => row.workspace_id));
-    notice.remote = owned.filter(item => ids.has(item.workspace_id));
-  }
+  // Avisa sobre controle remoto ativo em qualquer workspace próprio, sem carregar a lista de workspaces.
+  const { rows: remote } = await db.query<{ workspace_id: string; workspace_name: string }>(`
+    SELECT w.id AS workspace_id, w.name AS workspace_name FROM workspace w
+    WHERE w.owner_id = $1 AND EXISTS (SELECT 1 FROM device d WHERE d.workspace_id = w.id AND d.revoked_at IS NULL
+      AND (EXISTS (SELECT 1 FROM remote_session r WHERE r.device_id=d.id AND r.state='running' AND r.expires_at>now())
+        OR EXISTS (SELECT 1 FROM agent_job j WHERE j.device_id=d.id AND j.state IN ('running','cancelling') AND j.expires_at>now())))
+    ORDER BY w.name, w.id`, [first.id]);
+  if (remote.length) notice.remote = remote;
   if (first.deletion_due_at) {
     notice.deletionDue = first.deletion_due_at;
     if (first.deletion_block_kind && first.deletion_block_name) { notice.blockKind = first.deletion_block_kind; notice.blockName = first.deletion_block_name; }
@@ -119,5 +147,5 @@ export async function getViewer(db: Database, token: string, rotateAfter = rotat
       'SELECT id::text, kind, detail, created_at FROM security_alert WHERE account_id = $1 AND seen_at IS NULL ORDER BY id DESC LIMIT 3', [first.id]);
     notice.alerts = { total: first.unseen_alerts, items: items.map(item => ({ id: item.id, kind: item.kind, detail: item.detail, at: item.created_at })) };
   }
-  return { rotateDue: first.rotate_due, id: first.id, name: first.name, access, active, scope: first.scope_version, theme: first.theme, notice };
+  return { rotateDue: first.rotate_due, id: first.id, name: first.name, active, scope: first.scope_version, theme: first.theme, notice };
 }

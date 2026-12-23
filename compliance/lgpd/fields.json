@@ -186,11 +186,11 @@
     ],
     [
       "channel_reply",
-      "id, parent_id, author_id, body, created_at, edited_at, deleted_at, changed_at",
+      "id, parent_id, author_id, body, created_at, edited_at, deleted_at, changed_at, send_key",
       "Mensagens",
       "Comunicação e leitura",
       "Restrito, potencialmente pessoal",
-      "Política do workspace → remoção do conteúdo"
+      "Política do workspace → remoção do conteúdo; send_key: chave do formulário e resumo do texto, o resumo sai ao editar, apagar ou vencer o prazo e a coluna é anulada na exclusão da conta"
     ],
     [
       "community",
@@ -370,11 +370,11 @@
     ],
     [
       "direct_message",
-      "id, conversation_id, author_id, body, created_at, edited_at, deleted_at, changed_at",
+      "id, conversation_id, author_id, body, created_at, edited_at, deleted_at, changed_at, send_key",
       "Mensagens",
       "Comunicação e leitura",
       "Restrito, potencialmente pessoal",
-      "Prazo e descarte a validar"
+      "Prazo e descarte a validar; send_key: chave do formulário e resumo do texto, o resumo sai ao editar, apagar ou vencer o prazo e a coluna é anulada na exclusão da conta"
     ],
     [
       "direct_reaction",
@@ -514,11 +514,11 @@
     ],
     [
       "message",
-      "id, channel_id, author_id, body, created_at, edited_at, deleted_at, changed_at, pinned_at, pinned_by",
+      "id, channel_id, author_id, body, created_at, edited_at, deleted_at, changed_at, pinned_at, pinned_by, send_key",
       "Mensagens",
       "Comunicação e leitura",
       "Restrito, potencialmente pessoal",
-      "Política do workspace → remoção do conteúdo"
+      "Política do workspace → remoção do conteúdo; send_key: chave do formulário e resumo do texto, o resumo sai ao editar, apagar ou vencer o prazo e a coluna é anulada na exclusão da conta"
     ],
     [
       "notification_pref",
@@ -801,6 +801,14 @@
       "Navegador local (appearance.js e panels.js)",
       "Preferência local",
       "Até reset ou limpeza do armazenamento"
+    ],
+    [
+      "sessionStorage",
+      "rascunho de mensagem não enviada: texto e chave de envio (live.js; só canal, thread e direta)",
+      "Mensagens",
+      "Não perder o texto digitado",
+      "Restrito, potencialmente pessoal",
+      "Só a aba: confirmação do envio, saída da conta ou fechamento"
     ],
     [
       "Arquivos do perfil",

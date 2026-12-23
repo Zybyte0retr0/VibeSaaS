@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createSession, getViewer } from '../apps/web/src/auth.ts';
+import { createSession, getViewer, listAccess } from '../apps/web/src/auth.ts';
 import { openDatabase } from '../apps/web/src/database.ts';
 import { insertWorkspace, selectWorkspace } from '../apps/web/src/workspaces.ts';
 
@@ -26,7 +26,7 @@ test('1008: vários espaços, preferência persistente e seleção isolada por s
     assert.ok(second);
     assert.equal((await getViewer(db, a))?.active?.workspace_id, second);
     assert.equal((await getViewer(db, b))?.active?.workspace_id, first);
-    assert.equal((await getViewer(db, a))?.access.length, 4);
+    assert.equal((await listAccess(db, me.id)).length, 4);
     assert.equal(await selectWorkspace(db, me.id, a, { select: client }), client);
     await db.close();
     db = await openDatabase(path);

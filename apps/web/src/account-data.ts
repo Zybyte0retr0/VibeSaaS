@@ -388,6 +388,9 @@ export function eraseDueAccount(db: Database, account: string, sweepLock = false
       'DELETE FROM skill WHERE owner_id = $1', 'DELETE FROM skill_report WHERE reporter_id = $1',
       'DELETE FROM post_report WHERE reporter_id = $1', 'DELETE FROM profile_report WHERE reporter_id = $1 OR target_id = $1', 'DELETE FROM profile_notice WHERE target_id = $1', 'DELETE FROM community_report WHERE reporter_id = $1',
       'DELETE FROM post_like WHERE account_id = $1', 'DELETE FROM post_reaction WHERE account_id = $1', 'DELETE FROM post_save WHERE account_id = $1',
+      // O texto fica na sala dos outros, mas a chave de envio (com o resumo dele) não serve mais a uma conta sem sessão.
+      'UPDATE message SET send_key = NULL WHERE author_id = $1 AND send_key IS NOT NULL', 'UPDATE channel_reply SET send_key = NULL WHERE author_id = $1 AND send_key IS NOT NULL',
+      'UPDATE direct_message SET send_key = NULL WHERE author_id = $1 AND send_key IS NOT NULL',
       'UPDATE message SET pinned_by = NULL WHERE pinned_by = $1', 'UPDATE community_message SET pinned_by = NULL WHERE pinned_by = $1',
       'DELETE FROM channel_reaction WHERE account_id = $1', 'DELETE FROM thread_reaction WHERE account_id = $1', 'DELETE FROM direct_reaction WHERE account_id = $1',
       'DELETE FROM community_reaction WHERE account_id = $1', 'DELETE FROM community_reply_reaction WHERE account_id = $1',

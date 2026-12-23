@@ -26,7 +26,9 @@ const allowed: { file: string; pattern: RegExp; why: string }[] = [
   { file: 'main.ts', pattern: /Registro de exclusões: \$\{synced\.imported\}/, why: 'contagens' },
   { file: 'main.ts', pattern: /console\.error\(error instanceof Error \? error\.message : 'Falha ao sincronizar o registro de exclusões\.'\)/, why: 'erro de arquivo/caminho de configuração do operador' },
   { file: 'main.ts', pattern: /console\.error\(error\.message\);\n  process\.exitCode = 1;/, why: 'erro de listen (porta em uso), configuração do operador' },
-  { file: 'main.ts', pattern: /TalkByte escutando em \$\{host\}:\$\{port\}/, why: 'endereço em que o servidor escuta (configuração), não é cliente' }
+  { file: 'main.ts', pattern: /TalkByte escutando em \$\{host\}:\$\{port\}/, why: 'endereço em que o servidor escuta (configuração), não é cliente' },
+  { file: 'main.ts', pattern: /console\.error\(`TalkByte: \$\{error instanceof Error \? error\.message/, why: 'erro de configuração de rede do operador na partida (host-guard.ts), antes de qualquer cliente' },
+  { file: 'main.ts', pattern: /console\.warn\(warning\);/, why: 'aviso de texto fixo devolvido por checkExposure' }
 ];
 
 test('estático: todo console.* do servidor imprime texto fixo ou está na lista de exceções justificadas', () => {
