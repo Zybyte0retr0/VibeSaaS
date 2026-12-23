@@ -21,7 +21,7 @@ Cada etapa da seção 8 traz arquivos, dados, telas, testes e critério de pront
 | Desktop Windows e Linux (Electron, NSIS, DEB, AppImage) | Preview 7 em rascunho. Instalação nativa no Windows ainda não testada | PR #46 |
 | Compatibilidade Windows e Node 26 | `npm test` no Windows tinha 3 falhas de teste (caminho `\\` e token DPAPI), corrigidas; testes rodam sem flags experimentais no Node 24 e 26. Falta o dono repetir no Windows | `claude/windows-compat` |
 | Electron sólido no Windows | Bridge usa 127.0.0.1, `main.ts` sem APPDATA, DPAPI com erro claro, margem dos títulos da thread e roteiro `-Fumaca` (Linux passou; falta o dono rodar no Windows) | `claude/electron-solid` |
-| A · IAs e avisos | **Parcial.** Registro de adaptadores existe, mas só o Ollama executa. Claude e Codex têm apenas contratos experimentais. Avisos de limite persistentes (1068), sem fonte real de cota | `apps/bridge/adapters`, `agent-notices.ts` |
+| A · IAs e avisos | **Parcial.** Registro de adaptadores existe, Ollama e Claude Code executam (Claude Code no #132, rascunho, só com binário simulado). Codex tem apenas contrato experimental. Avisos de limite persistentes (1068), sem fonte real de cota | `apps/bridge/adapters`, `agent-notices.ts` |
 | B · Identidade | **Feita.** Nome de usuário único, apelido com filtro, código de 11 caracteres, busca privada, migrações 1006 e 1007 | PR #48 (`0b33429`) |
 | C · Workspaces | **Em andamento.** Dados (migração 1008) e acesso (papéis, convites, revogação e fechamento de SSE) prontos. Falta a interface | PR #49 (`deaf531`, `5fbc2cc`) |
 | D, E, F, G | Não iniciadas | — |
@@ -211,7 +211,7 @@ Cada linha precisa ser confirmada na documentação oficial da ferramenta antes 
 | Adaptador | Interface oficial a usar | Login | Estado |
 | --- | --- | --- | --- |
 | IA local (Ollama) | API HTTP local do Ollama | Nenhum | Execução de texto pronta. Falta teste com modelo real |
-| Claude Code | Claude Agent SDK ou a CLI `claude` em modo não interativo com saída JSON em streaming | A própria conta do usuário, já logada na CLI | Contrato de eventos experimental. Falta execução |
+| Claude Code | Claude Agent SDK ou a CLI `claude` em modo não interativo com saída JSON em streaming | A própria conta do usuário, já logada na CLI | Execução de texto pronta pelo Bridge (`start-claude`, migração 1065), sem ferramentas, verificada com binário simulado. Falta teste real do dono |
 | Codex | Codex App Server (JSON-RPC por stdio) | A própria conta do usuário, já logada na CLI | Inicialização validada. Falta execução e aprovações |
 | Cursor | CLI de agente do Cursor, se a documentação oficial permitir uso não interativo | Conta do usuário | A verificar |
 | Vercel v0 | API oficial do v0, com a chave do próprio usuário guardada no cofre do sistema | Chave do usuário | A verificar, inclusive custo |
@@ -490,6 +490,8 @@ O Codex pode adiantar partes da etapa 10 no PR #49, como já fez com o Temas 1. 
 **Telas.** Integrações: lista de IAs detectadas em cada computador, com versão, login (ok, ausente, desconhecido) e capacidades. Botões conectar, diagnosticar, desconectar e revogar.
 
 **Testes.** Contrato com adaptador sintético que mente capacidades (o servidor recusa operação não anunciada). Eventos fora de ordem, repetidos e depois do fim. Concessão reutilizada. Revogação durante o streaming. Dois adaptadores no mesmo computador ao mesmo tempo. Sondas reais de `claude` e `codex` só no computador do dono, documentadas em `docs/BRIDGE_LOCAL_TESTING.md`.
+
+**Andamento (22/12/2026, migração 1065, `claude/adaptador-claude-code`, integrado aos chats, avisos, celular e vários adaptadores).** Claude Code executa texto pelo Bridge (`apps/bridge/adapters/claude-code.mjs`, comando `start-claude`), com aprovação local, concessão de uso único, permissões por provedor no servidor e sem ferramentas; verificado só com binário simulado, falta o teste real do dono. A migração 1065 não criou `agent_connection`: o provedor ficou em `agent_job.adapter` e na regra `talkbyte_device_allows` de quatro argumentos. Codex, contrato único (`contract.mjs`) e a tela de detecção seguem pendentes.
 
 **Pronto quando.** Adicionar um adaptador sintético novo não muda nenhum outro arquivo de adaptador. Claude Code e Codex respondem a um texto no computador do dono, com aprovação local, e o cancelamento é registrado com o estado certo. Nenhuma capacidade não verificada aparece como disponível.
 

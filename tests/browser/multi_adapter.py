@@ -1,8 +1,7 @@
 """After npm run build: dois adaptadores no mesmo computador, com chats ativos ao mesmo tempo, em Chromium a 1280 e 390 px.
 
 PGlite temporário, contas e textos sintéticos, dois Bridges (protocolo v2) com modelos simulados e a mesma credencial de computador,
-sem requisição externa. O segundo adaptador é simulado: o servidor do ensaio aceita `claude-code` e o banco temporário recebe o CHECK
-que a migração do adaptador vai trazer. SHOTS=<pasta> salva capturas.
+sem requisição externa. SHOTS=<pasta> salva capturas.
 Rode com: python tests/browser/csp_guard.py tests/browser/multi_adapter.py
 """
 import os, shutil, subprocess
@@ -19,9 +18,7 @@ import { executeRemoteAgent } from './apps/bridge/adapters/remote-agent.mjs';
 import { randomBytes } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
 const db = await openDatabase();
-await db.query('ALTER TABLE agent_job DROP CONSTRAINT agent_job_adapter_check');
-await db.query("ALTER TABLE agent_job ADD CONSTRAINT agent_job_adapter_check CHECK (adapter IN ('ollama', 'claude-code'))");
-const app = createTalkByteServer(db, undefined, undefined, undefined, undefined, undefined, ['ollama', 'claude-code']);
+const app = createTalkByteServer(db);
 let origin;
 app.listen(0, '127.0.0.1', () => { origin = `http://127.0.0.1:${app.address().port}`; console.log(app.address().port); });
 const running = new Map();

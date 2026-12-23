@@ -18,6 +18,8 @@ const jobStateLabels: Record<string, string> = {
 };
 const adapterNames: Record<string, string> = { ollama: 'Ollama', 'claude-code': 'Claude Code', codex: 'Codex' };
 const adapterName = (adapter: string) => Object.hasOwn(adapterNames, adapter) ? adapterNames[adapter] : adapter;
+// O que cada adaptador não faz, dito no próprio chat.
+const adapterNotes: Record<string, string> = { 'claude-code': ' · sem ferramentas nem acesso a arquivos' };
 // Símbolos próprios (sem marcas de terceiros); adaptadores novos recebem o genérico.
 const glyphs: Record<string, string> = {
   ollama: 'M5 5h14v10H5zM9 19h6M12 15v4',
@@ -146,7 +148,7 @@ export function agentPage(view: AgentView) {
         <p role="status" data-permission></p>
         <form action="/agent/read${scope}" method="post" data-read-all${unread ? '' : ' hidden'}><input type="hidden" name="id" value="all"><input type="hidden" name="upto" data-upto value="${alerts[0]?.seq ?? 0}"><button class="secondary">Marcar tudo como lido</button></form>
         ${noticeList(alerts, scope)}`
-      : `${chat ? `<p class="ai-note">${escapeHtml(adapterName(chat.adapter))} em ${escapeHtml(chat.device_name)} · aprovação no computador a cada mensagem · só você vê este chat</p>` : ''}
+      : `${chat ? `<p class="ai-note">${escapeHtml(adapterName(chat.adapter))} em ${escapeHtml(chat.device_name)}${Object.hasOwn(adapterNotes, chat.adapter) ? adapterNotes[chat.adapter] : ''} · aprovação no computador a cada mensagem · só você vê este chat</p>` : ''}
         ${view.blocked ? '<p role="alert" class="error">O texto parecia conter credenciais (senha, token ou chave). Nada foi enviado nem guardado. Remova o trecho e tente de novo.</p>' : ''}
         ${view.masked ? `<p role="status">${view.masked} trecho${view.masked > 1 ? 's' : ''} com dado pessoal ${view.masked > 1 ? 'foram mascarados' : 'foi mascarado'} antes do envio.</p>` : ''}
         ${conversation}`}

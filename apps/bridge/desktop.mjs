@@ -50,6 +50,7 @@ const help = `TalkByte Bridge
   validate-ollama [MODELO [complete|cancel|revoke]]  Testa um modelo local autorizado.
   pair ORIGEM NOME      Pareia usando o código solicitado no terminal.
   start [MODELO]        Sem modelo, envia heartbeat. Com modelo, atende pedidos do Ollama até Ctrl+C.
+  start-claude [MODELO] Atende pedidos do Claude Code (CLI na sua conta) até Ctrl+C. MODELO: default, sonnet, opus ou haiku.
   start --once          Envia um heartbeat e retorna.
   review-status         Revisa uma solicitação de status.
   review-session        Revisa uma sessão de diagnóstico.
@@ -92,11 +93,14 @@ async function main([command, ...args]) {
     };
     return console.log(JSON.stringify(report, null, 2));
   }
-  if (['pair', 'start'].includes(command) && privilegeState() === 'elevated') console.error(elevatedWarning);
+  if (['pair', 'start', 'start-claude'].includes(command) && privilegeState() === 'elevated') console.error(elevatedWarning);
   if (command === 'pair' && args.length === 2) process.exitCode = await bridge([command, ...args]);
   else if (command === 'start' && args.length <= 1) {
     const [model] = args;
     process.exitCode = await bridge(model && model !== '--once' ? ['agent-remote', model] : ['connect', ...args]);
+  } else if (command === 'start-claude' && args.length <= 1) {
+    if (privilegeState() === 'elevated') throw new Error('Não execute o Claude Code com privilégios elevados. Abra um terminal comum.');
+    process.exitCode = await bridge(['agent-remote-claude', ...args]);
   } else if (['review-status', 'review-session'].includes(command) && !args.length) {
     process.exitCode = await bridge([command]);
   } else throw new Error('Comando ou argumentos inválidos. Use --help.');

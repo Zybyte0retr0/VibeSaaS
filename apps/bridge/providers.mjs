@@ -2,12 +2,13 @@ import { execFile } from 'node:child_process';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
+import { claudeCodeModels, resolveClaudeCommand } from './adapters/claude-code.mjs';
 import { createOllamaAdapter } from './adapters/ollama.mjs';
 
 const run = promisify(execFile);
 const providers = {
   codex: { id: 'codex', name: 'OpenAI Codex', category: 'local-coding-agent', binary: 'codex', contract: 'app-server' },
-  claude: { id: 'claude', name: 'Claude Code', category: 'local-coding-agent', binary: 'claude', contract: 'agent-sdk' }
+  claude: { id: 'claude-code', name: 'Claude Code', category: 'local-coding-agent', binary: 'claude', contract: 'cli-stream-json' }
 };
 
 const limits = {
@@ -27,7 +28,8 @@ async function probeCli(provider) {
     const value = process.env[key];
     if (value) env[key] = value;
   }
-  const { stdout } = await run(provider.binary, ['--version'], { ...limits, env });
+  const binary = provider.id === 'claude-code' ? resolveClaudeCommand() : provider.binary;
+  const { stdout } = await run(binary, ['--version'], { ...limits, env });
   return versionFromOutput(stdout);
 }
 
@@ -48,6 +50,17 @@ async function describeCli(provider, inspectVersion) {
       restrictions: ['cli-missing-or-version-probe-failed', 'contract-verification-only']
     };
   }
+}
+
+// Claude Code: a versão reconhecida da CLI é a única evidência. Login e uso reais só aparecem na execução aprovada no terminal.
+async function describeClaude(inspectVersion) {
+  const base = await describeCli(providers.claude, inspectVersion);
+  if (base.availability !== 'installed') return base;
+  return {
+    ...base, models: [...claudeCodeModels], capabilities: ['version-probe', 'text-streaming'],
+    operations: ['agent.text.generate'], events: ['text', 'completed'], cancellation: 'process-kill',
+    restrictions: ['uses-own-login', 'no-tools', 'no-project-access', 'verified-with-simulated-binary']
+  };
 }
 
 async function describeOllama(ollama) {
@@ -80,7 +93,7 @@ async function describeOllama(ollama) {
 
 export async function inspectProviders({ ollama = createOllamaAdapter(), inspectVersion = probeCli } = {}) {
   const [local, codex, claude] = await Promise.all([
-    describeOllama(ollama), describeCli(providers.codex, inspectVersion), describeCli(providers.claude, inspectVersion)
+    describeOllama(ollama), describeCli(providers.codex, inspectVersion), describeClaude(inspectVersion)
   ]);
   return {
     version: 1,

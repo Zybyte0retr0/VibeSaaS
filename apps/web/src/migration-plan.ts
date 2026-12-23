@@ -53,6 +53,7 @@ import { feedNoticeMigration } from './feed-notice-migration.ts';
 import { guestAccessMigration } from './guest-access-migration.ts';
 import { credentialMigration } from './credential-migration.ts';
 import { communityReactionMigration, communityReplyReportMigration } from './community-reaction-migration.ts';
+import { claudeCodeMigration } from './claude-code-migration.ts';
 import { usernameQuarantineMigration } from './username-quarantine-migration.ts';
 
 // Keep the same migration order in PGlite and the PostgreSQL schema check.
@@ -126,6 +127,7 @@ export const orderedMigrations = [
   rlsWriteMigration,
   communityReactionMigration,
   communityReplyReportMigration,
+  claudeCodeMigration,
   agentChatMigration,
   limitNoticesMigration,
   deviceLinkMigration,

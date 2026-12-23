@@ -12,14 +12,16 @@ export function terminalSafe(value) {
   );
 }
 
-export function describeJob(job, model) {
-  return `TalkByte · Ollama · agent.text.generate · ` +
+const ollamaDescription = { label: 'Ollama', limits: 'Até 256 tokens, contexto 2048 e 60 segundos, somente texto.' };
+
+export function describeJob(job, model, { label, limits } = ollamaDescription) {
+  return `TalkByte · ${terminalSafe(label).slice(1, -1)} · agent.text.generate · ` +
     terminalSafe({ sessão: job.id, dispositivo: job.device, modelo: model, expira: new Date(job.expiresAt).toISOString() }) +
     `\nTexto enviado ao modelo: ${terminalSafe(job.prompt)}\n` +
-    'Até 256 tokens, contexto 2048 e 60 segundos, somente texto. Compartilhar resposta com o solicitante? [s/N] ';
+    `${limits} Compartilhar resposta com o solicitante? [s/N] `;
 }
 
-export async function executeRemoteAgent({ request, adapter, approve, model, signal }) {
+export async function executeRemoteAgent({ request, adapter, approve, model, signal, report }) {
   // O adaptador entra no fio só quando não é o Ollama: servidor e Bridge antigos continuam compatíveis.
   const provider = adapter.id ?? 'ollama';
   const tag = provider === 'ollama' ? {} : { adapter: provider };
@@ -124,6 +126,8 @@ export async function executeRemoteAgent({ request, adapter, approve, model, sig
     if (!reason && !signal?.aborted && (await event('completed')).status === 204) return 'completed';
     throw new Error('Conclusão recusada.');
   } catch (error) {
+    // Só um código fixo do próprio adaptador chega ao terminal local; nunca texto do provedor nem do prompt.
+    if (typeof error?.code === 'string' && /^[a-z_]{1,20}$/.test(error.code)) report?.(error.code, error.message);
     const aborted = reason === 'cancelling' && error?.name === 'AbortError';
     const state = await check().catch(() => reason);
     if (state === 'cancelling') {
@@ -145,13 +149,13 @@ export const retryDelay = failures => Math.min(30_000, 1000 * 2 ** Math.min(fail
 
 // Atende um pedido por vez até o sinal de parada. A aprovação é pedida de novo a cada mensagem e a concessão continua de uso único:
 // o laço só repete `executeRemoteAgent`, que não guarda estado entre pedidos. Falha de rede ou do servidor espera 1, 2, 4... até 30 s.
-export async function serveRemoteAgent({ request, adapter, approve, model, signal, reportLimit, log = () => {}, sleep = wait }) {
+export async function serveRemoteAgent({ request, adapter, approve, model, signal, report, reportLimit, log = () => {}, sleep = wait }) {
   let failures = 0;
   while (!signal.aborted) {
     let delay = 500;
     try {
       await reportLimit?.(request);
-      const result = await executeRemoteAgent({ request, adapter, approve, model, signal });
+      const result = await executeRemoteAgent({ request, adapter, approve, model, signal, report });
       if (failures) log('Conexão restabelecida.');
       failures = 0;
       if (result !== 'idle') log(`Sessão encerrada: ${result}. Aguardando o próximo pedido (Ctrl+C para sair).`);

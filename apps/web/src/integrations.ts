@@ -3,7 +3,7 @@ import { accessLockError, denyConflict, lockSession } from './access-lock.ts';
 import { recordAuditStrict, type AuditEntry } from './audit.ts';
 import type { DeviceJob } from './bridge.ts';
 import type { Database, Queryable } from './database.ts';
-import { aiProviders } from './integration-migration.ts';
+import { aiProviderList as aiProviders } from './claude-code-migration.ts';
 import { lockRate } from './limits.ts';
 import { restrictRows, scopedRead } from './row-security.ts';
 
@@ -33,13 +33,13 @@ export function parseModels(text: string): string[] | null | undefined {
 }
 
 /** Por que a operação foi negada, para a mensagem da tela. A decisão final é sempre a função do banco (talkbyte_device_allows). */
-export async function deviceDenial(db: Queryable, device: string, operation: Operation, model: string | null): Promise<'device' | 'workspace' | null> {
+export async function deviceDenial(db: Queryable, device: string, operation: Operation, model: string | null, provider = 'ollama'): Promise<'device' | 'workspace' | null> {
   const { rows: [row] } = await db.query<{ allowed: boolean; device_ok: boolean }>(`
-    SELECT talkbyte_device_allows(d.id, $2, $3) AS allowed,
-      talkbyte_device_allows(d.id, $2, $3) OR NOT EXISTS (SELECT 1 FROM device_permission p WHERE p.device_id = d.id
+    SELECT talkbyte_device_allows(d.id, $2, $3, $4) AS allowed,
+      talkbyte_device_allows(d.id, $2, $3, $4) OR NOT EXISTS (SELECT 1 FROM device_permission p WHERE p.device_id = d.id
         AND (p.paused_at IS NOT NULL OR (CASE WHEN $2 = 'diagnostic' THEN NOT p.allow_diagnostic
           ELSE NOT p.allow_generate OR (p.models IS NOT NULL AND NOT $3::text = ANY(p.models)) END))) AS device_ok
-    FROM device d WHERE d.id = $1`, [device, operation, model]);
+    FROM device d WHERE d.id = $1`, [device, operation, model, provider]);
   if (!row || row.allowed) return null;
   return row.device_ok ? 'workspace' : 'device';
 }

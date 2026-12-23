@@ -10,8 +10,8 @@ import { openDatabase, type Database } from '../apps/web/src/database.ts';
 import { openPostgres } from '../apps/web/src/postgres.ts';
 import { createTalkByteServer } from '../apps/web/src/server.ts';
 
-// Dois Bridges (protocolo v2 real) no MESMO computador, um por adaptador. O segundo adaptador é simulado: o servidor do ensaio aceita
-// `claude-code` e o banco temporário recebe o CHECK que a migração do adaptador (#132) vai trazer. PGlite sempre; PostgreSQL com socket.
+// Dois Bridges (protocolo v2 real) no MESMO computador, um por adaptador (Ollama e Claude Code), com modelos simulados em memória.
+// PGlite sempre; PostgreSQL com socket.
 const socket = process.env.TALKBYTE_TEST_SOCKET;
 type Opened = { db: Database; close: () => Promise<void> };
 async function pglite(): Promise<Opened> {
@@ -27,10 +27,6 @@ async function postgres(): Promise<Opened> {
   return { db, close: async () => { await db.close(); await admin.query(`DROP DATABASE ${name} WITH (FORCE)`); await admin.end(); } };
 }
 const two = ['ollama', 'claude-code'];
-async function allowSecondAdapter(db: Database) {
-  await db.query('ALTER TABLE agent_job DROP CONSTRAINT agent_job_adapter_check');
-  await db.query("ALTER TABLE agent_job ADD CONSTRAINT agent_job_adapter_check CHECK (adapter IN ('ollama', 'claude-code'))");
-}
 
 const { executeRemoteAgent } = await import(pathToFileURL(join(process.cwd(), 'apps/bridge/adapters/remote-agent.mjs')).href);
 
@@ -68,11 +64,10 @@ function clock(context: TestContext) {
   return (ms: number) => { ahead += ms; };
 }
 
-async function harness(open: () => Promise<Opened>, adapters: readonly string[] | null = two) {
+async function harness(open: () => Promise<Opened>) {
   const opened = await open();
   const db = opened.db;
-  if (adapters) await allowSecondAdapter(db);
-  const server = createTalkByteServer(db, undefined, undefined, undefined, undefined, undefined, adapters ?? undefined);
+  const server = createTalkByteServer(db);
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const address = server.address();
@@ -181,8 +176,8 @@ for (const [engine, open, skip] of engines) {
       assert.deepEqual([old.id, 'adapter' in old, old.version], [first.session, false, 2], 'envelope do Ollama não muda');
       const scope = { id: second.session, operation: 'agent.text.generate', model: 'default' };
       assert.equal((await claude.request('grant', scope)).status, 409);
-      assert.equal((await claude.request('grant', { ...scope, adapter: 'codex' })).status, 400);
-      assert.equal((await claude.request('next', { model: 'default', adapter: 'codex' })).status, 400);
+      assert.equal((await claude.request('grant', { ...scope, adapter: 'cursor' })).status, 400);
+      assert.equal((await claude.request('next', { model: 'default', adapter: 'cursor' })).status, 400);
 
       const a = await h.stream(first.events, ana.cookie);
       const b = await h.stream(second.events, ana.cookie);
@@ -301,12 +296,12 @@ for (const [engine, open, skip] of engines) {
     } finally { await h.close(); }
   });
 
-  test(`${engine}: sem o segundo adaptador instalado, o servidor recusa o anúncio e o Bridge antigo segue igual`, { skip, timeout: 60000 }, async () => {
-    const h = await harness(open, null);
+  test(`${engine}: adaptador fora da lista fechada, o servidor recusa o anúncio e o Bridge antigo segue igual`, { skip, timeout: 60000 }, async () => {
+    const h = await harness(open);
     try {
       const ana = await h.register('Ana');
       const pc = await h.computer(ana, 'PC');
-      assert.equal((await pc.bridge('claude-code', 'opus').next()).status, 400);
+      assert.equal((await pc.bridge('cursor', 'opus').next()).status, 400);
       assert.equal((await pc.bridge('qualquer', 'm').next()).status, 400);
       const local = pc.bridge('ollama', 'llama');
       await local.announce();
@@ -318,7 +313,7 @@ for (const [engine, open, skip] of engines) {
       assert.equal(await worker, 'completed');
       assert.equal((await h.get(attempt.events, ana.cookie)).status, 200);
       const agents = new AgentSessions(h.db);
-      assert.equal(agents.advertise(pc.id, 'opus', 'dono', 'claude-code'), false);
+      assert.equal(agents.advertise(pc.id, 'opus', 'dono', 'cursor'), false);
       assert.deepEqual(agents.announced(pc.id), []);
     } finally { await h.close(); }
   });

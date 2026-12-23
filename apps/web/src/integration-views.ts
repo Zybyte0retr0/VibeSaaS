@@ -1,6 +1,6 @@
 import { dateText } from './account-views.ts';
 import type { AiPolicy, IntegrationDevice } from './integrations.ts';
-import { aiProviders } from './integration-migration.ts';
+import { aiProviderList as aiProviders } from './claude-code-migration.ts';
 import { brand, escapeHtml as esc, page } from './views.ts';
 
 // Página /settings/integrations (LGPD-111, 032, 085) e a seção de IA do painel do workspace (LGPD-127). Todo texto dinâmico passa por escape;
@@ -59,7 +59,10 @@ export function integrationsPage(view: IntegrationView) {
   </main>`);
 }
 
-const providerNames: Record<typeof aiProviders[number], string> = { ollama: 'Ollama (modelos locais, pelo Bridge)' };
+const providerNames: Record<typeof aiProviders[number], string> = {
+  ollama: 'Ollama (modelos locais, pelo Bridge)',
+  'claude-code': 'Claude Code (CLI logada na conta de quem usa, pelo Bridge, sem ferramentas)'
+};
 
 /** Seção "IA permitida" do painel do workspace. `reauth` e `area` vêm de workspace-policy-views para manter a mesma confirmação de senha e 2FA. */
 export function aiPolicySection(policy: AiPolicy, query: string, reauth: string, error: string) {

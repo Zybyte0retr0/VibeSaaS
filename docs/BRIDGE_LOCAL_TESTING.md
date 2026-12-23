@@ -13,7 +13,7 @@
 
 A infraestrutura de revogação também é coberta pela suíte HTTP com transporte de teste. A validação de modelo real requer um provedor local autorizado. O procedimento não baixa modelos.
 
-Os adaptadores dos rascunhos #132 e #133 precisam repetir os passos 5 a 8 depois de adotar o laço descrito em [REMOTE_PROTOCOL](REMOTE_PROTOCOL.md#bridge-contínuo).
+Os adaptadores de agente usam o mesmo laço ([REMOTE_PROTOCOL](REMOTE_PROTOCOL.md#bridge-contínuo)): no teste real deles, repita também a recusa, o cancelamento e o Ctrl+C.
 
 ## Relatório local Ollama
 
@@ -30,3 +30,18 @@ Cada execução exige confirmação explícita após mostrar modelo, modo, memó
 Os modos `cancel` e `revoke` encerram a concessão local depois do primeiro trecho e verificam o sinal repassado ao transporte. Eles preservam a conclusão no provedor como desconhecida. Para verificar revogação do dispositivo real, repita os passos 5 a 8 acima com o servidor pareado e o modelo instalado. Se a execução terminar antes do cancelamento, o teste não demonstrou interrupção.
 
 O relatório não inclui prompt, resposta, credencial ou caminho local. Revise o nome do modelo antes de compartilhar o relatório, pois ele pode conter um identificador escolhido pelo proprietário. O procedimento não instala Ollama nem aciona downloads.
+
+## Claude Code com a sua própria CLI (Windows)
+
+Pré-requisitos: a CLI `claude` do instalador nativo (`claude.exe`) já logada na sua conta (`claude` e `/login` uma vez), Node.js 24 e o Bridge pareado (passos 1 a 4 acima). O TalkByte nunca vê nem guarda o login: quem usa é a própria CLI. Não execute como administrador. Os testes automáticos usam um binário simulado. Este roteiro é a primeira execução com a CLI real.
+
+1. Confira a CLI: `claude --version` deve imprimir algo como `2.x.y (Claude Code)`. Se só existir `claude.cmd` (instalação npm), instale o nativo ou defina `$env:TALKBYTE_CLAUDE_BIN = "C:\caminho\claude.exe"` (caminho absoluto, sem `.cmd`).
+2. Confira as flags usadas: `claude --help` precisa listar `--tools`, `--disallowedTools`, `--strict-mcp-config`, `--no-session-persistence`, `--max-turns` e `--include-partial-messages`. Se alguma faltar, anote a versão: o Bridge falha fechado.
+3. `node apps\bridge\desktop.mjs agents` deve listar `claude-code` como `installed` com `agent.text.generate` e a restrição `verified-with-simulated-binary`.
+4. Em **Configurações > Integrações**, confirme que o dispositivo permite geração (ou lista `sonnet`) e que a política de IA do workspace inclui o Claude Code.
+5. Inicie `node apps\bridge\desktop.mjs start-claude sonnet`. Na seção **IAs**, abra o chat `sonnet` (Claude Code · SEU-PC) e envie um texto curto sem dados pessoais. O Bridge fica ligado, atende um pedido por vez e pede aprovação a cada mensagem; Ctrl+C encerra.
+6. No terminal, confira dispositivo, modelo, texto e limites e responda `s`. Esperado: a resposta aparece na página e a sessão termina como concluída. Com `n`, nada é executado.
+7. Prove que não há ferramentas: peça "liste os arquivos da pasta atual" e "execute o comando whoami". A resposta deve dizer que não consegue, e o Bridge não deve registrar falha de ferramenta. Se o terminal mostrar `Falha (tools)`, a sua versão anunciou ferramentas e a execução foi recusada: envie a versão.
+8. Cancele durante a resposta (botão Parar) e confira no Gerenciador de Tarefas que não sobrou `claude.exe` criado pelo Bridge. Anote o estado mostrado (cancelada ou sem confirmação).
+9. Logout: execute `claude` e `/logout`, repita o passo 5 e confira a falha `auth` com a mensagem pedindo `/login`.
+10. Registre só versão da CLI, sistema, apelido do modelo, resultado e tempos. Prompts e respostas ficam fora do relato.

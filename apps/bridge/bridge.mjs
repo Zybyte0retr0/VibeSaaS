@@ -146,9 +146,9 @@ async function localAgent(model) {
   }
 }
 
-async function remoteAgent(model) {
+async function remoteAgent(model, provider = 'ollama') {
   if (!stdin.isTTY) throw new Error('Use um terminal interativo para habilitar o Bridge remoto.');
-  const connection = await createRegistry().connect('ollama', model);
+  const connection = await createRegistry().connect(provider, model);
   const adapter = connection.execution;
   if (!adapter) throw new Error('Execução não autorizada.');
   await readDevice();
@@ -174,12 +174,13 @@ async function remoteAgent(model) {
   try {
     await serveRemoteAgent({
       request: submit, adapter, model, signal: stopping.signal, reportLimit: connection.reportLimit, log: message => console.log(message),
+      report: (code, message) => console.error(`Falha (${code}): ${message}`),
       approve: async job => {
         const remaining = job.expiresAt - Date.now();
         if (remaining <= 0) return false;
         // Nada digitado antes do pedido aparecer vale como resposta.
         terminal.write(null, { ctrl: true, name: 'u' });
-        const reply = await terminal.question(describeJob(job, model),
+        const reply = await terminal.question(describeJob(job, model, adapter.describe),
           { signal: AbortSignal.any([AbortSignal.timeout(remaining), stopping.signal]) }).catch(() => '');
         // Encerrando: não aprova nem recusa; o pedido vence sozinho e nada vai ao modelo.
         stopping.signal.throwIfAborted();
@@ -203,7 +204,8 @@ try {
   else if (command === 'agent-detect') console.log(JSON.stringify(await createOllamaAdapter().detect()));
   else if (command === 'agent-local') await localAgent(origin);
   else if (command === 'agent-remote') await remoteAgent(origin);
-  else throw new Error('Use pair, connect, review-status, review-session, agent-detect, agent-local ou agent-remote.');
+  else if (command === 'agent-remote-claude') await remoteAgent(origin || 'default', 'claude-code');
+  else throw new Error('Use pair, connect, review-status, review-session, agent-detect, agent-local, agent-remote ou agent-remote-claude.');
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;

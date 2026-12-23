@@ -23,6 +23,8 @@ import { insertWorkspace } from '../apps/web/src/workspaces.ts';
 // Atualização de quem já usa: banco parado na versão 1072, com linhas gravadas nos formatos daquela versão, aberto pelo código atual.
 // As migrações publicadas não mudam, então aplicar só até a 1072 recria o esquema antigo. Dados fictícios, gerados aqui.
 const oldVersion = 1072;
+// Publicadas depois da 1072 com número menor (adaptadores de IA): o banco antigo não as tinha.
+const publishedLater = [1065];
 const password = 'senha-ficticia-atualizacao';
 const sessionToken = 's'.repeat(43);
 const bridgeToken = 'b'.repeat(43);
@@ -40,7 +42,7 @@ async function oldDatabase(path: string, keyDir: string) {
   await db.transaction(async tx => {
     await tx.exec(prepareMigration);
     for (const { version, sql } of orderedMigrations) {
-      if (version > oldVersion) continue;
+      if (version > oldVersion || publishedLater.includes(version)) continue;
       await tx.exec(sql);
       await tx.query('INSERT INTO talkbyte_migration (version) VALUES ($1)', [version]);
     }

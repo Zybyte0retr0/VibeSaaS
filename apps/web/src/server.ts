@@ -2415,7 +2415,9 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           const chat = chatId === null ? undefined : (await aiChats(accountId, workspaceId, phone)).find(item => item.id === chatId &&
               item.device_id === id && item.model === model && item.state !== 'offline' && item.state !== 'revoked');
           if (chatId !== null && !chat) throw new HttpError(409, 'Este chat não está online agora.');
-          const denial = await deviceDenial(db, id, 'generate', model);
+          // O provedor vem do chat (banco) ou, sem chat, do único adaptador que anuncia o modelo; nunca de campo do formulário.
+          const offering = agents.announced(id).filter(item => item.model === model);
+          const denial = await deviceDenial(db, id, 'generate', model, chat?.adapter ?? (offering.length === 1 ? offering[0].adapter : 'ollama'));
           if (denial) throw new HttpError(403, denial === 'workspace' ? 'A política de IA deste workspace não permite este uso. Fale com o dono do workspace.' : 'Este dispositivo está desativado ou não tem permissão para este modelo. Veja Integrações em Configurações.');
           // LGPD-102/103: credenciais bloqueiam o envio; dados pessoais são mascarados por padrão (só "enviar sem mascarar" deixa passar).
           const findings = scanText(prompt);
