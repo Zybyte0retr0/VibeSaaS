@@ -6,7 +6,7 @@ import { eraseDueAccount } from '../apps/web/src/account-data.ts';
 import { hashToken } from '../apps/web/src/auth.ts';
 import { openDatabase } from '../apps/web/src/database.ts';
 import { exportChunks } from '../apps/web/src/account-data.ts';
-import { deviceLabel, registerLegalDocument } from '../apps/web/src/privacy.ts';
+import { deviceLabel, registerLegalDocument} from '../apps/web/src/privacy.ts';
 import { createTalkByteServer } from '../apps/web/src/server.ts';
 import { enableFactor } from './lifecycle-seed.ts';
 
@@ -48,7 +48,7 @@ test('migração 1039: histórico de consentimento é imutável e as tabelas nas
   try {
     const ana = await register('Ana');
     const { rows } = await db.query<{ id: string }>('SELECT id::text FROM consent_record WHERE account_id=$1', [ana.id]);
-    assert.equal(rows.length, 2, 'cadastro com "visível" gera o registro de visibilidade e a declaração de idade');
+    assert.equal(rows.length, 3, 'cadastro gera o registro das duas escolhas de descoberta e a declaração de idade');
     await assert.rejects(db.query('UPDATE consent_record SET granted=false WHERE account_id=$1', [ana.id]), /imutável/);
     await assert.rejects(db.query('DELETE FROM consent_record WHERE account_id=$1', [ana.id]), /imutável/);
     for (const table of ['privacy_request', 'legal_document', 'legal_acceptance']) assert.equal((await db.query(`SELECT 1 FROM ${table}`)).rows.length, 0, table);
@@ -72,12 +72,12 @@ test('preferências: mudam o comportamento, entram no histórico e não vazam en
     // Repetir o mesmo valor não duplica o registro.
     await post('/settings/privacy/preference', { purpose: 'presence', choice: 'off' }, ana.cookie);
     const { rows } = await db.query<{ purpose: string; granted: boolean; version: string }>('SELECT purpose, granted, version FROM consent_record WHERE account_id=$1 ORDER BY id', [ana.id]);
-    assert.deepEqual(rows.map(row => [row.purpose, row.granted]), [['discoverable', true], ['age_declaration', true], ['discoverable', false], ['presence', false]]);
+    assert.deepEqual(rows.map(row => [row.purpose, row.granted]), [['discoverable', true], ['feed_people', false], ['age_declaration', true], ['discoverable', false], ['presence', false]]);
     assert(rows.filter(row => row.purpose !== 'age_declaration').every(row => row.version === 'v1'));
     // Rotas antigas também alimentam o histórico.
     await post('/settings/presence', { presence: 'visible' }, ana.cookie);
     await post('/profile', { username: 'ana-dev', name: 'Ana', visible: '1' }, ana.cookie);
-    assert.equal((await db.query('SELECT 1 FROM consent_record WHERE account_id=$1', [ana.id])).rows.length, 6);
+    assert.equal((await db.query('SELECT 1 FROM consent_record WHERE account_id=$1', [ana.id])).rows.length, 7);
     const page = await (await get('/settings/privacy', ana.cookie)).text();
     assert.match(page, /Histórico de preferências/);
     assert.match(page, /Revogado/);
@@ -85,7 +85,7 @@ test('preferências: mudam o comportamento, entram no histórico e não vazam en
     // Conta alheia: histórico próprio, sem nada da Ana.
     const bianca = await (await get('/settings/privacy', bia.cookie)).text();
     assert.match(bianca, /Ainda não há mudanças registradas|Revogado|Concedido/);
-    assert.equal((await db.query('SELECT 1 FROM consent_record WHERE account_id=$1', [bia.id])).rows.length, 2);
+    assert.equal((await db.query('SELECT 1 FROM consent_record WHERE account_id=$1', [bia.id])).rows.length, 3);
     assert.doesNotMatch(bianca, /ana@example\.test/);
   } finally { await close(); }
 });
@@ -273,7 +273,7 @@ test('exportação inclui o histórico e as solicitações; a exclusão limpa co
     let json = '';
     for await (const chunk of exportChunks(db, ana.id)) json += chunk;
     const data = JSON.parse(json);
-    assert.equal(data.consent_history.length, 3, 'inclui a declaração de idade');
+    assert.equal(data.consent_history.length, 4, 'inclui a declaração de idade');
     assert.equal(data.privacy_requests[0].protocol, protocol);
     assert.equal(data.sessions[0].device_label !== undefined, true);
     await db.query("UPDATE account SET deletion_requested_at=now()-interval '8 days', deletion_due_at=now()-interval '1 day' WHERE id=$1", [ana.id]);

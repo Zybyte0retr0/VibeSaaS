@@ -12,10 +12,12 @@ import { eraseDueAccount, exportChunks } from '../apps/web/src/account-data.ts';
 import { createSession, hashToken } from '../apps/web/src/auth.ts';
 import { validateInput } from '../apps/web/src/communities.ts';
 import { openDatabase } from '../apps/web/src/database.ts';
+import { getDevProfile } from '../apps/web/src/devprofile.ts';
+import { searchPeople } from '../apps/web/src/feed-people.ts';
 import { InvalidImage, maxImageBytes, sanitizeImage } from '../apps/web/src/feed-images.ts';
 import { editProfile, insertAccount, reservedUsername, validNickname } from '../apps/web/src/identity.ts';
 import { openPostgres } from '../apps/web/src/postgres.ts';
-import { addComment, createPost, editComment, PostError, reportPost } from '../apps/web/src/posts.ts';
+import { addComment, createPost, editComment, PostError, reportPost, setFollow } from '../apps/web/src/posts.ts';
 import { runRetention } from '../apps/web/src/retention.ts';
 import { createTalkByteServer } from '../apps/web/src/server.ts';
 import { checkFiles, diffVersions } from '../apps/web/src/skills.ts';
@@ -185,6 +187,40 @@ test('Feed: chave herdada não é motivo, comentário tem até 4 links, e envio 
     await db.close();
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test('Feed: emoji compostos ficam inteiros; menção e busca não alcançam nome em quarentena nem reservado', { timeout: 60_000 }, async () => {
+  const db = await openDatabase();
+  try {
+    const make = async (username: string) => {
+      const id = await db.transaction(tx => insertAccount(tx, `${username}@example.test`, 'Conta Teste', 'x', username, true, undefined, true));
+      await db.transaction(tx => insertWorkspace(tx, id, 'Teste'));
+      return { id, token: await createSession(db, id) };
+    };
+    const autora = await make('autora');
+    const antiga = await make('nome-antigo');
+    const outra = await make('outra-conta');
+    const family = '👩\u200d💻 🏳\ufe0f\u200d🌈 می\u200cخوام';
+    const post = await createPost(db, autora.id, autora.token, { topic: 'saas', body: `${family} a\u200bb\u202ec` }) as unknown as string;
+    const comment = await addComment(db, autora.id, autora.token, post, family);
+    const stored = async (table: string, id: string) => (await db.query<{ body: string }>(`SELECT body FROM ${table} WHERE id=$1::bigint`, [id])).rows[0].body;
+    assert.equal(await stored('post', post), `${family} a b c`);
+    assert.equal(await stored('post_comment', comment), family);
+    await editComment(db, autora.id, autora.token, comment, `${family} 👨\u200d👩\u200d👧`);
+    assert.equal(await stored('post_comment', comment), `${family} 👨\u200d👩\u200d👧`);
+
+    assert(await editProfile(db, antiga.id, antiga.token, 'nome-novo', 'Conta Teste', true));
+    await assert.rejects(editProfile(db, outra.id, outra.token, 'nome-antigo', 'Conta Teste', true), /unavailable|unique/i);
+    assert.equal(await editProfile(db, outra.id, outra.token, 'suporte', 'Conta Teste', true), false);
+    await addComment(db, autora.id, autora.token, post, 'oi @nome-antigo @suporte');
+    assert.equal((await db.query("SELECT 1 FROM feed_notification WHERE kind='mention'")).rows.length, 0, 'ninguém é avisado');
+    assert.equal(await getDevProfile(db, autora.id, 'nome-antigo'), null, 'o link da menção antiga não leva a outra conta');
+    assert.deepEqual((await searchPeople(db, autora.id, 'nome-antigo')).items, []);
+    await assert.rejects(setFollow(db, autora.id, autora.token, { who: '@nome-antigo' }, true), PostError);
+    await addComment(db, autora.id, autora.token, post, 'oi @nome-novo');
+    const { rows } = await db.query<{ account_id: string }>("SELECT account_id FROM feed_notification WHERE kind='mention'");
+    assert.deepEqual(rows.map(row => row.account_id), [antiga.id]);
+  } finally { await db.close(); }
 });
 
 test('diferença entre versões: arquivo com linhas demais degrada com aviso', () => {

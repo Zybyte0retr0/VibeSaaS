@@ -3,7 +3,15 @@
 ## Ainda sem versão · Validação do que entra no servidor (migração 1076, `claude/seg-entradas`)
 
 - **O que muda para quem usa**: nomes que passariam por oficiais (admin, suporte, talkbyte, moderação) não podem ser escolhidos; o nome de usuário antigo fica reservado por 90 dias depois de uma troca (até 5); nomes de exibição, workspace, comunidade e perfil recusam caracteres invisíveis ou de direção, e passam a aceitar emoji compostos; comentários do Feed têm até 4 links; print até 10.000 pixels por lado e 20 megapixels, sem animação; skill com caractere de direção ganha um aviso.
-- **Técnico**: `text-safety.ts`; PNG conferido pelo conteúdo descompactado; envio grande recusado assim que passa do limite; `Object.hasOwn` nos motivos de denúncia. Contas existentes não mudam.
+- **Técnico**: `text-safety.ts`; PNG conferido pelo conteúdo descompactado; envio grande recusado assim que passa do limite; `Object.hasOwn` nos motivos de denúncia. Publicações e comentários deixam de separar emoji compostos. Contas existentes não mudam.
+
+## Ainda sem versão · Feed, parte 2: avisos, menções, busca e pessoas (migração 1072, `claude/feed-social-2`)
+
+- **O que muda para quem usa**: avisos de comentário, resposta, curtida, reação, novo seguidor e menção, com contador ao vivo; `@usuario` vira link; busca de publicações e pessoas; listas de seguidores e seguindo; bloquear e desbloquear pelo Feed.
+- **Muda o que já existia**: bloqueio no Feed vale nos dois sentidos e as contagens ignoram quem está bloqueado. "Ser encontrado" continua como era (usuário ou código exato).
+- **Escolha nova, desligada**: "Aparecer na busca por nome, nas listas de seguidores e receber menções no Feed", no cadastro, no perfil e em Privacidade; quem já tinha conta vê um convite dispensável no Feed.
+- **Privacidade e segurança**: aviso não copia texto; some com conteúdo removido, suspensão ou bloqueio; quem não escolheu aparecer não recebe menção nem é revelado; avisos e a escolha entram na exportação e na exclusão; avisos saem após 90 dias.
+- **Técnico**: `feed_notification`, quatro colunas em `notification_pref`, índices; `feed-notices.ts`, `feed-people.ts`, `feed-visibility.ts`, `mentions.ts`; evento `unread` em `/posts/events` (`inbox=1`); rotas `/posts/notifications`, `/posts/notifications/read`, `/posts/search`, `/posts/u/:usuario/(followers|following)`, `/posts/block`, `/posts/blocked`, `/settings/notifications/feed`.
 
 ## Ainda sem versão · Feed como rede social de devs (migração 1071, `claude/feed-social`)
 

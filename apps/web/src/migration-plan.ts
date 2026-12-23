@@ -47,6 +47,7 @@ import { agentChatMigration } from './agent-chat-migration.ts';
 import { deviceLinkMigration } from './device-link-migration.ts';
 import { multiAdapterMigration } from './multi-adapter-migration.ts';
 import { feedSocialMigration } from './feed-social-migration.ts';
+import { feedNoticeMigration } from './feed-notice-migration.ts';
 import { communityReactionMigration, communityReplyReportMigration } from './community-reaction-migration.ts';
 import { usernameQuarantineMigration } from './username-quarantine-migration.ts';
 
@@ -126,6 +127,7 @@ export const orderedMigrations = [
   deviceLinkMigration,
   multiAdapterMigration,
   feedSocialMigration,
+  feedNoticeMigration,
   usernameQuarantineMigration
 ];
 if (new Set(orderedMigrations.map(item => item.version)).size !== orderedMigrations.length) {

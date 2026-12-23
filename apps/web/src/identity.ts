@@ -2,10 +2,10 @@ import { randomInt } from 'node:crypto';
 import type { Database, Queryable } from './database.ts';
 import { hashToken } from './auth.ts';
 import { lockSession, denyConflict } from './access-lock.ts';
-import { recordConsent } from './privacy.ts';
+import { recordConsent, saveDiscovery } from './privacy.ts';
 import { hasHidden, stripHidden } from './text-safety.ts';
 
-export type Profile = { username: string; name: string; public_code: string; discoverable: boolean };
+export type Profile = { username: string; name: string; public_code: string; discoverable: boolean; feed_people: boolean };
 // Fold compatibility forms (including full-width letters), then restrict scripts
 // before case conversion. Lookalike ASCII handles are reserved by migration 1007.
 export function normalizeUsername(raw: string) {
@@ -64,34 +64,40 @@ function publicCode() {
 }
 
 export async function insertAccount(tx: Queryable, email: string, name: string, password: string,
-  username: string, visible: boolean, generate = publicCode) {
+  username: string, visible: boolean, generate = publicCode, feedPeople = false) {
   const handle = username ? normalizeUsername(username) : 'dev-' + publicCode().toLowerCase();
   if (!handle || (username && reservedUsername(handle)) || !validNickname(name)) throw new TypeError('Identidade inválida.');
   for (let attempt = 0; attempt < 5; attempt++) {
     const { rows: [created] } = await tx.query<{ id: string }>(`
-      INSERT INTO account(email,name,password,username,public_code,discoverable)
-      VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (public_code) DO NOTHING RETURNING id
-    `, [email, name, password, handle, generate(), visible]);
+      INSERT INTO account(email,name,password,username,public_code,discoverable,feed_people)
+      VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (public_code) DO NOTHING RETURNING id
+    `, [email, name, password, handle, generate(), visible || feedPeople, feedPeople]);
     if (created) {
-      await recordConsent(tx, created.id, 'discoverable', visible, 'signup');
+      await recordConsent(tx, created.id, 'discoverable', visible || feedPeople, 'signup');
+      await recordConsent(tx, created.id, 'feed_people', feedPeople, 'signup');
       return created.id;
     }
   }
   throw new PublicCodeExhausted('Não foi possível reservar o código público.');
 }
 
-export function editProfile(db: Database, account: string, token: string, username: string, name: string, visible: boolean) {
+// `feedPeople` ausente mantém a opção atual. Desmarcar `visible` desliga as duas; marcar só a segunda liga as duas.
+export function editProfile(db: Database, account: string, token: string, username: string, name: string, visible: boolean, feedPeople?: boolean) {
   const hash = hashToken(token);
   const handle = normalizeUsername(username);
   return db.transaction(async tx => {
     if (!handle || !validNickname(name) || !await lockSession(tx, account, hash)) return false;
-    const { rows: [before] } = await tx.query<{ discoverable: boolean; username: string }>(
-      'SELECT discoverable, username FROM account WHERE id=$1 FOR UPDATE', [account]);
+    const { rows: [before] } = await tx.query<{ discoverable: boolean; feed_people: boolean; username: string }>(
+      'SELECT discoverable, feed_people, username FROM account WHERE id=$1 FOR UPDATE', [account]);
     if (handle !== before?.username && reservedUsername(handle)) return false;
-    const result = await tx.query(`UPDATE account SET username=$2, name=$3, discoverable=$4
-      WHERE id=$1 AND EXISTS (SELECT 1 FROM session WHERE account_id=$1 AND token_hash=$5 AND expires_at>clock_timestamp())`,
-      [account, handle, name, visible, hash]);
-    if (result.affectedRows && before && before.discoverable !== visible) await recordConsent(tx, account, 'discoverable', visible, 'profile');
+    const result = await tx.query(`UPDATE account SET username=$2, name=$3
+      WHERE id=$1 AND EXISTS (SELECT 1 FROM session WHERE account_id=$1 AND token_hash=$4 AND expires_at>clock_timestamp())`,
+      [account, handle, name, hash]);
+    if (result.affectedRows && before) {
+      const turnedOff = before.discoverable && !visible;
+      const people = turnedOff ? false : feedPeople ?? (before.feed_people && visible);
+      await saveDiscovery(tx, account, before, people || visible, people, 'profile');
+    }
     return !!result.affectedRows;
   }).catch(denyConflict(false));
 }

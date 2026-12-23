@@ -2,7 +2,7 @@
   "tables": [
     [
       "account",
-      "id, email, name, password, username, public_code, discoverable, preferred_workspace, theme, registered_at, home_page, read_baseline, removed_at, deletion_requested_at, deletion_due_at, deletion_retry_at, deletion_block_kind, deletion_block_name, presence_hidden, processing_blocked_at",
+      "id, email, name, password, username, public_code, discoverable, preferred_workspace, theme, registered_at, home_page, read_baseline, removed_at, deletion_requested_at, deletion_due_at, deletion_retry_at, deletion_block_kind, deletion_block_name, presence_hidden, processing_blocked_at, feed_people",
       "Conta",
       "Identificação, perfil e preferências",
       "Restrito, inclui material de autenticação ou metadados",
@@ -409,6 +409,14 @@
       "180 dias → exclusão"
     ],
     [
+      "feed_notification",
+      "id, account_id, actor_id, kind, post_id, comment_id, created_at, read_at",
+      "Conteúdo",
+      "Avisos do Feed: quem interagiu, o que e onde, sem copiar texto",
+      "Restrito, potencialmente pessoal",
+      "90 dias (configurável); desfazer a interação, bloquear ou excluir a conta → exclusão"
+    ],
+    [
       "feed_source",
       "id, account_id, name, category",
       "Conteúdo",
@@ -514,7 +522,7 @@
     ],
     [
       "notification_pref",
-      "account_id, limit_restored, limit_estimated",
+      "account_id, limit_restored, limit_estimated, feed_comments, feed_reactions, feed_follows, feed_mentions",
       "Conta",
       "Tipos de notificação escolhidos",
       "Restrito, potencialmente pessoal",

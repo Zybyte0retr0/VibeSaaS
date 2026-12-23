@@ -18,6 +18,13 @@ export function stripHidden(value: string, replace: (character: string) => strin
   return value.replace(pattern, (match: string, keep: string | undefined) => keep ?? replace(match));
 }
 
+// Para texto longo (publicações e comentários): tira só controles e caracteres de formatação, poupando as mesmas sequências legítimas. O resto
+// do que a pessoa escreveu fica como está.
+const formatting = new RegExp(`(${legitimate})|[\\p{Cc}\\p{Cf}]`, 'gu');
+export function stripFormatting(value: string, replace: (character: string) => string) {
+  return value.replace(formatting, (match: string, keep: string | undefined) => keep ?? replace(match));
+}
+
 export const hasHidden = (value: string) => stripHidden(value) !== value;
 
 // Controles que mudam a ordem de exibição (ataque "Trojan Source"). Só para sinalizar em código; o conteúdo não muda.
