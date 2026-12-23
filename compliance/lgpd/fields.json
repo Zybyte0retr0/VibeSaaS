@@ -65,6 +65,14 @@
       "Prazo e descarte a validar"
     ],
     [
+      "account_recovery_code",
+      "account_id, salt, hash, used_at, bits",
+      "Segurança",
+      "Autenticação, recuperação e prevenção de abuso",
+      "Restrito, inclui material de autenticação ou metadados",
+      "Prazo e descarte a validar"
+    ],
+    [
       "account_recovery_key",
       "id, account_id, salt, key_hash, family, created_at, confirmed_at",
       "Segurança",
@@ -79,14 +87,6 @@
       "Recuperação da conta e prevenção de abuso",
       "Restrito, inclui material de autenticação ou metadados",
       "Até usar, trocar, cancelar, vencer (código) ou excluir a conta"
-    ],
-    [
-      "account_recovery_code",
-      "account_id, salt, hash, used_at, bits",
-      "Segurança",
-      "Autenticação, recuperação e prevenção de abuso",
-      "Restrito, inclui material de autenticação ou metadados",
-      "Prazo e descarte a validar"
     ],
     [
       "account_seen_device",
