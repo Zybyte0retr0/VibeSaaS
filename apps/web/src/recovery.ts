@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { accessLockError, denyConflict, lockSession, refusePhone } from './access-lock.ts';
+import { accessLockError, denyConflict, lockAccountSessions, lockSession, refusePhone } from './access-lock.ts';
 import { createSession, hashPassword, hashToken } from './auth.ts';
 import { recordAuditStrict } from './audit.ts';
 import type { Database, Queryable } from './database.ts';
@@ -148,12 +148,12 @@ export function confirmRecoveryKey(db: Database, account: string, token: string,
 export function cancelRecovery(db: Database, account: string, token: string, notMe: boolean): Promise<{ cancelled: number; revoked: number } | undefined> {
   return db.transaction(async tx => {
     const own = hashToken(token);
-    if (!await lockSession(tx, account, own)) return undefined;
+    // Para encerrar as outras, todas as sessões da conta são travadas antes de qualquer outra trava (sem subir de FOR SHARE).
+    if (!await (notMe ? lockAccountSessions : lockSession)(tx, account, own)) return undefined;
     await lockRecovery(tx, account);
     const gone = await tx.query(`DELETE FROM account_recovery_pending WHERE account_id = $1 AND (kind = 'operator' OR ready_at > clock_timestamp()) RETURNING id`, [account]);
     let revoked = 0;
     if (notMe) {
-      await tx.query('SELECT token_hash FROM session WHERE account_id = $1 ORDER BY token_hash FOR UPDATE', [account]).catch(accessLockError);
       const ended = await tx.query(`DELETE FROM session WHERE account_id = $1 AND family IS DISTINCT FROM (SELECT family FROM session WHERE token_hash = $2)
         RETURNING pg_notify('talkbyte_access', scope_version::text)`, [account, own]);
       revoked = ended.rows.length;
@@ -231,8 +231,8 @@ export async function issueOperatorCode(db: Database, input: { account: string; 
   if (!Number.isInteger(valid) || valid < 1 || valid > 168) throw new OperatorError('A validade precisa ser de 1 a 168 horas.');
   const item = sealed();
   return db.transaction(async tx => {
-    if (!(await tx.query('SELECT 1 FROM account WHERE id = $1 AND removed_at IS NULL FOR SHARE', [account])).rows.length) throw new OperatorError('Conta não encontrada.');
     await lockRecovery(tx, account);
+    if (!(await tx.query('SELECT 1 FROM account WHERE id = $1 AND removed_at IS NULL FOR SHARE', [account])).rows.length) throw new OperatorError('Conta não encontrada.');
     await promote(tx, account);
     if ((await tx.query('SELECT 1 FROM account_recovery_key WHERE account_id = $1 AND confirmed_at IS NOT NULL', [account])).rows.length) {
       throw new OperatorError('Esta conta tem chave de recuperação confirmada: a pessoa deve usá-la em "Perdi o acesso".');

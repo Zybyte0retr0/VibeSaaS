@@ -18,7 +18,7 @@ import { openPostgres } from '../apps/web/src/postgres.ts';
 import { insertWorkspace } from '../apps/web/src/workspaces.ts';
 import { exportLedger, reapplyDeletions } from '../apps/web/src/lifecycle.ts';
 import { requireActiveFactor } from '../apps/web/src/privileged.ts';
-import { isKeyShape, issueOperatorCode, normalizeKey, recoverAccount } from '../apps/web/src/recovery.ts';
+import { cancelRecovery, isKeyShape, issueOperatorCode, normalizeKey, recoverAccount } from '../apps/web/src/recovery.ts';
 import { createTalkByteServer } from '../apps/web/src/server.ts';
 import { changePassword, confirmTwoFactor, startTwoFactor, totpCode } from '../apps/web/src/two-factor.ts';
 
@@ -326,6 +326,12 @@ test('corridas: dois usos da mesma chave, troca de senha e login junto com a rec
       assert.equal(await createPasswordSession(db, bia.id, 'password', stored), undefined);
       assert.ok(await app.login(bia.email, fresh));
     }
+    // Duas sessões cancelando ao mesmo tempo com "Não fui eu": sem impasse; a que perde a corrida já foi encerrada.
+    const { rows: [{ id }] } = await db.query<{ id: string }>("SELECT id::text FROM account WHERE username = 'bia0-dev'");
+    const tokens = await Promise.all([1, 2].map(async () => (await app.login('bia0@example.test', fresh)).split('=')[1]));
+    const both = await Promise.all(tokens.map(token => cancelRecovery(db, id, token, true)));
+    assert.ok(both.some(Boolean));
+    assert.ok(await app.count('SELECT 1 FROM session WHERE account_id = $1', [id]) <= 1);
   } finally { await app.close(); }
 });
 
