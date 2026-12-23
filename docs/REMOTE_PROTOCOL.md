@@ -64,7 +64,7 @@ A solicitação enviada pelo formulário vincula o dispositivo ao modelo exibido
 
 ### Agentes no mesmo laço
 
-`start-claude` usa o mesmo `serveRemoteAgent`: aprovação a cada mensagem com o texto do próprio adaptador, credencial com rotação (`openCredential`) e Ctrl+C que encerra o processo do agente. Um adaptador novo precisa respeitar o `signal` de `streamText` (encerrar os processos filhos no aborto) e não guardar aprovação, concessão ou sessão do provedor entre pedidos.
+`start-claude` e `start-codex` usam o mesmo `serveRemoteAgent`: aprovação a cada mensagem com o texto do próprio adaptador, credencial com rotação (`openCredential`) e Ctrl+C que encerra o processo do agente. Um adaptador novo precisa respeitar o `signal` de `streamText` (encerrar os processos filhos no aborto) e não guardar aprovação, concessão ou sessão do provedor entre pedidos.
 
 ## Fluxo único por navegador (`/mux/events`)
 
@@ -129,7 +129,7 @@ A cada requisição e a cada retomada de SSE o servidor relê o escopo. No apare
 
 Processos do Bridge no mesmo computador usam a mesma credencial e se distinguem pelo adaptador. O servidor guarda um anúncio por computador e adaptador, cada um válido por 10 segundos a partir do próprio `agent/next`; um não sobrescreve nem renova o outro. Há no máximo uma execução ativa por computador e adaptador, e quatro por conta.
 
-`agent/next`, `agent/grant` e `agent/dispatch` aceitam o campo opcional `adapter`. Ausente significa `ollama`, então um Bridge antigo funciona como antes, e o envelope do Ollama não muda (nos outros o envelope traz `adapter`, que o Bridge confere). A tarefa só é entregue, concedida e despachada a quem informa o mesmo adaptador. `state` e `event` continuam identificados pela tarefa e pela credencial do computador. O servidor recusa (400) adaptador fora de `executableAdapters`, hoje `ollama` e `claude-code`.
+`agent/next`, `agent/grant` e `agent/dispatch` aceitam o campo opcional `adapter`. Ausente significa `ollama`, então um Bridge antigo funciona como antes, e o envelope do Ollama não muda (nos outros o envelope traz `adapter`, que o Bridge confere). A tarefa só é entregue, concedida e despachada a quem informa o mesmo adaptador. `state` e `event` continuam identificados pela tarefa e pela credencial do computador. O servidor recusa (400) adaptador fora de `executableAdapters`, hoje `ollama`, `claude-code` e `codex`.
 
 No envio pelo navegador o adaptador vem do chat, lido do banco, nunca de campo do formulário. Sem chat, só há envio se um único adaptador anuncia o modelo. Revogar o computador derruba todos os anúncios. Avisos de limite já eram separados por `provider`.
 
@@ -159,7 +159,7 @@ O protocolo não muda. O processo principal do app inicia `apps/bridge/app-agent
 
 ## Registro local e sala de limites
 
-`apps/bridge/adapters/registry.mjs` aceita fábricas revisadas no código do Bridge. A execução v2 é restrita aos adaptadores revisados (`ollama` e `claude-code`). Integrações com `readLimit(model)` podem enviar uma observação oficial normalizada via POST autenticado em `/api/bridge/v1/agent/limit`.
+`apps/bridge/adapters/registry.mjs` aceita fábricas revisadas no código do Bridge. A execução v2 é restrita aos adaptadores revisados (`ollama`, `claude-code` e `codex`). Integrações com `readLimit(model)` podem enviar uma observação oficial normalizada via POST autenticado em `/api/bridge/v1/agent/limit`.
 
 | Campo | Regra |
 | --- | --- |
@@ -198,6 +198,10 @@ O servidor confere `talkbyte_device_allows(dispositivo, operação, modelo)` ant
 ## Chats de IA (A3)
 
 Não muda o protocolo do Bridge. Cada tentativa é ligada a um chat (dono, dispositivo, adaptador, modelo). `GET /agent/events` confere sessão, papel e dono a cada conexão; recusa (404) `Last-Event-ID` malformado ou além do último evento e `chat` diferente do da tentativa. O cliente ignora eventos já aplicados e, diante de lacuna, reabre e recebe desde o início. Trecho de texto descartado aparece como indisponível, nunca é pulado em silêncio nem pedido de novo ao modelo. A aprovação continua só no computador; o navegador mostra o pedido pendente.
+
+## Provedor Codex (migração 1066)
+
+O protocolo v2 não mudou. `node apps/bridge/desktop.mjs start-codex [MODELO]` anuncia o provedor `codex` pelo mesmo campo opcional `adapter` (`agent/next`, `grant`, `dispatch`) do Claude Code. A migração 1066 só acrescenta `codex` à lista fechada de provedores (CHECKs e `talkbyte_device_allows`). Todas as regras do Claude Code valem: provedor do chat, anunciado pelo Bridge, entrega só ao Bridge do mesmo provedor, concessão de uso único, `cancelled` só com o processo observado e `cancelled_unconfirmed` sem confirmação. No Bridge, qualquer pedido de aprovação do Codex é negado e a sessão termina como `failed`, sem texto enviado.
 
 ## Provedor Claude Code (migração 1065)
 

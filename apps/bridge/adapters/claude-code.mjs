@@ -68,7 +68,7 @@ function failure(code, message) {
   return error;
 }
 
-function terminate(child) {
+export function terminate(child) {
   if (child.exitCode !== null || child.signalCode !== null || !child.pid) return;
   try {
     if (process.platform === 'win32') {

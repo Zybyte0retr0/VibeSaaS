@@ -136,6 +136,12 @@ Registro de exclusões fora do banco: aponte `TALKBYTE_DELETION_LEDGER_FILE` par
 
 Três tabelas (`channel_reaction`, `thread_reaction`, `direct_reaction`) com chave `(mensagem, conta, código)`, `CHECK` de código em lista fechada, chaves estrangeiras em cascata e um gatilho `AFTER UPDATE OF deleted_at` por mensagem que apaga as reações. Aditiva. `toggleReaction` segue sessão, taxa (advisory), associações `FOR SHARE`, sala `FOR UPDATE`, linha `FOR UPDATE`, sob `READ COMMITTED`; consultas sem interpolação (`ANY($1::bigint[])`). Ensaio: `tests/reactions-hub.test.ts` com `TALKBYTE_TEST_SOCKET`.
 
+## Migração 1066 · provedor Codex
+
+Pode chegar depois da 1067–1070, com ou sem a 1065 já instalada: o runner aplica toda versão ausente, na ordem do plano (ensaio `tests/adapter-migrations.test.ts`).
+
+Aditiva, sem tabela nem coluna nova: recria `agent_job_adapter_check` e `workspace_ai_policy_providers_check` com a lista `('ollama','claude-code','codex')` (o limite de 5 itens da política não muda) e substitui `talkbyte_device_allows(uuid, text, text, text)` por `CREATE OR REPLACE` com a mesma assinatura e a nova lista. A forma de três argumentos (1065) continua delegando com `'ollama'`. Linhas existentes seguem válidas. Idempotência: rodar o ensaio de esquema duas vezes não reaplica a versão. Sem mudança de RLS nem de `compliance/lgpd/fields.json` (nenhum campo novo).
+
 ## Migração 1065 · provedor Claude Code
 
 Pode chegar depois da 1067–1070: o runner aplica toda versão ausente, e nenhuma delas depende da outra (ensaio `tests/adapter-migrations.test.ts`).

@@ -24,7 +24,7 @@ import { insertWorkspace } from '../apps/web/src/workspaces.ts';
 // As migrações publicadas não mudam, então aplicar só até a 1072 recria o esquema antigo. Dados fictícios, gerados aqui.
 const oldVersion = 1072;
 // Publicadas depois da 1072 com número menor (adaptadores de IA): o banco antigo não as tinha.
-const publishedLater = [1065];
+const publishedLater = [1065, 1066];
 const password = 'senha-ficticia-atualizacao';
 const sessionToken = 's'.repeat(43);
 const bridgeToken = 'b'.repeat(43);

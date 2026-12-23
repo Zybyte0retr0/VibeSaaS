@@ -3,7 +3,7 @@ import { accessLockError, denyConflict, lockSession } from './access-lock.ts';
 import { recordAuditStrict, type AuditEntry } from './audit.ts';
 import type { DeviceJob } from './bridge.ts';
 import type { Database, Queryable } from './database.ts';
-import { aiProviderList as aiProviders } from './claude-code-migration.ts';
+import { aiProviderList as aiProviders } from './codex-migration.ts';
 import { lockRate } from './limits.ts';
 import { restrictRows, scopedRead } from './row-security.ts';
 

@@ -10,7 +10,7 @@ import { openDatabase, type Database } from '../apps/web/src/database.ts';
 import { openPostgres } from '../apps/web/src/postgres.ts';
 import { createTalkByteServer } from '../apps/web/src/server.ts';
 
-// Dois Bridges (protocolo v2 real) no MESMO computador, um por adaptador (Ollama e Claude Code), com modelos simulados em memória.
+// Dois Bridges (protocolo v2 real) no MESMO computador, um por adaptador (Ollama e Claude Code; o trio está em adapters-together), com modelos simulados em memória.
 // PGlite sempre; PostgreSQL com socket.
 const socket = process.env.TALKBYTE_TEST_SOCKET;
 type Opened = { db: Database; close: () => Promise<void> };

@@ -13,9 +13,11 @@ import { createTalkByteServer } from '../apps/web/src/server.ts';
 const load = (path: string) => import(pathToFileURL(join(process.cwd(), 'apps/bridge/adapters', path)).href);
 const { serveRemoteAgent, describeJob } = await load('remote-agent.mjs');
 const { createClaudeCodeAdapter } = await load('claude-code.mjs');
+const { createCodexAdapter } = await load('codex.mjs');
 
 const agents = [
-  { create: createClaudeCodeAdapter, simulator: 'tests/fixtures/claude-sim.mjs', model: 'sonnet', label: /Claude Code/ }
+  { create: createClaudeCodeAdapter, simulator: 'tests/fixtures/claude-sim.mjs', model: 'sonnet', label: /Claude Code/ },
+  { create: createCodexAdapter, simulator: 'tests/fixtures/codex-sim.mjs', model: 'default', label: /Codex/ }
 ];
 
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };

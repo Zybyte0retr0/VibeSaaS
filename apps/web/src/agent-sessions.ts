@@ -21,8 +21,8 @@ type Payload = { owner: string; prompt: string; sent: string; until: number; tex
 
 export const maxActiveJobsPerOwner = 4;
 // Adaptadores com execução revisada. Lista fechada: cada um novo entra junto com o seu cliente no Bridge e a sua regra em
-// talkbyte_device_allows (1065).
-export const executableAdapters: readonly string[] = ['ollama', 'claude-code'];
+// talkbyte_device_allows (1065 e 1066).
+export const executableAdapters: readonly string[] = ['ollama', 'claude-code', 'codex'];
 // Depois que a tentativa termina e ninguém mais a acompanha, o texto em memória some neste prazo (cobre uma reconexão rápida).
 export const volatileGraceMs = 30_000;
 

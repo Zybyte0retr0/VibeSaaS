@@ -55,6 +55,7 @@ import { credentialMigration } from './credential-migration.ts';
 import { communityReactionMigration, communityReplyReportMigration } from './community-reaction-migration.ts';
 import { claudeCodeMigration } from './claude-code-migration.ts';
 import { usernameQuarantineMigration } from './username-quarantine-migration.ts';
+import { codexMigration } from './codex-migration.ts';
 
 // Keep the same migration order in PGlite and the PostgreSQL schema check.
 // Installed versions are a set: v70-core can already have 1005 without 1003/1004.
@@ -128,6 +129,7 @@ export const orderedMigrations = [
   communityReactionMigration,
   communityReplyReportMigration,
   claudeCodeMigration,
+  codexMigration,
   agentChatMigration,
   limitNoticesMigration,
   deviceLinkMigration,

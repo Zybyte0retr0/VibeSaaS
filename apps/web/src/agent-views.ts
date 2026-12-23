@@ -19,7 +19,8 @@ const jobStateLabels: Record<string, string> = {
 const adapterNames: Record<string, string> = { ollama: 'Ollama', 'claude-code': 'Claude Code', codex: 'Codex' };
 const adapterName = (adapter: string) => Object.hasOwn(adapterNames, adapter) ? adapterNames[adapter] : adapter;
 // O que cada adaptador não faz, dito no próprio chat.
-const adapterNotes: Record<string, string> = { 'claude-code': ' · sem ferramentas nem acesso a arquivos' };
+const adapterNotes: Record<string, string> = { 'claude-code': ' · sem ferramentas nem acesso a arquivos',
+  codex: ' · sandbox somente leitura, sem comandos, ferramentas nem acesso a arquivos' };
 // Símbolos próprios (sem marcas de terceiros); adaptadores novos recebem o genérico.
 const glyphs: Record<string, string> = {
   ollama: 'M5 5h14v10H5zM9 19h6M12 15v4',

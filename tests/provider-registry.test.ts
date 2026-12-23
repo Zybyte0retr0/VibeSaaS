@@ -23,7 +23,8 @@ test('o registro separa modelos listados, CLI instalada, provedor indisponível 
   assert.equal(ollama.cancellation, 'transport-only');
   assert.equal(codex.availability, 'installed');
   assert.equal(codex.authentication, 'unchecked');
-  assert.deepEqual(codex.operations, []);
+  assert.deepEqual(codex.operations, ['agent.text.generate'], 'Codex executa texto desde a migração 1066 (binário simulado)');
+  assert.equal(codex.cancellation, 'process-kill');
   assert.equal(claude.availability, 'unavailable');
   assert.equal(cloud.availability, 'not-configured');
   assert.doesNotMatch(JSON.stringify(providers), /synthetic-sensitive-error/);

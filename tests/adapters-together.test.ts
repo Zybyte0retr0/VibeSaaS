@@ -7,17 +7,18 @@ import { openDatabase } from '../apps/web/src/database.ts';
 import { createTalkByteServer } from '../apps/web/src/server.ts';
 
 // Adaptadores REAIS do Bridge no mesmo computador, com os simuladores: Ollama com transporte local em memória e o binário `claude`
-// de tests/fixtures. Nenhuma CLI, conta, modelo ou rede externa.
+// e `codex` de tests/fixtures. Nenhuma CLI, conta, modelo ou rede externa.
 const load = (path: string) => import(pathToFileURL(join(process.cwd(), 'apps/bridge/adapters', path)).href);
 const { executeRemoteAgent } = await load('remote-agent.mjs');
 const { createOllamaAdapter } = await load('ollama.mjs');
 const { createClaudeCodeAdapter } = await load('claude-code.mjs');
+const { createCodexAdapter } = await load('codex.mjs');
 
 const ollama = () => createOllamaAdapter({ transport: async (url: URL) => new Response(url.pathname === '/api/tags'
   ? JSON.stringify({ models: [{ name: 'llama3', model: 'llama3', size: 1, digest: 'a'.repeat(64), details: { format: 'gguf' } }] })
   : JSON.stringify({ message: { content: 'resposta-do-ollama' }, done: false }) + '\n' + JSON.stringify({ done: true }) + '\n') });
 
-test('Ollama e Claude Code no mesmo computador respondem em chats simultâneos, sem misturar', { timeout: 60000 }, async () => {
+test('Ollama, Claude Code e Codex no mesmo computador respondem em chats simultâneos, sem misturar', { timeout: 60000 }, async () => {
   const db = await openDatabase();
   const server = createTalkByteServer(db);
   server.listen(0, '127.0.0.1');
@@ -39,7 +40,8 @@ test('Ollama e Claude Code no mesmo computador respondem em chats simultâneos, 
 
     const bridges = [
       { adapter: ollama(), model: 'llama3', prompt: 'oi ollama', answer: 'resposta-do-ollama' },
-      { adapter: createClaudeCodeAdapter({ command: resolve('tests/fixtures/claude-sim.mjs') }), model: 'sonnet', prompt: 'MODE:ok', answer: 'Olá, mundo!' }
+      { adapter: createClaudeCodeAdapter({ command: resolve('tests/fixtures/claude-sim.mjs') }), model: 'sonnet', prompt: 'MODE:ok', answer: 'Olá, mundo!' },
+      { adapter: createCodexAdapter({ command: resolve('tests/fixtures/codex-sim.mjs') }), model: 'default', prompt: 'MODE:ok', answer: 'Olá, mundo!' }
     ].map(item => ({ ...item, tag: item.adapter.id === 'ollama' ? {} as Record<string, string> : { adapter: item.adapter.id as string } }));
     for (const item of bridges) assert.equal((await request('next', { model: item.model, ...item.tag })).status, 204);
     const chats = await (await get('/agent/chats' + scope, cookie)).json() as unknown[];

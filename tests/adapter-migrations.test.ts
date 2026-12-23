@@ -11,12 +11,12 @@ import { openDatabase, type Database } from '../apps/web/src/database.ts';
 import { orderedMigrations } from '../apps/web/src/migration-plan.ts';
 import { openPostgres } from '../apps/web/src/postgres.ts';
 
-// As migrações dos adaptadores (1065) têm número menor que as já instaladas pela main (1067 a 1078): um banco atualizado as recebe
+// As migrações dos adaptadores (1065 e 1066) têm número menor que as já instaladas pela main (1067 a 1078): um banco atualizado as recebe
 // depois das maiores. Aqui o banco antigo é montado sem elas, com dados sintéticos, e reaberto pelo caminho real. Instalação limpa junto.
 // Como recriam listas CHECK fora de ordem, nenhum valor aceito por uma migração mais nova pode sumir.
 const socket = process.env.TALKBYTE_TEST_SOCKET;
-const adapterVersions = [1065];
-const adapters = ['claude-code'];
+const adapterVersions = [1065, 1066];
+const adapters = ['claude-code', 'codex'];
 const newest = Math.max(...orderedMigrations.map(item => item.version));
 const plan = `CREATE TABLE talkbyte_migration (version integer PRIMARY KEY, applied_at timestamptz DEFAULT now() NOT NULL)`;
 
@@ -46,8 +46,8 @@ async function installAll(exec: Exec, skip: number[] = []) {
     await exec(`INSERT INTO talkbyte_migration(version) VALUES (${version})`);
   }
 }
-async function installWithout(exec: Exec) {
-  await installAll(exec, adapterVersions);
+async function installWithout(exec: Exec, missing = adapterVersions) {
+  await installAll(exec, missing);
   await exec(`
     INSERT INTO account(email, name, password) VALUES ('dona@example.test', 'Dona', 'fixture');
     INSERT INTO workspace(owner_id, name) SELECT id, 'Fixture' FROM account;
@@ -72,9 +72,9 @@ async function check(db: Database, upgraded: boolean) {
     "SELECT talkbyte_device_allows($1::uuid, 'generate', 'm', $2) AS ok", [base.device, provider])).rows[0].ok;
   const job = (adapter: string) => db.query('INSERT INTO agent_job(owner_id, workspace_id, device_id, adapter, model) VALUES ($1, $2, $3, $4, $5)',
     [base.owner, base.space, base.device, adapter, 'm']);
+  // Política antiga só com Ollama continua negando os provedores novos; sem política, permitido.
+  if (upgraded) for (const adapter of adapters) assert.equal(await allows(adapter), false);
   for (const adapter of adapters) {
-    // Política antiga só com Ollama continua negando o provedor novo; sem política, permitido.
-    if (upgraded) assert.equal(await allows(adapter), false);
     await db.query('UPDATE workspace_ai_policy SET providers = $1::text[]', [['ollama', ...adapters]]);
     assert.equal(await allows(adapter), true);
     await job(adapter);
@@ -150,3 +150,14 @@ for (const upgraded of [true, false]) {
     }
   });
 }
+
+// Quem já testou o rascunho do Claude Code tem a 1065 e as da main; só falta a 1066.
+test('PGlite: banco já em 1078 e com a 1065 recebe só a 1066', { timeout: 60000 }, async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'talkbyte-adapters-'));
+  try {
+    const old = new PGlite(folder, { extensions: { pg_trgm } });
+    try { await installWithout(sql => old.exec(sql), [1066]); } finally { await old.close(); }
+    const db = await openDatabase(folder);
+    try { await check(db, true); } finally { await db.close(); }
+  } finally { await rm(folder, { recursive: true, force: true }); }
+});
