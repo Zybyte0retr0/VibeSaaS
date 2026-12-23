@@ -549,6 +549,7 @@ export function accessPage(access: Access, revision: string, data: { invites: In
   const options = ['member','guest',...(access.role === 'owner' ? ['administrator'] : [])] as Role[];
   const choices = (except?: Role) => options.filter(role => role !== except)
     .map(role => `<option value="${role}">${roleLabels[role]}</option>`).join('');
+  const endless = data.members.filter(member => member.role === 'guest' && !member.expires_at);
   return page('Gerenciar acesso', `<main id="main-content" tabindex="-1" class="access-panel">
     ${brand}
     <nav aria-label="Navegação"><p><a href="/${query}">Voltar ao workspace</a></p></nav>
@@ -564,16 +565,20 @@ export function accessPage(access: Access, revision: string, data: { invites: In
     ${code ? `<p>Compartilhe este código de uso único. Ele expira em 24 horas.</p>
       <label>Código do convite<input name="invite-code" readonly value="${code}"></label>` : ''}
     <h2>Convites</h2>
-    <ul>${data.invites.map(invite => `<li>${roleLabels[invite.role]}${invite.guest_days ? ` (validade de ${invite.guest_days} dias)` : ''} · ${stateLabels[invite.state]} · ${dateFormatter.format(invite.expires_at)}
+    <ul>${data.invites.map(invite => `<li>${roleLabels[invite.role]}${invite.guest_days ? ` (validade de ${invite.guest_days} dias)` : invite.role === 'guest' ? ' (sem validade)' : ''} · ${stateLabels[invite.state]} · ${dateFormatter.format(invite.expires_at)}
       ${invite.state === 'active' ? revoke('invite', invite.id, action) : ''}</li>`).join('')}</ul>
     <h2>Membros</h2>
+    ${endless.length ? `<p class="warning">Convidados sem validade (o acesso não vence sozinho): ${endless.map(member => '@' + escapeHtml(member.username)).join(', ')}. Defina um prazo abaixo ou revogue o acesso.</p>` : ''}
     <ul>${data.members.map(member => `<li><div><strong>${escapeHtml(member.name)}</strong> · @${escapeHtml(member.username)} · ${roleLabels[member.role]}</div>
       <form action="/access/role${action}" method="post" data-confirm="Alterar o papel e encerrar os acessos anteriores?">
         <input type="hidden" name="id" value="${member.id}">
         <label>Novo papel<select name="role">${choices(member.role)}</select></label>
+        ${member.role === 'guest' ? '' : `<label>Validade em dias, de 1 a 365 (obrigatória ao mudar para Convidado; deixe em branco nos outros papéis)<input name="days" type="number" min="1" max="365" inputmode="numeric" autocomplete="off"></label>`}
         <button>Alterar papel</button>
       </form>
-      ${member.role === 'guest' ? `<p>${member.expires_at ? `Acesso até ${dateFormatter.format(member.expires_at)}` : 'Convidado sem validade'}</p>
+      ${member.role === 'guest' ? `${!member.expires_at ? '<p class="warning">Convidado sem validade: o acesso não vence.</p>'
+        : member.expired ? `<p class="warning">Acesso vencido em ${dateFormatter.format(member.expires_at)}. Salve um novo prazo para devolver o acesso; sem isso a associação é removida em instantes.</p>`
+          : `<p>Acesso até ${dateFormatter.format(member.expires_at)}</p>`}
       <form action="/access/guest-expiry${action}" method="post" data-confirm="Alterar a validade deste convidado?">
         <input type="hidden" name="id" value="${member.id}">
         <label>Validade a partir de agora, em dias (em branco: sem validade)<input name="days" type="number" min="1" max="365" inputmode="numeric" autocomplete="off"></label>

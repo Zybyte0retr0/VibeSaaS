@@ -175,3 +175,8 @@ Aditiva: cria `limit_meter`, `limit_notice` (`seq` de identidade, cursor do SSE)
 ## Migração 1067 · chats de IA
 
 Cria `agent_chat` e `agent_chat_message`, acrescenta `agent_job.chat_id`, preenche os chats das tentativas existentes, troca o índice único `agent_job_active_owner` por um índice comum (o teto de 4 execuções por conta é contado sob a trava de taxa) e mantém `agent_job_active_device`. Sem GRANT novo: nenhuma leitura destas tabelas passa pelos papéis de `row-security.ts`. Travas: sessão → taxa advisory → dispositivo → chat (envio); dispositivo → tentativa → chat (conclusão); sessão → workspace `FOR SHARE` → chat (preferência). Ensaio: `tests/agent-chats.test.ts` com `TALKBYTE_TEST_SOCKET`.
+
+## Migração 1073 · acesso de convidado vencido
+
+`CREATE OR REPLACE VIEW workspace_access` com o filtro de prazo por fora do `UNION ALL` (para os índices continuarem valendo nas junções). Mesmas colunas: permissões, `direct_access`, `direct_read_access`, `talkbyte_scope` e as políticas de RLS continuam sem reexecutar os scripts. Sem mudança de dados.
+

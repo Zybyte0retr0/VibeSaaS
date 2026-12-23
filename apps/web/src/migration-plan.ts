@@ -49,6 +49,7 @@ import { multiAdapterMigration } from './multi-adapter-migration.ts';
 import { sendKeyMigration } from './send-key-migration.ts';
 import { feedSocialMigration } from './feed-social-migration.ts';
 import { feedNoticeMigration } from './feed-notice-migration.ts';
+import { guestAccessMigration } from './guest-access-migration.ts';
 import { communityReactionMigration, communityReplyReportMigration } from './community-reaction-migration.ts';
 
 // Keep the same migration order in PGlite and the PostgreSQL schema check.
@@ -128,6 +129,7 @@ export const orderedMigrations = [
   multiAdapterMigration,
   feedSocialMigration,
   feedNoticeMigration,
+  guestAccessMigration,
   sendKeyMigration
 ];
 if (new Set(orderedMigrations.map(item => item.version)).size !== orderedMigrations.length) {
