@@ -33,8 +33,11 @@ function bridge(args) {
   return new Promise((resolve, reject) => {
     const entry = fileURLToPath(new URL('./bridge.mjs', import.meta.url));
     const child = spawn(process.execPath, [entry, ...args], { stdio: 'inherit' });
-    child.once('error', reject);
-    child.once('exit', code => resolve(code ?? 1));
+    // O Ctrl+C chega aos dois processos: este espera o filho encerrar com calma antes de devolver o terminal.
+    const wait = () => {};
+    process.on('SIGINT', wait);
+    child.once('error', error => { process.off('SIGINT', wait); reject(error); });
+    child.once('exit', code => { process.off('SIGINT', wait); resolve(code ?? 1); });
   });
 }
 
@@ -46,8 +49,8 @@ const help = `TalkByte Bridge
   agents                Consulta provedores anunciáveis no computador.
   validate-ollama [MODELO [complete|cancel|revoke]]  Testa um modelo local autorizado.
   pair ORIGEM NOME      Pareia usando o código solicitado no terminal.
-  start [MODELO]        Sem modelo, envia heartbeat. Com modelo, espera sessão no Ollama.
-  start-claude [MODELO] Espera sessão no Claude Code (CLI logada na sua conta). MODELO: default, sonnet, opus ou haiku.
+  start [MODELO]        Sem modelo, envia heartbeat. Com modelo, atende pedidos do Ollama até Ctrl+C.
+  start-claude [MODELO] Atende pedidos do Claude Code (CLI na sua conta) até Ctrl+C. MODELO: default, sonnet, opus ou haiku.
   start --once          Envia um heartbeat e retorna.
   review-status         Revisa uma solicitação de status.
   review-session        Revisa uma sessão de diagnóstico.

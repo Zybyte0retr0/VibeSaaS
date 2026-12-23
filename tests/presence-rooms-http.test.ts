@@ -5,7 +5,7 @@ import { openDatabase } from '../apps/web/src/database.ts';
 import { createTalkByteServer } from '../apps/web/src/server.ts';
 
 // Contas e dados sintéticos. Presença e digitação em threads e salas de comunidade, com isolamento entre os dois mundos.
-test('Presença em threads e salas de comunidade: autorização por tick, bloqueio, oculto, taxa e isolamento', { timeout: 90000 }, async () => {
+test('Presença em threads e salas de comunidade: autorização por tick, bloqueio, oculto, taxa e isolamento', { timeout: 90000 }, async t => {
   const db = await openDatabase();
   const server = createTalkByteServer(db);
   server.listen(0, '127.0.0.1');
@@ -33,9 +33,10 @@ test('Presença em threads e salas de comunidade: autorização por tick, bloque
     return {
       get text() { return text; },
       get ended() { return ended; },
-      async until(pattern: RegExp, ms = 4000) {
-        const end = Date.now() + ms;
-        while (Date.now() < end) { if (pattern.test(text)) return true; await new Promise(done => setTimeout(done, 25)); }
+      // Teto só contra travamento (o evento chega no próximo tick); relógio monotônico, pois o Date é congelado adiante.
+      async until(pattern: RegExp, ms = 15_000) {
+        const end = performance.now() + ms;
+        while (performance.now() < end) { if (pattern.test(text)) return true; await new Promise(done => setTimeout(done, 25)); }
         return false;
       },
       close: () => body.cancel().catch(() => {})
@@ -115,6 +116,9 @@ test('Presença em threads e salas de comunidade: autorização por tick, bloque
     const cb = await open(beto.cookie);
     const cg = await open(gui.cookie);
     assert(await ca.until(/"count":3,"names":\["Ana","Beto","Gui"\]/), 'Ana vê os três online');
+    // Os limites por tempo (2 s entre digitações) usam Date.now: congelado, o resultado não depende da velocidade da máquina.
+    const freeze = () => { const at = Date.now(); return t.mock.method(Date, 'now', () => at); };
+    const window = freeze();
     assert.equal((await ctyping(beto.cookie)).status, 204);
     assert(await ca.until(/event: typing\ndata: \{"name":"Beto"\}/), 'Ana vê Beto digitando na sala');
     assert(await cg.until(/event: typing\ndata: \{"name":"Beto"\}/), 'Gui também');
@@ -125,6 +129,7 @@ test('Presença em threads e salas de comunidade: autorização por tick, bloque
     assert.equal((await ctyping(beto.cookie)).status, 204);
     await pause(300);
     assert.equal(count(ca.text), before);
+    window.mock.restore();
 
     // Recusas: origem, sem sessão, fora da comunidade, sala de outra comunidade, formato.
     assert.equal((await ctyping(ana.cookie, undefined, 'http://evil.test')).status, 403);
@@ -177,7 +182,9 @@ test('Presença em threads e salas de comunidade: autorização por tick, bloque
 
     // Orçamento por conta: o excesso recebe 429 antes de tocar o banco.
     let limited = 0;
+    const budgetWindow = freeze();
     for (let index = 0; index < 40; index++) if ((await ctyping(fora.cookie)).status === 429) limited++;
+    budgetWindow.mock.restore();
     assert(limited >= 9, 'excesso de pedidos recebe 429: ' + limited);
 
     // Expulsão: o stream fecha no próximo tick e o pedido de digitação passa a falhar.

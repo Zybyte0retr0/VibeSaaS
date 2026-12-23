@@ -6,6 +6,7 @@ Enter), sem rolagem horizontal, sem pedido externo e a escolha de "Tela inicial"
 import json
 import shutil
 import subprocess
+import time
 import sys
 from pathlib import Path
 
@@ -59,13 +60,19 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT, s
         def api(name, username):
             context = browser.new_context(base_url=origin)
             response = context.request.post("/register", form={
-                "name": name, "username": username, "email": f"{username}@example.test", "password": "synthetic-dashboard-1"},
+                "name": name, "username": username, "email": f"{username}@example.test", "password": "synthetic-dashboard-1", "age": "1"},
                 headers={"Origin": origin}, max_redirects=0)
             assert response.status == 303, response.status
             return context
 
         def post(context, path, fields):
             response = context.request.post(path, form=fields, headers={"Origin": origin}, max_redirects=0)
+            # O preenchimento passa da taxa de envio: espera o prazo que o servidor pede, como uma pessoa faria.
+            for _ in range(20):
+                if response.status != 429:
+                    break
+                time.sleep(int(response.headers["retry-after"]))
+                response = context.request.post(path, form=fields, headers={"Origin": origin}, max_redirects=0)
             assert response.status == 303, (path, response.status)
 
         ana, beto, caio = api("Ana Lima", "ana-lima"), api("Beto Souza", "beto-souza"), api("Caio Reis", "caio-reis")

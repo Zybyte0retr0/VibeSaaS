@@ -48,7 +48,7 @@ def run(origin: str, executable: str | None, screenshots: Path | None):
         assert installation["installabilityErrors"] == [], installation
 
         page.get_by_role("link", name="Criar conta").click()
-        page.get_by_label("Nome").fill("QA TalkByte")
+        page.get_by_label("Nome de exibição (apelido)").fill("QA TalkByte")
         page.get_by_label("E-mail").fill("pwa-smoke@example.test")
         page.get_by_label("Senha").fill("synthetic-mobile-test")
         page.locator('input[name="age"]').check()
@@ -65,7 +65,7 @@ def run(origin: str, executable: str | None, screenshots: Path | None):
             "node => node.getBoundingClientRect().height >= 44 && getComputedStyle(node).transitionDuration === '0s'"
         )
         page.goto(f"{origin}/feed")
-        expect(page.get_by_role("heading", name="Feed", exact=True)).to_be_visible()
+        expect(page.get_by_role("heading", name="Fontes (RSS e Atom)", exact=True)).to_be_visible()
         assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
         page.goto(f"{origin}/")
         expect(page.get_by_text("marcador sintético da página privada").first).to_be_visible()

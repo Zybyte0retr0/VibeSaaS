@@ -1,8 +1,8 @@
 import { createRegistry } from './adapters/registry.mjs';
-import { describeJob, executeRemoteAgent } from './adapters/remote-agent.mjs';
+import { describeJob, serveRemoteAgent } from './adapters/remote-agent.mjs';
 import { createOllamaAdapter } from './adapters/ollama.mjs';
 import { createLocalAgentSession } from './adapters/local-session.mjs';
-import { assertUnpaired, readDevice, trustedOrigin, writeDevice } from './private-device.mjs';
+import { assertUnpaired, openCredential, readDevice, trustedOrigin, writeDevice } from './private-device.mjs';
 import { stdin, stderr } from 'node:process';
 import { createInterface } from 'node:readline/promises';
 import { setTimeout } from 'node:timers/promises';
@@ -11,6 +11,15 @@ function request(origin, path, options) {
   return fetch(new URL('/api/bridge/v1/' + path, trustedOrigin(origin)), {
     ...options, redirect: 'error', signal: AbortSignal.timeout(10_000)
   });
+}
+
+// Credencial compartilhada com os outros processos deste computador; troca sozinha quando o servidor pede.
+const credential = openCredential((origin, token, fields) => request(origin, 'rotate', {
+  method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: new URLSearchParams(fields)
+}));
+async function device() {
+  await credential.rotate();
+  return credential.current();
 }
 
 async function pair(origin, name) {
@@ -30,7 +39,7 @@ async function pair(origin, name) {
 }
 
 async function reviewStatus() {
-  const { origin, token } = await readDevice();
+  const { origin, token } = await device();
   const headers = { Authorization: `Bearer ${token}` };
   const pending = await request(origin, 'requests/next', { method: 'POST', headers });
   if (pending.status === 204) {
@@ -54,7 +63,7 @@ async function reviewStatus() {
 }
 
 async function reviewSession() {
-  const { origin, token } = await readDevice();
+  const { origin, token } = await device();
   const headers = { Authorization: `Bearer ${token}` };
   const next = await request(origin, 'sessions/next', { method: 'POST', headers });
   if (next.status === 204) {
@@ -89,10 +98,12 @@ async function reviewSession() {
 }
 
 async function connect(once) {
-  const { origin, token } = await readDevice();
+  // Sem pareamento ou com o arquivo inválido, falha já; o laço abaixo tolera falta de rede.
+  await readDevice();
   do {
     let response;
     try {
+      const { origin, token } = await device();
       response = await request(origin, 'heartbeat', {
         method: 'POST', headers: { Authorization: `Bearer ${token}` }
       });
@@ -140,35 +151,47 @@ async function remoteAgent(model, provider = 'ollama') {
   const connection = await createRegistry().connect(provider, model);
   const adapter = connection.execution;
   if (!adapter) throw new Error('Execução não autorizada.');
-  const { origin, token } = await readDevice();
+  await readDevice();
   const terminal = createInterface({ input: stdin, output: stderr });
-  const submit = (endpoint, fields) => fetch(new URL('/api/bridge/v1/agent/' + endpoint, trustedOrigin(origin)), {
-    method: 'POST', headers: { Authorization: `Bearer ${token}` },
-    body: new URLSearchParams(fields), redirect: 'error', signal: AbortSignal.timeout(1000)
-  });
+  const submit = async (endpoint, fields) => {
+    // A pergunta de rotação só entre pedidos; a credencial é relida a cada envio se outro processo a trocou.
+    if (endpoint === 'next') await credential.rotate();
+    const { origin, token } = await credential.current();
+    return fetch(new URL('/api/bridge/v1/agent/' + endpoint, trustedOrigin(origin)), {
+      method: 'POST', headers: { Authorization: `Bearer ${token}` },
+      body: new URLSearchParams(fields), redirect: 'error', signal: AbortSignal.timeout(1000)
+    });
+  };
+  const stopping = new AbortController();
+  const stop = () => stopping.abort();
+  // Com o readline aberto o Ctrl+C chega por ele; fora dele, pelo processo.
+  terminal.on('SIGINT', stop);
+  // Entrada encerrada (Ctrl+D): parar, em vez de recusar sozinho os próximos pedidos.
+  terminal.once('close', stop);
+  process.on('SIGINT', stop);
+  process.on('SIGTERM', stop);
+  console.log(`Bridge ligado ao modelo ${JSON.stringify(model)}. Cada mensagem pede aprovação neste terminal. Ctrl+C encerra.`);
   try {
-    const deadline = Date.now() + 60_000;
-    while (Date.now() < deadline) {
-      await connection.reportLimit(submit);
-      const result = await executeRemoteAgent({
-        request: submit, adapter, model,
-        report: (code, message) => console.error(`Falha (${code}): ${message}`),
-        approve: async job => {
-          const remaining = job.expiresAt - Date.now();
-          if (remaining <= 0) return false;
-          const reply = await terminal.question(describeJob(job, model, adapter.describe),
-            { signal: AbortSignal.timeout(remaining) }).catch(() => '');
-          return reply.trim().toLowerCase() === 's';
-        }
-      });
-      if (result !== 'idle') {
-        console.log(`Sessão encerrada: ${result}.`);
-        return;
+    await serveRemoteAgent({
+      request: submit, adapter, model, signal: stopping.signal, reportLimit: connection.reportLimit, log: message => console.log(message),
+      report: (code, message) => console.error(`Falha (${code}): ${message}`),
+      approve: async job => {
+        const remaining = job.expiresAt - Date.now();
+        if (remaining <= 0) return false;
+        // Nada digitado antes do pedido aparecer vale como resposta.
+        terminal.write(null, { ctrl: true, name: 'u' });
+        const reply = await terminal.question(describeJob(job, model, adapter.describe),
+          { signal: AbortSignal.any([AbortSignal.timeout(remaining), stopping.signal]) }).catch(() => '');
+        // Encerrando: não aprova nem recusa; o pedido vence sozinho e nada vai ao modelo.
+        stopping.signal.throwIfAborted();
+        return reply.trim().toLowerCase() === 's';
       }
-      await setTimeout(500);
-    }
+    });
+    console.log('Bridge encerrado.');
   } finally {
     terminal.close();
+    process.off('SIGINT', stop);
+    process.off('SIGTERM', stop);
   }
 }
 

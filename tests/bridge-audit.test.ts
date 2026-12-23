@@ -33,7 +33,7 @@ async function harness() {
     return { cookie, scope: '?workspace=' + home.match(/\/devices\?workspace=([\w-]+)/)![1] };
   };
   const code = async (owner: { cookie: string; scope: string }) => {
-    const page = await post('/devices/pair' + owner.scope, {}, owner.cookie);
+    const page = await post('/devices/pair' + owner.scope, { password: 'test-only-passphrase' }, owner.cookie);
     return { status: page.status, code: (await page.text()).match(/name="pairing-code" readonly value="([\w-]+)"/)?.[1] };
   };
   const pair = async (owner: { cookie: string; scope: string }, name: string) => {

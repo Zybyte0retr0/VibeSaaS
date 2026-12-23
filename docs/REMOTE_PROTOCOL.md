@@ -54,6 +54,26 @@ Validação atual usa transporte de teste, sem inferência de modelo. Abortament
 
 A solicitação enviada pelo formulário vincula o dispositivo ao modelo exibido. Se o Bridge trocar o anúncio entre a abertura do formulário e o envio, o servidor recusa a operação. A seleção também é revalidada no momento de enfileirar.
 
+## Bridge contínuo
+
+`agent-remote MODELO` (`talkbyte-bridge start MODELO`) fica ligado e atende um pedido de cada vez até Ctrl+C. O protocolo v2 não mudou: nenhum campo novo, e um servidor antigo funciona.
+
+- A aprovação local é pedida a cada mensagem e a concessão continua de uso único. Nada é lembrado entre pedidos. O que foi digitado antes de o pedido aparecer é descartado.
+- Falha de rede ou resposta inesperada (inclusive 429 e 5xx): nova tentativa em 1, 2, 4, 8, 16 e 30 s. Resposta 401 (revogado) ou 400 (pedido que o servidor não aceita) encerram o processo com mensagem.
+- Ctrl+C ou fim da entrada: com pedido aguardando resposta, não aprova nem recusa (vence sozinho, nada vai ao modelo); com geração em curso, aborta o transporte e envia `failed`, nunca `completed`.
+
+### Agentes no mesmo laço
+
+`start-claude` usa o mesmo `serveRemoteAgent`: aprovação a cada mensagem com o texto do próprio adaptador, credencial com rotação (`openCredential`) e Ctrl+C que encerra o processo do agente. Um adaptador novo precisa respeitar o `signal` de `streamText` (encerrar os processos filhos no aborto) e não guardar aprovação, concessão ou sessão do provedor entre pedidos.
+
+## Fluxo único por navegador (`/mux/events`)
+
+O HTTP/1.1 aceita 6 conexões por origem. Com um `EventSource` por recurso e por aba, poucas abas paravam a interface. Os navegadores agora abrem um só fluxo (`public/mux.js`, um SharedWorker para todas as abas; sem SharedWorker, um por aba).
+
+`GET /mux/events?s=ID&u=CAMINHO&c=CURSOR` repetidos, de 1 a 16 canais. `CAMINHO` só pode ser uma rota de stream (`/events`, `/direct/events`, `/threads/events`, `/agent/events`, `/agent/limits/events`, `/remote/events`, `/posts/events` e as de sala e fio de comunidade), com a mesma consulta de antes. Cada canal executa a própria rota: sessão, papel, dono, revisão `v`, vínculo do aparelho, cursor (o `c` vale como `Last-Event-ID` e substitui `after`) e revalidação em lote são os mesmos. A rotação de sessão acontece só no pedido físico.
+
+Quadros: `up` (id), `c` (`[id, texto SSE original da rota]`), `down` (`[id, status]`, canal recusado) e `end` (id, encerrado pelo servidor). O navegador retoma cada canal do próprio cursor. Fechar a aba remove os canais dela (aviso de saída ou trava do Web Locks); fechar a conexão libera tudo no servidor. Limites por conta: 12 conexões e 64 canais (os limites de 4 e 3 conexões continuam nas rotas diretas, que seguem disponíveis).
+
 ## Auditoria durável v6.5
 
 O banco mantém a identidade da sessão, proprietário, workspace, dispositivo, adaptador, operação, modelo, estados, sequências, horários, volume de saída e motivo final por sete dias após o encerramento. O prompt e a resposta ficam em RAM, com o limite de 128 buffers e descarte até cinco minutos após o prazo de 90 segundos. A revogação de uma geração ativa limpa seu buffer e impede replay da resposta. Backups precisam respeitar a política de retenção em produção.
@@ -140,6 +160,17 @@ Qualquer outro campo recusa o envio: nenhum texto de prompt ou resposta entra. B
 
 Os avisos são da conta dona do computador, ficam no banco por 7 dias (`TALKBYTE_RETENTION_LIMIT_NOTICE_DAYS`, máximo de 200 por conta) e saem da sala quando o computador é revogado. Rotas, sempre com sessão: `GET /agent/limits` (`[{id, unread, seq}]`), `POST /agent/read` (`id` de um aviso, ou `id=all&upto=seq`), `GET /agent/limits/events?after=seq` (SSE; cursor obrigatório, `Last-Event-ID` tem precedência e não pode passar do último aviso da conta; eventos `notice` e `state`; até três fluxos por conta) e `GET /notices` (leva à sala). Preferências e push em `/settings/notifications`, `/settings/push/subscribe` e `/settings/push/remove`. O lembrete `estimated` é opcional, desligado por padrão, conferido a cada 30 s e nunca afirma que o limite voltou.
 
+## Validade e rotação do token do Bridge (migração 1077)
+
+- **Quando troca**: 7 dias depois da emissão. O Bridge pergunta ao conectar e depois de hora em hora, pela própria conexão de saída: `POST /api/bridge/v1/rotate` (Bearer, formulário). Sem `next`, responde `{"due": bool, "applied": false}`. Com `next` (43 caracteres base64url, gerado no computador), o servidor passa a aceitar `next` no lugar do atual e responde `applied: true`. O servidor guarda só o SHA-256.
+- **Queda no meio**: o Bridge grava `next` no `device.json` antes de enviar. No uso seguinte, se houver `next`, ele é testado primeiro; recusado com 401, o pedido é reenviado com o token antigo. Repetir o mesmo `next` é inofensivo. `409`: quem apresentou um token já substituído não escolhe o próximo.
+- **Sobreposição**: o token anterior continua valendo por 5 minutos, para pedidos em voo e outros processos. Ele é relido quando o arquivo muda.
+- **Reuso**: um token trocado que reaparece depois da janela revoga o dispositivo (e as tarefas), registra `device.reuse_detected` e cria o alerta `bridge_reuse` para o dono. O servidor lembra os 20 últimos tokens de cada dispositivo.
+- **Inatividade**: 90 dias sem nenhum pedido autenticado e o token deixa de valer (`401`); a tela Dispositivos avisa 30 dias antes e marca como expirado. É preciso revogar e parear de novo. A contagem dos dispositivos já pareados começa na aplicação da migração.
+- **Bridge antigo**: continua funcionando com o token fixo (vale a regra dos 90 dias) e aparece com o aviso para atualizar. Servidor antigo: o Bridge novo recebe recusa em `/rotate` e segue com o token que tem.
+- **Cuidados**: depois de atualizar o Bridge, encerre e abra de novo **todos** os processos abertos: um processo antigo não relê o arquivo e, depois de uma troca, seu token velho revoga o dispositivo. O mesmo vale para uma cópia do `device.json` em outro lugar ou um backup dele restaurado. Voltar o banco do servidor a um backup anterior à última troca exige novo pareamento (sem revogação automática).
+- **Releitura do pedido pendente** (`agent/next`): é proposital. Só o token do computador lê; o envio ao modelo depende da concessão, de uso único, e a primeira concessão tira o pedido da fila (`tests/credentials.test.ts`).
+
 ## Endurecimento do cliente (auditoria 14/12/2026)
 
 O Bridge escapa como `\uXXXX` os controles C1, bidi e de largura zero do texto remoto antes de mostrá-lo para aprovação, recusa jobs com `expiresAt` além de 10 minutos e, com `NODE_TLS_REJECT_UNAUTHORIZED=0`, não envia a credencial por HTTPS. O formato do protocolo v2 não mudou.
@@ -157,3 +188,7 @@ Não muda o protocolo do Bridge. Cada tentativa é ligada a um chat (dono, dispo
 O protocolo v2 não mudou. O Bridge pode anunciar o provedor `claude-code` com `node apps/bridge/desktop.mjs start-claude [MODELO]` (modelos `default`, `sonnet`, `opus`, `haiku`). Um campo opcional `adapter` entra em `agent/next`, `grant` e `dispatch`, e o envelope da tarefa devolve `adapter` quando não é o Ollama. Sem o campo vale `ollama`, então Bridge e servidor antigos continuam compatíveis. O servidor só grava no job um provedor anunciado pelo dispositivo, o do chat aberto (nunca um campo do formulário), entrega o prompt só ao Bridge do mesmo provedor e exige o mesmo `adapter` ao conceder e despachar. A concessão continua de uso único e a falha de autorização impede o envio.
 
 `talkbyte_device_allows(dispositivo, operação, modelo, provedor)` aplica operação, modelos permitidos, pausa e política de IA do workspace (lista de provedores, modelos e liga/desliga) também ao Claude Code. A forma de três argumentos equivale a `ollama`. Prompts e respostas seguem em RAM, fora da auditoria. Para o Claude Code, `cancelled` significa que o processo filho foi encerrado e sua saída observada; `cancelled_unconfirmed` cobre o caso sem confirmação. Nada disso atesta que a geração na conta do fornecedor parou.
+
+## Cabeçalho `Host` (todas as rotas)
+
+Toda requisição, inclusive `/health`, ativos, Bridge e `/mux/events`, precisa de exatamente um `Host` reconhecido (`host-guard.ts`), conferido antes da autenticação. Caso contrário a resposta é **421** com texto fixo, sem repetir o nome recebido (HTTP/1.1 sem `Host` recebe o 400 do Node). Aceitos: sem `TALKBYTE_PUBLIC_ORIGIN`, `localhost` e IPs de loopback; escutando na rede, também os IPs das interfaces da máquina e os nomes de `TALKBYTE_ALLOWED_HOSTS`. Com origem pública, só o nome dela (a porta não é comparada), e loopback apenas quando a conexão vem do próprio computador. O Bridge pareado por nome de máquina precisa do nome na variável. Detalhes em [PRIVATE_SETUP](PRIVATE_SETUP.md#endereços-aceitos-e-https).

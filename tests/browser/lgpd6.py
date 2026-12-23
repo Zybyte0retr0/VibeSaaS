@@ -38,6 +38,8 @@ createInterface({ input: process.stdin }).on('line', async line => {
   if (command === 'OFFICER') {
     const { id } = await one('SELECT id FROM account WHERE email = $1', [arg]);
     process.env.TALKBYTE_PRIVACY_OFFICERS = [process.env.TALKBYTE_PRIVACY_OFFICERS, id].filter(Boolean).join(',');
+    // Acesso privilegiado exige sessão aberta com fator forte (privileged.ts), como em tests/strong-session.ts.
+    await db.query("UPDATE session SET auth_method = 'totp' WHERE account_id = $1", [id]);
     console.log('ok');
   }
   if (command === 'TAMPER' || command === 'RESTORE') {

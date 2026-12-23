@@ -1,6 +1,7 @@
 // Generate an explicit removal list from the staged runtime, excluding user files.
 import { readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { nsisDefines, release } from './version.mjs';
 
 const lines = [];
 async function visit(directory) {
@@ -18,3 +19,4 @@ async function visit(directory) {
 }
 await visit([]);
 await writeFile('packages/remove.nsh', lines.join('\r\n') + '\r\n');
+await writeFile('packages/version.nsh', nsisDefines(release));

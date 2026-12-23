@@ -31,7 +31,7 @@ const adapterIcon = (adapter: string) => `<svg aria-hidden="true" width="20" hei
 // Seção "IAs" da lateral. `base` já termina com o escopo do workspace (/agent?workspace=…).
 export function aiNav(base: string, chats: ChatEntry[], current?: string, unread = 0, limits = false) {
   return `<nav class="ai-list" aria-label="IAs"><h2>IAs</h2>
-    <a href="${base}&amp;room=limits"${limits ? ' aria-current="page"' : ''}>${icon('bolt')}<span class="ai-name">Avisos de limites</span> <b data-unread aria-label="não lidos">${unread}</b></a>
+    <a href="${base}&amp;room=limits"${limits ? ' aria-current="page"' : ''}>${icon('bolt')}<span class="ai-name">Avisos de limites</span> <b data-unread aria-label="não lidos"${unread ? '' : ' hidden'}>${unread}</b></a>
     ${chats.map(chat => `<a href="${base}&amp;chat=${chat.id}"${chat.id === current ? ' aria-current="page"' : ''}>${adapterIcon(chat.adapter)}
       <span class="ai-name">${escapeHtml(chat.model)}<small>${escapeHtml(adapterName(chat.adapter))} · ${escapeHtml(chat.device_name)}</small></span>
       <span class="ai-state" data-chat-state="${chat.id}" data-state="${chat.state}">${chatStateLabels[chat.state]}</span></a>`).join('')

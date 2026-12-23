@@ -1,4 +1,5 @@
-// Navigation state belongs to this document only. Never persist drafts in web storage.
+// Navigation state belongs to this document only. The only thing kept in web storage is the unsent message draft below:
+// sessionStorage (this tab only), channel/thread/direct composers only (never AI chats), erased once confirmed and on logout.
 const drafts = new Map();
 const read = new Map();
 function element(tag, content, className = '') {
@@ -17,7 +18,7 @@ function decorate(article) {
     article.dataset.run = String(Number(previous.dataset.run ?? 1) + 1);
     article.classList.add('continued');
   }
-  const link = article.querySelector('a');
+  const link = article.querySelector('a.open-thread');
   if (link) {
     link.title = link.textContent;
     link.setAttribute('aria-label', link.textContent);
@@ -27,7 +28,7 @@ function decorate(article) {
     const path = document.createElementNS(arrow.namespaceURI, 'path');
     path.setAttribute('d', 'M10 5l-7 6 7 6v-4c5 0 8 1 11 6-1-8-5-10-11-10z');
     arrow.append(path);
-    link.replaceChildren(arrow);
+    link.replaceChildren(arrow, element('span', link.textContent, 'action-label'));
   }
   time.title = time.textContent;
   time.textContent = time.textContent.split(' ').at(-1);
@@ -36,12 +37,65 @@ function decorate(article) {
   renderText(text, text.textContent);
 }
 
-// Texto da mensagem: menções em destaque e blocos de código com cópia. Sempre por nós de texto, nunca por HTML.
+// links:início — cópia de apps/web/src/links.ts (um teste confere os dois lados).
+const linkCandidate = /(https?:\/\/[^\s<>"']+)/gi;
+const linkHidden = /[\x00-\x1f\x7f-\x9f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/;
+const linkPairs = { ')': '(', ']': '[', '}': '{' };
+function trimLink(url) {
+  let end = url.length;
+  while (end) {
+    const last = url[end - 1];
+    if ('.,;:!?*`…“”‘’»›。'.includes(last)) end--;
+    else if (Object.hasOwn(linkPairs, last) && url.slice(0, end).split(linkPairs[last]).length < url.slice(0, end).split(last).length) end--;
+    else break;
+  }
+  return url.slice(0, end);
+}
+function safeLink(url) {
+  if (url.length > 2048 || linkHidden.test(url)) return false;
+  try {
+    const parsed = new URL(url);
+    return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && !parsed.username && !parsed.password;
+  } catch {
+    return false;
+  }
+}
+function splitLinks(text) {
+  const parts = [];
+  const add = (value, link) => {
+    if (!value) return;
+    const previous = parts.at(-1);
+    if (!link && previous && !previous.link) previous.text += value;
+    else parts.push({ text: value, link });
+  };
+  for (const [index, part] of text.split(linkCandidate).entries()) {
+    if (index % 2 === 0) { add(part, false); continue; }
+    const url = trimLink(part);
+    add(url, safeLink(url));
+    add(part.slice(url.length), false);
+  }
+  return parts;
+}
+// links:fim
+const inDesktop = /\bElectron\//.test(navigator.userAgent);
+
+// Texto da mensagem: links, menções em destaque e blocos de código com cópia. Sempre por nós de texto, nunca por HTML.
 function renderText(text, source) {
   const fence = /^`{3}([\w+#.-]{0,32})[ \t]*\r?\n([\s\S]*?)^`{3}[ \t]*\r?$/gm;
   const content = document.createDocumentFragment();
   let start = 0;
   function prose(value) {
+    for (const piece of splitLinks(value)) {
+      // No app de computador a janela recusa abrir endereços: fica como texto, igual ao Feed.
+      if (!piece.link || inDesktop) { marks(piece.text); continue; }
+      const link = element('a', piece.text);
+      link.href = piece.text;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer nofollow';
+      content.append(link);
+    }
+  }
+  function marks(value) {
     const parts = value.split(/(^@[\p{L}\d_-]+|(?<=\s)@[\p{L}\d_-]+)/gu);
     for (const [i, part] of parts.entries()) content.append(i % 2 ? element('mark', part) : part);
   }
@@ -127,8 +181,8 @@ function applyUpdate(history, change) {
     text.className = 'deleted';
     text.textContent = 'Mensagem apagada.';
     message.querySelector('.edited')?.remove();
-    message.querySelector('.msg-tools')?.remove();
-    message.querySelector('.reactions')?.remove();
+    for (const gone of message.querySelectorAll('.msg-tools, .reactions, .react-add, .pin-form')) gone.remove();
+    if (!message.querySelector('.msg-actions > :not(.msg-close)')) message.querySelector('.msg-bar')?.remove();
     return;
   }
   const tools = message.querySelector('.msg-tools');
@@ -185,12 +239,11 @@ function reactionForm(context, code, glyph, label, pressed, count) {
   return form;
 }
 
-// Refaz a barra de reações do artigo. `list`: [{code, count, mine?}]. Sem `mine` (evento de outra pessoa), mantém as marcas desta conta.
+// Refaz as contagens de reações do artigo. `list`: [{code, count, mine?}]. Sem `mine` (evento de outra pessoa), mantém as marcas desta conta.
 function renderReactions(history, article, list, closeMenu = false) {
   if (!history.hasAttribute('data-react') || article.hasAttribute('data-deleted')) return;
   const old = article.querySelector('.reactions');
   const pressed = new Set([...(old?.querySelectorAll('.reaction[aria-pressed="true"]') ?? [])].map(button => button.closest('form').dataset.code));
-  const open = !closeMenu && old?.querySelector('details')?.open === true;
   const context = reactionContext(history, article);
   const bar = element('div', '', 'reactions');
   bar.setAttribute('role', 'group');
@@ -202,17 +255,55 @@ function renderReactions(history, article, list, closeMenu = false) {
     const [code, glyph, label] = known.get(item.code);
     bar.append(reactionForm(context, code, glyph, label, item.mine ?? pressed.has(code), Number(item.count)));
   }
+  if (!sorted.length) old?.remove();
+  else if (old) old.replaceWith(bar);
+  else (article.querySelector('.edited') ?? article.querySelector('.message p')).after(bar);
+  if (!closeMenu) return;
+  const menu = article.querySelector('.react-add');
+  if (menu) menu.open = false;
+  const sheet = article.querySelector('.msg-actions');
+  try { if (sheet?.matches(':popover-open')) sheet.hidePopover(); } catch { /* navegador sem popover */ }
+}
+
+// O "+" da barra de ações de uma mensagem recebida ao vivo, igual ao da página.
+function reactionMenu(history, article) {
+  const context = reactionContext(history, article);
   const menu = element('details', '', 'react-add');
-  menu.open = open;
   const summary = element('summary', '+');
   summary.setAttribute('aria-label', 'Adicionar reação');
   summary.title = 'Reagir';
   const choices = element('div', '', 'react-menu');
   for (const [code, glyph, label] of reactionCatalog) choices.append(reactionForm(context, code, glyph, label));
   menu.append(summary, choices);
-  bar.append(menu);
-  if (old) old.replaceWith(bar);
-  else (article.querySelector('.edited') ?? article.querySelector('.message p')).after(bar);
+  return menu;
+}
+
+// Mesma estrutura de messageActions no servidor (views.ts).
+function actionBar(history, id, author, actions) {
+  const stream = new URL(history.dataset.events, location.href);
+  const kind = { '/direct/events': 'direct', '/threads/events': 'thread' }[stream.pathname] ?? 'channel';
+  const target = 'actions-' + kind + '-' + id;
+  const toggle = (content, className, action) => {
+    const button = element('button', '', className);
+    button.type = 'button';
+    button.setAttribute('popovertarget', target);
+    if (action) button.setAttribute('popovertargetaction', action);
+    button.append(content);
+    return button;
+  };
+  const dots = element('span', '⋯');
+  dots.setAttribute('aria-hidden', 'true');
+  const more = toggle(dots, 'msg-more');
+  more.setAttribute('aria-label', 'Opções de ' + author);
+  const sheet = element('div', '', 'msg-actions');
+  sheet.id = target;
+  sheet.setAttribute('popover', '');
+  sheet.setAttribute('role', 'group');
+  sheet.setAttribute('aria-label', 'Ações de ' + author);
+  sheet.append(...actions, toggle('Fechar', 'msg-close secondary', 'hide'));
+  const bar = element('div', '', 'msg-bar');
+  bar.append(more, sheet);
+  return bar;
 }
 
 // Alternar sem recarregar: o servidor devolve as reações com as marcas desta conta. Sem script, o formulário navega e volta à mensagem.
@@ -222,7 +313,7 @@ function setupReactions(history, status) {
     if (!form) return;
     event.preventDefault();
     const article = form.closest('article');
-    const buttons = article.querySelectorAll('.reactions button');
+    const buttons = article.querySelectorAll('.react-form button');
     buttons.forEach(button => { button.disabled = true; });
     try {
       const response = await fetch(form.action, {
@@ -234,6 +325,7 @@ function setupReactions(history, status) {
       const data = await response.json();
       status.textContent = '';
       renderReactions(history, article, Array.isArray(data.reactions) ? data.reactions : [], true);
+      buttons.forEach(button => { button.disabled = false; });
     } catch (error) {
       status.textContent = error instanceof Error && error.message.startsWith('Muitas') ? error.message : 'Não foi possível reagir a esta mensagem.';
       buttons.forEach(button => { button.disabled = false; });
@@ -274,7 +366,9 @@ function ownTools(events, id, body) {
   const remove = element('button', 'Apagar mensagem', 'secondary danger');
   const erase = form('/messages/delete', remove);
   erase.dataset.confirm = 'Apagar esta mensagem para todos? Não dá para desfazer.';
-  details.append(element('summary', 'Opções'), form('/messages/edit', label, save), erase);
+  const panel = element('div', '', 'msg-panel');
+  panel.append(form('/messages/edit', label, save), erase);
+  details.append(element('summary', 'Opções'), panel);
   return details;
 }
 
@@ -364,12 +458,51 @@ function setupPresence(stream, history) {
   });
 }
 
+const draftPrefix = 'tb-draft:';
+function stored(key, value) {
+  try {
+    if (value === undefined) return JSON.parse(sessionStorage.getItem(key) ?? 'null');
+    if (value === null) sessionStorage.removeItem(key); else sessionStorage.setItem(key, JSON.stringify(value));
+  } catch { /* storage blocked: the form still works */ }
+  return null;
+}
+
+// Keeps the typed text across errors, an expired session, a dropped network and reloads. The form's send key travels with the text,
+// so sending it again cannot duplicate the message. Nothing is ever resent automatically.
+function keepDraft() {
+  const key = document.querySelector('.composer input[data-draft]');
+  const field = document.querySelector('.composer textarea');
+  if (!key || !field) return;
+  const slot = draftPrefix + key.dataset.draft;
+  const saved = stored(slot);
+  if (saved) {
+    const confirmed = key.dataset.confirmed.split(' ').includes(saved.key);
+    if (confirmed && (saved.sent === undefined || saved.sent === saved.text)) stored(slot, null);
+    else {
+      field.value = saved.text;
+      if (!confirmed) key.value = saved.key;
+    }
+  }
+  const save = sent => stored(slot, field.value ? { text: field.value, key: key.value, sent } : null);
+  if (field.value) save(stored(slot)?.sent);
+  field.addEventListener('input', () => save(stored(slot)?.sent));
+  field.form.addEventListener('submit', () => save(field.value));
+}
+
+document.addEventListener('submit', event => {
+  if (event.target.getAttribute('action') !== '/logout') return;
+  try {
+    for (const name of Object.keys(sessionStorage)) if (name.startsWith(draftPrefix)) sessionStorage.removeItem(name);
+  } catch { /* storage blocked */ }
+});
+
 function listen() {
   const history = document.querySelector('.history');
   const active = document.querySelector('[data-room][aria-current]')?.dataset.room;
   const saved = drafts.get(active);
   const field = document.querySelector('.composer textarea');
   if (field && saved) field.value = saved.text;
+  keepDraft();
   history.querySelectorAll('article').forEach(decorate);
   if (!history.dataset.events) return () => {};
   const atEnd = () => history.scrollHeight - history.clientHeight - history.scrollTop < 32;
@@ -388,7 +521,7 @@ function listen() {
   banner.before(connected);
   const replyCount = history.querySelector('[data-reply-count]');
   const numberFormat = new Intl.NumberFormat('pt-BR');
-  const stream = new EventSource(history.dataset.events);
+  const stream = new LiveSource(history.dataset.events);
   const dateFormat = new Intl.DateTimeFormat('pt-BR', {
     dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo'
   });
@@ -413,6 +546,9 @@ function listen() {
   stream.addEventListener('revoked', revoke);
   setupPresence(stream, history);
   setupReactions(history, status);
+  history.addEventListener('toggle', event => {
+    if (event.target.matches?.('.msg-tools[open], .react-add[open]')) event.target.querySelector('.msg-panel, .react-menu')?.scrollIntoView({ block: 'nearest' });
+  }, true);
   function revoke() {
     if (stopped) return;
     stopped = true;
@@ -450,17 +586,19 @@ function listen() {
     body.append(element('p', message.deleted ? 'Mensagem apagada.' : message.body, message.deleted ? 'deleted' : ''));
     if (message.edited && !message.deleted) body.append(element('small', '(editado)', 'edited'));
     if (message.deleted) article.setAttribute('data-deleted', '');
+    const actions = [];
+    if (history.hasAttribute('data-react') && !message.deleted) actions.push(reactionMenu(history, article));
     if (history.dataset.threadBase) {
       const threadUrl = new URL(history.dataset.threadBase, location.href);
       threadUrl.searchParams.set('message', event.lastEventId);
-      const thread = element('a', 'Abrir thread');
+      const thread = element('a', 'Abrir thread', 'open-thread');
       thread.href = threadUrl.href;
-      body.append(thread);
+      actions.push(thread);
     }
-    if (history.dataset.pin && !message.deleted) body.append(pinForm(history, event.lastEventId, false));
-    if (message.mine && !message.deleted) body.append(ownTools(history.dataset.events, event.lastEventId, message.body));
+    if (history.dataset.pin && !message.deleted) actions.push(pinForm(history, event.lastEventId, false));
+    if (message.mine && !message.deleted) actions.push(ownTools(history.dataset.events, event.lastEventId, message.body));
+    if (actions.length) body.append(actionBar(history, event.lastEventId, message.author, actions));
     article.append(avatar, body);
-    renderReactions(history, article, []);
     history.querySelector('.empty')?.remove();
     history.append(article);
     if (replyCount) {

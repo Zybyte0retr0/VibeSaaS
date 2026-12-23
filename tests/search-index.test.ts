@@ -1,3 +1,4 @@
+import { readCursor } from '../apps/web/src/page-cursor.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Database } from '../apps/web/src/database.ts';
@@ -58,8 +59,10 @@ async function trigramAvailable(db: Database) {
 async function results(db: Database, viewer: string) {
   const out: Record<string, unknown> = {};
   for (const term of terms) {
-    out['c:' + term] = (await listCommunities(db, viewer, { q: term, topic: '', language: '', locale: '', page: 1 })).items.map(item => item.id);
-    out['c2:' + term] = (await listCommunities(db, viewer, { q: term, topic: '', language: '', locale: '', page: 2 })).items.map(item => item.id);
+    out['c:' + term] = (await listCommunities(db, viewer, { q: term, topic: '', language: '', locale: '' })).items.map(item => item.id);
+    const { next } = await listCommunities(db, viewer, { q: term, topic: '', language: '', locale: '' });
+    out['c2:' + term] = next ? (await listCommunities(db, viewer, { q: term, topic: '', language: '', locale: '',
+      cursor: readCursor(new URLSearchParams(next), () => true)! })).items.map(item => item.id) : [];
     out['s:' + term] = (await listCatalog(db, viewer, { query: term })).map(item => item.id);
   }
   return out;
@@ -99,7 +102,7 @@ test('EXPLAIN e tempos da busca antes e depois dos índices', { skip: !heavy, ti
   const like = (value: string) => '%' + value.replace(/[\\%_]/g, character => '\\' + character) + '%';
   for (const term of ['segurança', 'comunidade 123456', 'dados 77', 'nada-disso-existe', 'ab']) {
     cases.push({
-      name: `comunidades "${term}"`, params: [like(term)], run: () => listCommunities(db, account.id, { q: term, topic: '', language: '', locale: '', page: 1 }),
+      name: `comunidades "${term}"`, params: [like(term)], run: () => listCommunities(db, account.id, { q: term, topic: '', language: '', locale: '' }),
       sql: `SELECT c.id FROM community c WHERE (c.name ILIKE $1 OR c.description ILIKE $1) ORDER BY lower(c.name), c.id LIMIT 21`
     });
     cases.push({

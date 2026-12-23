@@ -17,7 +17,7 @@ function header() {
   return `<header class="feed-title">${brand}${topNav(undefined, 'communities')}</header>
     ${toolsDetails(`<nav aria-label="Mais ferramentas">
       <a href="/community-blocks">${icon('close')}Bloqueados</a>
-      <a href="/feed">${icon('rss')}Leitor RSS</a>
+      <a href="/feed">${icon('rss')}Fontes (RSS)</a>
       <a href="/">${icon('chat')}Workspace</a>
     </nav>`)}`;
 }
@@ -26,9 +26,10 @@ function status(text?: string, error = false) {
   return text ? `<p class="${error ? 'error' : 'notice'}" role="${error ? 'alert' : 'status'}">${e(text)}</p>` : '';
 }
 
-export function catalogPage(filter: CatalogFilter, result: { items: (Community & { state: string | null })[]; more: boolean },
+export function catalogPage(filter: CatalogFilter, result: { items: (Community & { state: string | null })[]; previous?: string; next?: string },
   message = '', error = false) {
-  const query = (page: number) => '/communities?' + new URLSearchParams({ ...filter, page: String(page) } as unknown as Record<string, string>);
+  const { q, topic, language, locale } = filter;
+  const query = (cursor: string) => '/communities?' + new URLSearchParams({ q, topic, language, locale }) + (cursor ? '&' + cursor : '');
   return page('Comunidades', `<main id="main-content" class="access-panel communities" tabindex="-1">
     ${header()}
     <h1>Comunidades</h1>
@@ -48,8 +49,8 @@ export function catalogPage(filter: CatalogFilter, result: { items: (Community &
         ${item.state === 'pending' ? '<small>Pedido de entrada pendente</small>' : item.state === 'active' ? '<small>Você participa</small>' : ''}
       </div></li>`).join('')}</ul>` : '<p class="empty-state">Nenhuma comunidade encontrada.</p>'}
     <nav aria-label="Páginas" class="pager">
-      ${filter.page > 1 ? `<a href="${e(query(filter.page - 1))}">Anterior</a>` : ''}
-      ${result.more ? `<a href="${e(query(filter.page + 1))}">Próxima</a>` : ''}
+      ${result.previous !== undefined ? `<a href="${e(query(result.previous))}">Anterior</a>` : ''}
+      ${result.next ? `<a href="${e(query(result.next))}">Próxima</a>` : ''}
     </nav>
     <section aria-labelledby="new-community">
       <h2 id="new-community">Criar comunidade</h2>
@@ -185,7 +186,7 @@ function sidebar(viewer: Viewer, community: Community, membership: Membership, r
         `<li>${reportReasons[item.reason]} · ${item.state === 'open' ? 'em análise' : 'concluída'}</li>`).join('')}</ul></details>` : ''}
       ${toolsDetails(`<nav aria-label="Mais ferramentas">
         <a href="/community-blocks">${icon('close')}Bloqueados</a>
-        <a href="/feed">${icon('rss')}Leitor RSS</a>
+        <a href="/feed">${icon('rss')}Fontes (RSS)</a>
         <a href="/">${icon('chat')}Workspace</a>
       </nav>`)}
       </div>

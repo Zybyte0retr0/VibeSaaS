@@ -50,7 +50,7 @@ test('Feed próprio pelas rotas: escape, origem, abas, denúncia, moderação, l
     assert.match(feed, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
     assert.match(feed, /<pre[^>]*><code>const a = &quot;&lt;\/code&gt;&lt;\/pre&gt;&lt;script&gt;alert\(2\)&lt;\/script&gt;&quot;;<\/code><\/pre>/);
     const id = feed.match(/data-post="(\d+)"/)![1];
-    assert.match(feed, /<a href="\/feed">Leitor RSS<\/a>/);
+    assert.match(feed, /<a href="\/feed">Fontes<\/a>/);
 
     // Abas e tópicos.
     assert.match(await (await get('/posts?tab=seguindo', beto.cookie)).text(), /Você ainda não segue ninguém/);
@@ -67,7 +67,7 @@ test('Feed próprio pelas rotas: escape, origem, abas, denúncia, moderação, l
     assert.equal((await post('/posts/follow', { account: beto.id, action: 'follow' }, beto.cookie)).status, 400);
     assert.equal((await post(`/posts/${id}/like`, {}, beto.cookie, 'http://evil.test')).status, 403);
     for (let index = 0; index < 2; index++) assert.equal((await post(`/posts/${id}/like`, {}, beto.cookie)).status, 303);
-    assert.match(await (await get(`/posts/${id}`, beto.cookie)).text(), /Descurtir \(1\)/);
+    assert.match(await (await get(`/posts/${id}`, beto.cookie)).text(), /Descurtir \(<span data-count="likes">1<\/span>\)/);
     assert.equal((await post(`/posts/${id}/save`, {}, beto.cookie)).status, 303);
     assert.match(await (await get('/posts/saved', beto.cookie)).text(), /data-post=/);
     assert.doesNotMatch(await (await get('/posts/saved', ana.cookie)).text(), /data-post=/);
@@ -109,7 +109,7 @@ test('Feed próprio pelas rotas: escape, origem, abas, denúncia, moderação, l
     assert.equal((await db.query('SELECT 1 FROM feed_entry')).rows.length, 0);
     const home = await (await get('/', beto.cookie)).text();
     assert.match(home, /<nav class="top-nav" aria-label="Atalhos principais">[\s\S]*href="\/posts"[^>]*>(?:<svg[\s\S]*?<\/svg>)?<span class="label">Feed<\/span>/);
-    assert.match(home, /<a href="\/feed">(?:<svg[\s\S]*?<\/svg>)?Leitor RSS/);
+    assert.match(home, /<a href="\/feed">(?:<svg[\s\S]*?<\/svg>)?Fontes \(RSS\)/);
   } finally {
     for (const [name, value] of [['TALKBYTE_FEED_MODERATORS', previous.mod], ['TALKBYTE_FEED_POSTS_PER_HOUR', previous.limit]] as const) {
       if (value === undefined) delete process.env[name]; else process.env[name] = value;

@@ -1,5 +1,7 @@
 # Executar o TalkByte localmente
 
+Este guia trata dos pacotes ZIP (servidor local com Node instalado). Os instaladores do app desktop (EXE, DEB e AppImage), com Node embutido, estão no [README](../README.md) e nas [Releases](https://github.com/Zybyte0retr0/VibeSaaS/releases).
+
 As prévias para Linux e Windows incluem servidor compilado, interface web e Bridge. Use Node.js 24 com npm. A preparação das dependências exige acesso ao registro configurado no npm. O TalkByte usa PGlite e funciona sem chaves externas.
 
 Baixe seu ZIP e o respectivo SHA-256 pelos canais privados do projeto. Confirme o hash e extraia em uma pasta privada da sua conta. Os pacotes têm checksum de integridade e seguem em prévia.

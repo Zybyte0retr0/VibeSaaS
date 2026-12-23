@@ -6,7 +6,7 @@ Na página Feed, cadastre e categorize fontes, selecione uma fonte ao importar u
 
 ## Como instalar a Preview 4
 
-Última prévia publicada. As Previews 5 a 7 ficam reservadas para revisão privada. Use os arquivos e o manifesto da mesma versão.
+Última prévia publicada. As versões 5 em diante são rascunhos para revisão, sem publicação. A versão em preparo está em `scripts/desktop/release.json`. Use os arquivos e o manifesto da mesma versão.
 
 A [Preview 4](CHANGELOG.md#010-preview4--2026-12-12) mantém o campo de envio visível em janelas pequenas, recupera rascunhos ao trocar de canal na mesma aba e permite favoritar no Feed sem recarregar a página.
 
@@ -19,7 +19,7 @@ A instalação nativa no Windows ainda precisa de validação. Siga o [roteiro d
 
 ## Executar localmente
 
-As prévias para Linux e Windows estão disponíveis nas [Releases](https://github.com/Zybyte0retr0/VibeSaaS/releases) do repositório privado. [Instruções de instalação e atualização](docs/RELEASE_INSTALLATION.md)
+As prévias para Linux e Windows estão disponíveis nas [Releases](https://github.com/Zybyte0retr0/VibeSaaS/releases) do repositório. [Instruções de instalação e atualização](docs/RELEASE_INSTALLATION.md)
 
 ## Desenvolvimento
 
@@ -41,7 +41,11 @@ npm test
 npm run start
 ```
 
-`npm test` gera o build e valida os fluxos HTTP com dados temporários. `npm run start` usa o build e serve o CSS do checkout. O endpoint `/health` verifica a conexão com o banco.
+`npm test` gera o build e valida os fluxos HTTP com dados temporários. `npm run start` usa o build e serve o CSS do checkout. `/health/live` diz se o processo atende; `/health` e `/health/ready` conferem o banco.
+
+A suíte roda poucos arquivos por vez (metade dos núcleos, um a cada 4 GB de memória, no máximo 4). Ajuste com `npm test -- --test-concurrency=N`.
+
+Para montar os pacotes do desktop, um PR que altere `scripts/desktop` roda o fluxo **TalkByte desktop preview** sem criar nada. O rascunho de release só sai quando o dono executa esse fluxo em Actions e digita a versão.
 
 Consulte o [estado do projeto](docs/PROJECT_STATE.md), o [roadmap](docs/ROADMAP.md) e a seção de [segurança](SECURITY.md).
 

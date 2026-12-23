@@ -32,7 +32,7 @@ test('Ollama e Claude Code no mesmo computador respondem em chats simultâneos, 
     const registered = await post('/register', { name: 'Ana', email: 'ana@example.test', age: '1', password: 'test-only-passphrase' });
     const cookie = registered.headers.get('set-cookie')!.split(';')[0];
     const scope = '?workspace=' + (await (await get('/', cookie)).text()).match(/\/devices\?workspace=([\w-]+)/)![1];
-    const code = (await (await post('/devices/pair' + scope, {}, cookie)).text()).match(/name="pairing-code" readonly value="([\w-]+)"/)![1];
+    const code = (await (await post('/devices/pair' + scope, { password: 'test-only-passphrase' }, cookie)).text()).match(/name="pairing-code" readonly value="([\w-]+)"/)![1];
     const device = await (await fetch(origin + '/api/bridge/v1/pair', { method: 'POST', body: new URLSearchParams({ code, name: 'PC' }) })).json() as { id: string; token: string };
     const request = (endpoint: string, fields: Record<string, string>) => fetch(origin + '/api/bridge/v1/agent/' + endpoint, {
       method: 'POST', body: new URLSearchParams(fields), headers: { Authorization: 'Bearer ' + device.token } });

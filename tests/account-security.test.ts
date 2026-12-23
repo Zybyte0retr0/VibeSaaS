@@ -78,7 +78,9 @@ async function setup() {
     assert.equal((await post('/settings/2fa/start', { password: passphrase }, user.cookie)).status, 200);
     const done = await post('/settings/2fa/confirm', { code: await code(user.id) }, user.cookie);
     assert.equal(done.status, 200);
-    return [...(await done.text()).matchAll(/<code>([A-Z2-7]{5}-[A-Z2-7]{5})<\/code>/g)].map(match => match[1]);
+    // Ativar troca o token da sessão que ativou.
+    user.cookie = done.headers.get('set-cookie')?.split(';')[0] ?? user.cookie;
+    return [...(await done.text()).matchAll(/<code>([A-Z2-7]{4}(?:-[A-Z2-7]{4}){3})<\/code>/g)].map(match => match[1]);
   }
   const close = async () => { server.closeAllConnections(); server.close(); await db.close(); };
   return { db, post, get, register, otherSession, secretOf, code, enable, close };
@@ -111,7 +113,7 @@ test('2FA: ativar exige senha e código; mostra chave e URI; 8 códigos de recup
     assert.equal(ok.status, 200);
     const page = await ok.text();
     assert.equal(page.match(/verificação em duas etapas (?:foi )?ativada/gi)?.length, 1);
-    const shown = [...page.matchAll(/<code>([A-Z2-7]{5}-[A-Z2-7]{5})<\/code>/g)].map(match => match[1]);
+    const shown = [...page.matchAll(/<code>([A-Z2-7]{4}(?:-[A-Z2-7]{4}){3})<\/code>/g)].map(match => match[1]);
     assert.equal(shown.length, 8);
     assert.equal(new Set(shown).size, 8);
     assert.match(page, /única vez/);
@@ -119,10 +121,10 @@ test('2FA: ativar exige senha e código; mostra chave e URI; 8 códigos de recup
     assert.equal(rows.length, 8);
     for (const row of rows) {
       assert.match(row.hash, /^[0-9a-f]{64}$/);
-      assert(!shown.some(item => row.hash.includes(item.replace('-', '')) || row.salt.includes(item)));
+      assert(!shown.some(item => row.hash.includes(item.replaceAll('-', '')) || row.salt.includes(item)));
     }
     // Hash com sal: sha-256(sal:código).
-    const plain = shown[0].replace('-', '');
+    const plain = shown[0].replaceAll('-', '');
     assert(rows.some(row => row.hash === createHash('sha256').update(`${row.salt}:${plain}`).digest('hex')));
     // Os códigos nunca voltam a aparecer, nem a chave.
     const later = await (await get('/settings', ana.cookie)).text();
@@ -136,32 +138,37 @@ test('2FA: ativar exige senha e código; mostra chave e URI; 8 códigos de recup
   } finally { await close(); }
 });
 
-test('2FA: banner de ativação em outra sessão; desativar só com senha nos 7 dias e com código depois', { timeout: 60000 }, async () => {
+test('2FA: ativar encerra as outras sessões e avisa; desativar exige sempre o código, sem janela inicial', { timeout: 60000 }, async () => {
   const { db, post, get, register, otherSession, code, enable, close } = await setup();
   try {
     const ana = await register('Ana');
-    const second = await otherSession(ana.id);
-    assert.doesNotMatch(await (await get('/dashboard', second)).text(), /duas etapas ativada/);
+    const before = await otherSession(ana.id);
+    assert.doesNotMatch(await (await get('/dashboard', before)).text(), /duas etapas ativada/);
     const recovery = await enable(ana);
+    assert.equal((await get('/dashboard', before)).status, 401, 'ativar encerra as outras sessões');
+    const second = await otherSession(ana.id);
     const banner = await (await get('/dashboard', second)).text();
     assert.equal(banner.match(/verificação em duas etapas (?:foi )?ativada/gi)?.length, 1);
     assert.match(banner, /Não fui eu/);
-    assert.match(banner, /Verificação em duas etapas ativada em <time datetime="[^"]+">[^<]+<\/time>\. Não foi você\? <a href="\/settings#security">Desative<\/a> e <a href="\/settings#password">troque a senha<\/a>\./);
+    assert.match(banner, /Verificação em duas etapas ativada em <time datetime="[^"]+">[^<]+<\/time>\. Não foi você\? <a href="\/settings#password">Troque a senha<\/a> e avise o responsável pelo servidor: desativar exige um código da própria verificação\./);
     assert.equal((await post('/settings/alerts/seen', { id: 'all' }, second)).status, 303);
     const seen = await (await get('/dashboard', second)).text();
     assert.match(seen, /Verificação em duas etapas ativada em/);
     assert.doesNotMatch(seen, /Não fui eu/);
-    // Primeiros 7 dias: só a senha (senha errada falha).
+    // Recém-ativada: a senha sozinha não desativa (senha errada também não). O código de recuperação vale.
     assert.equal((await post('/settings/2fa/disable', { password: 'senha-errada-123' }, second)).status, 403);
-    const off = await post('/settings/2fa/disable', { password: passphrase }, second);
+    assert.equal((await post('/settings/2fa/disable', { password: passphrase }, second)).status, 400);
+    assert.equal((await db.query('SELECT 1 FROM account_totp')).rows.length, 1);
+    const off = await post('/settings/2fa/disable', { password: passphrase, code: recovery[0] }, second);
     assert.equal(off.status, 200);
+    assert.equal((await get('/dashboard', ana.cookie)).status, 401, 'desativar encerra as outras sessões');
+    ana.cookie = off.headers.get('set-cookie')!.split(';')[0];
     assert.equal((await db.query('SELECT 1 FROM account_totp')).rows.length, 0);
     assert.equal((await db.query('SELECT 1 FROM account_recovery_code')).rows.length, 0);
     assert.doesNotMatch(await (await get('/dashboard', ana.cookie)).text(), /duas etapas ativada/);
-    // Reativa e envelhece 8 dias: agora a senha não basta.
+    // Reativa e envelhece 8 dias: a regra é a mesma.
     const again = await enable(ana);
     await db.query("UPDATE account_totp SET enabled_at = clock_timestamp() - interval '8 days' WHERE account_id=$1", [ana.id]);
-    assert.doesNotMatch(await (await get('/dashboard', second)).text(), /duas etapas ativada/);
     const noCode = await post('/settings/2fa/disable', { password: passphrase }, ana.cookie);
     assert.equal(noCode.status, 400);
     assert.match(await noCode.text(), /Código inválido/);
@@ -171,7 +178,7 @@ test('2FA: banner de ativação em outra sessão; desativar só com senha nos 7 
     const done = await post('/settings/2fa/disable', { password: passphrase, code: again[2] }, ana.cookie);
     assert.equal(done.status, 200);
     assert.equal((await db.query('SELECT 1 FROM account_totp')).rows.length, 0);
-    void recovery;
+    ana.cookie = done.headers.get('set-cookie')!.split(';')[0];
     // E com TOTP.
     await enable(ana);
     await db.query("UPDATE account_totp SET enabled_at = clock_timestamp() - interval '8 days' WHERE account_id=$1", [ana.id]);
@@ -191,7 +198,7 @@ test('2FA: código de recuperação vale uma vez; replay de TOTP recusado; 5 err
     assert.equal((await request({})).status, 403);
     assert.equal((await db.query('SELECT 1 FROM account WHERE id=$1 AND deletion_due_at IS NOT NULL', [ana.id])).rows.length, 0);
     // Recuperação funciona uma vez só (maiúsculas, minúsculas e espaços são normalizados).
-    assert.equal((await request({ code: recovery[0].toLowerCase().replace('-', ' ') })).status, 303);
+    assert.equal((await request({ code: recovery[0].toLowerCase().replaceAll('-', ' ') })).status, 303);
     await cancel();
     const reused = await request({ code: recovery[0] });
     assert.equal(reused.status, 403);
@@ -400,21 +407,25 @@ test('troca de senha: exige a atual, regras de força e confirmação; derruba a
   } finally { await close(); }
 });
 
-test('troca de senha com 2FA: código só fora dos 7 dias iniciais; erros contam no limite de códigos', { timeout: 60000 }, async () => {
-  const { db, post, register, code, enable, close } = await setup();
+test('troca de senha com 2FA: código sempre exigido, mesmo recém-ativada; erros contam no limite de códigos', { timeout: 60000 }, async () => {
+  const { post, register, code, enable, close } = await setup();
   try {
     const ana = await register('Ana');
     await enable(ana);
     const form = { current: passphrase, password: newPassphrase, confirm: newPassphrase };
-    // Nos 7 primeiros dias: só a senha.
-    assert.equal((await post('/settings/password', form, ana.cookie)).status, 200);
-    await db.query("UPDATE account_totp SET enabled_at = clock_timestamp() - interval '8 days'");
+    // Recém-ativada: a senha sozinha não troca; o código troca.
+    assert.equal((await post('/settings/password', form, ana.cookie)).status, 403);
+    const first = await post('/settings/password', { ...form, code: await code(ana.id) }, ana.cookie);
+    assert.equal(first.status, 200);
+    ana.cookie = first.headers.get('set-cookie')!.split(';')[0];
     const back = { current: newPassphrase, password: passphrase + '-2', confirm: passphrase + '-2' };
     const missing = await post('/settings/password', back, ana.cookie);
     assert.equal(missing.status, 403);
     assert.match(await missing.text(), /Código inválido/);
     assert.equal((await post('/settings/password', { ...back, code: '000000' }, ana.cookie)).status, 403);
-    assert.equal((await post('/settings/password', { ...back, code: await code(ana.id) }, ana.cookie)).status, 200);
+    const second = await post('/settings/password', { ...back, code: await code(ana.id) }, ana.cookie);
+    assert.equal(second.status, 200);
+    ana.cookie = second.headers.get('set-cookie')!.split(';')[0];
     assert.equal((await login(post, ana.email, passphrase + '-2')).status, 303);
     for (let i = 0; i < 5; i++) await post('/settings/password', { current: passphrase + '-2', password: newPassphrase, confirm: newPassphrase, code: '00000' + i }, ana.cookie);
     assert.equal((await post('/settings/password', { current: passphrase + '-2', password: newPassphrase, confirm: newPassphrase, code: await code(ana.id) }, ana.cookie)).status, 429);

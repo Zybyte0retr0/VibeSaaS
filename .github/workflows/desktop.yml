@@ -1,28 +1,61 @@
 name: TalkByte desktop preview
+# A versão vem só de scripts/desktop/release.json. PR: monta e confere os pacotes, sem criar nada no repositório.
+# Rascunho de release: só por execução manual do dono, digitando a versão (Actions > TalkByte desktop preview > Run workflow).
 on:
   pull_request:
     paths:
       - '.github/workflows/desktop.yml'
       - 'scripts/desktop/**'
+  workflow_dispatch:
+    inputs:
+      confirm_version:
+        description: 'Para criar o rascunho, digite a versão de scripts/desktop/release.json. Em branco: só monta os pacotes.'
+        type: string
+        required: false
 permissions:
   contents: read
 jobs:
+  plan:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+      draft: ${{ steps.release.outputs.draft }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24'
+      - name: Read the version and the owner request
+        id: release
+        env:
+          CONFIRM: ${{ inputs.confirm_version }}
+        run: |
+          set -euo pipefail
+          version=$(node scripts/desktop/version.mjs version)
+          if [ -n "$CONFIRM" ] && [ "$CONFIRM" != "$version" ]; then
+            echo "A versão digitada não é a de release.json ($version). Nada foi criado."
+            exit 1
+          fi
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+          echo "draft=$([ -n "$CONFIRM" ] && echo true || echo false)" >>"$GITHUB_OUTPUT"
   installers:
-    if: github.head_ref == 'desktop/preview-6' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: plan
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-latest
-            platform: win32
-          - os: ubuntu-latest
-            platform: linux
-    runs-on: ${{ matrix.os }}
+        platform: [win32, linux]
+    # Sem runner Windows (regra do dono): o instalador do Windows é montado no Linux com o runtime win32 oficial e o makensis.
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
@@ -36,58 +69,65 @@ jobs:
           sha=$(node -p "require('./scripts/desktop/electron.json').sha256['${{ matrix.platform }}']")
           curl -fsSL --retry 2 "https://github.com/electron/electron/releases/download/v${version}/electron-v${version}-${{ matrix.platform }}-x64.zip" -o runtime.zip
           echo "${sha}  runtime.zip" | sha256sum -c -
-      - name: Extract Windows runtime
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: Expand-Archive -LiteralPath runtime.zip -DestinationPath bundle
-      - name: Extract Linux runtime
-        if: runner.os == 'Linux'
-        run: unzip -q runtime.zip -d bundle
+      - run: unzip -q runtime.zip -d bundle
       - run: node scripts/desktop/stage.mjs
-      - name: NSIS per user
-        if: runner.os == 'Windows'
-        shell: pwsh
+      - name: NSIS per user (built on Linux)
+        if: matrix.platform == 'win32'
         run: |
-          Rename-Item bundle/electron.exe TalkByte.exe
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends nsis
+          mv bundle/electron.exe bundle/TalkByte.exe
           node scripts/desktop/uninstall-list.mjs
-          if ($LASTEXITCODE -ne 0) { throw "Invalid package inventory" }
-          $nsis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
-          if (!(Test-Path $nsis)) { choco install nsis -y --no-progress }
-          & $nsis scripts/desktop/windows.nsi
-          if ($LASTEXITCODE -ne 0) { throw 'NSIS failed' }
-          Get-FileHash packages/*.exe -Algorithm SHA256
+          makensis -V3 scripts/desktop/windows.nsi
+          sha256sum packages/*.exe
+      - name: Check the installer payload against the win32 bundle
+        if: matrix.platform == 'win32'
+        run: |
+          set -euxo pipefail
+          7z x -y -ounpacked packages/*-win-x64.exe
+          rm -rf 'unpacked/$PLUGINSDIR'
+          rm -f unpacked/Uninstall.exe 'unpacked/$R0' 'unpacked/[NSIS].nsi'
+          diff -r bundle unpacked
+          type=$(file -b unpacked/TalkByte.exe)
+          echo "$type"
+          [[ $type == PE32+* && $type == *x86-64* && $type == *Windows* ]]
+          test ! -e unpacked/chrome-sandbox
+          echo "Arquivos conferidos: $(find unpacked -type f | wc -l)"
       - name: Debian and AppImage
-        if: runner.os == 'Linux'
+        if: matrix.platform == 'linux'
         run: mv bundle/electron bundle/talkbyte && bash scripts/desktop/linux.sh
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: runner.os == 'Windows'
+        if: matrix.platform == 'win32'
         with:
           name: TalkByte-Windows-x64
           path: packages/*.exe
           if-no-files-found: error
           compression-level: 0
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: runner.os == 'Linux'
+        if: matrix.platform == 'linux'
         with:
           name: TalkByte-Debian-amd64
           path: packages/*.deb
           if-no-files-found: error
           compression-level: 0
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: runner.os == 'Linux'
+        if: matrix.platform == 'linux'
         with:
           name: TalkByte-AppImage-x86_64
           path: packages/*.AppImage
           if-no-files-found: error
           compression-level: 0
   preview-draft:
-    needs: installers
-    if: github.base_ref == 'desktop/preview-5-scroll' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'desktop/preview-6'
+    needs: [plan, installers]
+    if: github.event_name == 'workflow_dispatch' && needs.plan.outputs.draft == 'true' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    concurrency: talkbyte-preview-draft
     permissions:
       actions: read
       contents: write
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
     steps:
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
@@ -98,7 +138,7 @@ jobs:
         working-directory: packages
         run: |
           set -euo pipefail
-          files=(TalkByte-0.1.0-preview.7-{win-x64.exe,linux-amd64.deb,linux-x86_64.AppImage})
+          files=("TalkByte-$VERSION-win-x64.exe" "TalkByte-$VERSION-linux-amd64.deb" "TalkByte-$VERSION-linux-x86_64.AppImage")
           for f in "${files[@]}"; do test -s "$f" && test ! -L "$f" || exit 1; done
           file "${files[0]}" | grep -q 'PE32'
           dpkg-deb -f "${files[1]}" Package | grep -x talkbyte-preview
@@ -110,17 +150,25 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TARGET: ${{ github.event.pull_request.head.sha }}
+          TARGET: ${{ github.sha }}
         run: |
           set -euo pipefail
-          gh release create v0.1.0-preview.7 --target "$TARGET" --draft --prerelease --latest=false \
-            --title 'TalkByte 0.1.0 Preview 7 (inicialização e cadastro)' --notes 'Aguardando verificação. Não publicar automaticamente.' \
-            TalkByte-0.1.0-preview.7-{win-x64.exe,linux-amd64.deb,linux-x86_64.AppImage} SHA256SUMS.txt
+          tag="v$VERSION"
+          files=("TalkByte-$VERSION-win-x64.exe" "TalkByte-$VERSION-linux-amd64.deb" "TalkByte-$VERSION-linux-x86_64.AppImage" SHA256SUMS.txt)
+          # Versão existente (rascunho, publicada ou só a tag) nunca é sobrescrita nem recriada: suba o número em release.json.
+          releases=$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[].tag_name')
+          tags=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" --jq '.[].ref')
+          if grep -qxF "$tag" <<<"$releases" || grep -qxF "refs/tags/$tag" <<<"$tags"; then
+            echo "A versão $VERSION já existe. Nada foi alterado."
+            exit 1
+          fi
+          gh release create "$tag" --target "$TARGET" --draft --prerelease --latest=false \
+            --title "TalkByte ${VERSION%%-*} Preview ${VERSION##*.}" --notes 'Aguardando verificação. Não publicar automaticamente.' \
+            "${files[@]}"
           mkdir verified
-          for f in TalkByte-0.1.0-preview.7-{win-x64.exe,linux-amd64.deb,linux-x86_64.AppImage} SHA256SUMS.txt; do
-            id=$(gh api "repos/$GH_REPO/releases" | jq -er --arg f "$f" --arg sha "$TARGET" '
-              .[] | select(.draft and .prerelease and .tag_name == "v0.1.0-preview.7" and .target_commitish == $sha)
-              | .assets[] | select(.name == $f) | .id')
+          for f in "${files[@]}"; do
+            id=$(gh api --paginate "repos/$GH_REPO/releases" --jq ".[] | select(.draft and .prerelease and .tag_name == \"$tag\" and .target_commitish == \"$TARGET\") | .assets[] | select(.name == \"$f\") | .id")
+            test -n "$id"
             gh api "repos/$GH_REPO/releases/assets/$id" -H 'Accept: application/octet-stream' > "verified/$f"
           done
           cmp SHA256SUMS.txt verified/SHA256SUMS.txt

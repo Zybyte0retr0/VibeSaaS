@@ -7,6 +7,72 @@
 - **Servidor (1065, `claude-code-migration.ts`)**: CHECKs de `agent_job.adapter` e `workspace_ai_policy.providers` aceitam `claude-code`; `talkbyte_device_allows` ganha o 4º argumento (provedor) e a forma de três argumentos vale `ollama`. `claude-code` entra em `executableAdapters`; o job grava o provedor do chat, anunciado pelo Bridge, e `next`, concessão e despacho exigem o mesmo provedor.
 - **Testes**: `claude-code-adapter.test.ts` (17, com `tests/fixtures/claude-sim.mjs`: stream, erros, auth, saída enorme, travamento com kill, cancelamento, ambiente e flags, casos negativos do protocolo), `claude-code-policy.test.ts` (3), `adapters-together.test.ts`, `adapter-migrations.test.ts` (banco com 1067–1070 e instalação limpa), roteiro Chromium `tests/browser/claude_code.py` a 1280 e 390 px.
 
+## Ainda sem versão · Convidado vencido (migração 1073, `claude/seg-convidado-vencido`)
+
+- **O que muda para quem usa**: o convidado perde o acesso no instante do prazo, não até 10 minutos depois. Mudar alguém para Convidado pede a validade em dias. A tela "Gerenciar acesso" avisa quem é convidado sem validade e quem já venceu.
+- **Corrigido**: páginas continuavam legíveis entre o vencimento e a varredura; rebaixar para convidado criava acesso sem prazo sem avisar.
+- **Técnico**: `guest-access-migration.ts` (view `workspace_access`), `changeMember(..., guestDays)`, seleção de workspace conferida pela view. Contagens de convidados do painel ignoram vencidos.
+
+## Ainda sem versão · Endereços aceitos e HTTPS (`claude/seg-origem`)
+
+- **O que muda para quem usa**: o servidor só responde pelos endereços que reconhece; quem acessa pela rede usando um nome precisa listá-lo em `TALKBYTE_ALLOWED_HOSTS`. Sem HTTPS na rede há aviso no console e em Aparelhos ligados. Exposição em endereço público sem HTTPS não inicia.
+- **Técnico**: `host-guard.ts`, resposta 421, regras de partida em `main.ts`. Sem migração nem dependência.
+
+## Ainda sem versão · Validação do que entra no servidor (migração 1076, `claude/seg-entradas`)
+
+- **O que muda para quem usa**: nomes que passariam por oficiais (admin, suporte, talkbyte, moderação) não podem ser escolhidos; o nome de usuário antigo fica reservado por 90 dias depois de uma troca (até 5); nomes de exibição, workspace, comunidade e perfil recusam caracteres invisíveis ou de direção, e passam a aceitar emoji compostos; comentários do Feed têm até 4 links; print até 10.000 pixels por lado e 20 megapixels, sem animação; skill com caractere de direção ganha um aviso.
+- **Técnico**: `text-safety.ts`; PNG conferido pelo conteúdo descompactado; envio grande recusado assim que passa do limite; `Object.hasOwn` nos motivos de denúncia. Publicações e comentários deixam de separar emoji compostos. Contas existentes não mudam.
+
+## Ainda sem versão · Limites de taxa e de conexões (`claude/seg-abuso`)
+
+- **O que muda para quem usa**: envios, edições, fixações, curtidas, salvos, seguidores e favoritos têm limite folgado por conta; quem passar recebe o aviso com o tempo de espera e não perde o texto. Senha certa e computador já pareado não são mais bloqueados por erros de outras pessoas na mesma rede. Um convite apresentado por quem já é membro fica consumido.
+- **Técnico**: `rate-limit.ts` (janela deslizante com memória limitada, IPv6 por /64), valores em `limits.ts`; fluxos ao vivo conferem a sessão antes da fila e têm teto global (5.000 físicos, 20.000 canais). Sem migração. Limites em memória, por processo.
+
+## Ainda sem versão · Proteções para conta comprometida (migração 1074, `claude/seg-conta-comprometida`)
+
+- **O que muda para quem usa**: parear um Bridge, convidar ou promover um administrador pede a senha (e, com 2FA, código ou passkey). Trocar a senha revoga computadores do Bridge, pareamentos, aparelhos ligados, avisos push, outras sessões, dispositivos lembrados e convites de administrador pendentes: **os computadores precisam ser pareados de novo**; há a opção de remover também as passkeys. Com 2FA ativa, desativar a 2FA e trocar a senha pedem sempre o segundo fator (acabou a janela de 7 dias). Ligar ou desligar a 2FA e criar ou remover passkey encerram as outras sessões. Um celular ligado não faz nada disso: a tela pede "Faça isso no computador" e o servidor recusa. Um pedido de vínculo que vence sem ser permitido encerra a sessão do celular.
+- **Técnico**: `reauth.ts`, `revocation.ts` (comum à revogação emergencial), `lockAccountSessions`/`endOtherSessions`; finalidades `twofactor_disable`, `bridge_pair`, `admin_grant` e alertas `bridge_pair`, `admin_invite`, `admin_promotion` (1074). `newPairing`, `createInvite` e `changeMember` conferem a reautenticação no próprio módulo.
+
+## Ainda sem versão · Acabamento das telas (`claude/ux-acabamento`)
+
+- **O que muda para quem usa**: as ações de cada mensagem (reagir, abrir thread, fixar, editar e apagar) aparecem numa barra compacta ao passar o mouse ou pelo teclado, e num botão único no celular; endereços viram links; envio de arquivo em português; Fontes aceita arquivo `.xml`; o ponto vermelho do Dashboard só aparece com novidade; Remote Control explica como ligar o primeiro computador; cadastro agrupado.
+
+## Ainda sem versão · Operação e qualidade (`claude/operacao-qualidade`)
+
+- **O que muda para quem usa**: endereço errado ou sessão encerrada mostram uma página em português, não texto solto; as partes da exportação de dados com reações aparecem com nome em português; tabelas de privacidade no celular deixam de partir protocolos e versões.
+- **Técnico**: versão do desktop em um único arquivo e rascunho só por execução manual do dono; `/health/live` e `/health/ready`; prazos e tetos do servidor HTTP; hash das migrações publicadas; `npm test` com paralelismo limitado.
+
+## Ainda sem versão · Credenciais: senhas, códigos de recuperação e token do Bridge (migração 1077, `claude/seg-credenciais`)
+
+- **O que muda para quem usa**: o login demora cerca de meio segundo a mais por proteger melhor a senha; códigos de recuperação novos têm 16 caracteres (os antigos valem, com aviso para gerar novos em Configurações); o Bridge troca a própria credencial sozinho e ela vence após 90 dias sem contato. Atualize o Bridge e reinicie os processos abertos.
+- **Técnico**: `password.ts` (scrypt 2^17 versionado, fila), `POST /settings/2fa/recovery`, `POST /api/bridge/v1/rotate`, `device_retired_token`, alerta `bridge_reuse`. Sem variável de ambiente nova.
+
+## Ainda sem versão · Feed, parte 2: avisos, menções, busca e pessoas (migração 1072, `claude/feed-social-2`)
+
+- **O que muda para quem usa**: avisos de comentário, resposta, curtida, reação, novo seguidor e menção, com contador ao vivo; `@usuario` vira link; busca de publicações e pessoas; listas de seguidores e seguindo; bloquear e desbloquear pelo Feed.
+- **Muda o que já existia**: bloqueio no Feed vale nos dois sentidos e as contagens ignoram quem está bloqueado. "Ser encontrado" continua como era (usuário ou código exato).
+- **Escolha nova, desligada**: "Aparecer na busca por nome, nas listas de seguidores e receber menções no Feed", no cadastro, no perfil e em Privacidade; quem já tinha conta vê um convite dispensável no Feed.
+- **Privacidade e segurança**: aviso não copia texto; some com conteúdo removido, suspensão ou bloqueio; quem não escolheu aparecer não recebe menção nem é revelado; avisos e a escolha entram na exportação e na exclusão; avisos saem após 90 dias.
+- **Técnico**: `feed_notification`, quatro colunas em `notification_pref`, índices; `feed-notices.ts`, `feed-people.ts`, `feed-visibility.ts`, `mentions.ts`; evento `unread` em `/posts/events` (`inbox=1`); rotas `/posts/notifications`, `/posts/notifications/read`, `/posts/search`, `/posts/u/:usuario/(followers|following)`, `/posts/block`, `/posts/blocked`, `/settings/notifications/feed`.
+
+## Ainda sem versão · Rápido com muito conteúdo e envio sem duplicar (migração 1078, `claude/desempenho-envio`)
+
+- **O que muda para quem usa**: clicar duas vezes, voltar e reenviar ou reenviar depois de uma queda de rede não repete a mensagem (canal, thread e direta); o texto ainda não confirmado continua na aba após erro, sessão encerrada ou recarga, e é apagado quando enviado e ao sair. Painel e listas abrem mais rápido. Contagens de não lidas param em "99+". As páginas de Comunidades e Fontes seguem por cursor; link antigo com `?page=` abre o começo.
+- **Privacidade**: ao editar, apagar, vencer o prazo ou excluir a conta, o resumo do texto usado contra a duplicação é removido. Um formulário antigo cuja mensagem foi editada ou apagada não grava de novo.
+- **Técnico**: coluna `send_key` e índice único parcial por autor e destino; `page-cursor.ts`; `getViewer` carrega só o workspace ativo (`listAccess` nas telas que mostram todos).
+
+## Ainda sem versão · Feed como rede social de devs (migração 1071, `claude/feed-social`)
+
+- **O que muda para quem usa**: publicar como Projeto, Erro (com log) ou Pedido de conselho, anexar um print (PNG, JPEG ou WebP até 5 MB), reagir, editar o que escreveu, denunciar comentários e ver aviso de novidades sem recarregar. O leitor RSS/Atom agora é a subaba **Fontes**.
+- **Privacidade e segurança**: imagem conferida pelos bytes e reconstruída sem EXIF, GPS ou sobras; servida só a quem vê a publicação, com CSP `sandbox`. Segredos e dados pessoais óbvios são mascarados no texto (não no print). Reações e prints entram na exportação e na exclusão da conta.
+- **Técnico**: `post.kind`, `edited_at`, `post_reaction`, `post_image`, fila `post_image_purge`, `post_report.comment_id` e `excerpt_seen`; `feed-images.ts`, `feed-live.ts`, `posts-live.js`; rotas `/posts/events`, `/posts/images/:id`, `react`, `edit` e `comments/:id/(edit|report)`. `TALKBYTE_FEED_EDITS_PER_HOUR` (30). O aviso ao vivo usa o fluxo único `/mux/events` (depende do PR #138).
+
+## Ainda sem versão · Várias abas e Bridge contínuo (`claude/abas-e-bridge-continuo`)
+
+- **O que muda para quem usa**: várias abas do TalkByte no mesmo navegador continuam atualizando ao mesmo tempo, sem travar envios e páginas. O `talkbyte-bridge start MODELO` passa a atender um pedido depois do outro, com aprovação a cada mensagem, reconexão sozinha e saída limpa com Ctrl+C (antes encerrava após o primeiro pedido ou 60 s).
+- **Corrigido**: três abas de chat por IA esgotavam as 6 conexões HTTP/1.1 e a quarta nem carregava; o teto de 4 fluxos por conta derrubava a quinta aba; texto digitado antes do pedido de aprovação podia valer como resposta.
+- **Técnico**: `GET /mux/events` (`stream-mux.ts`), `public/mux.js` (SharedWorker), `serveRemoteAgent`. Sem migração, sem dependência nova, protocolo v2 igual. Contrato em `docs/REMOTE_PROTOCOL.md`.
+
 ## Ainda sem versão · Vários adaptadores no mesmo computador (migração 1070, `claude/varios-adaptadores`)
 
 - **O que muda para quem usa**: o servidor passa a manter cada adaptador de IA de um computador separado, com o próprio estado online e a própria execução. Desligar um não derruba o outro. Com apenas o Ollama instalado, nada muda na tela.

@@ -5,9 +5,11 @@ import { accessLockError, denyConflict, lockSession } from './access-lock.ts';
 import type { Database, Queryable } from './database.ts';
 import { recordMentions } from './read-state.ts';
 import { lockRate, maxChannels, ResourceLimit } from './limits.ts';
+import { sendKey } from './send-key.ts';
 
-export async function sendChannelMessage(db: Database, workspace: string, account: string, token: string, channel: string, body: string) {
+export async function sendChannelMessage(db: Database, workspace: string, account: string, token: string, channel: string, body: string, key?: string | null) {
   const tokenHash = hashToken(token);
+  const stored = sendKey(key, body);
   return db.transaction(async tx => {
     if (!await lockSession(tx, account, tokenHash, workspace)) return false;
     await lockMembership(tx, workspace, account);
@@ -21,12 +23,14 @@ export async function sendChannelMessage(db: Database, workspace: string, accoun
     `, [channel, workspace, account]);
     if (!allowed) return false;
     await restrictRows(db, tx, 'chat', account, workspace, tokenHash);
+    // Repetição do mesmo formulário: o envio original vale (a trava do canal acima serializa as duas tentativas).
+    if (stored && (await tx.query('SELECT id FROM message WHERE channel_id = $1 AND author_id = $2 AND send_key IN ($3, split_part($3, \'.\', 1))', [channel, account, stored])).rows.length) return true;
     const { rows: [created] } = await tx.query<{ id: string }>(
-      `INSERT INTO message (channel_id, author_id, body)
-       SELECT $1, $2, $3 FROM session
+      `INSERT INTO message (channel_id, author_id, body, send_key)
+       SELECT $1, $2, $3, NULLIF($5::text, '') FROM session
        WHERE account_id = $2 AND token_hash = $4 AND expires_at > clock_timestamp()
        RETURNING id::text`,
-      [channel, account, body, tokenHash]
+      [channel, account, body, tokenHash, stored]
     );
     if (!created) return false;
     await wakeLive(tx, 'channel', channel);

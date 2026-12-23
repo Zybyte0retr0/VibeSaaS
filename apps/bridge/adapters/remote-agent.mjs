@@ -21,13 +21,13 @@ export function describeJob(job, model, { label, limits } = ollamaDescription) {
     `${limits} Compartilhar resposta com o solicitante? [s/N] `;
 }
 
-export async function executeRemoteAgent({ request, adapter, approve, model, report }) {
+export async function executeRemoteAgent({ request, adapter, approve, model, signal, report }) {
   // O adaptador entra no fio só quando não é o Ollama: servidor e Bridge antigos continuam compatíveis.
   const provider = adapter.id ?? 'ollama';
   const tag = provider === 'ollama' ? {} : { adapter: provider };
   const next = await request('next', { model, ...tag });
   if (next.status === 204) return 'idle';
-  if (next.status !== 200) throw new Error('Consulta ao Bridge recusada.');
+  if (next.status !== 200) throw Object.assign(new Error('Consulta ao Bridge recusada.'), { status: next.status });
   const job = await next.json();
   if ((job.adapter ?? 'ollama') !== provider || job.version !== 2 || job.operation !== 'agent.text.generate' || job.model !== model ||
       typeof job.device !== 'string' || !/^[\w-]{1,64}$/.test(job.device) || !/^[\da-f-]{36}$/i.test(job.id) ||
@@ -109,6 +109,10 @@ export async function executeRemoteAgent({ request, adapter, approve, model, rep
     started = true;
   };
   let sequence = 2;
+  // Ctrl+C: encerra o transporte local e registra a tentativa como falha, sem deixar o job pendurado.
+  const interrupt = () => local.revoke();
+  signal?.addEventListener('abort', interrupt, { once: true });
+  if (signal?.aborted) interrupt();
   try {
     for await (const item of local.run({ beforeSend })) {
       started = true;
@@ -119,7 +123,7 @@ export async function executeRemoteAgent({ request, adapter, approve, model, rep
         }
       }
     }
-    if (!reason && (await event('completed')).status === 204) return 'completed';
+    if (!reason && !signal?.aborted && (await event('completed')).status === 204) return 'completed';
     throw new Error('Conclusão recusada.');
   } catch (error) {
     // Só um código fixo do próprio adaptador chega ao terminal local; nunca texto do provedor nem do prompt.
@@ -134,8 +138,35 @@ export async function executeRemoteAgent({ request, adapter, approve, model, rep
     if (state === 'running') await event('failed').catch(() => {});
     return state === 'running' ? 'failed' : (state ?? 'unavailable');
   } finally {
+    signal?.removeEventListener('abort', interrupt);
     local.cancel();
     stop.abort();
     await monitor;
+  }
+}
+
+export const retryDelay = failures => Math.min(30_000, 1000 * 2 ** Math.min(failures - 1, 5));
+
+// Atende um pedido por vez até o sinal de parada. A aprovação é pedida de novo a cada mensagem e a concessão continua de uso único:
+// o laço só repete `executeRemoteAgent`, que não guarda estado entre pedidos. Falha de rede ou do servidor espera 1, 2, 4... até 30 s.
+export async function serveRemoteAgent({ request, adapter, approve, model, signal, report, reportLimit, log = () => {}, sleep = wait }) {
+  let failures = 0;
+  while (!signal.aborted) {
+    let delay = 500;
+    try {
+      await reportLimit?.(request);
+      const result = await executeRemoteAgent({ request, adapter, approve, model, signal, report });
+      if (failures) log('Conexão restabelecida.');
+      failures = 0;
+      if (result !== 'idle') log(`Sessão encerrada: ${result}. Aguardando o próximo pedido (Ctrl+C para sair).`);
+    } catch (error) {
+      if (signal.aborted) break;
+      // Credencial recusada ou pedido que o servidor nunca vai aceitar: insistir não resolve.
+      if (error?.status === 401) throw new Error('Dispositivo revogado ou credencial inválida.');
+      if (error?.status === 400) throw error;
+      delay = retryDelay(++failures);
+      log(`Sem conexão com o TalkByte ou resposta inesperada. Nova tentativa em ${delay / 1000} s.`);
+    }
+    await sleep(delay, undefined, { signal }).catch(() => {});
   }
 }

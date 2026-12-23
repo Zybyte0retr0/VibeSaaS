@@ -129,7 +129,7 @@ if (history?.dataset.communityEvents) {
   const { base, viewer, role } = history.dataset;
   history.scrollTop = history.scrollHeight;
   let lastId = BigInt(new URL(history.dataset.communityEvents, location.href).searchParams.get('after'));
-  const stream = new EventSource(history.dataset.communityEvents);
+  const stream = new LiveSource(history.dataset.communityEvents);
   let stopped = false;
   setupPresence(stream);
   stream.addEventListener('message', event => {

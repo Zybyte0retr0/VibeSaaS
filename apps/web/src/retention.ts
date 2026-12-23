@@ -2,6 +2,7 @@ import type { Database } from './database.ts';
 import { syncHeadFile } from './audit-chain.ts';
 import { sweepDeletions } from './deletion-sweep.ts';
 import { expireGuests } from './guest-expiry.ts';
+import { purgeImages } from './feed-images.ts';
 import { syncLedgerFile } from './lifecycle.ts';
 import { cleanupSessions, underPressure } from './session-cleanup.ts';
 
@@ -15,7 +16,7 @@ import { cleanupSessions, underPressure } from './session-cleanup.ts';
 export type RetentionConfig = {
   loginChallengeHours: number; trustedDeviceGraceDays: number; codeMissDays: number; trackingCodeDays: number;
   requestTextDays: number; auditDays: number; auditTrailDays: number; feedImportDays: number; feedEntryDays: number; runLogDays: number; intervalMinutes: number;
-  securityAlertDays: number; seenDeviceDays: number; loginMissDays: number; limitNoticeDays: number;
+  securityAlertDays: number; seenDeviceDays: number; loginMissDays: number; limitNoticeDays: number; feedNoticeDays: number;
 };
 
 // Valor ausente ou inválido volta ao padrão. 0 = desligado (onde permitido). Abaixo do piso vira o piso (nunca apaga mais cedo que o seguro).
@@ -44,7 +45,8 @@ export function retentionConfig(env: NodeJS.ProcessEnv = process.env): Retention
     securityAlertDays: amount(env, 'TALKBYTE_RETENTION_SECURITY_ALERT_DAYS', 90, 30, false),
     seenDeviceDays: amount(env, 'TALKBYTE_RETENTION_SEEN_DEVICE_DAYS', 180, 30, false),
     loginMissDays: amount(env, 'TALKBYTE_RETENTION_LOGIN_MISS_DAYS', 1, 1, false),
-    limitNoticeDays: amount(env, 'TALKBYTE_RETENTION_LIMIT_NOTICE_DAYS', 7, 1, false)
+    limitNoticeDays: amount(env, 'TALKBYTE_RETENTION_LIMIT_NOTICE_DAYS', 7, 1, false),
+    feedNoticeDays: amount(env, 'TALKBYTE_RETENTION_FEED_NOTICE_DAYS', 90, 7, false)
   };
 }
 
@@ -134,6 +136,9 @@ function jobs(config: RetentionConfig): Job[] {
       SELECT p.id FROM push_subscription p WHERE $1::int > 0 AND NOT EXISTS (SELECT 1 FROM session s WHERE s.account_id = p.account_id
         AND s.family = p.session_family AND s.expires_at > clock_timestamp())
       ORDER BY p.created_at${limit} FOR UPDATE OF p SKIP LOCKED)` },
+    // Nome de usuário antigo reservado após troca (migração 1076): sai no fim do prazo.
+    { name: 'username_quarantine', lock: 39, params: [1], sql: `DELETE FROM username_quarantine WHERE visual_key IN (
+      SELECT visual_key FROM username_quarantine WHERE expires_at < clock_timestamp() AND $1::int > 0 ORDER BY expires_at${limit} FOR UPDATE SKIP LOCKED)` },
     // Vínculo celular x computador (migração 1069): código vencido, pedido sem resposta, família de sessão que não existe mais e
     // aparelho sem uso há 90 dias ou sem computador.
     { name: 'device_link_code', lock: 32, params: [1], sql: `DELETE FROM device_link_code WHERE id IN (
@@ -145,8 +150,15 @@ function jobs(config: RetentionConfig): Job[] {
         AND s.expires_at > clock_timestamp()) ORDER BY p.family${limit} FOR UPDATE OF p SKIP LOCKED)` },
     { name: 'device_phone', lock: 35, params: [90], sql: `DELETE FROM device_phone WHERE id IN (
       SELECT p.id FROM device_phone p WHERE p.last_used_at < clock_timestamp() - make_interval(days => $1::int)
-        OR NOT EXISTS (SELECT 1 FROM device_link l WHERE l.phone_id = p.id)
+        OR (NOT EXISTS (SELECT 1 FROM device_link l WHERE l.phone_id = p.id)
+          -- Com sessão viva o aparelho fica: apagá-lo tiraria a restrição dela (ela é encerrada no próximo acesso).
+          AND NOT EXISTS (SELECT 1 FROM device_phone_session ps JOIN session s ON s.family = ps.family
+            WHERE ps.phone_id = p.id AND s.expires_at > clock_timestamp()))
       ORDER BY p.created_at${limit} FOR UPDATE OF p SKIP LOCKED)` },
+    // Avisos do Feed (migração 1072): lidos ou não, somem depois do prazo.
+    { name: 'feed_notification', lock: 36, params: [config.feedNoticeDays], sql: `DELETE FROM feed_notification WHERE id IN (
+      SELECT id FROM feed_notification WHERE created_at < clock_timestamp() - make_interval(days => $1::int)
+      ORDER BY created_at${limit} FOR UPDATE SKIP LOCKED)` },
     { name: 'run_log', lock: 19, params: [config.runLogDays], sql: `DELETE FROM retention_run WHERE id IN (
       SELECT id FROM retention_run WHERE at < clock_timestamp() - make_interval(days => $1::int) ORDER BY at${limit} FOR UPDATE SKIP LOCKED)` }
   ];
@@ -189,6 +201,7 @@ export async function runRetention(db: Database, env: NodeJS.ProcessEnv = proces
   await attempt('sessions', () => cleanupSessions(db));
   await attempt('account_deletions', () => sweepDeletions(db));
   await attempt('guest_expiry', () => expireGuests(db, batch));
+  await attempt('feed_images', () => purgeImages(db));
   for (const job of jobs(config)) await attempt(job.name, () => runJob(db, job, batch));
   const logged = Object.entries(report).filter(([name, removed]) => removed > 0 && name !== 'run_log');
   if (logged.length) {

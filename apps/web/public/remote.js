@@ -1,7 +1,7 @@
 const timeline = document.querySelector('[data-remote-events]');
 const connection = document.querySelector('#remote-connection');
 const state = document.querySelector('#remote-state');
-const stream = new EventSource(timeline.dataset.remoteEvents);
+const stream = new LiveSource(timeline.dataset.remoteEvents);
 const labels = new Map([
   ['pending', 'Aguardando aprovação'], ['running', 'Em andamento'],
   ['completed', 'Diagnóstico concluído'], ['denied', 'Recusado'],
