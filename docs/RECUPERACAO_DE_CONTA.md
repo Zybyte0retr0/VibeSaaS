@@ -29,4 +29,4 @@ Rode na máquina do servidor (com PGlite, pare o servidor antes; o aviso aparece
 - Quem perdeu a senha **e** a chave confirmada não tem caminho: o responsável não substitui a chave.
 - Quem já está dentro da conta pode cancelar o código do responsável com "Não fui eu". Se isso acontecer com um invasor, encerre as sessões (`scripts/emergency-revoke.mjs`) e fale com a pessoa; o invasor com a senha ainda consegue entrar de novo.
 - Restaurar um backup antigo traz a senha e a 2FA daquela data. A chave já usada ou o pedido cancelado são apagados de novo por `scripts/reapply-deletions.mjs` **se** o registro externo de exclusões (`TALKBYTE_DELETION_LEDGER_FILE`) estiver atualizado. Sem ele, podem voltar a valer.
-- No app instalado, o script usa o banco indicado em `TALKBYTE_DATA` e precisa do código-fonte e do Node 24.
+- No app instalado no Windows o script acha o banco do perfil (ou `TALKBYTE_DATA`), mas precisa do código-fonte e do Node 24, com o app fechado.

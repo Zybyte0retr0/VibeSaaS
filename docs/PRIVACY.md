@@ -98,6 +98,8 @@ Guarda-se o SHA-256 com sal da chave e do código, as datas e o estado. A export
 
 **Backups.** Backup é cópia de dados pessoais e precisa de prazo. `node scripts/prune-backups.mjs --dir CAMINHO_ABSOLUTO --days 35 --keep 3` simula; `--apply` apaga arquivos de backup (nome com o prefixo `talkbyte`, extensões `.dump`, `.sql`, `.sql.gz`, `.tar`, `.tar.gz`, `.tgz`, `.bak`, `.backup`, `.zst`) mais velhos que o prazo, sempre preservando os mais recentes. O prazo definitivo, cópias externas e a imutabilidade delas são PENDENTE_DE_VALIDACAO (dono e jurídico). Os incidentes não entram em expurgo: a guarda de 5 anos vale. Depois de restaurar qualquer backup, reaplique as exclusões: `node scripts/reapply-deletions.mjs --all` (ou abra o servidor com `TALKBYTE_DELETION_LEDGER_FILE` apontando para um arquivo FORA da pasta de backups; o expurgo recusa a pasta que o contenha).
 
+Ordem segura da restauração: pare o servidor; rode `node scripts/reapply-deletions.mjs` sobre o banco atual, com `TALKBYTE_DATA` e `TALKBYTE_DELETION_LEDGER_FILE` iguais aos do servidor, para gravar o registro completo; restaure o backup (no PGlite, a pasta de dados inteira, com `server-secret.key` e `feed-images`); rode o comando de novo com `--all`, ou abra o servidor com a variável definida.
+
 | Dado | Base e prazo | Observação |
 |---|---|---|
 | Incidente do workspace | art. 48, guarda mínima de 5 anos (PENDENTE_DE_VALIDACAO) | sem expurgo automático |

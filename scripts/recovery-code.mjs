@@ -5,9 +5,11 @@
 //   Sem --confirm, o comando só mostra a conta e a frase esperada; nada é gravado.
 //   Banco: TALKBYTE_DATA (PGlite) ou TALKBYTE_PG_SOCKET + PGDATABASE + PGUSER (PostgreSQL), como o servidor. Pare o servidor antes (PGlite).
 //   O código aparece UMA vez, só vale depois da espera e a pessoa (ou quem estiver na conta) pode cancelar pelo aviso "Não fui eu".
-import { mkdir } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
+import { existsSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { openDatabase } from '../apps/web/src/database.ts';
+import { serverData } from '../apps/web/src/desktop.ts';
 import { issueOperatorCode, OperatorError } from '../apps/web/src/recovery.ts';
 
 const args = process.argv.slice(2);
@@ -19,9 +21,10 @@ if (Boolean(id) === Boolean(user)) fail('Informe exatamente um: --account ID ou 
 if (id && !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) fail('Id de conta inválido (use o id inteiro).');
 const hours = name => value(name) === undefined ? undefined : Number(value(name));
 
-const path = resolve(process.env.TALKBYTE_DATA ?? '.talkbyte/postgres');
+const path = resolve(serverData(process.env, process.platform, homedir()));
 const socket = process.env.TALKBYTE_PG_SOCKET;
-if (socket === undefined) await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+// Um caminho errado criaria um banco vazio em vez de abrir o do servidor.
+if (socket === undefined && !existsSync(join(path, 'PG_VERSION'))) fail(`Não há banco do TalkByte em ${path}. Defina TALKBYTE_DATA com o mesmo caminho usado pelo servidor.`);
 const db = socket === undefined ? await openDatabase(path, { keyDir: dirname(path) })
   : await (await import('../apps/web/src/postgres.ts')).openPostgres(socket, process.env.PGDATABASE ?? '', process.env.PGUSER ?? '', { keyDir: dirname(path) });
 let code = 0;

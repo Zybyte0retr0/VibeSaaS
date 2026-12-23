@@ -73,7 +73,9 @@ def audit(page, tag):
 
 def walk(page, tag, limit=260):
     """Tab do início ao fim. Foco visível, descoberto, em ordem de documento e sem armadilha."""
-    page.reload()  # recomeça o ponto de partida do Tab no topo do documento
+    # Recomeça o ponto de partida do Tab no topo: com âncora no endereço (ex.: #comentarios) o reload começaria no meio da página.
+    page.evaluate("() => window.history.replaceState(window.history.state, '', location.pathname + location.search)")
+    page.reload()
     seen, last = [], -1
     for step in range(limit):
         page.keyboard.press("Tab")

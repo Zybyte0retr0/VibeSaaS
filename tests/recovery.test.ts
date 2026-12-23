@@ -348,6 +348,8 @@ test('script do responsável: mostra a frase, exige confirmação e grava só o 
     await db.close();
     const script = fileURLToPath(new URL('../scripts/recovery-code.mjs', import.meta.url));
     const run = (...args: string[]) => promisify(execFile)(process.execPath, [script, ...args], { env: { ...process.env, TALKBYTE_DATA: data, TALKBYTE_PG_SOCKET: undefined } });
+    await assert.rejects(promisify(execFile)(process.execPath, [script, '--account', id, '--reason', 'outro'], { env: { ...process.env, TALKBYTE_DATA: join(dir, 'errado'), TALKBYTE_PG_SOCKET: undefined } }),
+      error => (error as { stderr: string }).stderr.includes('Não há banco'));
     await assert.rejects(run('--user', 'op-dev', '--reason', 'outro'), error => (error as { stderr: string }).stderr.includes(`RECUPERAR ${id.slice(0, 8)}`));
     const { stdout } = await run('--account', id, '--reason', 'outro', '--confirm', `RECUPERAR ${id.slice(0, 8)}`);
     const code = /só agora\): (\S+)/.exec(stdout)![1];
