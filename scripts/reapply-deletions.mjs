@@ -6,9 +6,12 @@
 //   --all      reconfere todas as entradas do registro, não só as novas.
 //   --export   só grava o registro atual do banco no arquivo indicado (sem reaplicar).
 // Pare o servidor antes: o comando abre o banco como o servidor abriria.
-import { mkdir, writeFile } from 'node:fs/promises';
-import { dirname, isAbsolute, resolve } from 'node:path';
+import { existsSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { openDatabase } from '../apps/web/src/database.ts';
+import { serverData } from '../apps/web/src/desktop.ts';
 import { exportLedger, reapplyDeletions, syncLedgerFile } from '../apps/web/src/lifecycle.ts';
 
 const args = process.argv.slice(2);
@@ -18,9 +21,13 @@ const file = value('--file') ?? process.env.TALKBYTE_DELETION_LEDGER_FILE;
 const target = value('--export');
 for (const path of [file, target]) if (path && !isAbsolute(path)) { console.error('Use caminhos absolutos.'); process.exit(2); }
 
-const path = resolve(process.env.TALKBYTE_DATA ?? '.talkbyte/postgres');
+const path = resolve(serverData(process.env, process.platform, homedir()));
 const socket = process.env.TALKBYTE_PG_SOCKET;
-if (socket === undefined) await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+// Um caminho errado criaria um banco vazio e o comando responderia como se tivesse tratado o banco de verdade.
+if (socket === undefined && !existsSync(join(path, 'PG_VERSION'))) {
+  console.error(`Não há banco do TalkByte em ${path}. Defina TALKBYTE_DATA com o mesmo caminho usado pelo servidor.`);
+  process.exit(2);
+}
 const db = socket === undefined ? await openDatabase(path, { keyDir: dirname(path) })
   : await (await import('../apps/web/src/postgres.ts')).openPostgres(socket, process.env.PGDATABASE ?? '', process.env.PGUSER ?? '', { keyDir: dirname(path) });
 let code = 0;

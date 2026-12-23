@@ -20,6 +20,12 @@ export function desktopData(root: string, api: Pick<typeof path, 'isAbsolute' | 
   return api.join(root, 'TalkByte', 'postgres');
 }
 
+// Pasta do banco do servidor, a mesma para main.ts e para os comandos de manutenção (scripts/).
+export function serverData(env: Record<string, string | undefined>, platform: string, home: string): string {
+  return env.TALKBYTE_DATA ?? (platform === 'win32'
+    ? desktopData(userDataRoot(env, platform, home) ?? '', path.win32) : '.talkbyte/postgres');
+}
+
 // Called only by the desktop main process. Never honor environment overrides for
 // public origins, network interfaces, database servers or the installation path.
 export async function startDesktop(root: string) {

@@ -7,6 +7,11 @@
 - **Servidor (1065, `claude-code-migration.ts`)**: CHECKs de `agent_job.adapter` e `workspace_ai_policy.providers` aceitam `claude-code`; `talkbyte_device_allows` ganha o 4º argumento (provedor) e a forma de três argumentos vale `ollama`. `claude-code` entra em `executableAdapters`; o job grava o provedor do chat, anunciado pelo Bridge, e `next`, concessão e despacho exigem o mesmo provedor.
 - **Testes**: `claude-code-adapter.test.ts` (17, com `tests/fixtures/claude-sim.mjs`: stream, erros, auth, saída enorme, travamento com kill, cancelamento, ambiente e flags, casos negativos do protocolo), `claude-code-policy.test.ts` (3), `adapters-together.test.ts`, `adapter-migrations.test.ts` (banco com 1067–1070 e instalação limpa), roteiro Chromium `tests/browser/claude_code.py` a 1280 e 390 px.
 
+## Ainda sem versão · Ensaio de atualização (`claude/ensaio-atualizacao`)
+
+- **O que muda para quem usa**: os comandos de manutenção (`reapply-deletions`, `emergency-revoke`, `verify-audit-chain`) recusam um caminho sem banco. Antes criavam um banco vazio e respondiam como se tivessem tratado o verdadeiro. No Windows, sem `TALKBYTE_DATA`, eles passam a usar a mesma pasta do servidor.
+- **Técnico**: `tests/upgrade.test.ts` cobre a atualização desde a 1072 e a restauração de um backup antigo; o roteiro de teclado recomeça do topo quando o endereço tem âncora. Sem migração.
+
 ## Ainda sem versão · Convidado vencido (migração 1073, `claude/seg-convidado-vencido`)
 
 - **O que muda para quem usa**: o convidado perde o acesso no instante do prazo, não até 10 minutos depois. Mudar alguém para Convidado pede a validade em dias. A tela "Gerenciar acesso" avisa quem é convidado sem validade e quem já venceu.
