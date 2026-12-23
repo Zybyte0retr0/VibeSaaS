@@ -11,7 +11,8 @@ import time
 from urllib.parse import urlparse
 
 from playwright.sync_api import expect, sync_playwright
-from auth_forms import ROOT, submit
+from auth_forms import ROOT
+from signup import signup
 
 SHOTS = os.environ.get("SHOTS")
 SEED = int(os.environ.get("SEED", "700"))
@@ -143,7 +144,7 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT, s
         page.get_by_label("E-mail").fill("ana@example.test")
         page.get_by_label("Senha").fill("synthetic-history-pass")
         page.locator('input[name="age"]').check()
-        submit(page, "Criar workspace", "/register", origin)
+        signup(page, origin)
         tell(f"channel {SEED}")
         page.goto(origin + "/communities")
         page.goto(origin + "/")
