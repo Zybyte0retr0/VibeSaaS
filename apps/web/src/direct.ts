@@ -111,7 +111,7 @@ export async function sendDirect(db: Database, workspace: string, account: strin
       [conversation, account, stored])).rows.length) return true;
     const result = await tx.query(`
       INSERT INTO direct_message (conversation_id, author_id, body, send_key)
-      SELECT id, $2, $4, $6::text FROM direct_access WHERE workspace_id = $1 AND account_id = $2 AND id = $3
+      SELECT id, $2, $4, NULLIF($6::text, '') FROM direct_access WHERE workspace_id = $1 AND account_id = $2 AND id = $3
         AND EXISTS (SELECT 1 FROM session WHERE account_id=$2 AND token_hash=$5 AND expires_at > clock_timestamp())
     `, [workspace, account, conversation, body, tokenHash, stored]);
     if (result.affectedRows) await wakeLive(tx, 'direct', conversation);

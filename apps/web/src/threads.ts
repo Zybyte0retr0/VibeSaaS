@@ -84,7 +84,7 @@ export async function sendChannelReply(
     if (stored && (await tx.query('SELECT id FROM channel_reply WHERE parent_id = $1 AND author_id = $2 AND send_key = $3', [parent, account, stored])).rows.length) return true;
     const result = await tx.query(`
       INSERT INTO channel_reply (parent_id, author_id, body, send_key)
-      SELECT $1, $2, $3, $5::text FROM session
+      SELECT $1, $2, $3, NULLIF($5::text, '') FROM session
       WHERE account_id = $2 AND token_hash = $4 AND expires_at > clock_timestamp()
     `, [parent, account, body, tokenHash, stored]);
     if (result.affectedRows) await wakeLive(tx, 'thread', parent);

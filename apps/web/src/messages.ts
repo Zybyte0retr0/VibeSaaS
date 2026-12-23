@@ -27,7 +27,7 @@ export async function sendChannelMessage(db: Database, workspace: string, accoun
     if (stored && (await tx.query('SELECT id FROM message WHERE channel_id = $1 AND author_id = $2 AND send_key = $3', [channel, account, stored])).rows.length) return true;
     const { rows: [created] } = await tx.query<{ id: string }>(
       `INSERT INTO message (channel_id, author_id, body, send_key)
-       SELECT $1, $2, $3, $5::text FROM session
+       SELECT $1, $2, $3, NULLIF($5::text, '') FROM session
        WHERE account_id = $2 AND token_hash = $4 AND expires_at > clock_timestamp()
        RETURNING id::text`,
       [channel, account, body, tokenHash, stored]
