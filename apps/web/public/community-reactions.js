@@ -105,7 +105,7 @@
     }
 
     // Estado inicial: o que o servidor desenhou.
-    for (const article of feed.querySelectorAll('article[data-id]')) {
+    const drawn = article => {
       const list = [];
       for (const item of article.querySelectorAll('.reactions .react-form:not(.react-menu .react-form), .reactions > .reaction')) {
         const code = item.dataset?.code ?? '';
@@ -113,8 +113,18 @@
         if (!known.has(code) || !count) continue;
         list.push({ code, count: Number(count.textContent), mine: item.querySelector('[aria-pressed="true"]') !== null });
       }
-      lists.set(article.dataset.id, list);
-    }
+      return list;
+    };
+    for (const article of feed.querySelectorAll('article[data-id]')) lists.set(article.dataset.id, drawn(article));
+    // Página antiga recém-carregada: aprende as marcas desta conta; contagem que chegou ao vivo antes dela prevalece.
+    feed.addEventListener('older-loaded', event => {
+      for (const article of event.detail) {
+        const server = drawn(article);
+        const early = lists.get(article.dataset.id);
+        lists.set(article.dataset.id, early ? early.map(item => ({ ...item, mine: server.some(value => value.code === item.code && value.mine) })) : server);
+        if (early) render(article);
+      }
+    });
 
     // Artigos recebidos ao vivo ou refeitos pelo script da página (edição) ganham a barra de volta.
     new MutationObserver(records => {

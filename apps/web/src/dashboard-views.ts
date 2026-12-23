@@ -1,4 +1,5 @@
 import { avatar, brand, closeMenu, dateFormatter, escapeHtml, icon, jump, menu, page, roleLabels, sidebarFooter, topNav, workspaceTools } from './views.ts';
+import { beforeFor } from './older.ts';
 import { topicLabels } from './posts.ts';
 import type { Access, Viewer } from './auth.ts';
 import type { Dashboard, Unread } from './dashboard.ts';
@@ -26,7 +27,7 @@ export function dashboardPage(viewer: Viewer, access: Access | undefined, data: 
       news.directs.length ? rows(news.directs, item => `/direct?${space}&amp;conversation=${item.id}`) : empty('Nenhuma mensagem direta nova.')) : '',
     access && news ? card('dash-mentions', 'Menções', news.mentions.length,
       news.mentions.length ? list(news.mentions.map(item =>
-        `<a href="/?${space}&amp;channel=${item.channel_id}"><span class="dash-name"><strong>${escapeHtml(item.author)}</strong> em #${escapeHtml(item.channel)}</span>
+        `<a href="/?${space}&amp;channel=${item.channel_id}${item.older ? `&amp;before=${beforeFor(item.id)}` : ''}#m-channel-${item.id}"><span class="dash-name"><strong>${escapeHtml(item.author)}</strong> em #${escapeHtml(item.channel)}</span>
           <small>${escapeHtml(item.excerpt)}</small><time datetime="${item.created_at.toISOString()}">${dateFormatter.format(item.created_at)}</time></a>`))
         : empty('Ninguém mencionou você com @usuario.')) : '',
     access && news ? card('dash-channels', 'Canais com mensagens novas', news.channels.length,

@@ -156,7 +156,13 @@ function syncPin(history, change) {
     entry.dataset.pinId = id;
     entry.replaceChildren(element('strong', change.author ?? article?.querySelector('.message strong')?.textContent ?? ''), element('p', change.body));
     const actions = element('span', '', 'pin-actions');
-    if (article) { const link = element('a', 'Ver na conversa'); link.href = '#m-channel-' + id; actions.append(link); }
+    const view = element('a', 'Ver na conversa');
+    if (article) view.href = '#m-channel-' + id;
+    else {
+      const stream = new URL(history.dataset.events, location.href);
+      view.href = '/?' + new URLSearchParams({ channel: stream.searchParams.get('channel') ?? '', workspace: stream.searchParams.get('workspace') ?? '', before: String(BigInt(id) + 1n) }) + '#m-channel-' + id;
+    }
+    actions.append(view);
     if (history.dataset.pin) {
       const form = pinForm(history, id, true);
       form.classList.remove('pin-form');
@@ -489,6 +495,132 @@ function keepDraft() {
   field.form.addEventListener('submit', () => save(field.value));
 }
 
+// dias:início — a mesma regra de apps/web/src/days.ts (um teste confere os dois lados).
+const dayKeyFormat = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' });
+const dayLongFormat = new Intl.DateTimeFormat('pt-BR', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' });
+const dayKey = at => dayKeyFormat.format(at);
+function dayLabel(key, now = new Date()) {
+  const today = dayKey(now);
+  if (key === today) return 'Hoje';
+  if (key === new Date(Date.parse(today) - 86400000).toISOString().slice(0, 10)) return 'Ontem';
+  return dayLongFormat.format(new Date(key + 'T12:00:00Z'));
+}
+// dias:fim
+const daySelector = '.day-separator:not([data-root])';
+
+// "Hoje" e "Ontem" mudam à meia-noite: refaz os rótulos sem o leitor de tela anunciar a troca.
+function relabelDays() {
+  for (const mark of document.querySelectorAll('.day-separator')) {
+    const label = dayLabel(mark.dataset.day);
+    if (mark.textContent === label) continue;
+    const box = mark.closest('[aria-live="polite"]');
+    box?.setAttribute('aria-live', 'off');
+    mark.textContent = label;
+    if (box) setTimeout(() => box.setAttribute('aria-live', 'polite'), 500);
+  }
+}
+setInterval(relabelDays, 60000);
+document.addEventListener('visibilitychange', relabelDays);
+
+// Antes de acrescentar uma mensagem nova: separador quando ela é a primeira de um dia posterior ao último mostrado.
+function appendDay(box, createdAt) {
+  relabelDays();
+  const key = dayKey(new Date(createdAt));
+  const marks = box.querySelectorAll(daySelector);
+  if (marks.length && key <= marks[marks.length - 1].dataset.day) return;
+  const mark = element('div', dayLabel(key), 'day-separator');
+  mark.dataset.day = key;
+  box.append(mark);
+}
+
+// Ao juntar duas páginas do mesmo dia, fica só o separador de cima.
+function joinDays(box) {
+  let last = '';
+  for (const mark of box.querySelectorAll(daySelector)) {
+    if (mark.dataset.day <= last) mark.remove();
+    else last = mark.dataset.day;
+  }
+}
+
+// "Mensagens mais antigas": o link abre a página anterior (é o que acontece sem script). Aqui a mesma página é pedida e só as
+// mensagens entram no topo, sem mover o que se está lendo. Cada pedido passa de novo por todas as checagens do servidor.
+// Vale para canal, thread, conversa direta, sala e fio de comunidade (este arquivo é carregado em todas as páginas).
+const olderLimit = 500; // acima disto o link volta a navegar: a página não cresce sem limite.
+document.addEventListener('click', async event => {
+  const link = event.target.closest?.('a[data-older]');
+  if (!link || event.defaultPrevented || event.button || event.ctrlKey || event.shiftKey || event.metaKey || event.altKey) return;
+  const box = link.closest('.history, .community-history');
+  if (!box) return;
+  if (box.dataset.loading) return event.preventDefault();
+  if (box.querySelectorAll('article:not([data-root])').length >= olderLimit) return;
+  event.preventDefault();
+  let note = box.parentElement.querySelector(':scope > .older-status');
+  if (!note) {
+    note = element('p', '', 'older-status sr-only');
+    note.setAttribute('role', 'status');
+    box.before(note);
+  }
+  note.textContent = '';
+  box.dataset.loading = '1';
+  link.setAttribute('aria-disabled', 'true');
+  link.textContent = 'Carregando…';
+  const failed = message => {
+    delete box.dataset.loading;
+    link.removeAttribute('aria-disabled');
+    link.textContent = 'Mensagens mais antigas';
+    note.classList.remove('sr-only');
+    note.textContent = message;
+    box.dispatchEvent(new CustomEvent('older-failed'));
+  };
+  let page;
+  try {
+    const response = await fetch(link.href, { credentials: 'same-origin', redirect: 'error', signal: AbortSignal.timeout(15000) });
+    if (response.status === 429) return failed('Muitos pedidos seguidos. Aguarde um pouco e tente de novo.');
+    // Acesso perdido, sessão encerrada ou endereço inválido: a navegação normal mostra o que o servidor responder.
+    if ([400, 401, 403, 404].includes(response.status)) return location.assign(link.href);
+    if (!response.ok) throw new Error();
+    page = new DOMParser().parseFromString(await response.text(), 'text/html');
+  } catch {
+    return failed('Não foi possível carregar. Tente novamente.');
+  }
+  if (!box.isConnected) return; // trocou de conversa enquanto carregava
+  const next = page.querySelector(box.classList.contains('history') ? '.history' : '.community-history');
+  const scope = box.closest('[data-scope]')?.dataset.scope;
+  if (!next || (scope && page.querySelector('[data-scope]')?.dataset.scope !== scope)) return location.assign(link.href);
+  const present = new Set([...box.querySelectorAll('article[data-id]:not([data-root])')].map(article => article.dataset.id));
+  const incoming = [...next.querySelectorAll(`:scope > ${daySelector}, :scope > article[data-id]:not([data-root])`)].filter(node => !present.has(node.dataset.id));
+  const added = incoming.filter(node => node.dataset.id !== undefined);
+  const anchor = box.querySelector(':scope > article[data-id]:not([data-root])');
+  const top = anchor?.getBoundingClientRect().top;
+  const holder = link.closest('[data-older-box]');
+  const live = box.getAttribute('aria-live');
+  // O leitor de tela ouve só o resumo, não cada mensagem antiga.
+  if (live) box.setAttribute('aria-live', 'off');
+  const fresh = next.querySelector('[data-older-box]') ?? element('p', 'Início da conversa', 'older history-start');
+  holder.replaceWith(fresh);
+  fresh.after(...incoming);
+  joinDays(box);
+  box.dispatchEvent(new CustomEvent('older-loaded', { detail: added }));
+  delete box.dataset.loading;
+  // O foco fica na mensagem que era a primeira: o que se lia não se move e Shift+Tab leva às recém-carregadas.
+  if (anchor) {
+    anchor.tabIndex = -1;
+    anchor.focus({ preventScroll: true });
+    box.scrollTop += anchor.getBoundingClientRect().top - top;
+  }
+  note.classList.add('sr-only');
+  note.textContent = added.length + (added.length === 1 ? ' mensagem mais antiga carregada.' : ' mensagens mais antigas carregadas.') +
+    (fresh.querySelector('a') ? '' : ' Início da conversa.');
+  if (live) setTimeout(() => box.setAttribute('aria-live', live), 500);
+});
+
+// Abre a conversa na mensagem do endereço (#m-… ou #r-…); sem ela, no fim.
+function openAt(history) {
+  const target = location.hash ? document.getElementById(location.hash.slice(1)) : null;
+  if (target && history.contains(target)) target.scrollIntoView({ block: 'center' });
+  else history.scrollTop = history.scrollHeight;
+}
+
 document.addEventListener('submit', event => {
   if (event.target.getAttribute('action') !== '/logout') return;
   try {
@@ -504,12 +636,20 @@ function listen() {
   if (field && saved) field.value = saved.text;
   keepDraft();
   history.querySelectorAll('article').forEach(decorate);
+  // Alterações que chegam enquanto uma página antiga carrega são repetidas depois que ela entra.
+  const changes = [];
+  history.addEventListener('older-loaded', event => {
+    event.detail.forEach(decorate);
+    changes.splice(0).forEach(change => applyUpdate(history, change));
+  });
+  history.addEventListener('older-failed', () => { changes.length = 0; });
   if (!history.dataset.events) return () => {};
   const atEnd = () => history.scrollHeight - history.clientHeight - history.scrollTop < 32;
   const anchor = saved?.anchor && history.querySelector('[data-id="' + saved.anchor + '"]');
-  history.scrollTop = anchor
-    ? anchor.getBoundingClientRect().top - history.getBoundingClientRect().top - saved.delta
-    : saved?.top ?? history.scrollHeight;
+  if (anchor) history.scrollTop = anchor.getBoundingClientRect().top - history.getBoundingClientRect().top - saved.delta;
+  // Se a âncora estava numa página antiga que não voltou, abre no fim em vez de numa posição qualquer.
+  else if (saved && !saved.anchor && saved.top !== null) history.scrollTop = saved.top;
+  else openAt(history);
   const banner = element('button', '', 'unread');
   banner.hidden = true;
   banner.onclick = () => { history.scrollTop = history.scrollHeight; history.focus(); };
@@ -566,7 +706,11 @@ function listen() {
   }
   stream.addEventListener('updated', event => {
     if (stopped || !history.isConnected) return;
-    try { applyUpdate(history, JSON.parse(event.data)); } catch { /* quadro inválido é ignorado */ }
+    try {
+      const change = JSON.parse(event.data);
+      if (history.dataset.loading) changes.push(change);
+      applyUpdate(history, change);
+    } catch { /* quadro inválido é ignorado */ }
   });
   stream.addEventListener('message', event => {
     if (stopped || !history.isConnected) return;
@@ -600,6 +744,7 @@ function listen() {
     if (actions.length) body.append(actionBar(history, event.lastEventId, message.author, actions));
     article.append(avatar, body);
     history.querySelector('.empty')?.remove();
+    appendDay(history, message.created_at);
     history.append(article);
     if (replyCount) {
       const total = BigInt(replyCount.dataset.replyCount) + 1n;

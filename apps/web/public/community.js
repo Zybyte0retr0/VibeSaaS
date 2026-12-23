@@ -127,7 +127,17 @@ function setupPresence(stream) {
 
 if (history?.dataset.communityEvents) {
   const { base, viewer, role } = history.dataset;
-  history.scrollTop = history.scrollHeight;
+  openAt(history);
+  // Eventos que chegam enquanto uma página antiga carrega são repetidos depois que ela entra.
+  const early = [];
+  const track = (name, apply) => stream.addEventListener(name, event => {
+    let data;
+    try { data = JSON.parse(event.data); } catch { return; }
+    if (history.dataset.loading) early.push(() => apply(data));
+    apply(data);
+  });
+  history.addEventListener('older-loaded', () => early.splice(0).forEach(run => run()));
+  history.addEventListener('older-failed', () => { early.length = 0; });
   let lastId = BigInt(new URL(history.dataset.communityEvents, location.href).searchParams.get('after'));
   const stream = new LiveSource(history.dataset.communityEvents);
   let stopped = false;
@@ -158,12 +168,12 @@ if (history?.dataset.communityEvents) {
       body.append(node('p', message.body), tools(message, base, viewer, role));
     }
     article.append(avatar, body);
+    appendDay(history, message.created_at);
     history.append(article);
     if (follow) history.scrollTop = history.scrollHeight;
   });
   // Contagem de respostas ao vivo: só o número; o texto do fio mora na página do fio.
-  stream.addEventListener('replies', event => {
-    const { id, total } = JSON.parse(event.data);
+  track('replies', ({ id, total }) => {
     const link = history.querySelector(`.thread-link[data-thread="${CSS.escape(String(id))}"]`);
     if (!link || !Number.isInteger(total)) return;
     link.dataset.total = String(total);
@@ -181,11 +191,10 @@ if (history?.dataset.communityEvents) {
       entry.dataset.pinId = pin.id;
       entry.append(node('strong', pin.author), node('p', pin.body));
       const actions = node('span', '', 'pin-actions');
-      if (history.querySelector(`article[data-id="${CSS.escape(String(pin.id))}"]`)) {
-        const link = node('a', 'Ver na conversa');
-        link.href = '#m-' + pin.id;
-        actions.append(link);
-      }
+      const link = node('a', 'Ver na conversa');
+      link.href = history.querySelector(`article[data-id="${CSS.escape(String(pin.id))}"]`) ? '#m-' + pin.id
+        : `${base}/rooms/${roomId()}?before=${BigInt(pin.id) + 1n}#m-${pin.id}`;
+      actions.append(link);
       if (role !== 'member') {
         const form = pinForm(base, pin.id, true);
         form.classList.remove('pin-form');
@@ -206,8 +215,7 @@ if (history?.dataset.communityEvents) {
   stream.addEventListener('reactions', event => {
     try { history.dispatchEvent(new CustomEvent('community-reactions', { detail: JSON.parse(event.data) })); } catch { /* quadro inválido é ignorado */ }
   });
-  stream.addEventListener('removed', event => {
-    const { id } = JSON.parse(event.data);
+  track('removed', ({ id }) => {
     const pin = document.querySelector(`[data-pins] li[data-pin-id="${CSS.escape(String(id))}"]`);
     if (pin) { pin.remove(); const panel = document.querySelector('[data-pins]'); panel.hidden = !panel.querySelector('li'); }
     const article = history.querySelector(`article[data-id="${CSS.escape(String(id))}"]`);

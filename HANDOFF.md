@@ -1,5 +1,14 @@
 # Handoff do TalkByte
 
+## Mensagens mais antigas (`claude/mensagens-antigas`)
+
+Sem migração (os índices por sala e id já existiam; a 1080 reservada não foi usada) e sem rota nova: as cinco telas aceitam `before=<id>`. `older.ts` guarda o tamanho da página e o endereço de volta; o carregador está no `public/live.js` e pede a própria página, então a renderização e as checagens são as mesmas.
+
+- Separadores de dia: regra em `days.ts`, repetida no `live.js` (teste confere os dois). Fuso America/Sao_Paulo; o dia só avança; ao juntar páginas fica o de cima; "Hoje"/"Ontem" são refeitos à meia-noite.
+- Telas normais continuam iguais: 100 (canal), 50 (thread, direta, sala) e 200 (fio). Roteiro: `tests/browser/older_messages.py`.
+- Limitações: acima de 500 mensagens o link navega; a página antiga não é ao vivo nem tem caixa de envio; o painel do Dashboard continua marcando a menção até o canal ser aberto no fim.
+- Pendente: teste do dono no Windows e em celular físico, com leitor de tela.
+
 ## Recuperação de conta sem e-mail (`claude/recuperacao-conta`)
 
 Migração **1079**. Contrato e limitações em [RECUPERACAO_DE_CONTA](docs/RECUPERACAO_DE_CONTA.md). Ordem de travas do uso: todas as sessões da conta → `talkbyte.account.recovery` → linhas.
@@ -15,6 +24,7 @@ Sem migração. Banco criado pelo app em `889bebb` (PGlite e PostgreSQL 16) e ab
 - Restauração: o arquivo de `TALKBYTE_DELETION_LEDGER_FILE` é atualizado na abertura e a cada ciclo de retenção (10 min). Antes de restaurar, pare o servidor e rode `node scripts/reapply-deletions.mjs` sobre o banco atual para gravar o registro completo.
 - Contas sem declaração de idade continuam passando pela tela `/age` no próximo login (regra anterior).
 - Pendente: repetir no Windows (DPAPI do Bridge, app de computador) e em celular físico.
+
 
 ## Convidado vencido e prazo ao rebaixar (`claude/seg-convidado-vencido`)
 

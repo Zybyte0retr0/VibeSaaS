@@ -1,5 +1,10 @@
 # Alterações
 
+## Ainda sem versão · Mensagens mais antigas (`claude/mensagens-antigas`)
+
+- **O que muda para quem usa**: canais, threads, conversas diretas, salas e fios de comunidade ganham "Mensagens mais antigas" no topo. As anteriores entram sem tirar você do lugar e a tela avisa "Início da conversa". Busca, menções, fixadas e voltas de reação ou edição abrem na mensagem certa, mesmo antiga. Sem JavaScript o link abre a página anterior. As conversas ganham separadores de dia ("Hoje", "Ontem", "12 de dezembro de 2026").
+- **Técnico**: `?before=<id>` validado (400), páginas de 50 sem OFFSET, acesso conferido em cada página; a página antiga não marca como lida nem abre fluxo ao vivo. Até 500 mensagens na tela; depois o link navega. Sem migração, rota ou dependência.
+
 ## Ainda sem versão · Recuperação de conta sem e-mail (migração 1079, `claude/recuperacao-conta`)
 
 - **O que muda para quem usa**: o cadastro mostra uma chave de recuperação (uma vez); a tela de entrada ganha "Perdi o acesso"; Configurações ganha a seção da chave. Quem não tem chave pode pedir uma (vale em 7 dias) ou recorrer ao responsável do servidor (código com espera de 72 h).
@@ -9,6 +14,7 @@
 
 - **O que muda para quem usa**: os comandos de manutenção (`reapply-deletions`, `emergency-revoke`, `verify-audit-chain`) recusam um caminho sem banco. Antes criavam um banco vazio e respondiam como se tivessem tratado o verdadeiro. No Windows, sem `TALKBYTE_DATA`, eles passam a usar a mesma pasta do servidor.
 - **Técnico**: `tests/upgrade.test.ts` cobre a atualização desde a 1072 e a restauração de um backup antigo; o roteiro de teclado recomeça do topo quando o endereço tem âncora. Sem migração.
+
 
 ## Ainda sem versão · Convidado vencido (migração 1073, `claude/seg-convidado-vencido`)
 

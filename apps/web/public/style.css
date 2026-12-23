@@ -491,7 +491,18 @@ button.reaction:hover, .react-add summary:hover { background: var(--hover); }
 .hits p { margin: 0 0 var(--space-2); }
 .hit-where { color: var(--muted); font-size: var(--fs-xs); }
 .hit-text { white-space: normal; }
-.history article:target { outline: 2px solid var(--highlight); outline-offset: 2px; }
+.history article:target, .community-history article:target { outline: 2px solid var(--highlight); outline-offset: 2px; }
+/* "Mensagens mais antigas" e "Início da conversa", no topo do histórico. Alvo de 44 px. */
+.older { display: flex; justify-content: center; align-items: center; min-height: 2.75rem; margin: 0 0 var(--space-2); }
+.older a { display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0 var(--space-4); border: 1px solid var(--control); border-radius: var(--radius); font-weight: 600; text-decoration: none; }
+.older a:hover { background: var(--hover); }
+.older a[aria-disabled="true"] { opacity: .7; }
+.history-start { color: var(--muted); font-size: var(--fs-xs); }
+.day-separator { display: flex; align-items: center; gap: var(--space-3); margin: var(--space-3) var(--space-2) var(--space-1); color: var(--muted); font-size: var(--fs-xs); font-weight: 600; }
+.day-separator::before, .day-separator::after { content: ""; flex: 1; border-top: 1px solid var(--border); }
+.older-status { margin: 0; text-align: center; color: var(--muted); }
+.older-back { margin: var(--space-2) var(--space-3); }
+.older-back a { display: inline-flex; align-items: center; min-height: 2.75rem; }
 .continued time { position: absolute; left: .45rem; top: .55rem; font-size: var(--fs-xs); }
 .continued .message p { grid-row: 1; grid-column: 1 / 3; }
 .continued .message { grid-template-columns: 0 1fr auto; }

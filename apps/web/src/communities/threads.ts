@@ -1,3 +1,4 @@
+import { olderPageSize } from '../older.ts';
 import { cleanMessage } from '../message-text.ts';
 import { hashToken } from '../auth.ts';
 import { wakeLive } from '../live-wake.ts';
@@ -163,11 +164,18 @@ const visibleReplies = `
   FROM community_reply r JOIN account a ON a.id=r.author_id
   WHERE r.message_id=$1::bigint AND NOT EXISTS (SELECT FROM account_block b WHERE b.blocker_id=$2 AND b.blocked_id=r.author_id)`;
 
-// As 200 mais recentes (a página só mostra o fim do fio; o tempo real entrega o resto).
+// As 200 mais recentes; com `before`, a página anterior. O tempo real entrega o que chegar depois.
+export async function replyPage(db: Queryable, account: string, message: string, before: string | null = null) {
+  const size = before === null ? 200 : olderPageSize;
+  const { rows } = await db.query<CommunityReply>(`SELECT * FROM (${visibleReplies} AND r.id < coalesce($3::bigint, 9223372036854775807)
+    ORDER BY r.id DESC LIMIT ${size + 1}) recent ORDER BY id::bigint`, [message, account, before]);
+  const replies = rows.slice(-size);
+  await attachCommunityReactions(db, 'reply', replies, account);
+  return { replies, older: rows.length > size ? replies[0].id : undefined };
+}
+
 export async function listReplies(db: Queryable, account: string, message: string) {
-  const { rows } = await db.query<CommunityReply>(`SELECT * FROM (${visibleReplies} ORDER BY r.id DESC LIMIT 200) recent ORDER BY id::bigint`, [message, account]);
-  await attachCommunityReactions(db, 'reply', rows, account);
-  return rows;
+  return (await replyPage(db, account, message)).replies;
 }
 
 // Contagem de respostas por mensagem da sala (as não removidas). Uma consulta para a página inteira.

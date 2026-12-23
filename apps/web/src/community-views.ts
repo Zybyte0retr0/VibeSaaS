@@ -1,6 +1,8 @@
 import type { Viewer } from './auth.ts';
-import { avatar, brand, closeMenu, escapeHtml, icon, jump, menu, page, sidebarFooter, toolsDetails, topNav } from './views.ts';
+import { avatar, brand, closeMenu, escapeHtml, icon, jump, menu, olderBox, page, sidebarFooter, toolsDetails, topNav } from './views.ts';
 import { authorGroup } from './live.ts';
+import { beforeFor } from './older.ts';
+import { dayKey, daySeparator, withDays } from './days.ts';
 import { reactionCodes, type Reaction } from './reaction-codes.ts';
 import {
   reportReasons, type CatalogFilter, type Community, type CommunityMessage, type CommunityReply, type CommunityRole, type Membership,
@@ -130,7 +132,7 @@ function pinPanel(base: string, room: string, pins: CommunityPin[], shown: Commu
     <h2>Fixadas</h2>
     <ul>${pins.map(pin => `<li data-pin-id="${pin.id}"><strong>${e(pin.author)}</strong>
       <p>${e(pin.body)}</p>
-      <span class="pin-actions">${here.has(pin.id) ? `<a href="#m-${pin.id}">Ver na conversa</a>` : ''}
+      <span class="pin-actions"><a href="${here.has(pin.id) ? '' : `${base}/rooms/${room}?before=${beforeFor(pin.id)}`}#m-${pin.id}">Ver na conversa</a>
       ${role !== 'member' ? `<form method="post" action="${base}/rooms/${room}/pins"><input type="hidden" name="message" value="${pin.id}"><input type="hidden" name="pin" value="0"><button class="secondary">Desafixar</button></form>` : ''}</span></li>`).join('')}</ul>
   </section>`;
 }
@@ -195,7 +197,7 @@ function sidebar(viewer: Viewer, community: Community, membership: Membership, r
 }
 
 export function roomPage(viewer: Viewer, community: Community, membership: Membership, rooms: Room[], room: Room,
-  messages: CommunityMessage[], counts: Map<string, number>, pins: CommunityPin[], reports: { reason: keyof typeof reportReasons; state: string; created_at: Date }[], message = '', error = false) {
+  messages: CommunityMessage[], counts: Map<string, number>, pins: CommunityPin[], reports: { reason: keyof typeof reportReasons; state: string; created_at: Date }[], message = '', error = false, older?: string, archive = false) {
   const role = membership.role!;
   const base = `/communities/${community.id}`;
   const roomBase = `${base}/rooms/${room.id}`;
@@ -206,15 +208,17 @@ export function roomPage(viewer: Viewer, community: Community, membership: Membe
     <main id="main-content" tabindex="-1" class="conversation">
       <header>${menu}<h1><span>#</span> ${e(room.name)}</h1>${topNav(undefined, 'communities')}</header>
       ${status(message, error)}
+      ${archive ? `<p class="older-back"><a href="${roomBase}">Voltar às mensagens recentes</a></p>` : ''}
       <div class="live-status community-status" role="status" aria-live="polite"></div>
       <div class="presence-line" data-presence hidden><span class="presence-online"></span><span class="presence-typing" role="status" aria-live="polite"></span></div>
       ${pinPanel(base, room.id, pins, messages, role)}
-      <section tabindex="0" class="community-history" aria-label="Mensagens da sala" aria-live="polite"
-        data-community-events="${roomBase}/events?after=${messages.at(-1)?.id ?? '0'}" data-typing="${muted ? '' : `${roomBase}/typing`}" data-base="${base}" data-viewer="${viewer.id}" data-role="${role}"${muted ? '' : ' data-react="1"'}>
-        ${messages.length ? messages.map(item => messageArticle(item, base, viewer.id, role, room.id, counts.get(item.id) ?? 0, pinIds.has(item.id), !muted)).join('')
-          : '<div class="empty"><span aria-hidden="true">#</span><h2>Comece a conversa</h2><p>Envie a primeira mensagem nesta sala.</p></div>'}
+      <section tabindex="0" class="community-history" aria-label="Mensagens da sala"${archive ? '' : ` aria-live="polite"
+        data-community-events="${roomBase}/events?after=${messages.at(-1)?.id ?? '0'}" data-typing="${muted ? '' : `${roomBase}/typing`}"`} data-base="${base}" data-viewer="${viewer.id}" data-role="${role}"${muted ? '' : ' data-react="1"'}>
+        ${olderBox(older && `${roomBase}?before=${older}`, messages.length > 0)}
+        ${messages.length ? withDays(messages, item => messageArticle(item, base, viewer.id, role, room.id, counts.get(item.id) ?? 0, pinIds.has(item.id), !muted))
+          : archive ? '<p class="empty">Nenhuma mensagem nesta página.</p>' : '<div class="empty"><span aria-hidden="true">#</span><h2>Comece a conversa</h2><p>Envie a primeira mensagem nesta sala.</p></div>'}
       </section>
-      ${muted ? `<p class="read-only" role="status">Você está silenciado até ${dateFormatter.format(muted)}. A leitura continua liberada.</p>` : `
+      ${archive ? '' : muted ? `<p class="read-only" role="status">Você está silenciado até ${dateFormatter.format(muted)}. A leitura continua liberada.</p>` : `
       <form class="composer" id="composer" method="post" action="${roomBase}/messages">
         <label>Mensagem<textarea name="body" required maxlength="2000" rows="1" placeholder="Mensagem em #${e(room.name)}"></textarea></label>
         <button>${icon('send')}Enviar</button>
@@ -250,7 +254,7 @@ function replyArticle(reply: CommunityReply, base: string, viewer: string, role:
 }
 
 export function communityThreadPage(viewer: Viewer, community: Community, membership: Membership, rooms: Room[], room: Room, root: ThreadRoot,
-  replies: CommunityReply[], reports: { reason: keyof typeof reportReasons; state: string; created_at: Date }[], message = '', error = false) {
+  replies: CommunityReply[], reports: { reason: keyof typeof reportReasons; state: string; created_at: Date }[], message = '', error = false, older?: string, archive = false) {
   const role = membership.role!;
   const base = `/communities/${community.id}`;
   const roomBase = `${base}/rooms/${room.id}`;
@@ -266,6 +270,7 @@ export function communityThreadPage(viewer: Viewer, community: Community, member
       <div class="live-status community-status" role="status" aria-live="polite"></div>
       <div class="presence-line" data-presence hidden><span class="presence-online"></span><span class="presence-typing" role="status" aria-live="polite"></span></div>
       <section class="thread-root" aria-label="Mensagem original">
+        ${daySeparator(dayKey(root.created_at), new Date(), true)}
         <article data-id="${root.id}">
           ${avatar(root.author)}
           <div class="message"><strong>${e(root.author)}</strong>
@@ -275,13 +280,15 @@ export function communityThreadPage(viewer: Viewer, community: Community, member
         </article>
       </section>
       <h2 class="thread-title">Respostas</h2>
-      <section tabindex="0" class="community-history community-replies" aria-label="Respostas do fio" aria-live="polite"
-        data-thread-events="${threadBase}/events?after=${replies.at(-1)?.id ?? '0'}" data-typing="${muted || !open ? '' : `${threadBase}/typing`}"
+      ${archive ? `<p class="older-back"><a href="${threadBase}">Voltar às respostas recentes</a></p>` : ''}
+      <section tabindex="0" class="community-history community-replies" aria-label="Respostas do fio"${archive ? '' : ` aria-live="polite"
+        data-thread-events="${threadBase}/events?after=${replies.at(-1)?.id ?? '0'}" data-typing="${muted || !open ? '' : `${threadBase}/typing`}"`}
         data-base="${base}" data-viewer="${viewer.id}" data-role="${role}" data-open="${open ? '1' : ''}"${!muted && open ? ' data-react="1"' : ''}>
-        ${replies.length ? replies.map(item => replyArticle(item, base, viewer.id, role, !muted && open, !muted && open)).join('')
-          : '<div class="empty"><span aria-hidden="true">#</span><h2>Sem respostas ainda</h2><p>Responda para abrir a conversa deste fio.</p></div>'}
+        ${olderBox(older && `${threadBase}?before=${older}`, replies.length > 0)}
+        ${replies.length ? withDays(replies, item => replyArticle(item, base, viewer.id, role, !muted && open, !muted && open))
+          : archive ? '<p class="empty">Nenhuma resposta nesta página.</p>' : '<div class="empty"><span aria-hidden="true">#</span><h2>Sem respostas ainda</h2><p>Responda para abrir a conversa deste fio.</p></div>'}
       </section>
-      ${!open ? '<p class="read-only" role="status">A mensagem original foi removida. Não é possível responder.</p>'
+      ${archive ? '' : !open ? '<p class="read-only" role="status">A mensagem original foi removida. Não é possível responder.</p>'
         : muted ? `<p class="read-only" role="status">Você está silenciado até ${dateFormatter.format(muted)}. A leitura continua liberada.</p>` : `
       <form class="composer" id="composer" method="post" action="${threadBase}/replies">
         <label>Resposta<textarea name="body" required maxlength="2000" rows="1" placeholder="Responder no fio"></textarea></label>

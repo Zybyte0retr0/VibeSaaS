@@ -122,6 +122,11 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT, s
         page.goto(origin + "/agent?workspace=" + workspace)
         chat = origin + page.get_by_role("navigation", name="IAs").get_by_role("link", name="fixture-local").get_attribute("href")
         screens = {"canal": channel, "direta": direct, "comunidade": community, "ia": chat, "avisos-ia": origin + "/agent?workspace=" + workspace + "&room=limits"}
+        # Páginas de mensagens antigas: o link de volta fica acima do histórico e não pode criar segunda rolagem.
+        older = "before=9223372036854775807"
+        screens["canal-antigo"] = channel + ("&" if "?" in channel else "?") + older
+        screens["direta-antiga"] = direct.split("#")[0] + "&" + older
+        screens["comunidade-antiga"] = community.split("#")[0] + "?" + older
 
         failures = []
         for alerts in (0, 2, "recuperacao"):
