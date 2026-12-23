@@ -25,7 +25,7 @@ export type Support = { available: true; rpId: string; origin: string } | { avai
 
 /** rpId = nome do host da origem. WebAuthn não aceita endereço IP como rpId (o app desktop usa 127.0.0.1:porta), então lá a opção fica desativada. */
 export function passkeySupport(origin: string, desktop: boolean): Support {
-  if (desktop) return { available: false, reason: 'O aplicativo desktop abre o TalkByte em 127.0.0.1, endereço que o WebAuthn não aceita. Entre pelo navegador em http://localhost:3000 (ou pelo endereço https do servidor) para usar passkeys.' };
+  if (desktop) return { available: false, reason: 'Passkeys ainda não funcionam no aplicativo desktop. Entre com a senha e, se ligar a verificação em duas etapas, com o código do aplicativo autenticador. Passkeys valem no TalkByte aberto pelo navegador, com as contas daquele servidor.' };
   let url: URL;
   try { url = new URL(origin); } catch { return { available: false, reason: 'Origem do servidor inválida.' }; }
   const host = url.hostname.replace(/^\[|\]$/g, '');

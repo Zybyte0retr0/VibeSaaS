@@ -660,13 +660,12 @@ export function devicesPage(access: Access, devices: Device[], requests: BridgeR
   return page('Dispositivos', `<main id="main-content" tabindex="-1" class="access-panel devices">
     <header>${brand}<nav aria-label="Navegação"><a href="/${query}">← Workspace</a></nav></header>
     <h1>Dispositivos</h1>
-    <section class="pair-panel">
+    ${desktop ? desktopBridgePanel(query, pair, reauth, error) : `<section class="pair-panel">
       <h2>${icon('screen')} Conectar o TalkByte Bridge</h2>
-      ${desktop ? '<p class="warning">A janela local aceita apenas este aplicativo. Para vincular outro computador, abra Dispositivos no TalkByte web do seu servidor privado. Selecione Gerar código de pareamento lá e substitua ORIGEM pelo endereço do servidor.</p>' : `
       <p>Parear dá a um computador acesso a este workspace: confirme que é você.</p>
       <form action="/devices/pair${query}" method="post">
         ${reauthFields(reauth, 'bridge_pair', { required: true, error })}
-        <button>Gerar código de pareamento</button></form>`}
+        <button>Gerar código de pareamento</button></form>
       ${pair ? `<div data-pair="/devices/pair-state${query}" data-expires="${pair.expires}">
         <input name="pairing-code" readonly value="${pair.code}" type="hidden">
         <p class="pair-code" aria-label="Código de pareamento">${pair.code.match(/.{1,6}/g)?.join(' ')}</p>
@@ -680,7 +679,7 @@ export function devicesPage(access: Access, devices: Device[], requests: BridgeR
         <li>Gere o código no servidor web. Copie e cole apenas quando o terminal pedir. Não envie pelo chat nem salve no histórico do terminal.</li>
         <li>Após a confirmação, execute <code>talkbyte-bridge connect</code> e confira o último contato. Para desconectar definitivamente, selecione Revogar dispositivo e confirme.</li>
       </ol>
-    </section>
+    </section>`}
     <h2>Seus dispositivos</h2>
     <p>O vínculo permite pedir diagnósticos e tarefas com aprovação local. Último contato não garante conexão.
     O Bridge troca a própria credencial sozinho; sem contato por 90 dias, ela deixa de valer.
@@ -708,6 +707,24 @@ export function devicesPage(access: Access, devices: Device[], requests: BridgeR
         <input type="hidden" name="id" value="${request.id}"><button>Cancelar solicitação</button>
       </form>` : ''}</li>`).join('')}</ul>
   </main>`, reauth.twoFactor && reauth.passkey ? '/passkey.js' : '');
+}
+
+// App de computador: o Bridge vai junto. A página só pede; a confirmação é numa janela do aplicativo (desktop-link.js).
+function desktopBridgePanel(query: string, pair: { code: string } | undefined, reauth: ReauthView, error?: string) {
+  return `<section class="pair-panel" data-desktop-bridge${pair ? ` data-code="${escapeHtml(pair.code)}"` : ''}>
+      <h2>${icon('screen')} A IA deste computador</h2>
+      <p>A IA roda só aqui, no seu computador, pelo Ollama. Cada mensagem abre uma janela para você aprovar antes de chegar ao modelo.</p>
+      <p data-desktop-status role="status">Conferindo este computador…</p>
+      <p data-desktop-error role="alert"></p>
+      <form action="/devices/pair${query}" method="post" data-desktop-link hidden>
+        ${reauthFields(reauth, 'bridge_pair', { required: true, error })}
+        <button>Ligar este computador</button></form>
+      <label data-desktop-models hidden>Modelo local <select></select></label>
+      <button type="button" data-desktop-toggle hidden></button>
+      <button type="button" class="secondary" data-desktop-unlink hidden>Desligar este computador</button>
+      <p><small>Só o Ollama é aceito por enquanto. O TalkByte não instala programas nem baixa modelos.</small></p>
+    </section>
+    <script src="/desktop-link.js" defer></script>`;
 }
 
 const requestLabels: Record<BridgeRequest['state'], string> = {
