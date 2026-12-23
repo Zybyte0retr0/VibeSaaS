@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -26,6 +27,8 @@ const run = (prompt: string, options: { limits?: object; signal?: AbortSignal; a
   collect((options.adapter ?? adapterFor(options.limits)).streamText({
     model: options.model ?? 'sonnet', prompt, signal: options.signal ?? new AbortController().signal }));
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+// O simulador grava os pids (ele e o neto) quando já está rodando: cancelar antes disso encerraria o processo sem nada para conferir.
+const started = (file: string) => existsSync(file) && readFileSync(file, 'utf8').split(' ').length === 2;
 const gone = async (pid: number) => { for (let i = 0; i < 40 && alive(pid); i++) await new Promise(r => setTimeout(r, 50)); return !alive(pid); };
 
 test('detecta a versão e só lista modelos quando a CLI responde à checagem', async () => {
@@ -128,8 +131,9 @@ test('cancelar no meio da geração encerra o processo e lança AbortError só d
     const file = join(folder, 'pids');
     const controller = new AbortController();
     const events = adapterFor().streamText({ model: 'haiku', prompt: `MODE:slow:${file}`, signal: controller.signal });
-    setTimeout(() => controller.abort(), 700);
+    const waiting = setInterval(() => { if (started(file)) controller.abort(); }, 20);
     const error = await collect(events).then(() => undefined, (failure: Error) => failure);
+    clearInterval(waiting);
     assert.equal(error?.name, 'AbortError');
     const [pid, grandchild] = (await readFile(file, 'utf8')).split(' ').map(Number);
     assert.equal(alive(pid), false, 'o processo já tinha saído quando o erro foi lançado');
@@ -236,17 +240,17 @@ test('cancelar durante a geração informa cancelamento com o processo encerrado
   const folder = await mkdtemp(join(tmpdir(), 'talkbyte-sim-'));
   try {
     const file = join(folder, 'pids');
-    let slow = 0;
     const server = bridgeServer({ job: job({ prompt: `MODE:slow:${file}` }) });
     const request = async (endpoint: string, fields: Record<string, string>) => {
-      if (endpoint === 'state' && ++slow > 3) { server.calls.push({ endpoint, fields }); return Response.json({ state: 'cancelling' }); }
+      if (endpoint === 'state' && started(file)) { server.calls.push({ endpoint, fields }); return Response.json({ state: 'cancelling' }); }
       return server.request(endpoint, fields);
     };
     const result = await executeRemoteAgent({ request, adapter: adapterFor(), model: 'sonnet', approve: () => true });
     assert.equal(result, 'cancelled');
     assert(server.calls.some(call => call.fields.action === 'cancelled'));
-    const [pid] = (await readFile(file, 'utf8')).split(' ').map(Number);
+    const [pid, grandchild] = (await readFile(file, 'utf8')).split(' ').map(Number);
     assert(await gone(pid), 'processo encerrado');
+    assert(await gone(grandchild), 'processo filho encerrado');
     const timedOut = bridgeServer({ job: job({ prompt: `MODE:hang:${join(folder, 'p2')}` }) });
     const outcome = await executeRemoteAgent({ request: timedOut.request, adapter: adapterFor({ timeoutMs: 600 }), model: 'sonnet', approve: () => true });
     assert.equal(outcome, 'failed');
