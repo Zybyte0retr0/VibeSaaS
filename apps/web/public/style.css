@@ -1157,3 +1157,15 @@ article[data-pinned] > .message > strong::after, .community-history article[data
 /* App de computador: controles do Bridge; `hidden` vale mesmo com o display do formulário e do rótulo. */
 [data-desktop-bridge] [hidden] { display: none !important; }
 [data-desktop-bridge] > :is(form, label, button) { margin-block: 0.5rem; margin-inline-end: 0.5rem; }
+
+/* Janelas pequenas. O cabeçalho da conversa nunca encolhe abaixo do próprio conteúdo (em duas linhas, os ícones eram cortados). */
+.conversation > header { flex: none; }
+.account-alerts > a { display: inline-block; margin: var(--space-2) var(--space-3) 0 0; }
+/* Janela baixa: o aviso de alertas fica em até um terço dela (o texto rola; o link e os botões ficam à vista) e, nos chats de IA,
+   a conversa inteira é uma só rolagem, em vez de histórico e campo rolando cada um no seu pedaço (agent.js acompanha). */
+@media (max-height: 40rem) {
+  .account-alerts > p { max-height: max(3rem, calc(33dvh - 6rem)); overflow-y: auto; }
+  .ai-workspace .conversation { overflow-y: auto; overscroll-behavior: contain; }
+  .ai-workspace .history { flex: 1 0 auto; overflow: visible; }
+  .ai-workspace .ai-footer { flex: none; max-height: none; overflow: visible; }
+}

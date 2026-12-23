@@ -84,6 +84,7 @@ Sem migração. O app de computador passa a levar o Bridge (processo utilitário
 - Passkeys continuam indisponíveis no app (a tela explica). Celular ligado continua indisponível: **decisão do dono** sobre abrir a rede local por opção.
 - **Ligar este computador** pede a senha atual (e o código, com 2FA), como o pareamento web. A credencial troca sozinha como no Bridge de terminal; app e terminal no mesmo PC têm pastas e dispositivos separados (`tests/desktop-coexist.test.ts`, `tests/desktop-rotation.test.ts`).
 - O aviso de dispositivo revogado aparece em **Dispositivos**; não há janela nem notificação para isso.
+- Janelas até 40rem de altura: aviso de alertas limitado e rolagem única no chat de IA (`agent.js` escolhe quem rola). Geometria: `python tests/browser/csp_guard.py tests/browser/short_window.py`.
 
 ## Feed como rede social de devs (`claude/feed-social`)
 
