@@ -33,13 +33,22 @@ process.stdin.on('data', async data => {
     await db.query(`INSERT INTO channel_reply (parent_id, author_id, body) SELECT (SELECT max(id) FROM message), (${account}), 'Resposta fictícia ' || n FROM generate_series(1, 90) n`);
   }
   if (command === 'room') {
-    await db.query(`INSERT INTO community_message (community_id, room_id, author_id, body)
-      SELECT r.community_id, r.id, (${account}), 'Ideia fictícia número ' || n FROM community_room r, generate_series(1, $1::int) n WHERE r.position = 1`, [value]);
-    await db.query(`INSERT INTO community_reply (community_id, room_id, message_id, author_id, body)
-      SELECT m.community_id, m.room_id, m.id, (${account}), 'Retorno fictício ' || n
+    // Datadas de ontem: a mensagem ao vivo abre "Hoje" e a carga não conta no limite de envios da conta.
+    await db.query(`INSERT INTO community_message (community_id, room_id, author_id, body, created_at)
+      SELECT r.community_id, r.id, (${account}), 'Ideia fictícia número ' || n, now() - interval '1 day' FROM community_room r, generate_series(1, $1::int) n WHERE r.position = 1`, [value]);
+    await db.query(`INSERT INTO community_reply (community_id, room_id, message_id, author_id, body, created_at)
+      SELECT m.community_id, m.room_id, m.id, (${account}), 'Retorno fictício ' || n, now() - interval '1 day'
       FROM (SELECT * FROM community_message ORDER BY id DESC LIMIT 1) m, generate_series(1, 230) n`);
   }
-  console.log('ok');
+  let answer = 'ok';
+  if (command === 'turn') {
+    // Canal cuja última mensagem é de ontem: a próxima abre um dia novo.
+    const { rows: [made] } = await db.query(`INSERT INTO channel (workspace_id, name) SELECT w.id, 'virada-' || $1 FROM workspace w WHERE w.owner_id = (${account}) LIMIT 1 RETURNING id`, [value]);
+    await db.query(`INSERT INTO message (channel_id, author_id, body, created_at) VALUES ($1, (${account}), 'Última mensagem de ontem', now() - interval '1 day')`, [made.id]);
+    answer = 'ok ' + made.id;
+  }
+  if (command === 'drop') app.closeAllConnections();
+  console.log(answer);
 });
 """
 
@@ -54,6 +63,29 @@ def shot(page, name):
 
 def no_overflow(page, label):
     assert not page.evaluate("document.documentElement.scrollWidth > document.documentElement.clientWidth"), f"rolagem horizontal em {label}"
+
+
+def check_days(page, box, label):
+    """Um separador por dia, em ordem, sempre antes de uma mensagem; nenhuma sequência atravessa um separador."""
+    problems = page.locator(box).evaluate("""node => {
+      const marks = [...node.querySelectorAll(':scope > .day-separator:not([data-root])')];
+      const days = marks.map(mark => mark.dataset.day), found = [];
+      if (!marks.length) found.push('sem separador');
+      if (String(days) !== String([...new Set(days)].sort())) found.push('repetido ou fora de ordem: ' + days);
+      for (const mark of marks) {
+        const next = mark.nextElementSibling;
+        if (next?.tagName !== 'ARTICLE') found.push('separador solto: ' + mark.dataset.day);
+        else if (next.classList.contains('continued')) found.push('sequência atravessa o dia ' + mark.dataset.day);
+      }
+      let day = '';
+      const format = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' });
+      for (const item of node.querySelectorAll(':scope > .day-separator:not([data-root]), :scope > article:not([data-root])')) {
+        if (item.dataset.day) day = item.dataset.day;
+        else if (format.format(new Date(item.querySelector('time').dateTime)) !== day) { found.push('mensagem no dia errado: ' + item.dataset.id); break; }
+      }
+      return found;
+    }""")
+    assert not problems, f"{label}: {problems}"
 
 
 def load_older(page, box, label):
@@ -80,6 +112,7 @@ def load_older(page, box, label):
     expect(page.locator(".older-status")).to_contain_text(f"{after - before} mensagens mais antigas carregadas.")
     ids = history.locator("article:not([data-root])").evaluate_all("nodes => nodes.map(node => Number(node.dataset.id))")
     assert ids == sorted(set(ids)), f"ordem ou repetição em {label}"
+    check_days(page, box, label)
     return before, after, elapsed
 
 
@@ -93,7 +126,9 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT, s
         def tell(command):
             app.stdin.write(command + "\n")
             app.stdin.flush()
-            assert app.stdout.readline().strip() == "ok"
+            answer = app.stdout.readline().strip()
+            assert answer.startswith("ok")
+            return answer[3:]
 
         def context(viewport, touch, **options):
             made = browser.new_context(viewport=viewport, has_touch=touch, is_mobile=touch, device_scale_factor=2, **options)
@@ -163,6 +198,7 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT, s
 
             # Teclado: Enter no link; depois, o limite da página (500) devolve o link à navegação comum.
             history = page.locator(".history")
+            expect(history.locator(".day-separator").last).to_have_text("Hoje")
             history.locator("a[data-older]").focus()
             page.keyboard.press("Enter")
             expect(page.locator(".older-status")).to_contain_text("50 mensagens")
@@ -174,6 +210,10 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT, s
                 last = (time.monotonic() - started) * 1000
             print(f"[{label}] último carregamento com {history.locator('article').count()} artigos: {last:.0f} ms; "
                   f"nós no DOM: {page.evaluate('document.getElementsByTagName(\"*\").length')}")
+            check_days(page, ".history", f"500 {label}")
+            # Com 500 mensagens há pelo menos dois dias anteriores na tela, a qualquer hora do dia.
+            history.locator('.day-separator:text-is("Ontem")').first.evaluate("node => node.scrollIntoView({ block: 'center' })")
+            shot(page, f"canal-{label}-dias")
             with page.expect_navigation():
                 history.locator("a[data-older]").click()
             assert "before=" in page.url
@@ -202,6 +242,37 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT, s
             page.goto(f"{origin}/?workspace={workspace}#m-channel-{recent}")
             expect(page.locator(f"#m-channel-{recent}")).to_be_in_viewport()
 
+            # Virada do dia com a tela aberta: a mensagem nova abre "Hoje", inclusive depois de o fluxo cair e voltar.
+            channel = tell(f"turn {label}")
+            page.goto(f"{origin}/?workspace={workspace}&channel={channel}")
+            marks = page.locator(".history .day-separator")
+            expect(marks).to_have_text(["Ontem"])
+            for round in range(2):
+                if round:
+                    tell("drop")
+                    expect(page.locator(".live-status")).to_have_text("", timeout=15000)
+                sender = made.new_page()
+                sender.goto(f"{origin}/?workspace={workspace}&channel={channel}")
+                sender.get_by_label("Mensagem", exact=True).fill(f"Depois da meia-noite {round}")
+                with sender.expect_navigation():
+                    sender.get_by_role("button", name="Enviar").click()
+                sender.close()
+                expect(page.locator(".history article")).to_have_count(2 + round, timeout=15000)
+                expect(marks).to_have_text(["Ontem", "Hoje"])
+            check_days(page, ".history", f"virada {label}")
+            shot(page, f"canal-{label}-virada")
+            # Passada a meia-noite sem mensagem nova, os rótulos se atualizam sozinhos.
+            # Relógio adiantado vale para o contexto inteiro: usa um só para isto.
+            tomorrow = context(viewport, touch, storage_state=state)
+            later = tomorrow.new_page()
+            later.clock.install()
+            later.goto(f"{origin}/?workspace={workspace}&channel={channel}")
+            expect(later.locator(".history .day-separator")).to_have_text(["Ontem", "Hoje"])
+            later.clock.fast_forward("24:00:00")
+            expect(later.locator(".history .day-separator").last).to_have_text("Ontem")
+            expect(later.locator(".history .day-separator").first).not_to_have_text("Ontem")
+            tomorrow.close()
+
             # Thread do canal.
             page.goto(origin + "/")
             thread_base = page.locator(".history").get_attribute("data-thread-base")
@@ -221,8 +292,18 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT, s
             oldest.locator('.react-menu form[data-code="up"] button').click()
             expect(oldest.locator(".reactions .count").first).to_have_text("1")
             no_overflow(page, f"sala {label}")
+            # Mensagem ao vivo na sala: abre "Hoje" na primeira vez e não repete o separador na segunda.
+            sender = made.new_page()
+            sender.goto(page.url)
+            sender.get_by_label("Mensagem", exact=True).fill(f"Ideia ao vivo {label}")
+            with sender.expect_navigation():
+                sender.get_by_role("button", name="Enviar").click()
+            sender.close()
+            expect(page.locator(".community-history article").last).to_contain_text(f"Ideia ao vivo {label}")
+            check_days(page, ".community-history", f"sala ao vivo {label}")
+            expect(page.locator(".community-history .day-separator")).to_have_text(["Ontem", "Hoje"])
             page.goto(origin + base)
-            page.locator(".community-history .thread-link").last.click()
+            page.locator(".community-history article", has_text="Ideia fictícia número 130").locator(".thread-link").click()
             expect(page.locator(".community-replies article")).to_have_count(200)
             assert load_older(page, ".community-replies", f"fio {label}")[:2] == (200, 230)
             no_overflow(page, f"fio {label}")
@@ -236,6 +317,7 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT, s
                 page.get_by_role("link", name="Mensagens mais antigas").click()
             assert "before=" in page.url
             expect(page.locator(".history article")).to_have_count(50)
+            check_days(page, ".history", f"sem JavaScript {label}")
             shot(page, f"canal-{label}-sem-javascript")
             with page.expect_navigation():
                 page.get_by_role("link", name="Voltar às mensagens recentes").click()

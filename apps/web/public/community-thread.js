@@ -168,6 +168,7 @@ if (history?.dataset.threadEvents) {
     avatar.setAttribute('aria-hidden', 'true');
     article.append(avatar, node('div', '', 'message'));
     fill(article, reply, base, viewer, role, open);
+    appendDay(history, reply.created_at);
     history.append(article);
     if (follow) history.scrollTop = history.scrollHeight;
   });

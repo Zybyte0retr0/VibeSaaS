@@ -168,6 +168,7 @@ if (history?.dataset.communityEvents) {
       body.append(node('p', message.body), tools(message, base, viewer, role));
     }
     article.append(avatar, body);
+    appendDay(history, message.created_at);
     history.append(article);
     if (follow) history.scrollTop = history.scrollHeight;
   });

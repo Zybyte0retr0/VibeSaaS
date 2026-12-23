@@ -1,5 +1,6 @@
 import { newSendKey } from './send-key.ts';
 import { beforeFor } from './older.ts';
+import { dayKey, daySeparator, withDays } from './days.ts';
 import { ageStatement, minAge } from './age.ts';
 import { exportLabels, exportSections, portableSections } from './account-data.ts';
 import { themes, type Theme } from './themes.ts';
@@ -340,7 +341,7 @@ export function workspacePage(viewer: ListedViewer, access: Access, channels: Ch
         data-events="/events?channel=${active.id}${channelQuery}&amp;v=${scope}&amp;after=${messages.at(-1)?.id ?? '0'}&amp;since=${pageSince()}"
         data-thread-base="${threadBase}"`}>
         ${olderBox(older && `/?channel=${active.id}${channelQuery}&amp;before=${older}`, messages.length > 0)}
-        ${messages.length ? messages.map(message => messageArticle(message, { threadLink: `${threadBase}&amp;message=${message.id}`, viewer: viewer.id, kind: 'channel', action: actionQuery, react: permits(access.role, 'write'), pin: permits(access.role, 'channels') })).join('') : archive ? '<p class="empty">Nenhuma mensagem nesta página.</p>' : '<div class="empty"><span aria-hidden="true">#</span><h2>Comece a conversa</h2><p>Envie a primeira mensagem neste canal.</p></div>'}
+        ${messages.length ? withDays(messages, message => messageArticle(message, { threadLink: `${threadBase}&amp;message=${message.id}`, viewer: viewer.id, kind: 'channel', action: actionQuery, react: permits(access.role, 'write'), pin: permits(access.role, 'channels') })) : archive ? '<p class="empty">Nenhuma mensagem nesta página.</p>' : '<div class="empty"><span aria-hidden="true">#</span><h2>Comece a conversa</h2><p>Envie a primeira mensagem neste canal.</p></div>'}
       </section>
       ${archive ? '' : permits(access.role, 'write') ? `<form class="composer" id="composer" method="post" action="/messages${actionQuery}">
         <input type="hidden" name="channel" value="${active.id}">${sendFields(viewer.id, 'channel', active.id, messages)}
@@ -470,10 +471,11 @@ export function threadPage(viewer: Viewer, access: Access, thread: ChannelThread
       ${archive ? `<p><a href="/threads${scope}">Voltar às respostas recentes</a></p>` : '<div class="live-status" role="status"></div><div class="presence-line" data-presence hidden><span class="presence-online"></span><span class="presence-typing" role="status" aria-live="polite"></span></div>'}
       <section tabindex="0" class="history" aria-label="Mensagem original e respostas" ${live}${permits(access.role, 'write') ? ' data-react' : ''}>
         <h2>Mensagem original</h2>
+        ${daySeparator(dayKey(thread.parent.created_at), new Date(), true)}
         ${messageArticle(thread.parent, { viewer: viewer.id, kind: 'channel', action: `?workspace=${access.workspace_id}&amp;v=${revision}`, root: true, react: permits(access.role, 'write') })}
         <h2>Respostas <span data-reply-count="${thread.total}">(${numberFormatter.format(BigInt(thread.total))})</span></h2>
         ${olderBox(thread.older && `/threads${scope}&amp;before=${thread.older}`, thread.replies.length > 0)}
-        ${thread.replies.length ? thread.replies.map(message => messageArticle(message, { viewer: viewer.id, kind: 'thread', action: `?workspace=${access.workspace_id}&amp;v=${revision}`, react: permits(access.role, 'write') })).join('') :
+        ${thread.replies.length ? withDays(thread.replies, message => messageArticle(message, { viewer: viewer.id, kind: 'thread', action: `?workspace=${access.workspace_id}&amp;v=${revision}`, react: permits(access.role, 'write') })) :
           '<p class="empty">Nenhuma resposta nesta página.</p>'}
       </section>
       ${archive ? '' : `${permits(access.role, 'write') ? `<form class="composer" id="composer" method="post" action="/threads/reply${scope}&amp;v=${revision}">${sendFields(viewer.id, 'thread', thread.parent.id, thread.replies)}
@@ -526,7 +528,7 @@ export function directPage(
         <section tabindex="0" class="history" aria-label="Histórico de mensagens"${thread.removed ? '' : ' data-react'} ${thread.archive || thread.removed ? '' :
           `aria-live="polite" data-events="/direct/events${query}&amp;v=${scope}&amp;conversation=${thread.id}&amp;after=${thread.messages.at(-1)?.id ?? '0'}&amp;since=${pageSince()}"`}>
           ${olderBox(thread.older && `${selected}&amp;before=${thread.older}`, thread.messages.length > 0)}
-          ${thread.messages.length ? thread.messages.map(message => messageArticle(message, { viewer: viewer.id, kind: 'direct', action: `${query}&amp;v=${scope}`, edit: !thread.removed, react: !thread.removed })).join('') :
+          ${thread.messages.length ? withDays(thread.messages, message => messageArticle(message, { viewer: viewer.id, kind: 'direct', action: `${query}&amp;v=${scope}`, edit: !thread.removed, react: !thread.removed })) :
             '<p class="empty">Nenhuma mensagem nesta página.</p>'}
         </section>
         ${thread.removed ? '<p class="empty" role="status">Esta conta foi removida: não é possível responder nesta conversa. O histórico continua aqui para você.</p>' : ''}

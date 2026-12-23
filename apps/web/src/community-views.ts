@@ -2,6 +2,7 @@ import type { Viewer } from './auth.ts';
 import { avatar, brand, closeMenu, escapeHtml, icon, jump, menu, olderBox, page, sidebarFooter, toolsDetails, topNav } from './views.ts';
 import { authorGroup } from './live.ts';
 import { beforeFor } from './older.ts';
+import { dayKey, daySeparator, withDays } from './days.ts';
 import { reactionCodes, type Reaction } from './reaction-codes.ts';
 import {
   reportReasons, type CatalogFilter, type Community, type CommunityMessage, type CommunityReply, type CommunityRole, type Membership,
@@ -214,7 +215,7 @@ export function roomPage(viewer: Viewer, community: Community, membership: Membe
       <section tabindex="0" class="community-history" aria-label="Mensagens da sala"${archive ? '' : ` aria-live="polite"
         data-community-events="${roomBase}/events?after=${messages.at(-1)?.id ?? '0'}" data-typing="${muted ? '' : `${roomBase}/typing`}"`} data-base="${base}" data-viewer="${viewer.id}" data-role="${role}"${muted ? '' : ' data-react="1"'}>
         ${olderBox(older && `${roomBase}?before=${older}`, messages.length > 0)}
-        ${messages.length ? messages.map(item => messageArticle(item, base, viewer.id, role, room.id, counts.get(item.id) ?? 0, pinIds.has(item.id), !muted)).join('')
+        ${messages.length ? withDays(messages, item => messageArticle(item, base, viewer.id, role, room.id, counts.get(item.id) ?? 0, pinIds.has(item.id), !muted))
           : archive ? '<p class="empty">Nenhuma mensagem nesta página.</p>' : '<div class="empty"><span aria-hidden="true">#</span><h2>Comece a conversa</h2><p>Envie a primeira mensagem nesta sala.</p></div>'}
       </section>
       ${archive ? '' : muted ? `<p class="read-only" role="status">Você está silenciado até ${dateFormatter.format(muted)}. A leitura continua liberada.</p>` : `
@@ -269,6 +270,7 @@ export function communityThreadPage(viewer: Viewer, community: Community, member
       <div class="live-status community-status" role="status" aria-live="polite"></div>
       <div class="presence-line" data-presence hidden><span class="presence-online"></span><span class="presence-typing" role="status" aria-live="polite"></span></div>
       <section class="thread-root" aria-label="Mensagem original">
+        ${daySeparator(dayKey(root.created_at), new Date(), true)}
         <article data-id="${root.id}">
           ${avatar(root.author)}
           <div class="message"><strong>${e(root.author)}</strong>
@@ -283,7 +285,7 @@ export function communityThreadPage(viewer: Viewer, community: Community, member
         data-thread-events="${threadBase}/events?after=${replies.at(-1)?.id ?? '0'}" data-typing="${muted || !open ? '' : `${threadBase}/typing`}"`}
         data-base="${base}" data-viewer="${viewer.id}" data-role="${role}" data-open="${open ? '1' : ''}"${!muted && open ? ' data-react="1"' : ''}>
         ${olderBox(older && `${threadBase}?before=${older}`, replies.length > 0)}
-        ${replies.length ? replies.map(item => replyArticle(item, base, viewer.id, role, !muted && open, !muted && open)).join('')
+        ${replies.length ? withDays(replies, item => replyArticle(item, base, viewer.id, role, !muted && open, !muted && open))
           : archive ? '<p class="empty">Nenhuma resposta nesta página.</p>' : '<div class="empty"><span aria-hidden="true">#</span><h2>Sem respostas ainda</h2><p>Responda para abrir a conversa deste fio.</p></div>'}
       </section>
       ${archive ? '' : !open ? '<p class="read-only" role="status">A mensagem original foi removida. Não é possível responder.</p>'

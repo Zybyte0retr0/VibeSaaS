@@ -498,6 +498,8 @@ button.reaction:hover, .react-add summary:hover { background: var(--hover); }
 .older a:hover { background: var(--hover); }
 .older a[aria-disabled="true"] { opacity: .7; }
 .history-start { color: var(--muted); font-size: var(--fs-xs); }
+.day-separator { display: flex; align-items: center; gap: var(--space-3); margin: var(--space-3) var(--space-2) var(--space-1); color: var(--muted); font-size: var(--fs-xs); font-weight: 600; }
+.day-separator::before, .day-separator::after { content: ""; flex: 1; border-top: 1px solid var(--border); }
 .older-status { margin: 0; text-align: center; color: var(--muted); }
 .older-back { margin: var(--space-2) var(--space-3); }
 .older-back a { display: inline-flex; align-items: center; min-height: 2.75rem; }

@@ -4,8 +4,9 @@
 
 Sem migração (os índices por sala e id já existiam; a 1080 reservada não foi usada) e sem rota nova: as cinco telas aceitam `before=<id>`. `older.ts` guarda o tamanho da página e o endereço de volta; o carregador está no `public/live.js` e pede a própria página, então a renderização e as checagens são as mesmas.
 
+- Separadores de dia: regra em `days.ts`, repetida no `live.js` (teste confere os dois). Fuso America/Sao_Paulo; o dia só avança; ao juntar páginas fica o de cima; "Hoje"/"Ontem" são refeitos à meia-noite.
 - Telas normais continuam iguais: 100 (canal), 50 (thread, direta, sala) e 200 (fio). Roteiro: `tests/browser/older_messages.py`.
-- Limitações: acima de 500 mensagens o link navega; a página antiga não é ao vivo nem tem caixa de envio; com JavaScript a hora continua sem a data na linha (a data completa fica na dica); o painel do Dashboard continua marcando a menção até o canal ser aberto no fim.
+- Limitações: acima de 500 mensagens o link navega; a página antiga não é ao vivo nem tem caixa de envio; o painel do Dashboard continua marcando a menção até o canal ser aberto no fim.
 - Pendente: teste do dono no Windows e em celular físico, com leitor de tela.
 
 ## Ensaio de atualização (`claude/ensaio-atualizacao`)

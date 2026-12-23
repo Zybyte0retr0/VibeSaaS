@@ -100,6 +100,17 @@ async function suite(label: string, open: () => Promise<Opened>) {
       await h.db.query("INSERT INTO message (channel_id, author_id, body) SELECT $1, $2, 'canal ' || n FROM generate_series(1, 230) n", [channel, ana.id]);
       const all = await column(h.db, 'SELECT id::text FROM message WHERE channel_id=$1 ORDER BY message.id', [channel]);
       const path = `/?channel=${channel}&workspace=${workspace}`;
+      // Três dias: cada página traz um separador por dia que mostra, e a mensagem apagada não o perde.
+      await h.db.query(`UPDATE message SET created_at = CASE WHEN id <= $2::bigint THEN timestamptz '2026-12-13 02:59:00+00'
+        WHEN id <= $3::bigint THEN timestamptz '2026-12-13 03:00:00+00' ELSE now() END WHERE channel_id = $1`, [channel, all[99], all[159]]);
+      const days = (html: string) => [...html.matchAll(/<div class="day-separator" data-day="([^"]+)">([^<]+)<\/div>/g)].map(match => match[2]);
+      const latest = await h.page(path, ana);
+      assert.deepEqual(days(latest), ['13 de dezembro de 2026', 'Hoje']);
+      const second = await h.page(older(latest)!, ana);
+      assert.deepEqual(days(second), ['12 de dezembro de 2026', '13 de dezembro de 2026']);
+      assert.equal((await h.post(`/messages/delete?workspace=${workspace}`, { kind: 'channel', id: all[100] }, ana.cookie)).status, 303);
+      assert.match(await h.page(older(latest)!, ana), /data-day="2026-12-13">13 de dezembro de 2026<\/div>\s*<article id="m-channel-\d+"[^>]*data-deleted/);
+      await h.db.query('UPDATE message SET created_at = now() WHERE channel_id = $1', [channel]);
 
       for (const who of [ana, beto, gui]) complete(await walk(h, path, who, 'm-channel'), all, [100, 50, 50, 30]);
       // Uma mensagem nova entre duas páginas não desloca a seguinte; o cursor pode apontar para uma mensagem apagada ou removida.

@@ -495,6 +495,53 @@ function keepDraft() {
   field.form.addEventListener('submit', () => save(field.value));
 }
 
+// dias:início — a mesma regra de apps/web/src/days.ts (um teste confere os dois lados).
+const dayKeyFormat = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' });
+const dayLongFormat = new Intl.DateTimeFormat('pt-BR', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' });
+const dayKey = at => dayKeyFormat.format(at);
+function dayLabel(key, now = new Date()) {
+  const today = dayKey(now);
+  if (key === today) return 'Hoje';
+  if (key === new Date(Date.parse(today) - 86400000).toISOString().slice(0, 10)) return 'Ontem';
+  return dayLongFormat.format(new Date(key + 'T12:00:00Z'));
+}
+// dias:fim
+const daySelector = '.day-separator:not([data-root])';
+
+// "Hoje" e "Ontem" mudam à meia-noite: refaz os rótulos sem o leitor de tela anunciar a troca.
+function relabelDays() {
+  for (const mark of document.querySelectorAll('.day-separator')) {
+    const label = dayLabel(mark.dataset.day);
+    if (mark.textContent === label) continue;
+    const box = mark.closest('[aria-live="polite"]');
+    box?.setAttribute('aria-live', 'off');
+    mark.textContent = label;
+    if (box) setTimeout(() => box.setAttribute('aria-live', 'polite'), 500);
+  }
+}
+setInterval(relabelDays, 60000);
+document.addEventListener('visibilitychange', relabelDays);
+
+// Antes de acrescentar uma mensagem nova: separador quando ela é a primeira de um dia posterior ao último mostrado.
+function appendDay(box, createdAt) {
+  relabelDays();
+  const key = dayKey(new Date(createdAt));
+  const marks = box.querySelectorAll(daySelector);
+  if (marks.length && key <= marks[marks.length - 1].dataset.day) return;
+  const mark = element('div', dayLabel(key), 'day-separator');
+  mark.dataset.day = key;
+  box.append(mark);
+}
+
+// Ao juntar duas páginas do mesmo dia, fica só o separador de cima.
+function joinDays(box) {
+  let last = '';
+  for (const mark of box.querySelectorAll(daySelector)) {
+    if (mark.dataset.day <= last) mark.remove();
+    else last = mark.dataset.day;
+  }
+}
+
 // "Mensagens mais antigas": o link abre a página anterior (é o que acontece sem script). Aqui a mesma página é pedida e só as
 // mensagens entram no topo, sem mover o que se está lendo. Cada pedido passa de novo por todas as checagens do servidor.
 // Vale para canal, thread, conversa direta, sala e fio de comunidade (este arquivo é carregado em todas as páginas).
@@ -541,7 +588,8 @@ document.addEventListener('click', async event => {
   const scope = box.closest('[data-scope]')?.dataset.scope;
   if (!next || (scope && page.querySelector('[data-scope]')?.dataset.scope !== scope)) return location.assign(link.href);
   const present = new Set([...box.querySelectorAll('article[data-id]:not([data-root])')].map(article => article.dataset.id));
-  const added = [...next.querySelectorAll(':scope > article[data-id]:not([data-root])')].filter(article => !present.has(article.dataset.id));
+  const incoming = [...next.querySelectorAll(`:scope > ${daySelector}, :scope > article[data-id]:not([data-root])`)].filter(node => !present.has(node.dataset.id));
+  const added = incoming.filter(node => node.dataset.id !== undefined);
   const anchor = box.querySelector(':scope > article[data-id]:not([data-root])');
   const top = anchor?.getBoundingClientRect().top;
   const holder = link.closest('[data-older-box]');
@@ -550,7 +598,8 @@ document.addEventListener('click', async event => {
   if (live) box.setAttribute('aria-live', 'off');
   const fresh = next.querySelector('[data-older-box]') ?? element('p', 'Início da conversa', 'older history-start');
   holder.replaceWith(fresh);
-  fresh.after(...added);
+  fresh.after(...incoming);
+  joinDays(box);
   box.dispatchEvent(new CustomEvent('older-loaded', { detail: added }));
   delete box.dataset.loading;
   // O foco fica na mensagem que era a primeira: o que se lia não se move e Shift+Tab leva às recém-carregadas.
@@ -695,6 +744,7 @@ function listen() {
     if (actions.length) body.append(actionBar(history, event.lastEventId, message.author, actions));
     article.append(avatar, body);
     history.querySelector('.empty')?.remove();
+    appendDay(history, message.created_at);
     history.append(article);
     if (replyCount) {
       const total = BigInt(replyCount.dataset.replyCount) + 1n;
