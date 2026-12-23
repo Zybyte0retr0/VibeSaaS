@@ -98,8 +98,8 @@ export async function panelReport(db: Queryable, owner: string, workspace: strin
     (SELECT count(*)::int FROM workspace_access a WHERE a.workspace_id = $1 AND EXISTS (SELECT 1 FROM account_totp t WHERE t.account_id = a.account_id AND t.enabled_at IS NOT NULL)) AS "twoFactorActive",
     (SELECT count(*)::int FROM workspace_access a WHERE a.workspace_id = $1 AND NOT EXISTS (SELECT 1 FROM account_totp t WHERE t.account_id = a.account_id AND t.enabled_at IS NOT NULL)) AS "twoFactorInactive",
     (SELECT count(*)::int FROM invitation WHERE workspace_id = $1 AND used_at IS NULL AND revoked_at IS NULL AND expires_at > clock_timestamp()) AS "openInvites",
-    (SELECT count(*)::int FROM membership WHERE workspace_id = $1 AND role = 'guest' AND expires_at IS NOT NULL) AS "guestsWithExpiry",
-    (SELECT count(*)::int FROM membership WHERE workspace_id = $1 AND role = 'guest' AND expires_at IS NOT NULL AND expires_at <= clock_timestamp() + interval '7 days') AS "guestsExpiringIn7Days",
+    (SELECT count(*)::int FROM membership WHERE workspace_id = $1 AND role = 'guest' AND expires_at > clock_timestamp()) AS "guestsWithExpiry",
+    (SELECT count(*)::int FROM membership WHERE workspace_id = $1 AND role = 'guest' AND expires_at > clock_timestamp() AND expires_at <= clock_timestamp() + interval '7 days') AS "guestsExpiringIn7Days",
     (SELECT count(*)::int FROM incident WHERE workspace_id = $1 AND status = 'open') AS "openIncidents",
     (SELECT count(*)::int FROM incident_workspace WHERE workspace_id = $1 AND acknowledged_at IS NULL) AS "unacknowledgedNotices"`, [workspace]);
   const { rows: requestRows } = await db.query<{ status: string; total: number }>('SELECT status, count(*)::int AS total FROM privacy_request WHERE workspace_id = $1 GROUP BY status', [workspace]);
