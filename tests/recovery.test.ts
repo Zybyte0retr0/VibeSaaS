@@ -167,7 +167,9 @@ test('recusa igual para conta inexistente, sem chave e chave errada; regras de s
     await app.db.query('DELETE FROM account_recovery_key WHERE account_id = $1', [bia.id]);
     const wrong = '0'.repeat(28);
     const answers = [await app.recover('ninguem@example.test', ana.key), await app.recover(bia.email, wrong), await app.recover(ana.email, wrong), await app.recover(ana.email, 'curta')];
-    for (const answer of answers) assert.deepEqual([answer.status, answer.text], [answers[0].status, answers[0].text]);
+    // A tela repete só o que a pessoa digitou no campo de identificação.
+    const bare = (text: string) => text.replace(/name="identifier"[^>]*>/, '');
+    for (const answer of answers) assert.deepEqual([answer.status, bare(answer.text)], [answers[0].status, bare(answers[0].text)]);
     assert.equal(answers[0].status, 400);
     assert.match(answers[0].text, refusal);
     assert.match((await app.recover(ana.email, ana.key, 'curta')).text, /de 12 a 128/);

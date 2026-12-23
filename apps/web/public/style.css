@@ -1154,3 +1154,7 @@ article[data-pinned] > .message > strong::after, .community-history article[data
   .posts-page .feed-title nav { margin-inline: 0; overflow: visible; flex-wrap: wrap; gap: 0; }
   .posts-page .feed-title nav a { padding-inline: var(--space-2); }
 }
+
+/* Recuperação de conta: tela da chave. */
+.recovery-key-panel { display: grid; gap: var(--space-3); width: min(100%, 25rem); }
+.recovery-key-panel p { margin: 0; }

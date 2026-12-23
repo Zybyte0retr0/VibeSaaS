@@ -16,12 +16,12 @@ const layout = (title: string, content: string, script = '') => page(title, `<ma
     <section class="auth-panel">${content}</section>
   </main>`, script);
 
-export function recoverPage(error = '') {
+export function recoverPage(error = '', identifier = '') {
   return layout('Perdi o acesso', `<form method="post" action="/recover">
         <h2>Perdi o acesso</h2>
         ${error ? `<p class="error" role="alert">${esc(error)}</p>` : ''}
         <p>Ao concluir, a senha é trocada, a verificação em duas etapas e as passkeys são removidas, e todas as sessões, celulares ligados, computadores e pedidos são encerrados.</p>
-        <label>E-mail ou nome de usuário<input name="identifier" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="254"></label>
+        <label>E-mail ou nome de usuário<input name="identifier" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="254" value="${esc(identifier)}"></label>
         <label>Chave de recuperação<input name="key" autocomplete="off" autocapitalize="characters" spellcheck="false" required maxlength="64" aria-describedby="key-help"></label>
         <small id="key-help">Os hífens e espaços são opcionais. O código emitido pelo responsável do servidor também vai aqui, depois da espera.</small>
         <label>Nova senha<input name="password" type="password" autocomplete="new-password" required minlength="12" maxlength="128"></label>

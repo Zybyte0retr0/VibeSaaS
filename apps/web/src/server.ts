@@ -813,14 +813,14 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           const identifier = (fields.get('identifier') ?? '').trim();
           const secret = fields.get('key') ?? '';
           const password = fields.get('password') ?? '';
-          if (!identifier || identifier.length > 254 || !secret || secret.length > 64) return html(recoverPage('Confira os dados do formulário.'), 400);
-          if (password.length < minPasswordLength || password.length > maxPasswordLength) return html(recoverPage(`A nova senha precisa ter de ${minPasswordLength} a ${maxPasswordLength} caracteres.`), 400);
-          if (password !== (fields.get('confirm') ?? '')) return html(recoverPage('A confirmação não confere com a nova senha.'), 400);
+          if (!identifier || identifier.length > 254 || !secret || secret.length > 64) return html(recoverPage('Confira os dados do formulário.', identifier), 400);
+          if (password.length < minPasswordLength || password.length > maxPasswordLength) return html(recoverPage(`A nova senha precisa ter de ${minPasswordLength} a ${maxPasswordLength} caracteres.`, identifier), 400);
+          if (password !== (fields.get('confirm') ?? '')) return html(recoverPage('A confirmação não confere com a nova senha.', identifier), 400);
           limit(rate.recoveryAccount, `${address}|${loginKey(identifier)}`, 'Muitas tentativas. Aguarde alguns minutos.');
           const result = await recoverAccount(db, identifier, secret, password);
           if (!result.ok) {
             await log({ action: 'recovery.failure', actor: result.account, targetKind: 'account', targetRef: result.account, result: 'denied' });
-            return html(recoverPage('Não foi possível recuperar com esses dados. Confira o e-mail ou usuário e a chave. Um código do responsável só vale depois da espera.'), 400);
+            return html(recoverPage('Não foi possível recuperar com esses dados. Confira o e-mail ou usuário e a chave. Um código do responsável só vale depois da espera.', identifier), 400);
           }
           for (const { id, jobs } of result.devices) agents.forgetDevice(id, jobs);
           agents.forgetOwner(result.account);
