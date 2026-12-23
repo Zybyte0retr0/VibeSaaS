@@ -6,6 +6,11 @@
 - **Corrigido**: páginas continuavam legíveis entre o vencimento e a varredura; rebaixar para convidado criava acesso sem prazo sem avisar.
 - **Técnico**: `guest-access-migration.ts` (view `workspace_access`), `changeMember(..., guestDays)`, seleção de workspace conferida pela view. Contagens de convidados do painel ignoram vencidos.
 
+## Ainda sem versão · Endereços aceitos e HTTPS (`claude/seg-origem`)
+
+- **O que muda para quem usa**: o servidor só responde pelos endereços que reconhece; quem acessa pela rede usando um nome precisa listá-lo em `TALKBYTE_ALLOWED_HOSTS`. Sem HTTPS na rede há aviso no console e em Aparelhos ligados. Exposição em endereço público sem HTTPS não inicia.
+- **Técnico**: `host-guard.ts`, resposta 421, regras de partida em `main.ts`. Sem migração nem dependência.
+
 ## Ainda sem versão · Feed, parte 2: avisos, menções, busca e pessoas (migração 1072, `claude/feed-social-2`)
 
 - **O que muda para quem usa**: avisos de comentário, resposta, curtida, reação, novo seguidor e menção, com contador ao vivo; `@usuario` vira link; busca de publicações e pessoas; listas de seguidores e seguindo; bloquear e desbloquear pelo Feed.

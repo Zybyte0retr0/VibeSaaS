@@ -34,6 +34,7 @@ import { incidentListPage, incidentPage, platformScope, type ViewScope } from '.
 import { acknowledgeNotice, flagWorkspaces, listFlagged, listWorkspaceNotices, noticeSummary } from './incident-notices.ts';
 import { randomUUID } from 'node:crypto';
 import { clientAddress, type TrustedProxies } from './client-ip.ts';
+import { hostGuard, isLoopback } from './host-guard.ts';
 import { isTheme, saveTheme, themes } from './themes.ts';
 import {
   CommunityError, createCommunity, createRoom, decideReport, getCommunity, history, joinCommunity, leaveCommunity, listBlocks,
@@ -246,7 +247,10 @@ function isUniqueViolation(error: unknown) {
 
 // A logo da Cezbyte só é servida e mostrada se o arquivo existir quando o servidor inicia.
 const brandDirectory = new URL('brand/', publicDirectory);
-export function createTalkByteServer(db: Database, publicOrigin?: string, desktopKey?: string, brand = brandDirectory, trustedProxies?: TrustedProxies, pushOptions?: PushOptions, adapters?: readonly string[]) {
+export function createTalkByteServer(db: Database, publicOrigin?: string, desktopKey?: string, brand = brandDirectory, trustedProxies?: TrustedProxies, pushOptions?: PushOptions, adapters?: readonly string[], allowedHosts?: ReadonlySet<string>) {
+  const acceptsHost = hostGuard(publicOrigin, allowedHosts);
+  // Endereço de escuta (só existe depois do listen): decide se IPs da rede valem como nome do servidor e se cabe o aviso de texto sem cifra.
+  let bound = () => undefined as string | undefined;
   const logoFile = new URL('cezbyte.png', brand);
   const logo = existsSync(logoFile);
   const agents = new AgentSessions(db, undefined, adapters);
@@ -338,8 +342,15 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       res.writeHead(403).end();
       return;
     }
+    // Antes de autenticar: um único Host, e um nome que este servidor conhece. A resposta não repete o que veio.
+    if ((req.rawHeaders?.filter((value, index) => index % 2 === 0 && value.toLowerCase() === 'host').length ?? 1) !== 1 ||
+        !acceptsHost(req.headers.host ?? '', bound(), req.socket.remoteAddress)) {
+      res.writeHead(421, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }).end('Endereço não reconhecido por este servidor TalkByte.');
+      return;
+    }
     try {
-      const origin = publicOrigin ?? `http://${req.headers.host}`;
+      // Forma canônica (minúsculas, sem a porta padrão), a mesma que o navegador manda em Origin.
+      const origin = publicOrigin ?? new URL(`http://${req.headers.host}`).origin;
       const url = new URL(req.url ?? '/', origin);
       const path = url.pathname;
       const method = req.method;
@@ -779,7 +790,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         const renderPhones = async (extra: Pick<PhonesView, 'issued' | 'error' | 'notice'> = {}, status = 200) => html(phonesPage({
           computers: phone ? [] : await ownComputers(db, viewer.id), phones: await listPhones(db, viewer.id, phone?.id),
           pending: phone ? [] : await pendingFor(db, who), self: phone?.id, origin, desktop: Boolean(desktopKey),
-          loopback: ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname), ...extra
+          loopback: ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname),
+          cleartext: !secure && !desktopKey && (!isLoopback(url.hostname.replace(/^\[|\]$/g, '')) || !isLoopback(bound() ?? '127.0.0.1')), ...extra
         }), status);
         if (method === 'GET' && path === '/link') return await renderLink();
         if (method === 'GET' && path === '/link/status') {
@@ -2919,6 +2931,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
     }
     try { if (!req.destroyed) await handle(req, res); } finally { release(); }
   });
+  bound = () => { const at = server.address(); return at && typeof at === 'object' ? at.address : undefined; };
   let sweeping = false;
   const cleanup = setInterval(async () => {
     if (sweeping) return;

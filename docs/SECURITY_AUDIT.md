@@ -444,3 +444,14 @@ Aceito e documentado: (1) quem sabe a senha consegue gastar as 5 tentativas de c
 | Convidado sem prazo esquecido | Aviso na tela de acesso; nada muda sozinho | idem |
 
 Consultas que leem `membership` direto foram revistas: travas de associação são seguidas de checagem pela view; a varredura, a exclusão de conta e a lista do painel de acesso precisam enxergar a linha vencida; o canal de privacidade já filtrava o prazo. Residual: a linha vencida permanece até a varredura (convite novo falha nesse intervalo).
+
+## Host, origem e exposição sem HTTPS · `claude/seg-origem`
+
+| Ameaça | Controle | Teste |
+|---|---|---|
+| Nome arbitrário em `Host` alimentando Origin, link, rpId e cookie | Lista de nomes aceitos; 421 antes da autenticação, sem refletir | `tests/host-guard.test.ts` |
+| `Host` ausente ou repetido | 421 (ou 400 do Node) | idem |
+| Origem pública em `http` fora da rede local | Partida recusada | idem |
+| Servir na internet sem HTTPS sem perceber | Partida recusada com endereço público; aviso no console e em Aparelhos ligados na rede local | idem |
+
+Residual: na rede local o HTTP segue sem cifra (escolha para o celular); a detecção de endereço público é só na partida; com origem `https` e `HOST` de rede, a porta HTTP continua aberta para quem souber o nome (restrinja no firewall ou escute em 127.0.0.1).
