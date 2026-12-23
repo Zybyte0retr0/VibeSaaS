@@ -8,12 +8,14 @@ import { requireActiveFactor } from './privileged.ts';
 import { discardImage, purgeImages, stageImage, type CleanImage } from './feed-images.ts';
 import { maskForFeed } from './secret-scan.ts';
 import { isReactionCode, reactionCodes, type Reaction } from './reaction-codes.ts';
+import { activeAccount, noBlock, visiblePost } from './feed-visibility.ts';
+import { addMentions, notify, pairShared, withdraw, type NoticeKind } from './feed-notices.ts';
 
 // Feed próprio. Separado do leitor RSS (feed.ts, tabelas feed_*) e das comunidades: nenhuma consulta daqui
-// lê essas tabelas. Só account_block (1016) é reaproveitada para esconder pessoas bloqueadas.
-// Ordem de travas: sessão → taxa (advisory, por conta) → suspensão → linha do post → o resto.
+// lê essas tabelas. Só account_block (1016) é reaproveitada: no Feed o bloqueio vale nos dois sentidos (feed-visibility.ts).
+// Ordem de travas: sessão → taxa (advisory, por conta) → suspensão → linha do post → par de contas → o resto.
 
-export { postLanguages, postTopics };
+export { postLanguages, postTopics, visiblePost };
 export const topicLabels: Record<string, string> = {
   ia: 'IA', si: 'SI', agi: 'AGI', programacao: 'Programação', carreira: 'Carreira dev', saas: 'Abrir um SaaS',
   ferramentas: 'Ferramentas', vagas: 'Vagas'
@@ -41,14 +43,14 @@ export class PostError extends Error {
 }
 
 const conflict = Symbol('conflict');
-async function run<T>(db: Database, operation: (tx: Queryable) => Promise<T>): Promise<T> {
+export async function runPost<T>(db: Database, operation: (tx: Queryable) => Promise<T>): Promise<T> {
   const result = await db.transaction(operation).catch(denyConflict<typeof conflict>(conflict));
   if (result === conflict) throw new PostError(409, 'O acesso mudou durante a operação. Tente novamente.');
   return result;
 }
 const unavailable = () => new PostError(404, 'Publicação indisponível.');
 
-async function session(tx: Queryable, account: string, token: string) {
+export async function postSession(tx: Queryable, account: string, token: string) {
   if (!await lockSession(tx, account, hashToken(token))) throw new PostError(403, 'Sessão inválida.');
 }
 
@@ -105,11 +107,6 @@ async function notSuspended(tx: Queryable, account: string) {
   if (blocked) throw new PostError(403, 'O tratamento dos seus dados está bloqueado a pedido (art. 18, IV da LGPD). Novas publicações ficam suspensas até a liberação.');
 }
 
-// $1 é sempre quem lê. Removidos, suspensos (para os outros) e bloqueados por quem lê nunca aparecem.
-export const visiblePost = `p.removed_at IS NULL
-  AND (p.author_id=$1 OR NOT EXISTS (SELECT 1 FROM account_feed_suspension s WHERE s.account_id=p.author_id AND s.until > clock_timestamp()) AND NOT EXISTS (SELECT 1 FROM account bl WHERE bl.id=p.author_id AND bl.processing_blocked_at IS NOT NULL))
-  AND NOT EXISTS (SELECT 1 FROM account_block b WHERE b.blocker_id=$1 AND b.blocked_id=p.author_id)`;
-
 // Para a tela avisar que algo foi escondido.
 export const masksSomething = (...texts: string[]) => texts.some(item => maskForFeed(item).masked > 0);
 
@@ -135,8 +132,8 @@ export async function createPost(db: Database, account: string, token: string, i
   const limit = postLimit();
   const imageId = image ? await stageImage(db, image) : undefined;
   try {
-    const id = await run(db, async tx => {
-      await session(tx, account, token);
+    const id = await runPost(db, async tx => {
+      await postSession(tx, account, token);
       await tx.query("SELECT pg_advisory_xact_lock(hashtext('talkbyte.post.rate'), hashtext($1))", [account]);
       await notSuspended(tx, account);
       await hourly(tx, 'post', account, limit, 'publicações');
@@ -149,6 +146,7 @@ export async function createPost(db: Database, account: string, token: string, i
         await tx.query('INSERT INTO post_image (post_id, id, mime, bytes, width, height) VALUES ($1::bigint,$2,$3,$4,$5,$6)',
           [row.id, imageId, image.mime, image.data.length, image.width, image.height]);
       }
+      await notify(tx, account, await addMentions(tx, new Map(), value.body), row.id);
       return row.id;
     });
     return id;
@@ -170,17 +168,18 @@ async function editAllowance(tx: Queryable, account: string) {
 export async function editPost(db: Database, account: string, token: string, post: string, input: PostInput & { removeImage?: boolean }) {
   if (!/^\d{1,18}$/.test(post)) throw unavailable();
   const value = prepare(input);
-  await run(db, async tx => {
-    await session(tx, account, token);
+  await runPost(db, async tx => {
+    await postSession(tx, account, token);
     await editAllowance(tx, account);
     await notSuspended(tx, account);
-    const { rows: [row] } = await tx.query(
-      'SELECT 1 FROM post WHERE id=$1::bigint AND author_id=$2 AND removed_at IS NULL FOR UPDATE', [post, account]).catch(accessLockError);
+    const { rows: [row] } = await tx.query<{ body: string }>(
+      'SELECT body FROM post WHERE id=$1::bigint AND author_id=$2 AND removed_at IS NULL FOR UPDATE', [post, account]).catch(accessLockError);
     if (!row) throw unavailable();
     await tx.query(`UPDATE post SET topic=$2, body=$3, code_language=$4, code=$5, kind=$6, edited_at=clock_timestamp() WHERE id=$1::bigint`,
       [post, input.topic, value.body, value.language, value.code, value.kind]);
     if (input.removeImage) await tx.query('DELETE FROM post_image WHERE post_id=$1::bigint', [post]);
     await audit(tx, account, account, post, 'edit-own');
+    await notify(tx, account, await addMentions(tx, new Map(), value.body, row.body), post);
   });
   if (input.removeImage) await purgeImages(db);
 }
@@ -190,8 +189,8 @@ export async function editComment(db: Database, account: string, token: string, 
   const mask = maskForFeed(raw.replace(/\r\n?/g, '\n'));
   const body = text(mask.text, 2000);
   if (!body) throw new PostError(400, 'O comentário deve ter de 1 a 2000 caracteres.');
-  return run(db, async tx => {
-    await session(tx, account, token);
+  return runPost(db, async tx => {
+    await postSession(tx, account, token);
     await editAllowance(tx, account);
     await notSuspended(tx, account);
     const { rows: [found] } = await tx.query<{ post_id: string }>(
@@ -199,26 +198,32 @@ export async function editComment(db: Database, account: string, token: string, 
     if (!found) throw new PostError(404, 'Comentário indisponível.');
     // Publicação antes do comentário, a mesma ordem de quem responde.
     await lockVisible(tx, account, found.post_id);
-    const { rows: [row] } = await tx.query(
-      'SELECT 1 FROM post_comment WHERE id=$1::bigint AND author_id=$2 AND removed_at IS NULL FOR UPDATE', [comment, account]).catch(accessLockError);
+    const { rows: [row] } = await tx.query<{ body: string }>(
+      'SELECT body FROM post_comment WHERE id=$1::bigint AND author_id=$2 AND removed_at IS NULL FOR UPDATE', [comment, account]).catch(accessLockError);
     if (!row) throw new PostError(404, 'Comentário indisponível.');
     await tx.query('UPDATE post_comment SET body=$2, edited_at=clock_timestamp() WHERE id=$1::bigint', [comment, body]);
     await audit(tx, account, account, found.post_id, 'edit-comment-own');
+    await notify(tx, account, await addMentions(tx, new Map(), body, row.body), found.post_id, comment);
     return found.post_id;
   });
 }
 
 export async function setReaction(db: Database, account: string, token: string, post: string, reaction: string) {
   if (!isReactionCode(reaction) || reaction === 'up') throw new PostError(400, 'Reação inválida.');
-  return run(db, async tx => {
-    await session(tx, account, token);
+  return runPost(db, async tx => {
+    await postSession(tx, account, token);
     await tx.query("SELECT pg_advisory_xact_lock(hashtext('talkbyte.post.react'), hashtext($1))", [account]);
     const removed = await tx.query('DELETE FROM post_reaction WHERE post_id=$1::bigint AND account_id=$2 AND code=$3 RETURNING code',
       [/^\d{1,18}$/.test(post) ? post : '0', account, reaction]);
-    if (removed.rows.length) return false;
+    if (removed.rows.length) {
+      const { rows: [left] } = await tx.query('SELECT 1 FROM post_reaction WHERE post_id=$1::bigint AND account_id=$2', [post, account]);
+      if (!left) await withdraw(tx, account, 'reaction', { post });
+      return false;
+    }
     await notSuspended(tx, account);
-    await lockVisible(tx, account, post);
+    const target = await lockVisible(tx, account, post);
     await tx.query('INSERT INTO post_reaction (post_id, account_id, code) VALUES ($1::bigint,$2,$3) ON CONFLICT DO NOTHING', [post, account, reaction]);
+    await notify(tx, account, new Map([[target.author_id, ['reaction']]]), post);
     return true;
   });
 }
@@ -228,7 +233,11 @@ export async function visibleImage(db: Queryable, viewer: string, id: string) {
   if (!idPattern.test(id)) return;
   const { rows: [row] } = await db.query<{ mime: string }>(
     `SELECT i.mime FROM post_image i JOIN post p ON p.id=i.post_id WHERE i.id=$2 AND ${visiblePost}`, [viewer, id]);
-  return row;
+  if (row || !isModerator(viewer)) return row;
+  // Bloquear a moderação não esconde dela o print de uma publicação com denúncia aberta.
+  const { rows: [reported] } = await db.query<{ mime: string }>(`SELECT i.mime FROM post_image i JOIN post_report r ON r.post_id=i.post_id
+    WHERE i.id=$1 AND r.state='open' AND r.comment_id IS NULL AND r.target_id<>$2 LIMIT 1`, [id, viewer]);
+  return reported;
 }
 
 export type PostItem = {
@@ -243,10 +252,11 @@ const select = `p.id::text, p.author_id, a.name AS author, CASE WHEN a.discovera
   (SELECT i.width FROM post_image i WHERE i.post_id=p.id) AS image_width,
   (SELECT i.height FROM post_image i WHERE i.post_id=p.id) AS image_height,
   (SELECT coalesce(json_agg(json_build_object('code', r.code, 'count', r.total, 'mine', r.mine) ORDER BY r.code), '[]'::json) FROM (
-    SELECT x.code, count(*)::int AS total, bool_or(x.account_id=$1) AS mine FROM post_reaction x WHERE x.post_id=p.id GROUP BY x.code) r) AS reactions,
+    SELECT x.code, count(*)::int AS total, bool_or(x.account_id=$1) AS mine FROM post_reaction x WHERE x.post_id=p.id
+      AND ${noBlock('$1', 'x.account_id')} GROUP BY x.code) r) AS reactions,
   to_char(p.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') || '_' || p.id::text AS cursor,
-  (SELECT count(*)::int FROM post_like l WHERE l.post_id=p.id) AS likes,
-  (SELECT count(*)::int FROM post_comment c WHERE c.post_id=p.id AND c.removed_at IS NULL) AS comments,
+  (SELECT count(*)::int FROM post_like l WHERE l.post_id=p.id AND ${noBlock('$1', 'l.account_id')}) AS likes,
+  (SELECT count(*)::int FROM post_comment c WHERE c.post_id=p.id AND c.removed_at IS NULL AND ${noBlock('$1', 'c.author_id')}) AS comments,
   EXISTS (SELECT 1 FROM post_like l WHERE l.post_id=p.id AND l.account_id=$1) AS liked,
   EXISTS (SELECT 1 FROM post_save v WHERE v.post_id=p.id AND v.account_id=$1) AS saved,
   EXISTS (SELECT 1 FROM account_follow f WHERE f.follower_id=$1 AND f.followed_id=p.author_id) AS following`;
@@ -283,8 +293,8 @@ export async function listPosts(db: Queryable, viewer: string, tab: Tab, topic =
   // Bloqueio e suspensão dependem só do autor e são aplicados antes, às pessoas seguidas (mesma regra de visiblePost).
   const page = tab === 'seguindo'
     ? 'SELECT p.* FROM (SELECT f.followed_id FROM account_follow f WHERE f.follower_id=$1' +
-      ' AND NOT EXISTS (SELECT 1 FROM account_block b WHERE b.blocker_id=$1 AND b.blocked_id=f.followed_id)' +
-      ' AND (f.followed_id=$1 OR NOT EXISTS (SELECT 1 FROM account_feed_suspension s WHERE s.account_id=f.followed_id AND s.until > clock_timestamp()) AND NOT EXISTS (SELECT 1 FROM account bl WHERE bl.id=f.followed_id AND bl.processing_blocked_at IS NOT NULL))) fw' +
+      ` AND ${noBlock('$1', 'f.followed_id')}` +
+      ` AND (f.followed_id=$1 OR ${activeAccount('f.followed_id')})) fw` +
       ' CROSS JOIN LATERAL (SELECT p.* FROM post p WHERE p.author_id=fw.followed_id AND p.removed_at IS NULL' +
       (paging ? ' AND ' + paging : '') + ' ' + order + ') p ' + order
     : 'SELECT p.* FROM ' + from + ' WHERE ' + where.join(' AND ') + ' ' + order;
@@ -309,8 +319,8 @@ export async function getPost(db: Queryable, viewer: string, id: string) {
     FROM post_comment c JOIN account a ON a.id=c.author_id
     WHERE c.post_id=$2::bigint
       AND (c.removed_at IS NULL OR EXISTS (SELECT 1 FROM post_comment r WHERE r.parent_id=c.id AND r.removed_at IS NULL))
-      AND (c.author_id=$1 OR NOT EXISTS (SELECT 1 FROM account_feed_suspension s WHERE s.account_id=c.author_id AND s.until > clock_timestamp()) AND NOT EXISTS (SELECT 1 FROM account bl WHERE bl.id=c.author_id AND bl.processing_blocked_at IS NOT NULL))
-      AND NOT EXISTS (SELECT 1 FROM account_block b WHERE b.blocker_id=$1 AND b.blocked_id=c.author_id)
+      AND (c.author_id=$1 OR ${activeAccount('c.author_id')})
+      AND ${noBlock('$1', 'c.author_id')}
     ORDER BY c.created_at, c.id LIMIT 300`, [viewer, id]);
   return { post, comments };
 }
@@ -328,22 +338,27 @@ async function lockVisible(tx: Queryable, viewer: string, id: string) {
 }
 
 export async function setLike(db: Database, account: string, token: string, post: string, like: boolean) {
-  return run(db, async tx => {
-    await session(tx, account, token);
+  return runPost(db, async tx => {
+    await postSession(tx, account, token);
+    // Curtir e descurtir da mesma conta em fila, para o aviso acompanhar a curtida.
+    await tx.query("SELECT pg_advisory_xact_lock(hashtext('talkbyte.post.react'), hashtext($1))", [account]);
     if (like) {
       await notSuspended(tx, account);
-      await lockVisible(tx, account, post);
-      await tx.query('INSERT INTO post_like (post_id, account_id) VALUES ($1::bigint,$2) ON CONFLICT DO NOTHING', [post, account]);
+      const target = await lockVisible(tx, account, post);
+      const added = await tx.query('INSERT INTO post_like (post_id, account_id) VALUES ($1::bigint,$2) ON CONFLICT DO NOTHING RETURNING 1', [post, account]);
+      if (added.rows.length) await notify(tx, account, new Map([[target.author_id, ['like']]]), post);
     } else {
-      await tx.query('DELETE FROM post_like WHERE post_id=$1::bigint AND account_id=$2', [/^\d{1,18}$/.test(post) ? post : '0', account]);
+      const id = /^\d{1,18}$/.test(post) ? post : '0';
+      await tx.query('DELETE FROM post_like WHERE post_id=$1::bigint AND account_id=$2', [id, account]);
+      await withdraw(tx, account, 'like', { post: id });
     }
     return true;
   });
 }
 
 export async function setSave(db: Database, account: string, token: string, post: string, save: boolean) {
-  return run(db, async tx => {
-    await session(tx, account, token);
+  return runPost(db, async tx => {
+    await postSession(tx, account, token);
     if (save) {
       await lockVisible(tx, account, post);
       await tx.query('INSERT INTO post_save (post_id, account_id) VALUES ($1::bigint,$2) ON CONFLICT DO NOTHING', [post, account]);
@@ -360,22 +375,26 @@ export async function addComment(db: Database, account: string, token: string, p
   if (!body) throw new PostError(400, 'O comentário deve ter de 1 a 2000 caracteres.');
   if (parent !== undefined && !/^\d{1,18}$/.test(parent)) throw new PostError(404, 'Comentário indisponível.');
   const limit = commentLimit();
-  return run(db, async tx => {
-    await session(tx, account, token);
+  return runPost(db, async tx => {
+    await postSession(tx, account, token);
     await tx.query("SELECT pg_advisory_xact_lock(hashtext('talkbyte.post.comment-rate'), hashtext($1))", [account]);
     await notSuspended(tx, account);
     await hourly(tx, 'post_comment', account, limit, 'comentários');
-    await lockVisible(tx, account, post);
+    const target = await lockVisible(tx, account, post);
+    const wanted = new Map<string, NoticeKind[]>();
     if (parent !== undefined) {
-      const { rows: [row] } = await tx.query(`
-        SELECT 1 FROM post_comment c WHERE c.id=$1::bigint AND c.post_id=$2::bigint AND c.parent_id IS NULL AND c.removed_at IS NULL
-          AND NOT EXISTS (SELECT 1 FROM account_block b WHERE b.blocker_id=$3 AND b.blocked_id=c.author_id) FOR SHARE OF c`,
+      const { rows: [row] } = await tx.query<{ author_id: string }>(`
+        SELECT c.author_id FROM post_comment c WHERE c.id=$1::bigint AND c.post_id=$2::bigint AND c.parent_id IS NULL AND c.removed_at IS NULL
+          AND ${noBlock('$3', 'c.author_id')} FOR SHARE OF c`,
       [parent, post, account]).catch(accessLockError);
       if (!row) throw new PostError(404, 'Comentário indisponível ou já é uma resposta.');
+      wanted.set(row.author_id, ['reply']);
     }
+    wanted.set(target.author_id, [...wanted.get(target.author_id) ?? [], 'comment']);
     const { rows: [created] } = await tx.query<{ id: string }>(
       'INSERT INTO post_comment (post_id, parent_id, author_id, body) VALUES ($1::bigint,$2::bigint,$3,$4) RETURNING id::text',
       [post, parent ?? null, account, body]);
+    await notify(tx, account, await addMentions(tx, wanted, body), post, created.id);
     return created.id;
   });
 }
@@ -391,8 +410,8 @@ const takeDown = `UPDATE post SET body=NULL, code=NULL, code_language=NULL, remo
 // Só o autor ou uma conta de moderação. A cota por hora continua gasta.
 export async function removePost(db: Database, actor: string, token: string, post: string) {
   if (!/^\d{1,18}$/.test(post)) throw unavailable();
-  await run(db, async tx => {
-    await session(tx, actor, token);
+  await runPost(db, async tx => {
+    await postSession(tx, actor, token);
     const { rows: [row] } = await tx.query<{ author_id: string }>(
       'SELECT author_id FROM post WHERE id=$1::bigint AND removed_at IS NULL FOR UPDATE', [post]).catch(accessLockError);
     if (!row) throw unavailable();
@@ -409,8 +428,8 @@ export async function removePost(db: Database, actor: string, token: string, pos
 
 export async function removeComment(db: Database, actor: string, token: string, comment: string) {
   if (!/^\d{1,18}$/.test(comment)) throw new PostError(404, 'Comentário indisponível.');
-  return run(db, async tx => {
-    await session(tx, actor, token);
+  return runPost(db, async tx => {
+    await postSession(tx, actor, token);
     const { rows: [row] } = await tx.query<{ author_id: string; post_id: string }>(
       'SELECT author_id, post_id::text FROM post_comment WHERE id=$1::bigint AND removed_at IS NULL FOR UPDATE', [comment]).catch(accessLockError);
     if (!row || (row.author_id !== actor && !isModerator(actor))) throw new PostError(404, 'Comentário indisponível.');
@@ -426,8 +445,8 @@ export async function removeComment(db: Database, actor: string, token: string, 
 // Denúncia de publicação ou, com `comment`, de um comentário dela. O trecho visto fica na denúncia.
 async function report(db: Database, reporter: string, token: string, post: string, reason: string, comment?: string) {
   if (!(reason in reportReasons)) throw new PostError(400, 'Motivo inválido.');
-  return run(db, async tx => {
-    await session(tx, reporter, token);
+  return runPost(db, async tx => {
+    await postSession(tx, reporter, token);
     await tx.query("SELECT pg_advisory_xact_lock(hashtext('talkbyte.post.report'), hashtext($1))", [reporter]);
     let id = post;
     if (comment !== undefined) {
@@ -442,7 +461,7 @@ async function report(db: Database, reporter: string, token: string, post: strin
     if (comment !== undefined) {
       const { rows: [found] } = await tx.query<{ author_id: string; excerpt: string }>(`
         SELECT c.author_id, left(c.body, 280) AS excerpt FROM post_comment c WHERE c.id=$1::bigint AND c.removed_at IS NULL
-          AND NOT EXISTS (SELECT 1 FROM account_block b WHERE b.blocker_id=$2 AND b.blocked_id=c.author_id) FOR SHARE OF c`,
+          AND ${noBlock('$2', 'c.author_id')} FOR SHARE OF c`,
       [comment, reporter]).catch(accessLockError);
       if (!found) throw new PostError(404, 'Comentário indisponível.');
       author = found.author_id;
@@ -496,8 +515,8 @@ export async function decideReport(db: Database, actor: string, token: string, r
       (decision === 'suspend' && !(Number.isInteger(hours) && hours >= 1 && hours <= 8760))) {
     throw new PostError(400, 'Decisão inválida.');
   }
-  await run(db, async tx => {
-    await session(tx, actor, token);
+  await runPost(db, async tx => {
+    await postSession(tx, actor, token);
     await requireActiveFactor(tx, actor, 'moderator', token);
     const { rows: [row] } = await tx.query<{ post_id: string; comment_id: string | null; target_id: string }>(
       "SELECT post_id::text, comment_id::text, target_id FROM post_report WHERE id=$1 AND state='open' AND target_id<>$2 FOR UPDATE", [report, actor]).catch(accessLockError);
@@ -543,10 +562,12 @@ export async function suspensionOf(db: Queryable, account: string) {
   return row?.until ?? null;
 }
 
+const followableSql = `SELECT 1 FROM account a WHERE a.id=$1 AND ${noBlock('$2', 'a.id')}`;
+
 // Seguir pelo nome de usuário ou pelo código de 11 caracteres: só perfis que aceitaram aparecer na busca.
 export async function setFollow(db: Database, account: string, token: string, target: { id?: string; who?: string }, follow: boolean) {
-  return run(db, async tx => {
-    await session(tx, account, token);
+  return runPost(db, async tx => {
+    await postSession(tx, account, token);
     let id = target.id;
     if (!id) {
       const who = (target.who ?? '').trim();
@@ -562,14 +583,16 @@ export async function setFollow(db: Database, account: string, token: string, ta
     if (id === account) throw new PostError(400, 'Você não pode seguir a si mesmo.');
     if (follow) {
       await tx.query("SELECT pg_advisory_xact_lock(hashtext('talkbyte.post.follow'), hashtext($1))", [account]);
-      const { rows: [target] } = await tx.query(
-        `SELECT 1 FROM account a WHERE a.id=$1 AND NOT EXISTS (SELECT 1 FROM account_block b WHERE b.blocker_id=$2 AND b.blocked_id=a.id)`, [id, account]);
+      await pairShared(tx, account, id);
+      const { rows: [target] } = await tx.query(followableSql, [id, account]);
       if (!target) throw new PostError(404, 'Pessoa não encontrada.');
       const { rows: [count] } = await tx.query<{ total: number }>('SELECT count(*)::int AS total FROM account_follow WHERE follower_id=$1', [account]);
       if (Number(count.total) >= 500) throw new PostError(429, 'Limite de 500 pessoas seguidas.');
-      await tx.query('INSERT INTO account_follow (follower_id, followed_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [account, id]);
+      const added = await tx.query('INSERT INTO account_follow (follower_id, followed_id) VALUES ($1,$2) ON CONFLICT DO NOTHING RETURNING 1', [account, id]);
+      if (added.rows.length) await notify(tx, account, new Map([[id, ['follow']]]), null);
     } else {
       await tx.query('DELETE FROM account_follow WHERE follower_id=$1 AND followed_id=$2', [account, id]);
+      await withdraw(tx, account, 'follow', { account: id });
     }
     return true;
   });
@@ -578,7 +601,8 @@ export async function setFollow(db: Database, account: string, token: string, ta
 export async function listFollowing(db: Queryable, account: string) {
   const { rows } = await db.query<{ account_id: string; name: string }>(`
     SELECT f.followed_id AS account_id, a.name FROM account_follow f JOIN account a ON a.id=f.followed_id
-    WHERE f.follower_id=$1 ORDER BY lower(a.name), f.followed_id LIMIT 500`, [account]);
+    WHERE f.follower_id=$1 AND a.removed_at IS NULL AND ${activeAccount('a.id')} AND ${noBlock('$1', 'a.id')}
+    ORDER BY lower(a.name), f.followed_id LIMIT 500`, [account]);
   return rows;
 }
 
@@ -591,10 +615,10 @@ export async function trendingPosts(db: Queryable, viewer: string, since: Date, 
     SELECT p.id::text, a.name AS author, p.topic, left(p.body, 160) AS excerpt, p.created_at, hot.likes, hot.comments
     FROM post p JOIN account a ON a.id=p.author_id
     CROSS JOIN LATERAL (SELECT
-      (SELECT count(*)::int FROM post_like l WHERE l.post_id=p.id AND l.created_at > $2 AND l.account_id <> $1) AS likes,
+      (SELECT count(*)::int FROM post_like l WHERE l.post_id=p.id AND l.created_at > $2 AND l.account_id <> $1 AND ${noBlock('$1', 'l.account_id')}) AS likes,
       (SELECT count(*)::int FROM post_comment c WHERE c.post_id=p.id AND c.removed_at IS NULL AND c.created_at > $2 AND c.author_id <> $1
-        AND NOT EXISTS (SELECT 1 FROM account_block b WHERE b.blocker_id=$1 AND b.blocked_id=c.author_id)
-        AND NOT EXISTS (SELECT 1 FROM account_feed_suspension s WHERE s.account_id=c.author_id AND s.until > clock_timestamp()) AND NOT EXISTS (SELECT 1 FROM account bl WHERE bl.id=c.author_id AND bl.processing_blocked_at IS NOT NULL)) AS comments
+        AND ${noBlock('$1', 'c.author_id')}
+        AND ${activeAccount('c.author_id')}) AS comments
     ) hot
     WHERE ${visiblePost} AND (p.created_at > $2 OR hot.likes > 0 OR hot.comments > 0)
     ORDER BY hot.likes + hot.comments DESC, p.created_at DESC, p.id DESC LIMIT $3`, [viewer, since, limit]);

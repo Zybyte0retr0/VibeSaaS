@@ -30,6 +30,7 @@ export function noticeList(items: Notice[], scope: string) {
 export function notificationsPage(view: {
   account: string; preferences: NoticePreferences; push: { enabled: boolean; key: string };
   devices: { id: string; label: string; created_at: Date }[]; saved: boolean;
+  feed: { comments: boolean; reactions: boolean; follows: boolean; mentions: boolean };
 }) {
   const check = (name: string, checked: boolean, title: string, detail: string) =>
     `<label class="discovery"><input type="checkbox" name="${name}" value="1"${checked ? ' checked' : ''}> ${title}</label><p><small>${detail}</small></p>`;
@@ -44,6 +45,16 @@ export function notificationsPage(view: {
       <button>Salvar notificações</button>
       ${view.saved ? '<span role="status">Preferências salvas.</span>' : ''}
     </form>
+    <form method="post" action="/settings/notifications/feed">
+      <fieldset><legend>Avisos do Feed</legend>
+        ${check('comments', view.feed.comments, 'Comentários e respostas', 'Quando comentam na sua publicação ou respondem ao seu comentário.')}
+        ${check('reactions', view.feed.reactions, 'Curtidas e reações', 'Um aviso por pessoa e publicação.')}
+        ${check('follows', view.feed.follows, 'Novos seguidores', 'Quando alguém começa a seguir você.')}
+        ${check('mentions', view.feed.mentions, 'Menções', 'Quando escrevem @seu-usuario. Só chega se você ativou “Aparecer na busca por nome, nas listas de seguidores e receber menções no Feed” em Privacidade.')}
+      </fieldset>
+      <button>Salvar avisos do Feed</button>
+    </form>
+    <p><a href="/posts/notifications">Ver avisos do Feed</a></p>
     <section aria-labelledby="browser-title">
       <h2 id="browser-title">Neste navegador</h2>
       <p>Alerta com texto fixo, sem provedor, modelo ou conversa. Vale com a aba de Chats de IA aberta.</p>
