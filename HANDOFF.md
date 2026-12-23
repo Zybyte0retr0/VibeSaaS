@@ -7,6 +7,15 @@ Sem migração. `host-guard.ts` valida o `Host` de toda requisição (421) e as 
 - Mudança de comportamento: acesso na rede **por nome** (ou por IP de outro equipamento, como o portproxy do WSL) passa a exigir `TALKBYTE_ALLOWED_HOSTS`.
 - O app desktop e o uso local não mudam. Falta testar no Windows, em celular físico, WSL e atrás de um proxy real.
 
+## Feed, parte 2: avisos, menções, busca e pessoas (`claude/feed-social-2`)
+
+Migração **1072** (aditiva). `/posts/notifications` com contador ao vivo (também no item Feed da navegação), menções `@usuario`, `/posts/search`, listas de seguidores e seguindo, bloqueio pelo Feed em `/posts/block` e `/posts/blocked`, preferências em `/settings/notifications`.
+
+- **Mudança de comportamento:** no Feed o bloqueio vale nos dois sentidos, inclusive para bloqueios feitos nas Comunidades. Comunidades continuam como antes.
+- **Consentimento (aprovado pelo dono):** `discoverable` segue em `v1` e só vale para usuário ou código exato. Busca por parte do nome, aparecer nas listas para terceiros e receber menção pedem a finalidade `feed_people` (`v1`, desligada, coluna `account.feed_people`, só junto de `discoverable`). Cadastro e perfil têm caixa própria; contas anteriores veem um convite dispensável no Feed.
+- Contratos: [PROJECT_STATE](docs/PROJECT_STATE.md) e [migração 1072](docs/POSTGRES_COMPATIBILITY.md#migração-1072--avisos-do-feed). Retenção: `TALKBYTE_RETENTION_FEED_NOTICE_DAYS` (90, piso 7).
+- Pendente: teste do dono no Windows e em celular.
+
 ## Feed como rede social de devs (`claude/feed-social`)
 
 Migração **1071** (aditiva; 1065 e 1066 seguem reservadas a #132 e #133). A aba Feed (`/posts`) ganhou tipos de publicação (Projeto, Erro, Pedido de conselho), print de tela, reações, edição, denúncia de comentário e aviso ao vivo; o leitor RSS/Atom virou a subaba **Fontes** (`/feed`, sem mudança de função).

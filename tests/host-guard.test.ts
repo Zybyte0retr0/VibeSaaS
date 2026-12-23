@@ -99,7 +99,7 @@ test('servidor: 421 antes da autenticação, sem refletir o Host; origem canôni
   const { port } = address;
   try {
     for (const host of [`127.0.0.1:${port}`, `LocalHost:${port}`, 'localhost.', `[::1]:${port}`]) assert.equal((await raw(port, ['GET /health', `Host: ${host}`])).status, 200, host);
-    for (const path of ['GET /health', 'GET /login', 'GET /', 'GET /style.css', 'POST /login', 'POST /api/bridge/v1/heartbeat', 'GET /mux/events?s=1&u=%2Fevents&c=']) {
+    for (const path of ['GET /health', 'GET /login', 'GET /', 'GET /style.css', 'POST /login', 'POST /api/bridge/v1/heartbeat', 'GET /mux/events?s=1&u=%2Fevents&c=', 'GET /posts/search?q=a', 'GET /posts/notifications', 'POST /posts/notifications/read']) {
       const refused = await raw(port, [path, 'Host: atacante.example', 'Origin: http://atacante.example', 'Content-Length: 0']);
       assert.equal(refused.status, 421, path);
       assert.ok(!refused.text.includes('atacante'), path);

@@ -208,6 +208,16 @@ export async function myReports(db: Queryable, account: string, community: strin
 }
 
 
+// Reabre, já filtrados, os fluxos de comunidade abertos por quem bloqueou (também usado pelo bloqueio feito no Feed).
+export async function retireBlockerStreams(tx: Queryable, account: string) {
+  const { rows } = await tx.query<{ previous: string }>(`
+    UPDATE community_member m SET access_version=gen_random_uuid()
+    FROM community_member old WHERE old.community_id=m.community_id AND old.account_id=m.account_id
+      AND m.account_id=$1 AND m.state='active'
+    RETURNING old.access_version AS previous`, [account]);
+  for (const row of rows) await invalidate(tx, row.previous);
+}
+
 // Personal and unilateral: only the blocker's view changes. Their open streams are retired so tabs reload filtered.
 export async function setBlock(db: Database, account: string, token: string, target: string, blocked: boolean) {
   return run(db, async tx => {
@@ -222,12 +232,7 @@ export async function setBlock(db: Database, account: string, token: string, tar
     } else {
       await tx.query('DELETE FROM account_block WHERE blocker_id=$1 AND blocked_id=$2', [account, target]);
     }
-    const { rows } = await tx.query<{ previous: string }>(`
-      UPDATE community_member m SET access_version=gen_random_uuid()
-      FROM community_member old WHERE old.community_id=m.community_id AND old.account_id=m.account_id
-        AND m.account_id=$1 AND m.state='active'
-      RETURNING old.access_version AS previous`, [account]);
-    for (const row of rows) await invalidate(tx, row.previous);
+    await retireBlockerStreams(tx, account);
     return true;
   });
 }
