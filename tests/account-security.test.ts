@@ -80,7 +80,7 @@ async function setup() {
     assert.equal(done.status, 200);
     // Ativar troca o token da sessão que ativou.
     user.cookie = done.headers.get('set-cookie')?.split(';')[0] ?? user.cookie;
-    return [...(await done.text()).matchAll(/<code>([A-Z2-7]{5}-[A-Z2-7]{5})<\/code>/g)].map(match => match[1]);
+    return [...(await done.text()).matchAll(/<code>([A-Z2-7]{4}(?:-[A-Z2-7]{4}){3})<\/code>/g)].map(match => match[1]);
   }
   const close = async () => { server.closeAllConnections(); server.close(); await db.close(); };
   return { db, post, get, register, otherSession, secretOf, code, enable, close };
@@ -113,7 +113,7 @@ test('2FA: ativar exige senha e código; mostra chave e URI; 8 códigos de recup
     assert.equal(ok.status, 200);
     const page = await ok.text();
     assert.equal(page.match(/verificação em duas etapas (?:foi )?ativada/gi)?.length, 1);
-    const shown = [...page.matchAll(/<code>([A-Z2-7]{5}-[A-Z2-7]{5})<\/code>/g)].map(match => match[1]);
+    const shown = [...page.matchAll(/<code>([A-Z2-7]{4}(?:-[A-Z2-7]{4}){3})<\/code>/g)].map(match => match[1]);
     assert.equal(shown.length, 8);
     assert.equal(new Set(shown).size, 8);
     assert.match(page, /única vez/);
@@ -121,10 +121,10 @@ test('2FA: ativar exige senha e código; mostra chave e URI; 8 códigos de recup
     assert.equal(rows.length, 8);
     for (const row of rows) {
       assert.match(row.hash, /^[0-9a-f]{64}$/);
-      assert(!shown.some(item => row.hash.includes(item.replace('-', '')) || row.salt.includes(item)));
+      assert(!shown.some(item => row.hash.includes(item.replaceAll('-', '')) || row.salt.includes(item)));
     }
     // Hash com sal: sha-256(sal:código).
-    const plain = shown[0].replace('-', '');
+    const plain = shown[0].replaceAll('-', '');
     assert(rows.some(row => row.hash === createHash('sha256').update(`${row.salt}:${plain}`).digest('hex')));
     // Os códigos nunca voltam a aparecer, nem a chave.
     const later = await (await get('/settings', ana.cookie)).text();
@@ -198,7 +198,7 @@ test('2FA: código de recuperação vale uma vez; replay de TOTP recusado; 5 err
     assert.equal((await request({})).status, 403);
     assert.equal((await db.query('SELECT 1 FROM account WHERE id=$1 AND deletion_due_at IS NOT NULL', [ana.id])).rows.length, 0);
     // Recuperação funciona uma vez só (maiúsculas, minúsculas e espaços são normalizados).
-    assert.equal((await request({ code: recovery[0].toLowerCase().replace('-', ' ') })).status, 303);
+    assert.equal((await request({ code: recovery[0].toLowerCase().replaceAll('-', ' ') })).status, 303);
     await cancel();
     const reused = await request({ code: recovery[0] });
     assert.equal(reused.status, 403);

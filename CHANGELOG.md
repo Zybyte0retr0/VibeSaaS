@@ -35,6 +35,11 @@
 - **O que muda para quem usa**: endereço errado ou sessão encerrada mostram uma página em português, não texto solto; as partes da exportação de dados com reações aparecem com nome em português; tabelas de privacidade no celular deixam de partir protocolos e versões.
 - **Técnico**: versão do desktop em um único arquivo e rascunho só por execução manual do dono; `/health/live` e `/health/ready`; prazos e tetos do servidor HTTP; hash das migrações publicadas; `npm test` com paralelismo limitado.
 
+## Ainda sem versão · Credenciais: senhas, códigos de recuperação e token do Bridge (migração 1077, `claude/seg-credenciais`)
+
+- **O que muda para quem usa**: o login demora cerca de meio segundo a mais por proteger melhor a senha; códigos de recuperação novos têm 16 caracteres (os antigos valem, com aviso para gerar novos em Configurações); o Bridge troca a própria credencial sozinho e ela vence após 90 dias sem contato. Atualize o Bridge e reinicie os processos abertos.
+- **Técnico**: `password.ts` (scrypt 2^17 versionado, fila), `POST /settings/2fa/recovery`, `POST /api/bridge/v1/rotate`, `device_retired_token`, alerta `bridge_reuse`. Sem variável de ambiente nova.
+
 ## Ainda sem versão · Feed, parte 2: avisos, menções, busca e pessoas (migração 1072, `claude/feed-social-2`)
 
 - **O que muda para quem usa**: avisos de comentário, resposta, curtida, reação, novo seguidor e menção, com contador ao vivo; `@usuario` vira link; busca de publicações e pessoas; listas de seguidores e seguindo; bloquear e desbloquear pelo Feed.

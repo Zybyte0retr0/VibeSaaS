@@ -47,7 +47,7 @@ const pub = (path: string, covers: string[] = [path]): Entry => get(path, covers
 const assetPaths = ['/style.css', '/manifest.webmanifest', '/system-theme.js', '/appearance.js', '/settings-device.js', '/pwa-client.js',
   '/pwa-offline.js', '/pwa/offline.html', '/pwa/offline.css', '/pwa/icon-180.png', '/pwa/icon-192.png', '/pwa/icon-512.png', '/panels.js',
   '/live.js', '/mux.js', '/posts-live.js', '/limits.js', '/agent.js', '/remote.js', '/community.js', '/community-thread.js', '/community-reactions.js', '/passkey.js', '/link.js'];
-const bridgePaths = ['/api/bridge/v1/pair', '/api/bridge/v1/heartbeat', '/api/bridge/v1/requests/next', '/api/bridge/v1/requests/decide',
+const bridgePaths = ['/api/bridge/v1/pair', '/api/bridge/v1/heartbeat', '/api/bridge/v1/rotate', '/api/bridge/v1/requests/next', '/api/bridge/v1/requests/decide',
   '/api/bridge/v1/sessions/next', '/api/bridge/v1/sessions/transition', '/api/bridge/v1/agent/limit', '/api/bridge/v1/agent/next',
   '/api/bridge/v1/agent/state', '/api/bridge/v1/agent/event', '/api/bridge/v1/agent/grant', '/api/bridge/v1/agent/dispatch'];
 
@@ -150,6 +150,7 @@ export const ROUTES: Entry[] = [
   post('/settings/privacy/emergency', [], { alsoGet: true, body: () => ({ phrase: 'REVOGAR TODAS', password: 'senha-errada-123', code: '000000' }) }),
   post('/settings/2fa/start', ['/settings/2fa/start'], { body: () => ({ password: 'senha-errada-123' }) }),
   post('/settings/2fa/confirm', ['/settings/2fa/confirm'], { body: () => ({ code: '000000' }) }),
+  post('/settings/2fa/recovery', ['/settings/2fa/recovery'], { body: () => ({ password: 'senha-errada-123' }) }),
   post('/settings/2fa/disable', ['/settings/2fa/disable'], { body: () => ({ password: 'senha-errada-123' }) }),
   post('/settings/trusted/remove', ['/settings/trusted/remove'], { body: f => ({ id: f.fake }) }),
   post('/settings/trusted/remove-all', ['/settings/trusted/remove-all']),

@@ -52,7 +52,7 @@ async function setup(passkeys = false) {
     const done = await post('/settings/2fa/confirm', { code: await code(user.id) }, user.cookie);
     assert.equal(done.status, 200);
     user.cookie = newCookie(done) ?? user.cookie;
-    return [...(await done.text()).matchAll(/<code>([A-Z2-7]{5}-[A-Z2-7]{5})<\/code>/g)].map(match => match[1]);
+    return [...(await done.text()).matchAll(/<code>([A-Z2-7]{4}(?:-[A-Z2-7]{4}){3})<\/code>/g)].map(match => match[1]);
   }
   const payload = (data: object) => ({ payload: JSON.stringify(data) });
   async function addPasskey(user: { id: string; cookie: string }, device: VirtualAuthenticator, factor = '') {

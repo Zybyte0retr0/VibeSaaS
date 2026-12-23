@@ -110,6 +110,7 @@ const actions = (h: Setup): [string, Record<string, string>][] => [
   ['/settings/2fa/start', { password }],
   ['/settings/2fa/confirm', { code: '000000' }],
   ['/settings/2fa/disable', { password, code: '000000' }],
+  ['/settings/2fa/recovery', { password, code: '000000' }],
   ['/settings/passkeys/options', { password }],
   ['/settings/passkeys/remove', { password, id: '00000000-0000-0000-0000-000000000000' }],
   ['/devices/pair' + h.scope, { password }],

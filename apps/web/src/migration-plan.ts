@@ -51,6 +51,7 @@ import { feedSocialMigration } from './feed-social-migration.ts';
 import { credentialReauthMigration } from './credential-reauth-migration.ts';
 import { feedNoticeMigration } from './feed-notice-migration.ts';
 import { guestAccessMigration } from './guest-access-migration.ts';
+import { credentialMigration } from './credential-migration.ts';
 import { communityReactionMigration, communityReplyReportMigration } from './community-reaction-migration.ts';
 import { usernameQuarantineMigration } from './username-quarantine-migration.ts';
 
@@ -134,6 +135,7 @@ export const orderedMigrations = [
   guestAccessMigration,
   credentialReauthMigration,
   usernameQuarantineMigration,
+  credentialMigration,
   sendKeyMigration
 ];
 if (new Set(orderedMigrations.map(item => item.version)).size !== orderedMigrations.length) {

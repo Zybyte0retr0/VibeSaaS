@@ -10,6 +10,10 @@ Os ativos são e-mails, hashes de senha, sessões, segredos de 2FA e passkeys, m
 | Comprometimento de senhas e sessões | scrypt com salt, sessão aleatória com hash no banco, rotação, expiração e revogação; 2FA TOTP e passkeys; alertas de segurança | 2FA é opcional para contas comuns e não há recuperação por e-mail. Use TLS fora do loopback |
 | Força bruta | Limite por IP em memória e limite por conta no banco (`login-limit.ts`) | O limite por IP é local ao processo. Atrás de proxy, configure `TALKBYTE_TRUSTED_PROXIES` |
 | CSRF e XSS | Origem exata em POST, cookie SameSite e HttpOnly, saída escapada, CSP; HSTS com origem pública https | Preservar os controles em novas telas e envios |
+
+| Comprometimento de senhas e sessões | scrypt com salt (N=2^17, formato versionado), identificadores aleatórios de sessão, hash da sessão no banco, expiração e logout revogável | Autenticação sem MFA ou recuperação. Use TLS fora do loopback |
+| Força bruta | Limite por IP e validação de tamanho | Limite em memória e local ao processo. Atrás de proxy, o IP do proxy compartilha o limite |
+| CSRF e XSS | Origem exata em POST, cookie SameSite e HttpOnly, saída escapada, CSP | Preservar os controles ao adicionar JavaScript, uploads e APIs |
 | Segredos no Git | Exclusões preventivas e Gitleaks | Rotacionar credenciais expostas e tratar o histórico conforme a política do repositório |
 | Exposição de dados locais | Diretório ignorado pelo Git, sem conteúdo de mensagens nos logs, segredos de 2FA cifrados, retenção e exclusão de dados | Mensagens sem cifra em repouso; backups dependem do operador |
 | Execução remota | Só geração de texto pelo Bridge, com aprovação no computador e concessão de uso único | Adaptadores com ferramentas exigem nova avaliação |

@@ -152,6 +152,10 @@ Três tabelas (`channel_reaction`, `thread_reaction`, `direct_reaction`) com cha
 
 Aditiva: tabela `username_quarantine` (chave visual, conta, prazo), função e gatilho `account_quarantine_username` (depois de `account_guard_username`, que já serializa quem disputa o mesmo nome). Sem GRANT novo: só a conexão normal escreve em `account`. `READ COMMITTED`. Retenção: trava 39. Ensaio: `tests/input-validation.test.ts` com `TALKBYTE_TEST_SOCKET`.
 
+## Migração 1077 · validade das credenciais
+
+Aditiva: `account_recovery_code.bits` (padrão 50; novos 80); em `device`, `token_issued_at`, `active_at`, `rotation_seen_at` e `revoke_reason`; tabela `device_retired_token`; a função SQL `talkbyte_device_id` (STABLE); e o tipo `bridge_reuse` acrescentado a `security_alert_kind_check` por um bloco `DO` que preserva a lista vigente. Sem GRANT novo. As colunas com `clock_timestamp()` reescrevem `device` (tabela pequena). Travas: a troca do token trava só a linha do dispositivo; o reuso usa a revogação normal. A autenticação é uma leitura sem trava. `checkPassword` passou a registrar a tentativa numa transação curta e calcular o scrypt fora dela. Voltar à versão anterior do servidor não lê o formato novo de senha: restaure o backup anterior junto. Ensaio: `tests/credentials-postgres.test.ts` com `TALKBYTE_TEST_SOCKET`.
+
 ## Migração 1072 · avisos do Feed
 
 `account.feed_people` (boolean, `false`, `CHECK (NOT feed_people OR discoverable)`) e `consent_record` passa a aceitar a finalidade `feed_people`; os índices trigram de usuário e nome são parciais nela. Menção trava a linha da conta citada com `FOR SHARE` e a retirada usa `FOR UPDATE`: retirada confirmada não gera aviso novo.
