@@ -8,10 +8,9 @@ import { lookup } from 'node:dns/promises';
 import { checkExposure, parseAllowedHosts, type Exposure } from './host-guard.ts';
 
 import { homedir } from 'node:os';
-import { desktopData, userDataRoot } from './desktop.ts';
+import { serverData } from './desktop.ts';
 
-const path = resolve(process.env.TALKBYTE_DATA ?? (process.platform === 'win32'
-  ? desktopData(userDataRoot(process.env, process.platform, homedir()) ?? '') : '.talkbyte/postgres'));
+const path = resolve(serverData(process.env, process.platform, homedir()));
 const port = Number(process.env.PORT ?? 3000);
 const host = process.env.HOST ?? '127.0.0.1';
 // Antes de abrir o banco ou a porta: origem pública e endereço de escuta precisam ser seguros (host-guard.ts).
