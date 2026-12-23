@@ -42,29 +42,41 @@ export async function touchVisit(db: Database, account: string, token: string) {
   }).catch(denyConflict(undefined));
 }
 
-// Sem cursor de leitura, só conta o que é posterior ao marco de instalação (e dos últimos 7 dias).
-const unreadChannel = `CASE WHEN r.last_id IS NULL
+// A contagem para em unreadCap (a tela mostra "99+"): cada sala lê no máximo essa quantidade, da mais nova para trás, seja qual for o volume.
+export const unreadCap = 100;
+
+// Sem cursor de leitura, só conta o que é posterior ao marco de instalação (e dos últimos 7 dias). O corte por data vem depois do LIMIT
+// (datas crescem com o id), para uma sala antiga nunca lida não ser varrida inteira. ANY(ARRAY[…]) com a ordem do índice força o índice da sala.
+const latestUnread = (table: 'message' | 'direct_message', scope: 'channel_id' | 'conversation_id', target: string) => `
+  CROSS JOIN LATERAL (
+    SELECT count(*) FILTER (WHERE recent.fresh)::int AS unread, max(recent.id) FILTER (WHERE recent.fresh) AS latest FROM (
+      SELECT m.id, r.last_id IS NOT NULL OR m.created_at > GREATEST(me.read_baseline, clock_timestamp() - interval '7 days') AS fresh
+      FROM ${table} m
+      WHERE m.${scope} = ANY(ARRAY[${target}]) AND m.id > COALESCE(r.last_id, 0) AND m.author_id <> $2 AND m.deleted_at IS NULL
+      ORDER BY m.${scope}, m.id DESC LIMIT ${unreadCap}) recent) n`;
+
+const unreadMention = `CASE WHEN r.last_id IS NULL
   THEN m.created_at > GREATEST(me.read_baseline, clock_timestamp() - interval '7 days') ELSE m.id > r.last_id END`;
 
 export async function workspaceNews(db: Queryable, workspace: string, account: string): Promise<WorkspaceNews> {
   const { rows: channels } = await db.query<Unread>(`
-    SELECT c.id, c.name, count(m.id)::int AS unread, max(m.id)::text AS latest
+    SELECT c.id, c.name, n.unread, n.latest::text AS latest
     FROM channel c
     JOIN workspace_access access ON access.workspace_id = c.workspace_id AND access.account_id = $2
     JOIN account me ON me.id = $2
     LEFT JOIN channel_read r ON r.channel_id = c.id AND r.account_id = $2
-    JOIN message m ON m.channel_id = c.id AND m.author_id <> $2 AND m.deleted_at IS NULL AND ${unreadChannel}
-    WHERE c.workspace_id = $1
-    GROUP BY c.id, c.name ORDER BY max(m.id) DESC LIMIT 30`, [workspace, account]);
+    ${latestUnread('message', 'channel_id', 'c.id')}
+    WHERE c.workspace_id = $1 AND n.unread > 0
+    ORDER BY n.latest DESC LIMIT 30`, [workspace, account]);
   const { rows: directs } = await db.query<Unread>(`
-    SELECT access.id, peer.name, count(m.id)::int AS unread, max(m.id)::text AS latest
+    SELECT access.id, peer.name, n.unread, n.latest::text AS latest
     FROM direct_read_access access
     JOIN account peer ON peer.id = access.peer_id
     JOIN account me ON me.id = access.account_id
     LEFT JOIN direct_read r ON r.conversation_id = access.id AND r.account_id = access.account_id
-    JOIN direct_message m ON m.conversation_id = access.id AND m.author_id <> access.account_id AND m.deleted_at IS NULL AND ${unreadChannel}
-    WHERE access.workspace_id = $1 AND access.account_id = $2
-    GROUP BY access.id, peer.name ORDER BY max(m.id) DESC LIMIT 30`, [workspace, account]);
+    ${latestUnread('direct_message', 'conversation_id', 'access.id')}
+    WHERE access.workspace_id = $1 AND access.account_id = $2 AND n.unread > 0
+    ORDER BY n.latest DESC LIMIT 30`, [workspace, account]);
   const { rows: mentions } = await db.query<MentionItem>(`
     SELECT mn.message_id::text AS id, c.id AS channel_id, c.name AS channel, author.name AS author,
       left(m.body, 200) AS excerpt, m.created_at
@@ -75,7 +87,7 @@ export async function workspaceNews(db: Queryable, workspace: string, account: s
     JOIN account author ON author.id = mn.author_id
     JOIN account me ON me.id = mn.account_id
     LEFT JOIN channel_read r ON r.channel_id = c.id AND r.account_id = mn.account_id
-    WHERE mn.account_id = $2 AND mn.workspace_id = $1 AND ${unreadChannel}
+    WHERE mn.account_id = $2 AND mn.workspace_id = $1 AND ${unreadMention}
     ORDER BY mn.message_id DESC LIMIT 10`, [workspace, account]);
   return { channels, directs, mentions };
 }

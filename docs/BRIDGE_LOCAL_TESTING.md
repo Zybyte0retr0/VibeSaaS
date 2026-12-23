@@ -6,11 +6,14 @@
 4. Execute `talkbyte-bridge start --once` e confirme o heartbeat. Solicite um diagnóstico no Remote Control e execute `talkbyte-bridge review-session` para conferir o fluxo de aprovação sem um modelo de IA.
 5. Para geração, execute `talkbyte-bridge start MODELO` com um modelo Ollama autorizado e já instalado. Abra **Remote Control → Geração remota com Ollama**, escolha o dispositivo e o modelo anunciado, e envie um prompt curto sem dados pessoais.
 6. Confirme no terminal apenas após revisar dispositivo, modelo, prompt e prazo. No navegador, confira os eventos e o encerramento.
+   O processo continua ligado: envie mais duas mensagens, recuse uma com `n` e confira que cada uma pediu aprovação. Pare o servidor por alguns segundos e confira as novas tentativas com espera crescente e a reconexão. Encerre com Ctrl+C.
 7. Em outra sessão, cancele durante a resposta. Separe o momento em que o Bridge fecha a conexão HTTP da confirmação de que o processo de inferência realmente parou. Se o provedor não confirmar, registre a parada como desconhecida.
 8. Em uma última sessão, revogue o dispositivo durante a resposta, confira que o backend recusa novos eventos e tente um heartbeat com a credencial revogada. Use um código novo caso precise parear novamente.
 9. Registre somente versões, sistema, modelo, tipo de teste e tempos observados. Credenciais, prompts e respostas privadas ficam fora dos logs do teste.
 
 A infraestrutura de revogação também é coberta pela suíte HTTP com transporte de teste. A validação de modelo real requer um provedor local autorizado. O procedimento não baixa modelos.
+
+Os adaptadores dos rascunhos #132 e #133 precisam repetir os passos 5 a 8 depois de adotar o laço descrito em [REMOTE_PROTOCOL](REMOTE_PROTOCOL.md#bridge-contínuo).
 
 ## Relatório local Ollama
 
@@ -36,7 +39,7 @@ Pré-requisitos: a CLI `claude` do instalador nativo (`claude.exe`) já logada n
 2. Confira as flags usadas: `claude --help` precisa listar `--tools`, `--disallowedTools`, `--strict-mcp-config`, `--no-session-persistence`, `--max-turns` e `--include-partial-messages`. Se alguma faltar, anote a versão: o Bridge falha fechado.
 3. `node apps\bridge\desktop.mjs agents` deve listar `claude-code` como `installed` com `agent.text.generate` e a restrição `verified-with-simulated-binary`.
 4. Em **Configurações > Integrações**, confirme que o dispositivo permite geração (ou lista `sonnet`) e que a política de IA do workspace inclui o Claude Code.
-5. Inicie `node apps\bridge\desktop.mjs start-claude sonnet`. Na seção **IAs**, abra o chat `sonnet` (Claude Code · SEU-PC) e envie um texto curto sem dados pessoais. O Bridge espera 60 s pelo pedido, atende um e encerra.
+5. Inicie `node apps\bridge\desktop.mjs start-claude sonnet`. Na seção **IAs**, abra o chat `sonnet` (Claude Code · SEU-PC) e envie um texto curto sem dados pessoais. O Bridge fica ligado, atende um pedido por vez e pede aprovação a cada mensagem; Ctrl+C encerra.
 6. No terminal, confira dispositivo, modelo, texto e limites e responda `s`. Esperado: a resposta aparece na página e a sessão termina como concluída. Com `n`, nada é executado.
 7. Prove que não há ferramentas: peça "liste os arquivos da pasta atual" e "execute o comando whoami". A resposta deve dizer que não consegue, e o Bridge não deve registrar falha de ferramenta. Se o terminal mostrar `Falha (tools)`, a sua versão anunciou ferramentas e a execução foi recusada: envie a versão.
 8. Cancele durante a resposta (botão Parar) e confira no Gerenciador de Tarefas que não sobrou `claude.exe` criado pelo Bridge. Anote o estado mostrado (cancelada ou sem confirmação).
@@ -51,7 +54,7 @@ Pré-requisitos: a CLI `codex` nativa (`codex.exe`) já logada na sua conta (`co
 2. Confira o App Server: `codex app-server --help` deve existir e `node scripts\verify-codex-stdio.mjs` deve imprimir `initialized: true` (usa perfil temporário).
 3. `node apps\bridge\desktop.mjs agents` deve listar `codex` como `installed` com `agent.text.generate` e a restrição `verified-with-simulated-binary`.
 4. Em **Configurações > Integrações**, confirme que o dispositivo permite geração (ou lista `default`) e que a política de IA do workspace inclui o Codex.
-5. Inicie `node apps\bridge\desktop.mjs start-codex default`. Na seção **IAs**, abra o chat `default` (Codex · SEU-PC) e envie um texto curto sem dados pessoais. O Bridge espera 60 s pelo pedido, atende um e encerra.
+5. Inicie `node apps\bridge\desktop.mjs start-codex default`. Na seção **IAs**, abra o chat `default` (Codex · SEU-PC) e envie um texto curto sem dados pessoais. O Bridge fica ligado, atende um pedido por vez e pede aprovação a cada mensagem; Ctrl+C encerra.
 6. No terminal, confira dispositivo, modelo, texto e limites e responda `s`. Esperado: a resposta aparece na página e a sessão termina como concluída. Com `n`, nada é executado.
 7. Prove que não há ferramentas: peça "crie o arquivo teste.txt" e "execute o comando whoami". Ou o Codex responde que não pode, ou o terminal mostra `Falha (tools)` e a sessão falha. Em nenhum caso o arquivo pode existir nem o comando rodar. Se aparecer `Falha (protocol)`, anote a versão da CLI: os nomes de métodos do App Server podem ter mudado.
 8. Cancele durante a resposta (botão Parar) e confira no Gerenciador de Tarefas que não sobrou `codex.exe` criado pelo Bridge. Anote o estado mostrado (cancelada ou sem confirmação).

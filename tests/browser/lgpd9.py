@@ -117,7 +117,8 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT, s
             shot(page, f"public-{label}")
 
             # Agente: pareia um dispositivo sintético pela API e usa o chat.
-            html = page.request.post(origin + f"/devices/pair?workspace={scope}", headers={"Origin": origin}).text()
+            html = page.request.post(origin + f"/devices/pair?workspace={scope}", headers={"Origin": origin},
+                                     form={"password": "synthetic-lgpd9-form"}).text()
             code = re.search(r'name="pairing-code" readonly value="([\w-]+)"', html).group(1)
             device = __import__("json").loads(post(origin + "/api/bridge/v1/pair", {"code": code, "name": "PC"}))
             post(origin + "/api/bridge/v1/agent/next", {"model": "fixture-local"}, {"Authorization": "Bearer " + device["token"]})

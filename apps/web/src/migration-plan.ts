@@ -46,8 +46,15 @@ import { limitNoticesMigration } from './limit-notices-migration.ts';
 import { agentChatMigration } from './agent-chat-migration.ts';
 import { deviceLinkMigration } from './device-link-migration.ts';
 import { multiAdapterMigration } from './multi-adapter-migration.ts';
+import { sendKeyMigration } from './send-key-migration.ts';
+import { feedSocialMigration } from './feed-social-migration.ts';
+import { credentialReauthMigration } from './credential-reauth-migration.ts';
+import { feedNoticeMigration } from './feed-notice-migration.ts';
+import { guestAccessMigration } from './guest-access-migration.ts';
+import { credentialMigration } from './credential-migration.ts';
 import { communityReactionMigration, communityReplyReportMigration } from './community-reaction-migration.ts';
 import { claudeCodeMigration } from './claude-code-migration.ts';
+import { usernameQuarantineMigration } from './username-quarantine-migration.ts';
 import { codexMigration } from './codex-migration.ts';
 
 // Keep the same migration order in PGlite and the PostgreSQL schema check.
@@ -126,7 +133,14 @@ export const orderedMigrations = [
   agentChatMigration,
   limitNoticesMigration,
   deviceLinkMigration,
-  multiAdapterMigration
+  multiAdapterMigration,
+  feedSocialMigration,
+  feedNoticeMigration,
+  guestAccessMigration,
+  credentialReauthMigration,
+  usernameQuarantineMigration,
+  credentialMigration,
+  sendKeyMigration
 ];
 if (new Set(orderedMigrations.map(item => item.version)).size !== orderedMigrations.length) {
   throw new Error('Identificadores de migração duplicados.');

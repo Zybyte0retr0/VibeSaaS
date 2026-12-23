@@ -16,7 +16,7 @@ export async function settleRemote(db: Queryable, workspace: string | string[] |
       FROM device
       WHERE device.id = remote_session.device_id AND remote_session.state IN ('pending', 'running')
         AND (device.revoked_at IS NOT NULL OR remote_session.expires_at <= now())
-        AND (device.workspace_id = ANY($1::uuid[]) OR device.token_hash = $2)
+        AND (device.workspace_id = ANY($1::uuid[]) OR device.id = talkbyte_device_id($2))
       RETURNING remote_session.id, sequence, state
     )
     INSERT INTO remote_session_event (session_id, sequence, state) SELECT id, sequence, state FROM updated
@@ -55,7 +55,7 @@ export async function remoteDeviceSession(db: Database, token: string) {
   }>(`
     SELECT remote_session.id, operation, state, sequence
     FROM remote_session JOIN device ON device.id = remote_session.device_id
-    WHERE device.token_hash = $1 AND revoked_at IS NULL AND expires_at > now()
+    WHERE device.id = talkbyte_device_id($1) AND revoked_at IS NULL AND expires_at > now()
       AND state IN ('pending', 'running')
   `, [credential]);
   return session;
@@ -76,7 +76,7 @@ export async function transitionRemoteSession(db: Database, token: string, id: s
   const [from, target] = deviceTransitions[action];
   const result = await db.query(`
     WITH authorized AS MATERIALIZED (
-      SELECT id FROM device WHERE token_hash = $1 AND revoked_at IS NULL FOR UPDATE
+      SELECT id FROM device WHERE device.id = talkbyte_device_id($1) AND revoked_at IS NULL FOR UPDATE
     ), updated AS (
       UPDATE remote_session SET state = $5, sequence = sequence + 1
       FROM authorized

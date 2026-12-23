@@ -66,7 +66,7 @@ test('o envio ao agente bloqueia credenciais e mascara dados pessoais por padrã
   const h = await harness();
   try {
     const owner = await h.register('Alice');
-    const page = await h.post('/devices/pair' + owner.scope, {}, owner.cookie);
+    const page = await h.post('/devices/pair' + owner.scope, { password: 'test-only-passphrase' }, owner.cookie);
     const code = (await page.text()).match(/name="pairing-code" readonly value="([\w-]+)"/)![1];
     const device = await (await h.api('/api/bridge/v1/pair', { code, name: 'PC' })).json() as { id: string; token: string };
     const next = () => h.api('/api/bridge/v1/agent/next', { model: 'fixture-local' }, device.token);

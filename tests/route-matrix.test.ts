@@ -46,8 +46,8 @@ const pub = (path: string, covers: string[] = [path]): Entry => get(path, covers
 
 const assetPaths = ['/style.css', '/manifest.webmanifest', '/system-theme.js', '/appearance.js', '/settings-device.js', '/pwa-client.js',
   '/pwa-offline.js', '/pwa/offline.html', '/pwa/offline.css', '/pwa/icon-180.png', '/pwa/icon-192.png', '/pwa/icon-512.png', '/panels.js',
-  '/live.js', '/limits.js', '/agent.js', '/remote.js', '/community.js', '/community-thread.js', '/community-reactions.js', '/passkey.js', '/link.js'];
-const bridgePaths = ['/api/bridge/v1/pair', '/api/bridge/v1/heartbeat', '/api/bridge/v1/requests/next', '/api/bridge/v1/requests/decide',
+  '/live.js', '/mux.js', '/posts-live.js', '/limits.js', '/agent.js', '/remote.js', '/community.js', '/community-thread.js', '/community-reactions.js', '/passkey.js', '/link.js'];
+const bridgePaths = ['/api/bridge/v1/pair', '/api/bridge/v1/heartbeat', '/api/bridge/v1/rotate', '/api/bridge/v1/requests/next', '/api/bridge/v1/requests/decide',
   '/api/bridge/v1/sessions/next', '/api/bridge/v1/sessions/transition', '/api/bridge/v1/agent/limit', '/api/bridge/v1/agent/next',
   '/api/bridge/v1/agent/state', '/api/bridge/v1/agent/event', '/api/bridge/v1/agent/grant', '/api/bridge/v1/agent/dispatch'];
 
@@ -56,7 +56,7 @@ const secret = 'segredo-da-conta-A';
 
 export const ROUTES: Entry[] = [
   // Públicas
-  pub('/login'), pub('/register'), pub('/health'), pub('/brand/cezbyte.png'),
+  pub('/login'), pub('/register'), pub('/health'), pub('/health/live'), pub('/health/ready'), pub('/brand/cezbyte.png'),
   ...assetPaths.map(path => pub(path)),
   { ...post('/login', []), cls: 'public', anon: 400, body: () => ({ email: 'x', password: 'x' }), alsoGet: true },
   { ...post('/login/code', ['/login/code']), cls: 'public', anon: 401, body: () => ({ mode: 'totp', code: '000000' }), alsoGet: true },
@@ -115,8 +115,19 @@ export const ROUTES: Entry[] = [
   get('/settings/alerts', ['/settings/alerts']),
   get('/settings/notifications', ['/settings/notifications'], { alsoGet: true }),
   post('/settings/notifications', [], { alsoGet: true }),
+  post('/settings/notifications/feed', ['/settings/notifications/feed']),
+  // Feed, parte 2: avisos, busca, listas de pessoas e bloqueio
+  get('/posts/notifications', ['/posts/notifications']),
+  post('/posts/notifications/read', ['/posts/notifications/read'], { body: () => ({ id: 'all' }) }),
+  get('/posts/search', ['/posts/search']),
+  get('/posts/blocked', ['/posts/blocked']),
+  post('/posts/discovery', ['/posts/discovery'], { body: () => ({ choice: 'dismiss' }) }),
+  post('/posts/block', ['/posts/block'], { body: f => ({ account: f.fake, action: 'block' }) }),
+  { ...get('', ['re:/^\\/posts\\/u\\/([a-z][a-z0-9_-]{2,29})\\/(followers|following)$/'], { cross: true }), path: () => '/posts/u/nao-existe/followers' },
   post('/settings/push/subscribe', ['/settings/push/subscribe'], { body: () => ({ endpoint: 'x' }) }),
   post('/settings/push/remove', ['/settings/push/remove'], { body: f => ({ id: f.fake }) }),
+  // Fluxo único: sem canais é 400 para qualquer um; cada canal passa pela própria rota, com as mesmas autorizações (stream-mux.test.ts).
+  get('/mux/events', ['/mux/events'], { cls: 'public', anon: 400 }),
   get('/notices', ['/notices']),
   // Fase 8: painel de integrações (permissões por dispositivo, pausa, revogação)
   // Aparelhos ligados (vínculo celular x computador)
@@ -139,6 +150,7 @@ export const ROUTES: Entry[] = [
   post('/settings/privacy/emergency', [], { alsoGet: true, body: () => ({ phrase: 'REVOGAR TODAS', password: 'senha-errada-123', code: '000000' }) }),
   post('/settings/2fa/start', ['/settings/2fa/start'], { body: () => ({ password: 'senha-errada-123' }) }),
   post('/settings/2fa/confirm', ['/settings/2fa/confirm'], { body: () => ({ code: '000000' }) }),
+  post('/settings/2fa/recovery', ['/settings/2fa/recovery'], { body: () => ({ password: 'senha-errada-123' }) }),
   post('/settings/2fa/disable', ['/settings/2fa/disable'], { body: () => ({ password: 'senha-errada-123' }) }),
   post('/settings/trusted/remove', ['/settings/trusted/remove'], { body: f => ({ id: f.fake }) }),
   post('/settings/trusted/remove-all', ['/settings/trusted/remove-all']),
@@ -204,7 +216,7 @@ export const ROUTES: Entry[] = [
   get('/remote/events', ['/remote/events'], { need: 'manage', workspace: true, sse: true }),
   get('/devices', ['/devices', '^/devices/'], { need: 'manage', workspace: true }),
   post('/devices/pair-state', ['/devices/pair-state'], { need: 'manage', workspace: true }),
-  post('/devices/pair', ['/devices/pair'], { need: 'manage', workspace: true }),
+  post('/devices/pair', ['/devices/pair'], { need: 'manage', workspace: true, body: () => ({ password: 'test-only-passphrase' }) }),
   post('/devices/status', ['/devices/status'], { need: 'manage', workspace: true, body: f => ({ id: f.fake }) }),
   post('/devices/cancel-request', ['/devices/cancel-request'], { need: 'manage', workspace: true, body: f => ({ id: f.fake }) }),
   post('/devices/revoke', ['/devices/revoke'], { need: 'manage', workspace: true, body: f => ({ id: f.fake }) }),
@@ -223,10 +235,11 @@ export const ROUTES: Entry[] = [
   get('/posts/saved', ['/posts/saved']), get('/posts/people', ['/posts/people']), get('/posts/moderation', ['/posts/moderation']),
   post('/posts/follow', ['/posts/follow'], { body: f => ({ account: f.aId, action: 'follow' }) }),
   { ...get('/posts/1', ['re:/^\\/posts\\/(\\d{1,18})$/']), path: f => `/posts/${f.post}` },
-  ...(['like', 'unlike', 'save', 'unsave', 'report', 'comments'] as const).map(verb => ({
-    ...post('', verb === 'like' ? ['re:/^\\/posts\\/(\\d{1,18})\\/(like|unlike|save|unsave|report|remove|comments)$/'] : []),
-    path: (f: Fixtures) => `/posts/${f.post}/${verb}`, body: () => ({ reason: 'spam', body: 'comentário' })
+  ...(['like', 'unlike', 'save', 'unsave', 'report', 'comments', 'react'] as const).map(verb => ({
+    ...post('', verb === 'like' ? ['re:/^\\/posts\\/(\\d{1,18})\\/(like|unlike|save|unsave|report|remove|comments|react|edit)$/'] : []),
+    path: (f: Fixtures) => `/posts/${f.post}/${verb}`, body: () => ({ reason: 'spam', body: 'comentário', code: 'heart' })
   })),
+  { ...post('', []), path: f => `/posts/${f.post}/edit`, cross: true, body: () => ({ topic: 'ia', body: 'editado', language: '', code: '' }) },
   { ...post('', []), path: f => `/posts/${f.post}/remove`, cross: true },
   { ...post('', ['re:/^\\/posts\\/comments\\/(\\d{1,18})\\/remove$/']), path: f => `/posts/comments/${f.comment}/remove`, cross: true },
   { ...post('', ['re:/^\\/posts\\/moderation\\/([0-9a-f-]{36})$/']), path: f => `/posts/moderation/${f.fake}`, body: () => ({ decision: 'dismiss' }) },
@@ -234,6 +247,10 @@ export const ROUTES: Entry[] = [
   { ...post('', ['re:/^\\/posts\\/profile\\/notices\\/([0-9a-f-]{36})\\/appeal$/']), path: f => `/posts/profile/notices/${f.fake}/appeal`, body: () => ({ text: 'Peço revisão desta decisão.' }) },
   { ...post('', ['re:/^\\/posts\\/moderation\\/appeal\\/([0-9a-f-]{36})$/']), path: f => `/posts/moderation/appeal/${f.fake}`, body: () => ({ decision: 'uphold' }) },
   { ...post('', ['re:/^\\/posts\\/u\\/([a-z][a-z0-9_-]{2,29})\\/report$/']), path: () => '/posts/u/dev-zzzzzzzzzzz/report', body: () => ({ reason: 'spam' }) },
+  { ...get('/posts/events', ['/posts/events'], { sse: true }), path: () => '/posts/events?after=0' },
+  { ...get('', ['re:/^\\/posts\\/images\\/([0-9a-f-]{36})$/']), path: f => `/posts/images/${f.fake}` },
+  { ...post('', ['re:/^\\/posts\\/comments\\/(\\d{1,18})\\/(edit|report)$/']), path: f => `/posts/comments/${f.comment}/edit`, cross: true, body: () => ({ body: 'editado' }) },
+  { ...post('', []), path: f => `/posts/comments/${f.comment}/report`, body: () => ({ reason: 'spam' }) },
   // Skills
   get('/skills', ['/skills', '^/skills/'], { alsoGet: true }),
   post('/skills', [], { body: () => ({ license: 'MIT', target: 'claude', visibility: 'private', skill_md: skillMarkdown }), alsoGet: true }),
@@ -506,4 +523,37 @@ test('controle positivo: a dona vê o próprio conteúdo nas páginas que a matr
     assert.ok(result.text.includes(secret) || path.includes('/threads') || path.includes('/skills/'), path);
   }
   assert.ok((await call('GET', `/skills/${f.skill}/v/1/raw/SKILL.md`, { cookie: f.A })).text.includes(secret));
+});
+
+test('convidado vencido (antes da varredura): todas as rotas de workspace negam a leitura, e renovar o prazo devolve', { timeout: 120000 }, async () => {
+  // Texto que só existe no canal (o marcador da matriz também está no Feed público, que o convidado continua vendo).
+  const inside = 'somente-no-canal-do-workspace';
+  await db.query('INSERT INTO message (channel_id, author_id, body) VALUES ($1,$2,$3)', [f.channel, f.aId, inside]);
+  const channelPage = `/?channel=${f.channel}&workspace=${f.ws}`;
+  const before = await call('GET', channelPage, { cookie: f.D });
+  assert.equal(before.status, 200);
+  assert.ok(before.text.includes(inside));
+  const { rows: [guest] } = await db.query<{ id: string }>('SELECT account_id::text AS id FROM membership WHERE workspace_id=$1 AND role=$2', [f.ws, 'guest']);
+  await db.query("UPDATE membership SET expires_at = clock_timestamp() - interval '1 second' WHERE account_id = $1", [guest.id]);
+  for (const entry of ROUTES.filter(item => item.cls === 'session' && item.workspace)) {
+    const path = entry.path(f);
+    for (const target of [path, `${path}${path.includes('?') ? '&' : '?'}workspace=${f.ws}`]) {
+      const result = await call(entry.method, target, { cookie: f.D, body: entry.body?.(f) });
+      // "/" sem ?workspace= de quem perdeu o workspace ativo mostra a lista dos próprios workspaces, sem o canal.
+      if (result.status === 200 && /^\/\?channel=[0-9a-f-]+$/.test(target)) assert.ok(!result.text.includes(f.channel), target);
+      else assert.ok([403, 404].includes(result.status), `${entry.method} ${target} como convidado vencido: ${result.status}`);
+      assert.ok(!result.text.includes(inside), target);
+    }
+  }
+  for (const path of ['/', '/workspaces', '/dashboard', '/settings/privacy', '/notices']) {
+    const result = await call('GET', path, { cookie: f.D });
+    assert.ok(!result.text.includes(inside), path);
+    assert.ok(!result.text.includes(f.channel), path);
+  }
+  assert.equal((await call('POST', '/workspaces/select', { cookie: f.D, body: { workspace: f.ws } })).status, 404);
+  // A linha continua lá para a varredura; um novo prazo devolve o acesso.
+  assert.equal((await call('POST', `/access/guest-expiry?workspace=${f.ws}`, { cookie: f.A, body: { id: guest.id, days: '2' } })).status, 303);
+  const after = await call('GET', channelPage, { cookie: f.D });
+  assert.equal(after.status, 200);
+  assert.ok(after.text.includes(inside));
 });

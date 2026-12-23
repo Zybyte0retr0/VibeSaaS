@@ -1,5 +1,9 @@
 # Fila de continuidade do TalkByte
 
+## Situação em 22/12
+
+A fila vigente está no [roadmap](ROADMAP.md) e no [plano mestre](MASTER_PLAN.md). As seções abaixo são registro histórico de cada etapa (versões, ramos e procedimentos da época).
+
 ## Integração revisada dos rascunhos #112–#115
 
 Revisão de segurança dos rascunhos da fase 8 (2FA e dispositivos, ordem das skills no PostgreSQL, RLS opcional por papel e leitura SSE com RLS) e aproveitamento do que passou. Mantidos: [isolamento opcional por papel](LGPD_FASE8.md), indicador de controle remoto e revogação em lote, dicionário de 543 campos (somente metadados do esquema), ordem das skills, ajuste do teste Chromium. Removidos: teste do instalador no Windows da CI, criação de rascunhos das prévias 8 a 11 e troca de versão do desktop. Sem migrações novas (a última continua 1052). LGPD-060 segue parcial e a RLS segue desligada por padrão.

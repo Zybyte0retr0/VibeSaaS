@@ -21,7 +21,9 @@ export const auditActions = [
   // Fase 8: limite de senhas por conta e painel de integrações (sem migração: a coluna action só confere o formato).
   'login.limit', 'integration.permission', 'integration.pause', 'integration.resume', 'workspace.ai_policy',
   // Mensagens fixadas no canal (migração 1056): só quem, o quê e sobre qual mensagem.
-  'message.pin', 'message.unpin'
+  'message.pin', 'message.unpin',
+  // Credenciais (migração 1077; a coluna action só confere o formato): códigos novos e rotação do token do Bridge.
+  'twofactor.recovery', 'device.rotate', 'device.reuse_detected'
 ] as const;
 
 export const auditMigration = {

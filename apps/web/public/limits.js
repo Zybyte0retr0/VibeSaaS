@@ -92,7 +92,7 @@
   let timer;
 
   const setUnread = value => {
-    for (const node of counters()) node.textContent = String(value);
+    for (const node of counters()) { node.textContent = String(value); if (node.tagName === 'B') node.hidden = !value; }
     const all = document.querySelector('[data-read-all]');
     if (all) all.hidden = !value;
   };
@@ -154,7 +154,7 @@
   function open() {
     clearTimeout(timer);
     url.searchParams.set('after', String(cursor));
-    source = new EventSource(url);
+    source = new LiveSource(url);
     source.addEventListener('notice', event => {
       const item = JSON.parse(event.data);
       cursor = Number(event.lastEventId);

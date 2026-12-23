@@ -1,3 +1,4 @@
+import { readCursor } from '../apps/web/src/page-cursor.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Database } from '../apps/web/src/database.ts';
@@ -10,7 +11,7 @@ import { listPosts, type Tab } from '../apps/web/src/posts.ts';
 // bloqueios, suspensão, seguidos e salvos. A ordem e o conteúdo precisam ser idênticos.
 const visible = `p.removed_at IS NULL
   AND (p.author_id=$1 OR NOT EXISTS (SELECT 1 FROM account_feed_suspension s WHERE s.account_id=p.author_id AND s.until > clock_timestamp()))
-  AND NOT EXISTS (SELECT 1 FROM account_block b WHERE b.blocker_id=$1 AND b.blocked_id=p.author_id)`;
+  AND NOT EXISTS (SELECT 1 FROM account_block b WHERE (b.blocker_id=$1 AND b.blocked_id=p.author_id) OR (b.blocker_id=p.author_id AND b.blocked_id=$1))`;
 
 async function referencePage(db: Database, viewer: string, tab: Tab, topic: string, cursor: string) {
   const params: unknown[] = [viewer];
@@ -24,7 +25,8 @@ async function referencePage(db: Database, viewer: string, tab: Tab, topic: stri
   }
   const from = tab === 'salvos' ? 'post p JOIN post_save sv ON sv.post_id=p.id AND sv.account_id=$1' : 'post p';
   const sql = `SELECT p.id::text, to_char(p.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') || '_' || p.id::text AS cursor,
-    (SELECT count(*)::int FROM post_like l WHERE l.post_id=p.id) AS likes
+    (SELECT count(*)::int FROM post_like l WHERE l.post_id=p.id AND NOT EXISTS (SELECT 1 FROM account_block b
+      WHERE (b.blocker_id=$1 AND b.blocked_id=l.account_id) OR (b.blocker_id=l.account_id AND b.blocked_id=$1))) AS likes
     FROM ${from} JOIN account a ON a.id=p.author_id WHERE ${where.join(' AND ')} ORDER BY p.created_at DESC, p.id DESC LIMIT 21`;
   const { rows } = await db.query<{ id: string; cursor: string; likes: number }>(sql, params);
   return rows;
@@ -87,7 +89,7 @@ test('catálogo de comunidades reescrito mantém ordem, filtros e paginação da
     SELECT c.id, a.id, CASE WHEN (row_number() OVER (PARTITION BY c.id ORDER BY a.id)) % 3 = 0 THEN 'pending' ELSE 'active' END
     FROM community c, unnest($1::uuid[]) a(id) WHERE c.slug NOT LIKE '%0'`, [ids]);
   await db.exec('ANALYZE');
-  const reference = async (account: string, filter: CatalogFilter) => {
+  const reference = async (account: string, filter: CatalogFilter & { page: number }) => {
     const like = (value: string) => '%' + value.replace(/[\\%_]/g, character => '\\' + character) + '%';
     const { rows } = await db.query<{ id: string; members: number; state: string | null }>(`
       SELECT c.id, (SELECT count(*)::int FROM community_member a WHERE a.community_id=c.id AND a.state='active') AS members, m.state
@@ -101,13 +103,17 @@ test('catálogo de comunidades reescrito mantém ordem, filtros e paginação da
   const blank = { q: '', topic: '', language: '', locale: '', page: 1 };
   for (const base of [blank, { ...blank, q: 'alfa' }, { ...blank, q: 'descri' }, { ...blank, topic: 'ia', language: 'PT' }, { ...blank, q: '%' }, { ...blank, locale: 'br' }]) {
     for (const account of [ids[0], ids[3]]) {
+      // Cada página por cursor bate com a mesma página calculada pela consulta de referência (OFFSET).
+      let cursor: CatalogFilter['cursor'];
       for (let page = 1; page <= 7; page++) {
         const filter = { ...base, page };
         const expected = await reference(account, filter);
-        const actual = await listCommunities(db, account, filter);
+        const actual = await listCommunities(db, account, { ...base, cursor });
         assert.deepEqual(actual.items.map(item => [item.id, item.members, item.state]),
           expected.slice(0, 20).map(row => [row.id, row.members, row.state]), JSON.stringify(filter));
-        assert.equal(actual.more, expected.length > 20, JSON.stringify(filter));
+        assert.equal(Boolean(actual.next), expected.length > 20, JSON.stringify(filter));
+        if (!actual.next) break;
+        cursor = readCursor(new URLSearchParams(actual.next), () => true)!;
       }
     }
   }

@@ -2,7 +2,9 @@ import { hashToken } from './auth.ts';
 import { denyConflict, lockSession } from './access-lock.ts';
 import type { Database, Queryable } from './database.ts';
 import { countLinks } from './communities.ts';
+import { activeAccount, noBlock } from './feed-visibility.ts';
 import { validNickname } from './identity.ts';
+import { stripHidden } from './text-safety.ts';
 import { PostError, pageSize, postCursorPattern, postLanguages, postSelect, type PostItem } from './posts.ts';
 
 // Perfil público de dev (migração 1027). Só lê e grava dev_profile, account, account_follow, account_block,
@@ -19,8 +21,7 @@ const conflict = Symbol('conflict');
 
 function clean(raw: unknown, max: number, multiline: boolean) {
   if (typeof raw !== 'string') return undefined;
-  const value = raw.replace(/\r\n?/g, '\n')
-    .replace(/[\0\p{Cc}\p{Cf}]/gu, character => multiline && character === '\n' ? '\n' : ' ').trim();
+  const value = stripHidden(raw.replace(/\r\n?/g, '\n'), character => multiline && character === '\n' ? '\n' : ' ').trim();
   return value.length <= max ? value : undefined;
 }
 
@@ -72,14 +73,14 @@ export async function getDevProfile(db: Queryable, viewer: string, username: str
   const { rows: [row] } = await db.query<DevProfile>(`
     SELECT a.id AS account_id, a.username, a.name, a.discoverable,
       coalesce(d.headline, '') AS headline, coalesce(d.bio, '') AS bio, coalesce(d.languages, '{}') AS languages,
-      (SELECT count(*)::int FROM account_follow f WHERE f.followed_id=a.id) AS followers,
-      (SELECT count(*)::int FROM account_follow f WHERE f.follower_id=a.id) AS following,
+      (SELECT count(*)::int FROM account_follow f WHERE f.followed_id=a.id AND ${activeAccount('f.follower_id')} AND ${noBlock('$1', 'f.follower_id')}) AS followers,
+      (SELECT count(*)::int FROM account_follow f WHERE f.follower_id=a.id AND ${activeAccount('f.followed_id')} AND ${noBlock('$1', 'f.followed_id')}) AS following,
       a.id=$1 AS is_self,
       EXISTS (SELECT 1 FROM account_follow f WHERE f.follower_id=$1 AND f.followed_id=a.id) AS is_following
     FROM account a LEFT JOIN dev_profile d ON d.account_id=a.id
     WHERE a.username=$2 AND (a.id=$1 OR (a.discoverable AND a.processing_blocked_at IS NULL
-      AND NOT EXISTS (SELECT 1 FROM account_block b WHERE (b.blocker_id=$1 AND b.blocked_id=a.id) OR (b.blocker_id=a.id AND b.blocked_id=$1))
-      AND NOT EXISTS (SELECT 1 FROM account_feed_suspension s WHERE s.account_id=a.id AND s.until > clock_timestamp()) AND NOT EXISTS (SELECT 1 FROM account bl WHERE bl.id=a.id AND bl.processing_blocked_at IS NOT NULL)))`,
+      AND ${noBlock('$1', 'a.id')}
+      AND ${activeAccount('a.id')}))`,
   [viewer, username]);
   return row ?? null;
 }
@@ -97,8 +98,7 @@ export async function listAuthorPosts(db: Queryable, viewer: string, author: str
   const { rows } = await db.query<PostItem>(`
     SELECT ${postSelect} FROM (
       SELECT p.* FROM post p WHERE p.author_id=$2 AND p.removed_at IS NULL${paging}
-        AND ($2=$1 OR (NOT EXISTS (SELECT 1 FROM account_feed_suspension s WHERE s.account_id=p.author_id AND s.until > clock_timestamp()) AND NOT EXISTS (SELECT 1 FROM account bl WHERE bl.id=p.author_id AND bl.processing_blocked_at IS NOT NULL)
-          AND NOT EXISTS (SELECT 1 FROM account_block b WHERE b.blocker_id=$1 AND b.blocked_id=p.author_id)))
+        AND ($2=$1 OR (${activeAccount('p.author_id')} AND ${noBlock('$1', 'p.author_id')}))
       ORDER BY p.created_at DESC, p.id DESC LIMIT ${pageSize + 1}) p
     JOIN account a ON a.id=p.author_id ORDER BY p.created_at DESC, p.id DESC`, params);
   const items = rows.slice(0, pageSize);

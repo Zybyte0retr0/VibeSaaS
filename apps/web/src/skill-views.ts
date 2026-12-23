@@ -1,3 +1,4 @@
+import { hasBidiControls } from './text-safety.ts';
 import { brand, escapeHtml, page } from './views.ts';
 import {
   limits, reportReasons, skillLicenses, skillTargets, skillVisibilities, targetLabels, textExtensions, visibilityLabels,
@@ -82,9 +83,11 @@ export function newSkillPage(moderator: boolean, draft: SkillDraft = emptyDraft,
   </main>`);
 }
 
+const bidiWarning = '<p role="note"><strong>Atenção:</strong> há caracteres invisíveis de direção neste arquivo. O que aparece pode estar em ordem diferente do que uma ferramenta vai ler.</p>';
+
 function fileBlock(file: SkillFile) {
   return `<details class="skill-file" open><summary><code>${e(file.path)}</code> · ${file.size} bytes · sha256 <code>${e(shortHash(file.sha256))}</code></summary>
-    <pre tabindex="0" aria-label="Conteúdo de ${e(file.path)}"><code>${e(file.content)}</code></pre></details>`;
+    ${hasBidiControls(file.content) ? bidiWarning : ''}<pre tabindex="0" aria-label="Conteúdo de ${e(file.path)}"><code>${e(file.content)}</code></pre></details>`;
 }
 
 export function skillPage(viewer: string, moderator: boolean, skill: SkillItem, versions: VersionSummary[], latest: VersionDetail | undefined,
@@ -154,6 +157,7 @@ export function diffPage(moderator: boolean, skill: SkillItem, from: number, to:
     <h1>${e(skill.slug)} · v${from} para v${to}</h1>
     <p><a href="/skills/${skill.id}">Voltar à skill</a></p>
     ${diffs.map(item => `<section aria-label="${e(item.path)}"><h2><code>${e(item.path)}</code> · ${item.status}</h2>
+      ${item.lines.some(line => hasBidiControls(line.text)) ? bidiWarning : ''}
       ${item.status === 'igual' ? '' : item.tooLarge ? '<p>Arquivo grande demais para comparar linha a linha.</p>'
         : `<pre class="skill-diff" tabindex="0" aria-label="Diferença de ${e(item.path)}"><code>${item.lines.map(line =>
           e((line.kind === ' ' ? '  ' : line.kind + ' ') + line.text)).join('\n')}</code></pre>`}</section>`).join('')}

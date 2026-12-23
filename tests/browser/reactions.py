@@ -85,7 +85,8 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT, s
         expect(beto.locator(".history article")).to_have_count(1)
         # Sem reações ainda: só o "+" (quem escreve pode reagir).
         expect(beto.locator(".reactions > .react-form")).to_have_count(0)
-        expect(beto.get_by_role("group", name="Reações")).to_have_count(1)
+        expect(beto.get_by_role("group", name="Reações")).to_have_count(0)  # o "+" fica na barra de ações
+        expect(beto.locator(".msg-actions .react-add")).to_have_count(1)
         shot(ana, "reacoes-1-sem-reacoes-1280")
 
         # Teclado: o "+" abre com Enter, a reação é um botão com nome acessível.
