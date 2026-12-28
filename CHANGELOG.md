@@ -2,7 +2,7 @@
 
 ## Ainda sem versão · Ações das mensagens nas Comunidades (`claude/botoes-mensagem`)
 
-- **O que muda para quem usa**: na sala e no fio, os botões deixam de ficar empilhados embaixo de cada mensagem. Com mouse ou teclado aparecem numa barra no canto; no toque, o "⋯" abre uma folha. Contagens de reação e "N respostas" continuam à vista. Como nos canais, a linha mostra só a hora e mensagens seguidas da mesma pessoa se agrupam. Esc fecha o painel aberto, também nos canais.
+- **O que muda para quem usa**: na sala e no fio, os botões deixam de ficar empilhados embaixo de cada mensagem. Com mouse ou teclado aparecem numa barra no canto; no toque, o "⋯" abre uma folha. Contagens de reação e "N respostas" continuam à vista. Como nos canais, a linha mostra só a hora e mensagens seguidas da mesma pessoa se agrupam. Esc fecha o painel aberto, também nos canais. Ao reagir, o aviso de limite e o de silenciado agora aparecem; antes saía só a mensagem genérica.
 - **Técnico**: a barra é a mesma dos canais (`actionSheet` em `views.ts` e `live.js`), com `aria-live="off"`. Sem rota, migração ou dependência; o servidor confere as permissões como antes. Roteiro: `tests/browser/message_actions.py`.
 
 ## Ainda sem versão · Mensagens mais antigas (`claude/mensagens-antigas`)

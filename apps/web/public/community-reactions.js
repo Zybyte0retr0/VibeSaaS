@@ -199,8 +199,8 @@
           method: 'POST', credentials: 'same-origin', redirect: 'error', signal: AbortSignal.timeout(8000),
           headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' }, body: new URLSearchParams(new FormData(target))
         });
-        if (response.notice === 429) throw new Error('Muitas reações em pouco tempo. Aguarde um minuto.');
-        if (response.notice === 403) throw new Error('Você não pode reagir agora. Verifique se está silenciado.');
+        if (response.status === 429) throw new Error('Muitas reações em pouco tempo. Aguarde um minuto.');
+        if (response.status === 403) throw new Error('Você não pode reagir agora. Verifique se está silenciado.');
         if (!response.ok) throw new Error('Não foi possível reagir a esta mensagem.');
         const data = await response.json();
         if (notice) notice.textContent = '';

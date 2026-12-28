@@ -103,6 +103,15 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT, s
         shot(membro, "reacoes-sala-390")
         shot(dona, "reacoes-sala-1280")
 
+        # Recusas: limite (429) e silenciado (403) dizem o motivo, e os botões voltam a funcionar.
+        chip = dona.locator(".community-history article").first.locator(".reactions > .react-form .reaction")
+        for code, text in ((429, "Muitas reações em pouco tempo"), (403, "Verifique se está silenciado"), (500, "Não foi possível reagir")):
+            dona.route("**/reactions", lambda route, _, status=code: route.fulfill(status=status, body=""))
+            chip.click()
+            expect(dona.locator(".community-status")).to_contain_text(text)
+            expect(chip).to_be_enabled()
+            dona.unroute("**/reactions")
+
         # Fio: reação na resposta, ao vivo nas duas telas.
         membro.locator(".community-history article").first.hover()
         membro.get_by_role("link", name="Responder").click()
