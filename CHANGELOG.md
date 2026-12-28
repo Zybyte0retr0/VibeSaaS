@@ -1,5 +1,10 @@
 # Alterações
 
+## Ainda sem versão · Backup automático e restauração (`claude/backup-automatico`)
+
+- **O que muda para quem usa**: o TalkByte guarda uma cópia do banco por dia e outra antes de cada atualização, no próprio computador. No app, Configurações mostra as cópias, faz uma na hora e restaura (com confirmação); se o banco não abrir, o aviso oferece restaurar. A cópia não protege contra perda do disco.
+- **Técnico**: `node scripts/backup.mjs list|create|verify|restore`; restauração preparada à parte, exclusões reaplicadas, sequências avançadas, acessos revogados, banco anterior guardado; ação `backup.restore` na trilha. Sem migração nem dependência. Contrato em [BACKUP](docs/BACKUP.md).
+
 ## Ainda sem versão · Mensagens mais antigas (`claude/mensagens-antigas`)
 
 - **O que muda para quem usa**: canais, threads, conversas diretas, salas e fios de comunidade ganham "Mensagens mais antigas" no topo. As anteriores entram sem tirar você do lugar e a tela avisa "Início da conversa". Busca, menções, fixadas e voltas de reação ou edição abrem na mensagem certa, mesmo antiga. Sem JavaScript o link abre a página anterior. As conversas ganham separadores de dia ("Hoje", "Ontem", "12 de dezembro de 2026").

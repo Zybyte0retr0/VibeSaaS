@@ -909,7 +909,20 @@ const homeChoices: [string, string, string][] = [
   ['dashboard', 'Dashboard', 'Resumo de mensagens, menções, comunidades e Feed.']
 ];
 
-export function settingsPage(selected: Theme, saved: boolean, logo = false, options: { home?: string; homeSaved?: boolean; presenceHidden?: boolean; presenceSaved?: boolean; github?: boolean; exportError?: string; exportCode?: boolean; exportStepUp?: string; security?: string; danger?: string; passkeyScript?: boolean } = {}) {
+// Só no app de computador (desktop-backup.js). Lista, datas e ações vêm do aplicativo; restaurar confirma numa janela dele.
+const backupSection = `<section class="data-zone" id="backups" data-desktop-backup aria-labelledby="backups-title">
+      <h2 id="backups-title">Backups deste computador</h2>
+      <p>Uma cópia por dia com o TalkByte aberto e outra antes de cada atualização, guardadas por até 35 dias. Elas ficam neste mesmo computador: protegem contra atualização com problema, banco corrompido e engano, mas não contra perda ou roubo do disco. A chave da verificação em duas etapas não vai dentro delas.</p>
+      <p data-backup-warning role="status" hidden></p>
+      <p class="backup-actions"><button type="button" data-backup-create>Fazer backup agora</button>
+        <button type="button" class="secondary" data-backup-open>Abrir pasta</button></p>
+      <p data-backup-status role="status">Conferindo os backups…</p>
+      <p data-backup-error role="alert"></p>
+      <ul data-backup-list></ul>
+    </section>
+    <script src="/desktop-backup.js" defer></script>`;
+
+export function settingsPage(selected: Theme, saved: boolean, logo = false, options: { backups?: boolean; home?: string; homeSaved?: boolean; presenceHidden?: boolean; presenceSaved?: boolean; github?: boolean; exportError?: string; exportCode?: boolean; exportStepUp?: string; security?: string; danger?: string; passkeyScript?: boolean } = {}) {
   return page('Configurações', `<main id="main-content" class="access-panel settings" tabindex="-1">
     <header>${brand}<nav aria-label="Navegação"><a href="/">Voltar ao workspace</a></nav></header>
     <h1>Configurações</h1>
@@ -982,6 +995,7 @@ export function settingsPage(selected: Theme, saved: boolean, logo = false, opti
         ${options.exportError ? `<p id="export-error" class="error" role="alert">${escapeHtml(options.exportError)}</p>` : ''}
       </form>
     </section>
+    ${options.backups ? backupSection : ''}
     ${options.danger ?? ''}
     <section class="device-appearance" data-device-appearance hidden aria-labelledby="device-title">
       <h2 id="device-title">Só neste aparelho</h2>

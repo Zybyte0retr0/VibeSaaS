@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { crc32, inflateSync } from 'node:zlib';
+import { purgeFromBackups } from './backup.ts';
 import type { Database } from './database.ts';
 
 export const maxImageBytes = 5 * 1024 * 1024;
@@ -223,6 +224,7 @@ export async function purgeImages(db: Database): Promise<number> {
     const { rows } = await tx.query<{ id: string }>(`DELETE FROM post_image_purge WHERE id IN (
       SELECT id FROM post_image_purge WHERE due_at <= clock_timestamp() ORDER BY due_at LIMIT 500 FOR UPDATE SKIP LOCKED) RETURNING id`);
     for (const { id } of rows) await rm(join(dir, id), { force: true });
+    if (db.backup) await purgeFromBackups(db.backup, rows.map(row => row.id));
     return rows.length;
   });
 }

@@ -70,3 +70,14 @@ test('inventário de desinstalação e definições de versão gerados no Linux'
   ]);
   assert((await readFile(join(root, 'packages/version.nsh'), 'utf8')).includes(`!define Version "${release.version}"`));
 });
+
+test('backups vão no pacote: o processo principal só importa o que o empacotamento copia', () => {
+  const main = read('scripts/desktop/main.mjs');
+  // stage.mjs copia a pasta compilada inteira, a pública inteira, main.mjs e preload.cjs.
+  for (const part of ['dist/apps/web/src', 'apps/web/public', 'scripts/desktop/main.mjs', 'scripts/desktop/preload.cjs']) assert(stage.includes(`'${part}'`), part);
+  for (const [, name] of main.matchAll(/'\.\/dist\/apps\/web\/src\/([\w-]+)\.js'/g)) assert(readdirSync('apps/web/src').includes(name + '.ts'), name);
+  assert(main.includes("'./dist/apps/web/src/desktop-backup.js'"));
+  assert(readdirSync('apps/web/public').includes('desktop-backup.js'));
+  const preload = read('scripts/desktop/preload.cjs');
+  for (const action of ['status', 'create', 'open', 'restore']) assert(preload.includes(`backup('${action}'`), action);
+});

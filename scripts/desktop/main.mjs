@@ -1,12 +1,14 @@
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { app, BrowserWindow, dialog, ipcMain, session, utilityProcess } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Notification, session, shell, utilityProcess } from 'electron';
 import { confirmationDocument, confirmationStyle, createBridgeSupervisor, decisionUrl, parseAction, parseSettings, trustedSender }
   from './dist/apps/web/src/desktop-bridge.js';
-import { launchBackend, bounded, StartupFailure } from './dist/apps/web/src/desktop-host.js';
+import { launchBackend, runBackupTask, bounded, StartupFailure } from './dist/apps/web/src/desktop-host.js';
+import { backupDate, parseBackupAction, restoreConfirmation, restoreSummary, restoreWarning }
+  from './dist/apps/web/src/desktop-backup.js';
 import { testProfile } from './dist/apps/web/src/desktop-profile.js';
 
 app.setName('TalkByte');
@@ -40,6 +42,7 @@ const advice = {
   busy: 'Este perfil já está aberto. Feche a outra instância antes de tentar novamente.',
   unavailable: 'Não foi possível abrir o banco local. Confira o espaço livre e as permissões do perfil.',
   startup: 'A abertura do banco e do servidor local passou de 45 segundos.',
+  backup: 'Não foi possível guardar a cópia de segurança antes de atualizar o banco. Nada foi alterado. Libere espaço em disco e tente de novo.',
   screen: 'A interface não respondeu. Feche o aplicativo e confira a integridade da instalação.',
   lost: 'O servidor local parou. Confira o histórico antes de repetir o último envio.'
 };
@@ -84,12 +87,82 @@ async function recover(code) {
   if (quitting || recovering) return;
   recovering = true;
   if (window && !window.isDestroyed()) window.hide();
+  // Só quando o banco não abre: oferece o backup mais recente que confere.
+  const latest = code === 'unavailable'
+    ? await bounded(runBackupTask(app.getPath('appData'), 'latest'), 60000, 'slow').catch(() => undefined) : undefined;
+  const buttons = ['Fechar', 'Reiniciar aplicativo'];
+  if (latest) buttons.push('Restaurar backup de ' + backupDate(latest.createdAt));
   const result = await dialog.showMessageBox({
     type: 'warning', title, message: advice[code] ?? advice.screen,
     detail: title + ' · TB-' + code.toUpperCase() + '\nNão apague o perfil. Nenhuma operação será reenviada.',
-    buttons: ['Fechar', 'Reiniciar aplicativo'], defaultId: 0, cancelId: 0
+    buttons, defaultId: 0, cancelId: 0
   });
+  if (latest && result.response === 2) {
+    const sure = await dialog.showMessageBox({
+      type: 'warning', title, message: 'Restaurar o backup de ' + backupDate(latest.createdAt) + '?', detail: restoreWarning,
+      buttons: ['Cancelar', 'Restaurar e reabrir'], defaultId: 0, cancelId: 0
+    });
+    if (sure.response === 1) return restore(latest.id);
+  }
   await shutdown(result.response === 1);
+}
+
+// Fecha o Bridge e o servidor em ordem, troca o banco num worker à parte e reabre o aplicativo.
+async function restore(id) {
+  quitting = true;
+  if (window && !window.isDestroyed()) window.hide();
+  await bridge?.close().catch(() => {});
+  let message;
+  try {
+    if (backend) await bounded(backend.close(), 60000, 'slow');
+    const done = await runBackupTask(app.getPath('appData'), 'restore', id);
+    message = { type: 'info', title, message: 'Backup restaurado.', detail: restoreSummary(done) };
+  } catch (error) {
+    message = { type: 'error', title, message: 'A restauração não foi concluída.',
+      detail: error instanceof StartupFailure ? 'O banco não fechou a tempo. Nada foi alterado.' : error.message };
+  }
+  await dialog.showMessageBox({ ...message, buttons: ['Reabrir o TalkByte'] });
+  app.relaunch();
+  app.exit();
+}
+
+const backupFolder = () => join(app.getPath('appData'), 'TalkByte', 'backups');
+
+function startBackupBridge() {
+  let asking = false;
+  ipcMain.handle('talkbyte:backup', async (event, payload) => {
+    const frame = event.senderFrame;
+    const request = parseBackupAction(payload);
+    if (!request || event.sender !== window?.webContents || !trustedSender(frame?.url, connection?.origin, frame?.parent === null)) {
+      throw new Error('Pedido recusado.');
+    }
+    try {
+      if (request.action === 'status') return { overview: await backend.request('backup-status') };
+      if (request.action === 'create') return { overview: await backend.request('backup-create') };
+      if (request.action === 'open') {
+        mkdirSync(backupFolder(), { recursive: true, mode: 0o700 });
+        return { error: await shell.openPath(backupFolder()) ? 'Não foi possível abrir a pasta.' : '' };
+      }
+      if (asking) return { error: 'Há uma confirmação aberta.' };
+      asking = true;
+      try {
+        const plan = await runBackupTask(app.getPath('appData'), 'preview', request.value);
+        if (!await confirm(restoreConfirmation(plan.createdAt, plan.keyWarning), new AbortController().signal)) return { error: 'Nada mudou.' };
+        void restore(request.value);
+        return {};
+      } finally {
+        asking = false;
+      }
+    } catch (error) {
+      return { error: error.message };
+    }
+  });
+  // Aviso discreto, uma vez por abertura, depois de dar tempo ao primeiro backup do dia.
+  setTimeout(async () => {
+    const overview = await backend.request('backup-status').catch(() => undefined);
+    if (!overview || (!overview.failed && !overview.stale) || !Notification.isSupported()) return;
+    new Notification({ title: 'TalkByte', body: 'O backup deste computador falhou ou tem mais de 7 dias. Veja em Configurações.' }).show();
+  }, 90000).unref?.();
 }
 
 const bridgeHome = () => join(app.getPath('userData'), 'bridge');
@@ -105,7 +178,7 @@ function confirm(request, signal) {
     window.show();
     window.flashFrame(true);
     const dialogWindow = new BrowserWindow({
-      parent: window, modal: true, show: false, width: 660, height: request.text === undefined ? 320 : 600, useContentSize: true,
+      parent: window, modal: true, show: false, width: 660, height: request.height ?? (request.text === undefined ? 320 : 600), useContentSize: true,
       title: request.title, backgroundColor: '#000000', minimizable: false, maximizable: false, autoHideMenuBar: true,
       webPreferences: { ...webPreferences, javascript: false, partition: 'talkbyte-confirm' }
     });
@@ -189,13 +262,18 @@ async function start() {
   await bounded(window.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(splash)), 10000, 'screen');
   if (quitting || recovering) return;
   backend = launchBackend(app.getPath('appData'), () => void recover('lost'));
-  connection = await bounded(backend.ready, 45000, 'startup');
+  // Antes de atualizar o banco há uma cópia: num banco grande isso pode passar dos 45 s, e matar no meio não ajuda.
+  connection = await bounded(backend.ready, 45000, 'startup').catch(error => {
+    if (error.message !== 'startup' || !backend.upgrading()) throw error;
+    return bounded(backend.ready, 600000, 'startup');
+  });
   if (quitting || recovering) return;
   contents.session.webRequest.onBeforeSendHeaders((details, done) => {
     // A página nunca chama as rotas do Bridge; quem as usa é o processo do Bridge.
     if (!local(details.url) || new URL(details.url).pathname.startsWith('/api/bridge/')) return done({ cancel: true });
     done({ requestHeaders: { ...details.requestHeaders, 'X-TalkByte-Desktop': connection.key } });
   });
+  startBackupBridge();
   startBridge();
   bridge.connect(connection, existsSync(join(bridgeHome(), 'device.json')));
   window.setTitle('Carregando a interface · ' + title);

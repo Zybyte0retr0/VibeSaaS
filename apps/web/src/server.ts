@@ -160,7 +160,8 @@ const assets = new Map([
   ['/community-thread.js', ['community-thread.js', 'text/javascript']],
   ['/community-reactions.js', ['community-reactions.js', 'text/javascript']],
   ['/passkey.js', ['passkey.js', 'text/javascript']],
-  ['/desktop-link.js', ['desktop-link.js', 'text/javascript']]
+  ['/desktop-link.js', ['desktop-link.js', 'text/javascript']],
+  ['/desktop-backup.js', ['desktop-backup.js', 'text/javascript']]
 ]);
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -1017,7 +1018,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         };
         const flash = extra.flash ?? (url.searchParams.get('passkey') === 'added' ? { notice: 'Passkey criada. Na próxima vez você pode entrar sem senha.' } : {});
         return html(settingsPage(viewer!.theme, url.searchParams.get('saved') === viewer!.theme, logo,
-          { home: prefs?.home_page ?? 'workspace', homeSaved: url.searchParams.has('home'), presenceHidden: prefs?.presence_hidden ?? false, presenceSaved: url.searchParams.has('presence'), exportError: extra.exportError, exportCode: view.twoFactor.status === 'on', exportStepUp: stepUpControl('export', view),
+          { backups: Boolean(desktopKey) && !phone, home: prefs?.home_page ?? 'workspace', homeSaved: url.searchParams.has('home'), presenceHidden: prefs?.presence_hidden ?? false, presenceSaved: url.searchParams.has('presence'), exportError: extra.exportError, exportCode: view.twoFactor.status === 'on', exportStepUp: stepUpControl('export', view),
             security: securitySection(view, flash)
               + recoverySection(await recoveryState(db, viewer!.id, token), { phone: view.phone, twoFactor: view.twoFactor.status === 'on' }, extra.recovery ?? (url.searchParams.has('recovery') ? { notice: url.searchParams.get('recovery') === 'cancelled' ? 'Pedido cancelado.' : 'Chave de recuperação confirmada.' } : {}))
               + deviceLinks(await listAccess(db, viewer!.id)), passkeyScript: passkey.available, danger: dangerSection(view, flash) }), status);

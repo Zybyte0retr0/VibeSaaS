@@ -1,5 +1,12 @@
 # Handoff do TalkByte
 
+## Backup automático e restauração (`claude/backup-automatico`)
+
+Sem migração (a 1080 segue livre) e sem dependência. Contrato em [BACKUP](docs/BACKUP.md): `backup.ts` (cópia, retenção), `restore.ts` (preparo, troca com marcador, volta), `backup-schedule.ts`, `scripts/backup.mjs` e a seção "Backups deste computador" do app.
+
+- `openDatabase` agora faz a cópia antes de migrar (quando `keyDir` é a pasta do banco) e termina uma restauração interrompida.
+- Pendente: teste do dono no Windows (app instalado: restaurar pela tela e pelo diálogo de falha, pasta presa por antivírus, atualização real por cima); cópia externa cifrada é outra etapa.
+
 ## Mensagens mais antigas (`claude/mensagens-antigas`)
 
 Sem migração (os índices por sala e id já existiam; a 1080 reservada não foi usada) e sem rota nova: as cinco telas aceitam `before=<id>`. `older.ts` guarda o tamanho da página e o endereço de volta; o carregador está no `public/live.js` e pede a própria página, então a renderização e as checagens são as mesmas.
