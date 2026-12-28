@@ -90,6 +90,7 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT, s
 
         # Reagir na sala: o membro (390 px) reage sem recarregar; a dona vê a contagem ao vivo.
         article = membro.locator(".community-history article").first
+        article.hover()
         article.locator(".react-add summary").click()
         article.locator(".react-menu button[title='Amei']").click()
         expect(article.locator(".reactions > .react-form .reaction[aria-pressed='true']")).to_have_count(1)
@@ -103,6 +104,7 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT, s
         shot(dona, "reacoes-sala-1280")
 
         # Fio: reação na resposta, ao vivo nas duas telas.
+        membro.locator(".community-history article").first.hover()
         membro.get_by_role("link", name="Responder").click()
         membro.get_by_label("Resposta", exact=True).fill("Sim, com Ollama.")
         with membro.expect_navigation():
@@ -111,6 +113,7 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT, s
         fio_dona = dona.context.new_page()
         fio_dona.goto(thread_url)
         reply = fio_dona.locator(".community-replies article").first
+        reply.hover()
         reply.locator(".react-add summary").click()
         reply.locator(".react-menu button[title='Feito']").click()
         expect(membro.locator(".community-replies article").first.locator(".reactions > .react-form .count")).to_have_text("1")
@@ -123,6 +126,7 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT, s
             fio_dona.get_by_role("button", name="Responder", exact=True).click()
         expect(membro.locator(".community-replies article")).to_have_count(2)
         second = membro.locator(".community-replies article").nth(1)
+        second.hover()
         second.get_by_text("Denunciar", exact=True).click()
         with membro.expect_navigation():
             second.get_by_role("button", name="Enviar denúncia").click()

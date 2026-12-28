@@ -10,7 +10,8 @@ function element(tag, content, className = '') {
 }
 
 
-function decorate(article) {
+// Mensagens seguidas da mesma pessoa em até 5 minutos viram um bloco (no máximo 4). Vale para canais e comunidades.
+function groupArticle(article) {
   const previous = article.previousElementSibling;
   const time = article.querySelector('time');
   if (Number(previous?.dataset.run ?? 1) < 4 && article.dataset.group && previous?.dataset.group === article.dataset.group &&
@@ -18,6 +19,16 @@ function decorate(article) {
     article.dataset.run = String(Number(previous.dataset.run ?? 1) + 1);
     article.classList.add('continued');
   }
+}
+// Na linha fica só a hora (a data está no separador de dia); a data completa vai para a dica.
+function shortTime(article) {
+  const time = article.querySelector('time');
+  if (time.title) return;
+  time.title = time.textContent;
+  time.textContent = time.textContent.split(' ').at(-1);
+}
+function tidyArticle(article) {
+  groupArticle(article);
   const link = article.querySelector('a.open-thread');
   if (link) {
     link.title = link.textContent;
@@ -30,8 +41,10 @@ function decorate(article) {
     arrow.append(path);
     link.replaceChildren(arrow, element('span', link.textContent, 'action-label'));
   }
-  time.title = time.textContent;
-  time.textContent = time.textContent.split(' ').at(-1);
+  shortTime(article);
+}
+function decorate(article) {
+  tidyArticle(article);
   if (article.hasAttribute('data-deleted')) return;
   const text = article.querySelector('p');
   renderText(text, text.textContent);
@@ -288,7 +301,11 @@ function reactionMenu(history, article) {
 function actionBar(history, id, author, actions) {
   const stream = new URL(history.dataset.events, location.href);
   const kind = { '/direct/events': 'direct', '/threads/events': 'thread' }[stream.pathname] ?? 'channel';
-  const target = 'actions-' + kind + '-' + id;
+  return actionSheet('actions-' + kind + '-' + id, author, actions);
+}
+
+// Mesma estrutura de actionSheet no servidor (views.ts).
+function actionSheet(target, author, actions) {
   const toggle = (content, className, action) => {
     const button = element('button', '', className);
     button.type = 'button';
@@ -308,8 +325,25 @@ function actionBar(history, id, author, actions) {
   sheet.setAttribute('aria-label', 'Ações de ' + author);
   sheet.append(...actions, toggle('Fechar', 'msg-close secondary', 'hide'));
   const bar = element('div', '', 'msg-bar');
+  bar.setAttribute('aria-live', 'off');
   bar.append(more, sheet);
   return bar;
+}
+
+// Painéis abertos dentro da barra ou da folha: rola até caberem na tela; Esc fecha o painel e devolve o foco a quem o abriu.
+function setupMessagePanels(box) {
+  box.addEventListener('toggle', event => {
+    if (event.target.matches?.('.msg-tools[open], .react-add[open]')) event.target.querySelector('.msg-panel, .react-menu')?.scrollIntoView({ block: 'nearest' });
+  }, true);
+  box.addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return;
+    const panel = event.target.closest?.('.msg-actions')?.querySelector('details[open]');
+    if (!panel) return;
+    event.preventDefault();
+    event.stopPropagation();
+    panel.open = false;
+    panel.querySelector('summary').focus();
+  });
 }
 
 // Alternar sem recarregar: o servidor devolve as reações com as marcas desta conta. Sem script, o formulário navega e volta à mensagem.
@@ -686,9 +720,7 @@ function listen() {
   stream.addEventListener('revoked', revoke);
   setupPresence(stream, history);
   setupReactions(history, status);
-  history.addEventListener('toggle', event => {
-    if (event.target.matches?.('.msg-tools[open], .react-add[open]')) event.target.querySelector('.msg-panel, .react-menu')?.scrollIntoView({ block: 'nearest' });
-  }, true);
+  setupMessagePanels(history);
   function revoke() {
     if (stopped) return;
     stopped = true;

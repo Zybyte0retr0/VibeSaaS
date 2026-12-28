@@ -2,8 +2,6 @@
 const history = document.querySelector('.community-history');
 const status = document.querySelector('.community-status');
 const dateFormat = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' });
-const reasons = [['spam', 'Spam'], ['abuse', 'Abuso'], ['harassment', 'Assédio'], ['illegal', 'Conteúdo ilegal'], ['other', 'Outro']];
-
 function node(tag, text = '', className = '') {
   const element = document.createElement(tag);
   if (text) element.textContent = text;
@@ -17,7 +15,7 @@ function hidden(name, value) {
   input.value = value;
   return input;
 }
-function postForm(action, fields, label, confirm) {
+function postForm(action, fields, confirm) {
   const form = node('form');
   form.method = 'post';
   form.action = action;
@@ -27,12 +25,20 @@ function postForm(action, fields, label, confirm) {
 }
 const roomId = () => history?.dataset.communityEvents?.match(/\/rooms\/([0-9a-f-]{36})\//)?.[1] ?? '';
 function replyLabel(total) { return total ? total + (total === 1 ? ' resposta' : ' respostas') : 'Responder'; }
-function threadLink(base, id, total) {
-  const link = node('a', replyLabel(total), 'thread-link');
-  link.href = `${base}/rooms/${roomId()}/threads/${id}`;
-  link.dataset.thread = id;
+const threadHref = (base, id) => `${base}/rooms/${roomId()}/threads/${id}`;
+// Link visível com o número de respostas; sem respostas não há link fora da barra.
+function threadCount(article, base, total) {
+  let link = article.querySelector('.thread-link');
+  if (!total) return link?.remove();
+  if (!link) {
+    link = node('a', '', 'thread-link');
+    link.href = threadHref(base, article.dataset.id);
+    link.dataset.thread = article.dataset.id;
+    const message = article.querySelector('.message');
+    message.insertBefore(link, message.querySelector(':scope > .msg-bar'));
+  }
   link.dataset.total = String(total);
-  return link;
+  link.textContent = replyLabel(total);
 }
 function pinForm(base, id, pinned) {
   const form = postForm(`${base}/rooms/${roomId()}/pins`, [['message', id], ['pin', pinned ? '0' : '1']]);
@@ -42,37 +48,18 @@ function pinForm(base, id, pinned) {
   form.append(button);
   return form;
 }
-function tools(message, base, viewer, role) {
-  const box = node('div', '', 'message-tools');
-  box.append(threadLink(base, message.id, 0));
-  if (role !== 'member') box.append(pinForm(base, message.id, false));
+// Mesmas ações e mesma ordem da página (community-views.ts).
+function actions(message, base, viewer, role) {
+  const list = [];
+  if (history.hasAttribute('data-react')) list.push(communityReactMenu(base, 'message', message.id));
+  const reply = node('a', 'Responder', 'open-thread');
+  reply.href = threadHref(base, message.id);
+  list.push(reply);
+  if (role !== 'member') list.push(pinForm(base, message.id, false));
   const own = message.author_id === viewer;
-  if (own || role !== 'member') {
-    const form = postForm(`${base}/messages/${message.id}/remove`, [], '', 'Remover esta mensagem para todos?');
-    form.append(node('button', 'Remover', 'secondary'));
-    box.append(form);
-  }
-  if (!own) {
-    const details = node('details');
-    details.append(node('summary', 'Denunciar'));
-    const report = postForm(`${base}/reports`, [['message', message.id]]);
-    const label = node('label', 'Motivo');
-    const select = node('select');
-    select.name = 'reason';
-    for (const [value, text] of reasons) {
-      const option = node('option', text);
-      option.value = value;
-      select.append(option);
-    }
-    label.append(select);
-    report.append(label, node('button', 'Enviar denúncia', 'secondary'));
-    details.append(report);
-    const block = postForm('/community-blocks', [['account', message.author_id], ['action', 'block'], ['back', base]], '',
-      `Bloquear ${message.author}? Você deixará de ver as mensagens dessa pessoa.`);
-    block.append(node('button', 'Bloquear', 'secondary'));
-    box.append(details, block);
-  }
-  return box;
+  if (own || role !== 'member') list.push(communityRemove(`${base}/messages/${message.id}/remove`, 'Remover esta mensagem para todos?'));
+  if (!own) list.push(...communityReport(base, 'message', message.id, message.author_id, message.author));
+  return actionSheet('actions-community-' + message.id, message.author, list);
 }
 
 // Presença e digitação efêmeras da sala: só eventos do SSE; nada fica no navegador além do estado desta tela.
@@ -125,6 +112,13 @@ function setupPresence(stream) {
   });
 }
 
+// Também nas páginas antigas (sem fluxo ao vivo): só a hora, agrupamento e painéis, como nos canais.
+if (history) {
+  history.querySelectorAll(':scope > article').forEach(tidyArticle);
+  history.addEventListener('older-loaded', event => event.detail.forEach(tidyArticle));
+  setupMessagePanels(history);
+}
+
 if (history?.dataset.communityEvents) {
   const { base, viewer, role } = history.dataset;
   openAt(history);
@@ -165,19 +159,18 @@ if (history?.dataset.communityEvents) {
       removed.append(node('em', 'Mensagem removida.'));
       body.append(removed);
     } else {
-      body.append(node('p', message.body), tools(message, base, viewer, role));
+      body.append(node('p', message.body), actions(message, base, viewer, role));
     }
     article.append(avatar, body);
     appendDay(history, message.created_at);
     history.append(article);
+    tidyArticle(article);
     if (follow) history.scrollTop = history.scrollHeight;
   });
   // Contagem de respostas ao vivo: só o número; o texto do fio mora na página do fio.
   track('replies', ({ id, total }) => {
-    const link = history.querySelector(`.thread-link[data-thread="${CSS.escape(String(id))}"]`);
-    if (!link || !Number.isInteger(total)) return;
-    link.dataset.total = String(total);
-    link.textContent = replyLabel(total);
+    const article = history.querySelector(`article[data-id="${CSS.escape(String(id))}"]`);
+    if (article && Number.isInteger(total)) threadCount(article, base, total);
   });
   // Fixadas: a lista atual inteira (até 5). O servidor decide; aqui só se redesenha o painel e os botões Fixar/Desafixar.
   stream.addEventListener('pins', event => {
@@ -220,14 +213,12 @@ if (history?.dataset.communityEvents) {
     if (pin) { pin.remove(); const panel = document.querySelector('[data-pins]'); panel.hidden = !panel.querySelector('li'); }
     const article = history.querySelector(`article[data-id="${CSS.escape(String(id))}"]`);
     if (!article) return;
-    const link = article.querySelector('.thread-link');
-    article.querySelector('.message-tools')?.remove();
+    article.querySelector('.msg-bar')?.remove();
     article.querySelector('.reactions')?.remove();
     const text = article.querySelector('.message p');
     const removed = node('p', '', 'removed');
     removed.append(node('em', 'Mensagem removida.'));
     text?.replaceWith(removed);
-    if (link && Number(link.dataset.total) > 0) article.querySelector('.message')?.append(link);
   });
   const revoke = () => {
     if (stopped) return;

@@ -454,7 +454,7 @@ header:has(.unread:not([hidden])) .connected { display: none; }
 .message a:hover, .message a:focus-visible { color: var(--highlight); text-decoration: underline; }
 .message p a { font-size: inherit; line-height: inherit; color: var(--link); text-decoration: underline; padding: 0; overflow-wrap: anywhere; }
 .message p { grid-column: 1 / -1; margin: 0 0; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; font-size: var(--fs-base); color: var(--text); }
-.history .continued { padding-top: 0; position: relative; }
+:is(.history, .community-history) .continued { padding-top: 0; position: relative; }
 .continued .avatar { visibility: hidden; }
 .continued strong, .composer label { font-size: 0; }
 .message strong { max-width: 42vw; }
@@ -704,9 +704,6 @@ body:has(.community-space) { height: 100dvh; display: flex; flex-direction: colu
 .community-history article { display: flex; align-items: start; gap: var(--space-3); padding: var(--space-2) var(--space-2) var(--space-1); border-radius: var(--radius); }
 .community-history article:hover, .community-history article:focus-within { background: var(--panel); }
 .community-history .removed { color: var(--muted); }
-.message-tools { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; font-size: var(--fs-xs); }
-.message-tools form, .message-tools details form { display: flex; gap: var(--space-2); align-items: end; flex-wrap: wrap; }
-.message-tools button, .message-tools summary { font-size: var(--fs-xs); padding: var(--space-1) var(--space-2); min-height: var(--control-h-sm); }
 .community-space .channels { list-style: none; padding: 0; margin: 0; }
 .community-space .channels a { display: block; padding: var(--space-1) var(--space-2); border-radius: var(--radius-sm); color: var(--muted); text-decoration: none; }
 .community-space .channels a[aria-current="page"] { background: var(--raised); color: var(--text); font-weight: 600; }
@@ -1039,7 +1036,7 @@ aside footer > a:first-child .name { display: block; white-space: nowrap; overfl
 .alert-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); }
 .alert-actions form { margin: 0; }
 /* Fios das salas de comunidade */
-.message .thread-link { display: inline-flex; align-items: center; grid-column: auto; grid-row: auto; min-height: var(--control-h-sm); padding: var(--space-1) var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-pill); color: var(--text); font-size: var(--fs-xs); font-weight: 600; line-height: 1.2; text-decoration: none; white-space: nowrap; overflow-wrap: normal; }
+.message .thread-link { display: inline-flex; align-items: center; grid-column: 1 / -1; grid-row: auto; justify-self: start; min-height: var(--control-h-sm); padding: var(--space-1) var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-pill); color: var(--text); font-size: var(--fs-xs); font-weight: 600; line-height: 1.2; text-decoration: none; white-space: nowrap; overflow-wrap: normal; }
 .message .thread-link:hover, .message .thread-link:focus-visible { background: var(--raised); color: var(--text); text-decoration: underline; }
 .thread-back { padding-inline: var(--space-5); margin-block: var(--space-1); }
 .thread-back a { white-space: nowrap; overflow-wrap: normal; }
@@ -1063,16 +1060,17 @@ article[data-pinned] > .message > strong::after, .community-history article[data
 
 /* Ações da mensagem: barra compacta sobre o canto da própria mensagem. Só muda a opacidade, então nada se desloca, e os
    controles continuam na ordem do Tab e no leitor de tela. O popover é exibido aqui como bloco comum. */
-.history article { position: relative; }
+:is(.history, .community-history) article { position: relative; }
 .msg-bar { display: contents; }
 .msg-more, .msg-close { display: none; }
 .msg-actions[popover] { position: absolute; inset: -.9rem var(--space-2) auto auto; z-index: 2; display: flex; align-items: center; gap: var(--space-1); width: max-content; max-width: calc(100% - var(--space-4)); height: auto; margin: 0; padding: 2px; overflow: visible; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); opacity: 0; }
-.history article:hover .msg-actions, .history article:focus-within .msg-actions, .msg-actions:has(details[open]) { opacity: 1; }
-.history article:has(.msg-actions details[open]) { z-index: 3; }
+:is(.history, .community-history) article:hover .msg-actions, :is(.history, .community-history) article:focus-within .msg-actions, .msg-actions:has(details[open]) { opacity: 1; }
+:is(.history, .community-history) article:has(.msg-actions details[open]) { z-index: 3; }
 .msg-actions .react-add { position: static; }
-.msg-actions .react-add summary, .msg-actions .msg-tools summary, .msg-actions .pin-form button, .msg-actions a.open-thread { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: 2rem; min-height: 2rem; padding: 0 var(--space-2); border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--text); font-size: var(--fs-xs); font-weight: 600; list-style: none; white-space: nowrap; }
+.msg-actions .react-add summary, .msg-actions .msg-tools summary, .msg-actions .pin-form button, .msg-actions .msg-action, .msg-actions a.open-thread { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: 2rem; min-height: 2rem; padding: 0 var(--space-2); border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--text); font-size: var(--fs-xs); font-weight: 600; list-style: none; white-space: nowrap; }
+.msg-actions form { margin: 0; }
 .msg-actions summary::-webkit-details-marker { display: none; }
-.msg-actions summary:hover, .msg-actions .pin-form button:hover, .msg-actions a.open-thread:hover { background: var(--hover); }
+.msg-actions summary:hover, .msg-actions .pin-form button:hover, .msg-actions .msg-action:hover, .msg-actions a.open-thread:hover { background: var(--hover); }
 .msg-actions details[open] > summary { border-color: var(--highlight); }
 .msg-actions a.open-thread .action-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .msg-actions .react-menu, .msg-actions .msg-panel { position: absolute; inset: 100% 0 auto auto; z-index: 3; box-sizing: border-box; margin-top: 2px; border: 1px solid var(--control); border-radius: var(--radius); background: var(--surface); }
@@ -1082,13 +1080,15 @@ article[data-pinned] > .message > strong::after, .community-history article[data
 @media (hover: none) {
   .msg-actions[popover] { opacity: 1; }
   @supports selector(:popover-open) {
-    .history .message:has(.msg-bar) { padding-right: var(--control-h); }
+    :is(.history, .community-history) .message:has(.msg-bar) { padding-right: var(--control-h); }
     .msg-more { display: inline-flex; position: absolute; top: 0; right: 0; align-items: center; justify-content: center; width: 2.75rem; height: 2.75rem; min-height: 2.75rem; padding: 0; background: transparent; color: var(--muted); font-size: var(--fs-md); }
     .msg-actions[popover] { position: fixed; inset: auto 0 0 0; flex-direction: column; align-items: stretch; gap: var(--space-2); width: auto; max-width: none; max-height: 80dvh; overflow-y: auto; padding: var(--space-3); border-color: var(--control); }
     .msg-actions[popover]:not(:popover-open) { display: none; }
     .msg-actions::backdrop { background: var(--overlay); }
-    .msg-actions .react-add summary, .msg-actions .msg-tools summary, .msg-actions .pin-form button, .msg-actions a.open-thread, .msg-actions .msg-panel button, .msg-close { width: 100%; min-height: 2.75rem; border-color: var(--border); font-size: var(--fs-sm); }
-    .msg-actions .pin-form { display: flex; }
+    .msg-actions .react-add summary, .msg-actions .msg-tools summary, .msg-actions .pin-form button, .msg-actions .msg-action, .msg-actions a.open-thread, .msg-actions .msg-panel button, .msg-close { width: 100%; min-height: 2.75rem; border-color: var(--border); font-size: var(--fs-sm); }
+    .msg-actions > form { display: flex; }
+    .msg-actions .react-menu .reaction, .community-history .reaction { min-width: 2.75rem; min-height: 2.75rem; }
+    .message .thread-link { min-height: 2.75rem; }
     .msg-actions a.open-thread .action-label { position: static; width: auto; height: auto; clip-path: none; margin-left: var(--space-2); }
     .msg-actions .react-add summary::after { content: " Reagir"; white-space: pre; }
     .msg-actions .react-menu, .msg-actions .msg-panel { position: static; width: auto; max-width: none; }

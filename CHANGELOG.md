@@ -1,5 +1,10 @@
 # Alterações
 
+## Ainda sem versão · Ações das mensagens nas Comunidades (`claude/botoes-mensagem`)
+
+- **O que muda para quem usa**: na sala e no fio, os botões deixam de ficar empilhados embaixo de cada mensagem. Com mouse ou teclado aparecem numa barra no canto; no toque, o "⋯" abre uma folha. Contagens de reação e "N respostas" continuam à vista. Como nos canais, a linha mostra só a hora e mensagens seguidas da mesma pessoa se agrupam. Esc fecha o painel aberto, também nos canais.
+- **Técnico**: a barra é a mesma dos canais (`actionSheet` em `views.ts` e `live.js`), com `aria-live="off"`. Sem rota, migração ou dependência; o servidor confere as permissões como antes. Roteiro: `tests/browser/message_actions.py`.
+
 ## Ainda sem versão · Mensagens mais antigas (`claude/mensagens-antigas`)
 
 - **O que muda para quem usa**: canais, threads, conversas diretas, salas e fios de comunidade ganham "Mensagens mais antigas" no topo. As anteriores entram sem tirar você do lugar e a tela avisa "Início da conversa". Busca, menções, fixadas e voltas de reação ou edição abrem na mensagem certa, mesmo antiga. Sem JavaScript o link abre a página anterior. As conversas ganham separadores de dia ("Hoje", "Ontem", "12 de dezembro de 2026").

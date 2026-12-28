@@ -422,10 +422,15 @@ function messageActions(message: Message, options: ArticleOptions) {
     pinTool(message, options),
     messageTools(message, options)
   ].filter(Boolean).join('\n        ');
+  return actionSheet(`actions-${options.kind}-${message.id}${options.root ? '-root' : ''}`, message.author, actions);
+}
+
+// Botão "⋯" e a barra (ou folha) de ações, comuns aos canais e às comunidades. `actions` já é HTML escapado.
+// aria-live="off": numa lista ao vivo, o leitor de tela anuncia a mensagem, não os botões dela.
+export function actionSheet(id: string, name: string, actions: string) {
   if (!actions) return '';
-  const id = `actions-${options.kind}-${message.id}${options.root ? '-root' : ''}`;
-  const author = escapeHtml(message.author);
-  return `<div class="msg-bar">
+  const author = escapeHtml(name);
+  return `<div class="msg-bar" aria-live="off">
       <button type="button" class="msg-more" popovertarget="${id}" aria-label="Opções de ${author}"><span aria-hidden="true">⋯</span></button>
       <div class="msg-actions" id="${id}" popover role="group" aria-label="Ações de ${author}">
         ${actions}
