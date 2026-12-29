@@ -21,7 +21,9 @@ const tag = /^(INSERT \d+|UPDATE|DELETE|MERGE|SELECT|BEGIN|COMMIT|ROLLBACK|SET|L
 
 function literal(value: unknown) {
   if (value === null || value === undefined) throw new Error('psql \\bind não aceita NULL neste adaptador.');
-  const text = value instanceof Date ? value.toISOString() : String(value);
+  // Listas (= ANY($1::uuid[])) viram literal de array do PostgreSQL; o `pg` faz o mesmo sozinho.
+  const text = Array.isArray(value) ? `{${value.map(item => `"${String(item).replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`).join(',')}}`
+    : value instanceof Date ? value.toISOString() : String(value);
   return `'${text.replaceAll('\\', '\\\\').replaceAll("'", "''")}'`;
 }
 
