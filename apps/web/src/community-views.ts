@@ -1,5 +1,5 @@
 import type { Viewer } from './auth.ts';
-import { avatar, brand, closeMenu, escapeHtml, icon, jump, menu, olderBox, page, sidebarFooter, toolsDetails, topNav } from './views.ts';
+import { actionSheet, avatar, brand, closeMenu, escapeHtml, icon, jump, menu, olderBox, page, sidebarFooter, toolsDetails, topNav } from './views.ts';
 import { authorGroup } from './live.ts';
 import { beforeFor } from './older.ts';
 import { dayKey, daySeparator, withDays } from './days.ts';
@@ -97,10 +97,12 @@ export function joinPage(community: Community, membership: Membership, message =
   </main>`);
 }
 
-// Link do fio: sempre um link comum (funciona sem script); o número é atualizado ao vivo pelo community.js.
+// Link do fio: sempre um link comum (funciona sem script). Com respostas, fica visível na mensagem com o número,
+// atualizado ao vivo pelo community.js; "Responder" mora na barra de ações.
 export function replyLabel(total: number) { return total ? `${total} ${total === 1 ? 'resposta' : 'respostas'}` : 'Responder'; }
+const threadHref = (base: string, room: string, message: string) => `${base}/rooms/${room}/threads/${message}`;
 function threadLink(base: string, room: string, message: string, total: number) {
-  return `<a class="thread-link" href="${base}/rooms/${room}/threads/${message}" data-thread="${message}" data-total="${total}">${replyLabel(total)}</a>`;
+  return total ? `<a class="thread-link" href="${threadHref(base, room, message)}" data-thread="${message}" data-total="${total}">${replyLabel(total)}</a>` : '';
 }
 
 // Reações: a lista fechada de reaction-codes.ts. Formulários nativos (funcionam sem script); o community-reactions.js só evita recarregar.
@@ -110,15 +112,31 @@ function reactionForm(base: string, kind: 'message' | 'reply', id: string, item:
   return `<form class="react-form" method="post" action="${base}/reactions" data-code="${item.code}"><input type="hidden" name="kind" value="${kind}"><input type="hidden" name="id" value="${id}"><input type="hidden" name="code" value="${item.code}">
     <button class="reaction" title="${item.label}" aria-label="${label}"${count === undefined ? '' : ` aria-pressed="${mine}"`}><span aria-hidden="true">${item.glyph}</span>${count === undefined ? '' : `<span class="count">${count}</span>`}</button></form>`;
 }
+// Na mensagem, só as contagens; o "+" com a lista inteira vai para a barra de ações.
 function reactionBar(base: string, kind: 'message' | 'reply', id: string, list: Reaction[] = [], canReact = true) {
   const known = new Map<string, Reaction>(list.filter(item => item.count > 0).map(item => [item.code, item]));
   const shown = reactionCodes.filter(item => known.has(item.code));
-  if (!canReact) {
-    return shown.length ? `<div class="reactions" role="group" aria-label="Reações">${shown.map(item =>
-      `<span class="reaction" data-code="${item.code}" role="img" aria-label="${item.label}, ${known.get(item.code)!.count}" title="${item.label}"><span aria-hidden="true">${item.glyph}</span><span class="count">${known.get(item.code)!.count}</span></span>`).join('')}</div>` : '';
-  }
-  return `<div class="reactions" role="group" aria-label="Reações">${shown.map(item => reactionForm(base, kind, id, item, known.get(item.code)!.count, known.get(item.code)!.mine)).join('')}
-    <details class="react-add"><summary aria-label="Adicionar reação" title="Reagir">+</summary><div class="react-menu">${reactionCodes.map(item => reactionForm(base, kind, id, item)).join('')}</div></details></div>`;
+  if (!shown.length) return '';
+  return `<div class="reactions" role="group" aria-label="Reações">${shown.map(item => canReact
+    ? reactionForm(base, kind, id, item, known.get(item.code)!.count, known.get(item.code)!.mine)
+    : `<span class="reaction" data-code="${item.code}" role="img" aria-label="${item.label}, ${known.get(item.code)!.count}" title="${item.label}"><span aria-hidden="true">${item.glyph}</span><span class="count">${known.get(item.code)!.count}</span></span>`).join('')}</div>`;
+}
+function reactionMenu(base: string, kind: 'message' | 'reply', id: string) {
+  return `<details class="react-add"><summary aria-label="Adicionar reação" title="Reagir">+</summary><div class="react-menu">${reactionCodes.map(item => reactionForm(base, kind, id, item)).join('')}</div></details>`;
+}
+
+// Remover, denunciar (com motivo) e bloquear: as mesmas ações para mensagens e respostas.
+function removeForm(action: string, confirm: string) {
+  return `<form method="post" action="${action}" data-confirm="${confirm}"><button class="secondary danger msg-action">Remover</button></form>`;
+}
+function reportActions(base: string, field: 'message' | 'reply', id: string, account: string, author: string) {
+  const reasons = Object.entries(reportReasons).map(([value, label]) => `<option value="${value}">${label}</option>`).join('');
+  return `<details class="msg-tools"><summary>Denunciar</summary><div class="msg-panel">
+          <form method="post" action="${base}/reports"><input type="hidden" name="${field}" value="${id}">
+            <label>Motivo<select name="reason">${reasons}</select></label><button class="secondary">Enviar denúncia</button></form></div></details>
+        <form method="post" action="/community-blocks" data-confirm="Bloquear ${e(author)}? Você deixará de ver as mensagens dessa pessoa.">
+          <input type="hidden" name="account" value="${account}"><input type="hidden" name="action" value="block">
+          <input type="hidden" name="back" value="${base}"><button class="secondary msg-action">Bloquear</button></form>`;
 }
 
 // Só dono e moderadores fixam (o servidor confere de novo). Formulário nativo, funciona sem script.
@@ -139,24 +157,21 @@ function pinPanel(base: string, room: string, pins: CommunityPin[], shown: Commu
 
 function messageArticle(message: CommunityMessage, base: string, viewer: string, role: CommunityRole, room: string, replies: number, pinned: boolean, canReact: boolean) {
   const own = message.author_id === viewer;
-  const reasons = Object.entries(reportReasons).map(([value, label]) => `<option value="${value}">${label}</option>`).join('');
+  const actions = message.removed ? '' : [
+    canReact ? reactionMenu(base, 'message', message.id) : '',
+    `<a class="open-thread" href="${threadHref(base, room, message.id)}">Responder</a>`,
+    role !== 'member' ? pinForm(base, room, message.id, pinned) : '',
+    own || role !== 'member' ? removeForm(`${base}/messages/${message.id}/remove`, 'Remover esta mensagem para todos?') : '',
+    own ? '' : reportActions(base, 'message', message.id, message.author_id, message.author)
+  ].filter(Boolean).join('\n        ');
   return `<article id="m-${message.id}" data-id="${message.id}"${pinned ? ' data-pinned' : ''} data-group="${authorGroup(message.author_id)}">
     ${avatar(message.author)}
     <div class="message"><strong>${e(message.author)}</strong>
       <time datetime="${message.created_at.toISOString()}">${dateFormatter.format(message.created_at)}</time>
-      ${message.removed ? `<p class="removed"><em>Mensagem removida.</em></p>${replies ? threadLink(base, room, message.id, replies) : ''}` : `<p>${e(message.body ?? '')}</p>
-      ${reactionBar(base, 'message', message.id, message.reactions, canReact)}
-      <div class="message-tools">
-        ${threadLink(base, room, message.id, replies)}
-        ${role !== 'member' ? pinForm(base, room, message.id, pinned) : ''}
-        ${own || role !== 'member' ? `<form method="post" action="${base}/messages/${message.id}/remove" data-confirm="Remover esta mensagem para todos?"><button class="secondary danger">Remover</button></form>` : ''}
-        ${own ? '' : `<details><summary>Denunciar</summary>
-          <form method="post" action="${base}/reports"><input type="hidden" name="message" value="${message.id}">
-            <label>Motivo<select name="reason">${reasons}</select></label><button class="secondary">Enviar denúncia</button></form></details>
-          <form method="post" action="/community-blocks" data-confirm="Bloquear ${e(message.author)}? Você deixará de ver as mensagens dessa pessoa.">
-            <input type="hidden" name="account" value="${message.author_id}"><input type="hidden" name="action" value="block">
-            <input type="hidden" name="back" value="${base}"><button class="secondary">Bloquear</button></form>`}
-      </div>`}
+      ${message.removed ? '<p class="removed"><em>Mensagem removida.</em></p>' : `<p>${e(message.body ?? '')}</p>
+      ${reactionBar(base, 'message', message.id, message.reactions, canReact)}`}
+      ${threadLink(base, room, message.id, replies)}
+      ${actionSheet(`actions-community-${message.id}`, message.author, actions)}
     </div>
   </article>`;
 }
@@ -230,25 +245,21 @@ export function roomPage(viewer: Viewer, community: Community, membership: Membe
 function replyArticle(reply: CommunityReply, base: string, viewer: string, role: CommunityRole, open: boolean, canReact: boolean) {
   const own = reply.author_id === viewer;
   const action = `${base}/replies/${reply.id}`;
-  const reportOptions = Object.entries(reportReasons).map(([value, label]) => `<option value="${value}">${label}</option>`).join('');
+  const actions = reply.removed ? '' : [
+    canReact ? reactionMenu(base, 'reply', reply.id) : '',
+    own && open ? `<details class="msg-tools reply-edit"><summary>Editar</summary><div class="msg-panel">
+          <form method="post" action="${action}/edit"><label>Resposta<textarea name="body" required maxlength="2000" rows="3">${e(reply.body ?? '')}</textarea></label>
+            <button class="secondary">Salvar</button></form></div></details>` : '',
+    own || role !== 'member' ? removeForm(`${action}/remove`, 'Remover esta resposta para todos?') : '',
+    own ? '' : reportActions(base, 'reply', reply.id, reply.author_id, reply.author)
+  ].filter(Boolean).join('\n        ');
   return `<article id="r-${reply.id}" data-id="${reply.id}" data-author-id="${reply.author_id}" data-group="${authorGroup(reply.author_id)}">
     ${avatar(reply.author)}
     <div class="message"><strong>${e(reply.author)}</strong>
-      <time datetime="${reply.created_at.toISOString()}">${dateFormatter.format(reply.created_at)}</time>${reply.edited && !reply.removed ? ' <small class="edited">(editada)</small>' : ''}
-      ${reply.removed ? '<p class="removed"><em>Resposta removida.</em></p>' : `<p>${e(reply.body ?? '')}</p>
-      ${reactionBar(base, 'reply', reply.id, reply.reactions, canReact)}
-      <div class="message-tools">
-        ${own && open ? `<details class="reply-edit"><summary>Editar</summary>
-          <form method="post" action="${action}/edit"><label>Resposta<textarea name="body" required maxlength="2000" rows="2">${e(reply.body ?? '')}</textarea></label>
-            <button class="secondary">Salvar</button></form></details>` : ''}
-        ${own || role !== 'member' ? `<form method="post" action="${action}/remove" data-confirm="Remover esta resposta para todos?"><button class="secondary danger">Remover</button></form>` : ''}
-        ${own ? '' : `<details><summary>Denunciar</summary>
-          <form method="post" action="${base}/reports"><input type="hidden" name="reply" value="${reply.id}">
-            <label>Motivo<select name="reason">${reportOptions}</select></label><button class="secondary">Enviar denúncia</button></form></details>
-          <form method="post" action="/community-blocks" data-confirm="Bloquear ${e(reply.author)}? Você deixará de ver as mensagens dessa pessoa.">
-          <input type="hidden" name="account" value="${reply.author_id}"><input type="hidden" name="action" value="block">
-          <input type="hidden" name="back" value="${base}"><button class="secondary">Bloquear</button></form>`}
-      </div>`}
+      <time datetime="${reply.created_at.toISOString()}">${dateFormatter.format(reply.created_at)}</time>
+      ${reply.removed ? '<p class="removed"><em>Resposta removida.</em></p>' : `<p>${e(reply.body ?? '')}</p>${reply.edited ? '<small class="edited">(editada)</small>' : ''}
+      ${reactionBar(base, 'reply', reply.id, reply.reactions, canReact)}`}
+      ${actionSheet(`actions-reply-${reply.id}`, reply.author, actions)}
     </div>
   </article>`;
 }

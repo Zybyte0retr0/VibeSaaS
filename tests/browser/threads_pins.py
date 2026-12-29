@@ -29,7 +29,7 @@ process.stdin.on('data', async () => {
   console.log('joined');
 });
 """
-LABELS = ".thread-link, .pin-form button, .pin-actions a, .pin-actions button, .pins h2, .thread-back a, .thread-title, .message-tools summary, .message-tools button, .composer button, .read-only, .live-status"
+LABELS = ".thread-link, .pin-form button, .pin-actions a, .pin-actions button, .pins h2, .thread-back a, .thread-title, .msg-actions summary, .msg-actions button, .msg-actions a.open-thread, .composer button, .read-only, .live-status"
 
 
 def register(browser, origin, name, email, viewport, external):
@@ -144,6 +144,7 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT, s
         # ---- Fio: a dona mantém a sala aberta numa aba e o fio em outra ----
         sala_dona = dona
         fio_dona = dona.context.new_page()
+        membro.locator(".community-history article").first.hover()
         membro.get_by_role("link", name="Responder").click()
         expect(membro.get_by_role("heading", name="Respostas", exact=True)).to_be_visible()
         thread_url = membro.url
@@ -170,6 +171,7 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT, s
         expect(membro.locator(".community-replies article")).to_have_count(2)
         expect(sala_dona.get_by_role("link", name="2 respostas")).to_have_count(1)
         # Editar a própria resposta: aparece como editada nas duas telas.
+        membro.locator(".community-replies article").first.hover()
         membro.locator(".community-replies article").first.get_by_text("Editar", exact=True).click()
         membro.locator(".community-replies article").first.locator("textarea").fill("Sim, com Ollama e llama.cpp.")
         with membro.expect_navigation():
@@ -182,6 +184,7 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT, s
         shot(membro, "fio-4-editada-390")
         # A dona (dona da comunidade) remove a resposta do membro: some nas duas telas e a contagem cai.
         fio_dona.on("dialog", lambda dialog: dialog.accept())
+        fio_dona.locator(".community-replies article").first.hover()
         fio_dona.locator(".community-replies article").first.get_by_role("button", name="Remover").click()
         fio_dona.wait_for_load_state()
         expect(membro.locator(".community-replies article").first).to_contain_text("Resposta removida")
@@ -193,6 +196,7 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT, s
         # ---- Fixadas na sala ----
         membro.goto(room_url)
         sala_dona.goto(room_url)
+        sala_dona.locator(".community-history article").first.hover()
         sala_dona.locator(".community-history article .pin-form button").first.click()
         sala_dona.wait_for_load_state()
         expect(sala_dona.locator("[data-pins] li")).to_have_count(1)

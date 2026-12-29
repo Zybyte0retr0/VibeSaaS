@@ -1,5 +1,7 @@
 # Estado do projeto
 
+Ações das mensagens nas Comunidades (`claude/botoes-mensagem`, sem migração): sala e fio usam a barra/folha dos canais; em repouso ficam contagens, "N respostas" e, no toque, o "⋯". Verificado em Chromium 1280 (mouse e teclado) e 390 px com toque; falta celular físico e leitor de tela real.
+
 Ensaio de atualização (`claude/ensaio-atualizacao`, sem migração): `tests/upgrade.test.ts` recria o esquema até a 1072 (as migrações publicadas não mudam), grava linhas nos formatos antigos e confere atualização e restauração. Comandos de manutenção exigem banco existente.
 
 Convidado vencido (migração 1073, `claude/seg-convidado-vencido`): `workspace_access` ignora associação de convidado com prazo passado, então HTTP, SSE e escritas negam no instante do vencimento; a varredura continua apagando a linha. Rebaixar para convidado exige prazo de 1 a 365 dias. Consulta nova que autorize por workspace deve usar a view, não `membership` direto.
