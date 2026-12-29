@@ -1,3 +1,4 @@
+import { callBar, callButton } from './call-views.ts';
 import { newSendKey } from './send-key.ts';
 import { beforeFor } from './older.ts';
 import { dayKey, daySeparator, withDays } from './days.ts';
@@ -188,6 +189,7 @@ const paths = {
   close: 'M5 5l14 14M19 5 5 19',
   user: 'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M4 21a8 7 0 0 1 16 0',
   send: 'M3 4l18 8-18 8 3-8z M6 12h14',
+  phone: 'M5 4h4l2 5-2.500 1.500a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A15 15 0 0 1 3 6a2 2 0 0 1 2-2',
   dm: 'M4 5h11v8H9l-3 3v-3H4z M9 17h6l3 3v-3h2V9h-3',
   news: 'M4 5h13v14H4z M17 9h3v8a2 2 0 0 1-2 2H4 M8 9h5 M8 13h5 M8 16h3',
   rss: 'M5 5a14 14 0 0 1 14 14 M5 11a8 8 0 0 1 8 8 M5.5 18.5h.01',
@@ -334,7 +336,8 @@ export function workspacePage(viewer: ListedViewer, access: Access, channels: Ch
       ${sidebarFooter(viewer)}
     </aside>
     <main id="main-content" tabindex="-1" class="conversation">
-      <header>${menu}<h1><span>#</span> ${escapeHtml(active.name)}</h1>${topNav(access)}</header>
+      <header>${menu}<h1><span>#</span> ${escapeHtml(active.name)}</h1>${permits(access.role, 'write') ? callButton(access.workspace_id, 'channel', active.id) : ''}${topNav(access)}</header>
+      ${permits(access.role, 'write') ? callBar(access.workspace_id, { kind: 'channel', target: active.id }) : ''}
       ${error ? `<p class="error" role="alert">${escapeHtml(error)}</p>` : ''}
       ${retentionBanner(access)}
       ${archive ? `<p class="older-back"><a href="/?channel=${active.id}${channelQuery}">Voltar às mensagens recentes</a></p>` : `<div class="live-status" role="status"></div>
@@ -353,7 +356,7 @@ export function workspacePage(viewer: ListedViewer, access: Access, channels: Ch
       </form>` : '<p class="read-only">Seu papel permite ler mensagens.</p>'}
     </main>
 
-  </div>`);
+  </div>`, '/call-status.js');
 }
 
 type ArticleOptions = { threadLink?: string; viewer?: string; kind: 'channel' | 'thread' | 'direct'; action: string; root?: boolean; edit?: boolean; react?: boolean; pin?: boolean };
@@ -476,6 +479,7 @@ export function threadPage(viewer: Viewer, access: Access, thread: ChannelThread
     </aside>
     <main id="main-content" tabindex="-1" class="conversation">
       <header>${menu}<h1>Thread em #${escapeHtml(thread.channel.name)}</h1>${topNav(access)}</header>
+      ${permits(access.role, 'write') ? callBar(access.workspace_id) : ''}
       ${archive ? `<p><a href="/threads${scope}">Voltar às respostas recentes</a></p>` : '<div class="live-status" role="status"></div><div class="presence-line" data-presence hidden><span class="presence-online"></span><span class="presence-typing" role="status" aria-live="polite"></span></div>'}
       <section tabindex="0" class="history" aria-label="Mensagem original e respostas" ${live}${permits(access.role, 'write') ? ' data-react' : ''}>
         <h2>Mensagem original</h2>
@@ -492,7 +496,7 @@ export function threadPage(viewer: Viewer, access: Access, thread: ChannelThread
       </form>` : '<p class="read-only">Seu papel permite ler respostas.</p>'}
       `}
     </main>
-  </div>`);
+  </div>`, '/call-status.js');
 }
 
 type DirectThread = { id: string; peer: string; removed?: boolean; messages: Message[]; older?: string; archive: boolean };
@@ -530,7 +534,8 @@ export function directPage(
       ${sidebarFooter(viewer)}
     </aside>
     <main id="main-content" tabindex="-1" class="conversation">
-      <header>${menu}<h1>${thread ? escapeHtml(thread.peer) : 'Mensagens diretas'}</h1>${topNav(access, 'direct')}</header>
+      <header>${menu}<h1>${thread ? escapeHtml(thread.peer) : 'Mensagens diretas'}</h1>${thread && !thread.removed ? callButton(access.workspace_id, 'direct', thread.id) : ''}${topNav(access, 'direct')}</header>
+      ${callBar(access.workspace_id, thread && !thread.removed ? { kind: 'direct', target: thread.id } : undefined)}
       ${thread ? `
         ${thread.archive ? `<p><a href="${selected}">Voltar às mensagens recentes</a></p>` : '<div class="live-status" role="status"></div><div class="presence-line" data-presence hidden><span class="presence-online"></span><span class="presence-typing" role="status" aria-live="polite"></span></div>'}
         <section tabindex="0" class="history" aria-label="Histórico de mensagens"${thread.removed ? '' : ' data-react'} ${thread.archive || thread.removed ? '' :
@@ -547,7 +552,7 @@ export function directPage(
         </form>`}
       ` : '<section tabindex="0" class="history" aria-label="Conversas diretas"><p>Escolha uma conversa ou abra uma com outro membro do workspace.</p></section>'}
     </main>
-  </div>`);
+  </div>`, '/call-status.js');
 }
 
 export const roleLabels: Record<Role, string> = {

@@ -124,9 +124,12 @@ export async function renderAvatars(db: Queryable, viewer: { id: string; photo?:
   });
 }
 
-// Mensagens que chegam ao vivo: quem já recebe a mensagem recebe a versão da foto; o endereço da imagem confere o acesso de novo.
-export async function livePhotos(db: Queryable, rows: readonly { author_id?: string }[]) {
-  const ids = [...new Set(rows.flatMap(row => row.author_id ? [row.author_id] : []))];
+// Mensagens ao vivo e ligação: quem já recebe a pessoa recebe a versão da foto; o endereço da imagem confere o acesso de novo.
+export const livePhotos = (db: Queryable, rows: readonly { author_id?: string }[]) =>
+  accountPhotos(db, rows.flatMap(row => row.author_id ? [row.author_id] : []));
+
+export async function accountPhotos(db: Queryable, accounts: readonly string[]) {
+  const ids = [...new Set(accounts)];
   if (!ids.length) return new Map<string, PhotoInfo>();
   const { rows: photos } = await db.query<PhotoInfo & { account: string }>(
     'SELECT account_id::text AS account, version::text AS v, animated FROM account_photo WHERE account_id = ANY($1::uuid[])', [ids]);
@@ -139,7 +142,8 @@ export function photoFields(photos: Map<string, PhotoInfo>, author?: string) {
   return photo ? { author_id: author, photo } : { author_id: undefined };
 }
 
-// Sem permissão e sem foto respondem igual (false → 404). Revalidação a cada uso: remover ou bloquear vale na hora.
+// Sem permissão e sem foto respondem igual (false → 404). O navegador guarda por 60 s, só para aquela sessão (Vary: Cookie), para a
+// troca parada/animada da ligação não piscar. Depois revalida: remoção e bloqueio valem em até um minuto nesse navegador.
 export async function sendPhoto(db: Queryable, req: IncomingMessage, res: ServerResponse, viewer: string, account: string, moving: boolean) {
   if (!uuid.test(account)) return false;
   const { rows: [photo] } = await db.query<{ v: string; mime: string }>(`
@@ -147,7 +151,7 @@ export async function sendPhoto(db: Queryable, req: IncomingMessage, res: Server
     WHERE p.account_id=$2 AND ($3::boolean = false OR p.animated) AND ${canSee(false)}`, [viewer, account, moving]);
   if (!photo) return false;
   const headers: Record<string, string> = {
-    ETag: `"${photo.v}${moving ? '-a' : ''}"`, 'Cache-Control': 'private, no-cache', 'X-Content-Type-Options': 'nosniff',
+    ETag: `"${photo.v}${moving ? '-a' : ''}"`, 'Cache-Control': 'private, max-age=60', Vary: 'Cookie', 'X-Content-Type-Options': 'nosniff',
     'Content-Security-Policy': "default-src 'none'; sandbox; frame-ancestors 'none'"
   };
   if (req.headers['if-none-match'] === headers.ETag) {

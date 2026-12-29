@@ -13,10 +13,10 @@
     image.src = address + '?v=' + encodeURIComponent(photo.v);
     avatar.append(image);
   };
-  // Se a imagem falhar (removida, sem acesso ou sem rede), volta a inicial.
+  // Se a imagem falhar (removida, sem acesso ou sem rede), volta a inicial. A ligação (data-still) cuida das suas.
   document.addEventListener('error', event => {
     const image = event.target;
-    if (image instanceof HTMLImageElement && image.parentElement?.classList.contains('avatar')) image.remove();
+    if (image instanceof HTMLImageElement && image.parentElement?.classList.contains('avatar') && !image.dataset.still) image.remove();
   }, true);
   for (const image of document.querySelectorAll('.avatar > img')) if (image.complete && !image.naturalWidth) image.remove();
 

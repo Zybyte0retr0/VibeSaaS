@@ -15,6 +15,10 @@ export const permissionsPolicy = [
   'geolocation=()', 'gyroscope=()', 'hid=()', 'magnetometer=()', 'microphone=()', 'midi=()', 'payment=()', 'serial=()', 'usb=()'
 ].join(', ');
 
+// Só a página da ligação (call-routes.ts): microfone e reprodução do áudio remoto, na própria origem. Câmera e tela seguem negadas.
+export const callPermissionsPolicy = permissionsPolicy
+  .replace('microphone=()', 'microphone=(self)').replace('autoplay=()', 'autoplay=(self)');
+
 export function applySecurityHeaders(res: ServerResponse) {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');

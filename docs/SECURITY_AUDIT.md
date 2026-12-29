@@ -503,3 +503,11 @@ Rotas novas: pública `GET|POST /recover` (Origin, taxa por endereço e por cont
 | Privilégio recuperado sem segundo fator | 2FA e passkeys removidas e sessão `password`: `requireActiveFactor` recusa | idem |
 
 Riscos restantes: quem está na conta pode cancelar o código do responsável; sem o registro externo de exclusões um backup antigo revive a chave; a chave vale a conta inteira (guarda é da pessoa); quem divide o endereço do dono pode gastar o limite dele por 15 min.
+
+## Ligação de voz · `claude/ligacao-voz` (sem migração)
+
+- Sinalização só entre participantes da mesma ligação; o destino é sempre um participante conferido no servidor. Identificador de participante aleatório (128 bits), preso à conta.
+- Cada operação confere sessão, papel que escreve, política de 2FA, canal ou conversa e bloqueio; varredura de 1 s remove quem perdeu o acesso (sessão pela família, porque o token gira) e encerra se ficar 15 s sem revalidar.
+- `Permissions-Policy: microphone=(self)` só em `/call/room`; câmera e tela negadas em tudo. Electron: uma única janela extra, sem preload, com microfone apenas.
+- SDP limitado e só com áudio (vídeo e canal de dados recusados); limites por conta; nada de SDP ou IP em log.
+- Aceito: os participantes veem o IP uns dos outros; áudio já conectado depende do navegador honesto do outro lado para cair após a remoção; credencial TURN é visível a quem entra; estado em um processo.

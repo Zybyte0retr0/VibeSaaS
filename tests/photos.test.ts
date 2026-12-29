@@ -165,7 +165,8 @@ test('rotas: envio, versão parada e animada, acesso, bloqueio, telas, ao vivo, 
     const first = await get(still, cookie);
     assert.equal(first.status, 200);
     assert.equal(first.headers.get('content-type'), 'image/gif');
-    assert.equal(first.headers.get('cache-control'), 'private, no-cache');
+    assert.equal(first.headers.get('cache-control'), 'private, max-age=60');
+    assert.equal(first.headers.get('vary'), 'Cookie');
     assert.equal(first.headers.get('x-content-type-options'), 'nosniff');
     assert.match(first.headers.get('content-security-policy')!, /default-src 'none'; sandbox/);
     assert.equal(first.headers.get('content-disposition'), 'inline; filename="foto.gif"');

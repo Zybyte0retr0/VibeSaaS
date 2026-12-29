@@ -17,7 +17,7 @@ Nenhum SDK de publicidade ou telemetria é usado nesta fase. O inventário, o fl
 | --- | --- | --- |
 | Foto de perfil (imagem reconstruída, sem EXIF, GPS, XMP ou comentários; JPEG mantém só a orientação) | Identificação visual, enviada pela própria pessoa (opcional) | Até remover, trocar, limpeza pela moderação ou exclusão da conta. Cópias de segurança: até 35 dias. Vai na exportação da conta |
 
-Vê a foto quem divide workspace, comunidade ou conversa direta com a pessoa, ou a vê no Feed; bloqueios valem nos dois sentidos. O `deletion_ledger` guarda só o identificador da versão apagada, para a restauração de um backup não devolvê-la.
+Vê a foto quem divide workspace, comunidade ou conversa direta com a pessoa, ou a vê no Feed; bloqueios valem nos dois sentidos. O navegador guarda a imagem por até 60 segundos (cache privado da sessão); remoção e bloqueio valem nele depois desse prazo. O `deletion_ledger` guarda só o identificador da versão apagada, para a restauração de um backup não devolvê-la.
 
 ## Retenção configurável (migração 1040)
 
@@ -143,3 +143,13 @@ Finalidade: conversar com as próprias IAs pelo TalkByte. Sem histórico (padrã
 
 Guardados: nome do aparelho, hash do cookie próprio, computadores permitidos, datas e último uso; o código de vínculo só como hash, por 5 minutos. Saem ao revogar o aparelho ou o computador, na exclusão da conta, após 90 dias sem uso e, para pedidos sem resposta, em 5 minutos pela retenção. Entram na exportação (`linked_phones`), sem hashes.
 
+
+## Ligação de voz (sem migração)
+
+| Dados | Finalidade | Retenção |
+| --- | --- | --- |
+| Áudio do microfone | Conversa em tempo real, direto entre os navegadores dos participantes (cifrado); não passa pelo servidor | Não é gravado |
+| Endereço IP e candidatos de rede | Conectar os participantes; **visíveis aos outros participantes** (e ao TURN configurado, se houver). Aviso na tela antes de entrar | Memória do servidor até a entrega; fora de log e trilha |
+| Quem está em cada ligação, nome, mudo | Mostrar os participantes a quem pode escrever naquele canal ou conversa | Só enquanto dura a ligação |
+
+Sem banco, portanto nada a exportar ou excluir. Nenhum STUN ou TURN de terceiros por padrão. Detalhes em [LIGACAO](LIGACAO.md).

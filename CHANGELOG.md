@@ -2,8 +2,13 @@
 
 ## Ainda sem versão · Foto de perfil, inclusive GIF (`claude/foto-perfil`)
 
-- **O que muda para quem usa**: em Perfil dá para enviar, trocar e remover a foto (PNG, JPEG, WebP ou GIF até 1 MB), com prévia. Ela aparece nas conversas, comunidades, Feed, perfis e barra lateral. Um GIF animado fica parado; só a ligação (outra entrega) o anima enquanto a pessoa fala. A moderação que limpa um perfil também remove a foto.
+- **O que muda para quem usa**: em Perfil dá para enviar, trocar e remover a foto (PNG, JPEG, WebP ou GIF até 1 MB), com prévia. Ela aparece nas conversas, comunidades, Feed, perfis e barra lateral. Um GIF animado fica parado; só a ligação o anima enquanto a pessoa fala. A moderação que limpa um perfil também remove a foto.
 - **Técnico**: migração 1080 (`account_photo` no banco), `GET /avatars/:id` e `/avatars/:id/animated` com acesso conferido, GIF reconstruído sem dependência (`gif-images.ts`). A exportação da conta inclui a foto. Restaurar backup não devolve foto removida.
+
+## Ainda sem versão · Ligação de voz (`claude/ligacao-voz`)
+
+- **O que muda para quem usa**: canais e conversas diretas ganham "Ligar". A ligação abre numa janela própria, com até 6 pessoas, mudo, escolha de microfone e saída e volume por pessoa. Quem fala ganha um anel e, se tiver foto animada, ela se mexe só enquanto fala. Em conversa direta aparece "Fulano está ligando". Quem está na ligação pode ver o seu IP; entre redes diferentes é preciso TURN.
+- **Técnico**: WebRTC em malha, sinalização em memória por SSE, microfone liberado só na página da ligação, `TALKBYTE_ICE_SERVERS` opcional. Sem migração nem dependência. Contrato em [LIGACAO](docs/LIGACAO.md).
 
 ## Ainda sem versão · Ações de segurança ao mesmo tempo (`claude/impasse-sessoes`)
 

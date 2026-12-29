@@ -2,12 +2,19 @@
 
 ## Foto de perfil (`claude/foto-perfil`)
 
-Migração **1080** (`node scripts/freeze-migrations.mjs` só na `main`, depois do merge). Contrato com a ligação: `<span class="avatar">inicial<img src="/avatars/<id>?v=…" data-animated="/avatars/<id>/animated?v=…"></span>`; o `src` é sempre parado e só a janela da ligação troca pelo animado (nunca com `prefers-reduced-motion`). JSON ao vivo leva `photo: {v, animated}`; nas mensagens de canal, thread e direta o `author_id` só vai junto de uma foto.
+Migração **1080** (`node scripts/freeze-migrations.mjs` só na `main`, depois do merge). Contrato com a ligação: `<span class="avatar">inicial<img src="/avatars/<id>?v=…" data-animated="/avatars/<id>/animated?v=…"></span>`; o `src` é sempre parado e só a janela da ligação troca pelo animado (nunca com movimento reduzido). `/avatars` usa `private, max-age=60` e `Vary: Cookie`: a troca não pisca, e remoção ou bloqueio chegam em até um minuto ao navegador que já tinha a imagem. JSON ao vivo leva `photo: {v, animated}`; nas mensagens de canal, thread e direta o `author_id` só vai junto de uma foto.
 
 - Tela nova com avatar de pessoa: passe o id a `avatar(nome, id)`; `renderAvatars` (`photos.ts`) resolve em uma consulta. No JavaScript, `talkbytePhoto`.
 - Pendente: teste do dono no Windows e em celular físico, com um GIF real e leitor de tela.
 - Limites: sem redimensionamento no servidor; GIF anima a até 10 quadros por segundo (sem análise de piscadas); foto de quem não é encontrável não tem caminho de denúncia à plataforma; cópias de segurança guardam a foto removida por até 35 dias.
 
+## Ligação de voz (`claude/ligacao-voz`)
+
+Sem migração. Contrato, limites e privacidade em [LIGACAO](docs/LIGACAO.md): `calls.ts` (estado e autorização), `call-routes.ts`, `call-views.ts`, `public/call*.js`, `desktop-call.ts`.
+
+- Foto de perfil ligada (`accountPhotos`); prova em `tests/browser/voice_call_photo.py`.
+- Precisa de `https` fora do próprio computador e de TURN entre redes diferentes. Um processo só. O app instalado (servidor local) não tem com quem ligar.
+- Pendente: teste do dono no Windows, em celular físico, com áudio real e entre redes.
 
 ## Ações de segurança ao mesmo tempo (`claude/impasse-sessoes`)
 
