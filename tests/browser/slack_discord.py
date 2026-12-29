@@ -199,6 +199,15 @@ def run(origin, browser):
     expect(wide.locator(".mute-menu > summary")).to_have_text("Silenciado até reativar")
     wide.reload()
     shot(wide, "silenciado-1280")
+    # Zoom de 200% (640x400): o painel de silenciar, fechado ou aberto, cabe na tela.
+    wide.set_viewport_size({"width": 640, "height": 400})
+    wide.goto(shared)
+    inside = """() => [...document.querySelectorAll('.room-tools button')].every(e => {
+      const r = e.getBoundingClientRect(); return r.width === 0 || r.left >= 0 && r.right <= innerWidth + 1; })"""
+    assert wide.evaluate(inside)
+    wide.locator(".mute-menu > summary").click()
+    assert wide.evaluate(inside)
+    wide.set_viewport_size(desktop["viewport"])
 
     # Conversa direta: status no cabeçalho e na lista de pessoas; "Ir para…" abre a pessoa.
     member.goto(origin + "/dashboard")

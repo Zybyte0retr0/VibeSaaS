@@ -1206,7 +1206,8 @@ article[data-pinned] > .message > strong::after, .community-history article[data
 
 /* Silenciar canal ou conversa (mute-views.ts). */
 .room-tools { display: flex; justify-content: flex-end; padding: 0 var(--space-4); }
-.mute-menu { font-size: var(--fs-xs); max-width: 100%; }
+.mute-menu { font-size: var(--fs-xs); max-width: 100%; min-width: 0; }
+.mute-menu:not([open]) > form { display: none; }
 .mute-menu summary { cursor: pointer; color: var(--muted); padding: var(--space-1); border-radius: var(--radius-sm); text-align: right; }
 .mute-menu form { display: grid; gap: var(--space-2); margin: 0; padding: var(--space-3); border: 1px solid var(--control); border-radius: var(--radius); background: var(--surface); max-width: 26rem; }
 .mute-menu p { margin: 0; }
