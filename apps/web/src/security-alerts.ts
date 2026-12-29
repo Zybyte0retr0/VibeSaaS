@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { denyConflict, lockSession } from './access-lock.ts';
+import { denyConflict, lockAccountSessions, lockSession } from './access-lock.ts';
 import { hashToken } from './auth.ts';
 import type { Database, Queryable } from './database.ts';
 import { reauthAlertKinds } from './credential-reauth-migration.ts';
@@ -14,7 +14,7 @@ import { revokeLoginTrust } from './two-factor.ts';
 // pessoa marcar como visto) e na página /settings/alerts. "Não fui eu" encerra as outras sessões e esquece os dispositivos lembrados, e a
 // tela leva à troca da senha. Nada além do necessário é coletado: o rótulo resumido do navegador e o prefixo de rede (IPv4 /24, IPv6 /48)
 // já existem na lista de sessões e na trilha. Para saber se um aparelho é novo guarda-se só um SHA-256 do par rótulo + prefixo.
-// Ordem de travas: sessão (FOR SHARE) -> trava consultiva da conta ('talkbyte.account.devices') -> linhas.
+// Ordem de travas: sessão (FOR SHARE; em "Não fui eu", todas FOR UPDATE) -> trava consultiva da conta ('talkbyte.account.devices') -> linhas.
 
 export type AlertKind = typeof securityAlertKinds[number] | typeof loginAlertKind | typeof reauthAlertKinds[number] | typeof bridgeAlertKind | typeof recoveryAlertKinds[number];
 export const maxSeenDevices = 50;
@@ -96,12 +96,11 @@ export function markSeen(db: Database, account: string, token: string, which: st
 export function notMe(db: Database, account: string, token: string, which: string): Promise<{ revoked: number } | undefined> {
   if (which !== 'all' && !alertId.test(which)) return Promise.resolve({ revoked: 0 });
   return db.transaction(async tx => {
-    if (!await lockSession(tx, account, hashToken(token))) return undefined;
+    if (!await lockAccountSessions(tx, account, hashToken(token))) return undefined;
     await tx.query("SELECT pg_advisory_xact_lock(hashtext('talkbyte.account.devices'), hashtext($1))", [account]);
     await tx.query(`UPDATE security_alert SET seen_at = clock_timestamp(), seen_how = 'not_me'
       WHERE account_id = $1 AND seen_at IS NULL AND ($2::text = 'all' OR id = $2::bigint)`, [account, which]);
     const { rows: [own] } = await tx.query<{ family: string }>('SELECT family::text FROM session WHERE token_hash = $1', [hashToken(token)]);
-    await tx.query('SELECT token_hash FROM session WHERE account_id = $1 ORDER BY token_hash FOR UPDATE', [account]);
     const gone = await tx.query(`DELETE FROM session WHERE account_id = $1 AND family <> $2::uuid RETURNING pg_notify('talkbyte_access', scope_version::text)`, [account, own?.family ?? '00000000-0000-0000-0000-000000000000']);
     await revokeLoginTrust(tx, account);
     // Troca de chave ou código do responsável ainda não usados também caem (recovery.ts).

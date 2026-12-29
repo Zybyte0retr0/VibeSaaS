@@ -1,5 +1,10 @@
 # Alterações
 
+## Ainda sem versão · Ações de segurança ao mesmo tempo (`claude/impasse-sessoes`)
+
+- **O que muda para quem usa**: "Não fui eu" apertado em dois aparelhos, ou recuperar a conta enquanto alguém entra e troca a senha, podia mostrar um erro e exigir nova tentativa. Agora uma ação espera a outra.
+- **Técnico**: só no PostgreSQL. Quem trava todas as sessões de uma conta passa por `lockEverySession` (`access-lock.ts`), com trava consultiva por conta. Sem migração.
+
 ## Ainda sem versão · Backup automático e restauração (`claude/backup-automatico`)
 
 - **O que muda para quem usa**: o TalkByte guarda uma cópia do banco por dia e outra antes de cada atualização, no próprio computador. No app, Configurações mostra as cópias, faz uma na hora e restaura (com confirmação); se o banco não abrir, o aviso oferece restaurar. A cópia não protege contra perda do disco.

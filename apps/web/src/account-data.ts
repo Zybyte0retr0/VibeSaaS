@@ -1,7 +1,7 @@
 import { Limiter } from './rate-limit.ts';
 import { randomBytes } from 'node:crypto';
 import { hashToken } from './auth.ts';
-import { accessLockError, denyConflict, lockSession } from './access-lock.ts';
+import { accessLockError, denyConflict, lockEverySession, lockSession } from './access-lock.ts';
 import { boxOf, checkFactorOrStepUp } from './two-factor.ts';
 import type { Database } from './database.ts';
 import { invalidate } from './workspace-events.ts';
@@ -320,8 +320,7 @@ export function eraseDueAccount(db: Database, account: string, sweepLock = false
       if (!lock?.locked) return { ok: false, reason: 'busy' };
     }
     // 1. Sessões: trava todas (ordem fixa). Envios em curso já seguram a sua; os seguintes não a encontram.
-    const { rows: sessions } = await tx.query<{ scope_version: string }>(`
-      SELECT token_hash, scope_version FROM session WHERE account_id = $1 ORDER BY token_hash FOR UPDATE`, [account]).catch(accessLockError);
+    const sessions = await lockEverySession(tx, account);
     // 2. Taxa: uma exclusão por conta de cada vez. 3. A conta, relida sob trava.
     await tx.query(lockSecurity, [account]);
     const { rows: [current] } = await tx.query<{ due: boolean }>(`

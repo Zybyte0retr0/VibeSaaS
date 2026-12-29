@@ -1,5 +1,9 @@
 # Handoff do TalkByte
 
+## Ações de segurança ao mesmo tempo (`claude/impasse-sessoes`)
+
+Para travar todas as sessões de uma conta use `lockEverySession` ou `lockAccountSessions` (`access-lock.ts`) no começo da transação, nunca depois de `lockSession`. Os testes "sem impasse" de `tests/recovery.test.ts` só rodam com PostgreSQL.
+
 ## Backup automático e restauração (`claude/backup-automatico`)
 
 Sem migração (a 1080 segue livre) e sem dependência. Contrato em [BACKUP](docs/BACKUP.md): `backup.ts` (cópia, retenção), `restore.ts` (preparo, troca com marcador, volta), `backup-schedule.ts`, `scripts/backup.mjs` e a seção "Backups deste computador" do app.
