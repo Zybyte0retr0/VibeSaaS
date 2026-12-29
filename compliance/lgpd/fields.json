@@ -49,6 +49,14 @@
       "Prazo e descarte a validar"
     ],
     [
+      "account_mute",
+      "id, account_id, channel_id, conversation_id, mentions, until_at, created_at",
+      "Mensagens",
+      "Silenciar canal ou conversa",
+      "Restrito, potencialmente pessoal",
+      "Até reativar, vencer, sair a sala ou excluir a conta"
+    ],
+    [
       "account_passkey",
       "id, account_id, credential_id, public_key, alg, sign_count, label, backed_up, created_at, last_used_at",
       "Segurança",
@@ -95,6 +103,14 @@
       "Autenticação, recuperação e prevenção de abuso",
       "Restrito, inclui material de autenticação ou metadados",
       "180 dias de inatividade → exclusão"
+    ],
+    [
+      "account_status",
+      "account_id, emoji, body, expires_at, updated_at",
+      "Conta",
+      "Status escolhido pela pessoa, visível a quem divide workspace ou conversa",
+      "Restrito, potencialmente pessoal",
+      "Até limpar, vencer ou excluir a conta"
     ],
     [
       "account_stepup_grant",
@@ -194,7 +210,7 @@
     ],
     [
       "channel_read",
-      "account_id, channel_id, last_id, updated_at",
+      "account_id, channel_id, last_id, updated_at, held",
       "Mensagens",
       "Comunicação e leitura",
       "Restrito, potencialmente pessoal",
@@ -410,7 +426,7 @@
     ],
     [
       "direct_read",
-      "account_id, conversation_id, last_id, updated_at",
+      "account_id, conversation_id, last_id, updated_at, held",
       "Mensagens",
       "Comunicação e leitura",
       "Restrito, potencialmente pessoal",
@@ -711,6 +727,14 @@
       "Controle de esquema e expurgo",
       "Técnico",
       "400 dias → exclusão"
+    ],
+    [
+      "saved_message",
+      "id, account_id, message_id, reply_id, direct_id, created_at, done_at",
+      "Mensagens",
+      "Salvar mensagens para depois",
+      "Restrito, potencialmente pessoal",
+      "Até remover, sair a mensagem ou excluir a conta"
     ],
     [
       "security_alert",

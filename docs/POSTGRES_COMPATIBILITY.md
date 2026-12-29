@@ -198,3 +198,6 @@ Cria `agent_chat` e `agent_chat_message`, acrescenta `agent_job.chat_id`, preenc
 
 `CREATE OR REPLACE VIEW workspace_access` com o filtro de prazo por fora do `UNION ALL` (para os índices continuarem valendo nas junções). Mesmas colunas: permissões, `direct_access`, `direct_read_access`, `talkbyte_scope` e as políticas de RLS continuam sem reexecutar os scripts. Sem mudança de dados.
 
+## Migração 1082 · status, silenciar, salvos e não lida
+
+Aditiva: tabelas `account_status`, `account_mute` e `saved_message` com índices, e a coluna `held` (padrão `false`) em `channel_read` e `direct_read`. Sem GRANT novo e sem gatilho. Travas: sessão → taxa (advisory `talkbyte.saved.write`) → associação → linha. `READ COMMITTED`. Retenção: travas 43 (status vencido) e 44 (silenciamento vencido). Ensaio: `tests/status.test.ts`, `mutes`, `saved`, `unread` e `goto` com `TALKBYTE_TEST_SOCKET`.

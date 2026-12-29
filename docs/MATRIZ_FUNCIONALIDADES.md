@@ -7,6 +7,9 @@ A classificação descreve o TalkByte. A validação vale para os fluxos exercit
 | Conta | Cadastro, login, logout, 2FA e passkeys | Implementado e validado | `tests/browser/auth_forms.py`, `tests/login-two-factor.test.ts`, `tests/passkeys.test.ts` e `tests/desktop.test.ts`. Sem recuperação de conta por e-mail |
 | Conta | Perfil, avatar, busca de pessoas | Implementado parcialmente | `identity.ts` e `devprofile.ts`. Iniciais e busca opcional. Sem foto personalizada |
 | Conta | Disponibilidade pessoal | Implementado parcialmente | `presence.ts`: online e digitando, com opção de ficar oculto |
+| Conta | Status personalizado | Implementado e validado | `status.ts`, `tests/status.test.ts`. Emoji de lista fechada, 80 caracteres e prazo |
+| Mensagens | Silenciar, salvar para depois e marcar como não lida | Implementado e validado | `mutes.ts`, `saved.ts`, `read-state.ts` e testes. Canais, threads (só salvar) e diretas; comunidades fora |
+| Navegação | "Ir para…" (Ctrl+K) | Implementado e validado | `goto.ts`, `tests/goto.test.ts`, `tests/browser/slack_discord.py`. Exige JavaScript |
 | Contatos | Diretório de contatos | Implementado parcialmente | `direct.ts` lista membros permitidos, sem amizade bilateral |
 | Contatos | Mensagens diretas individuais | Implementado e validado | `workspace.test.ts` cobre privacidade, paginação e revogação |
 | Contatos | Grupos privados ad hoc | Ausente | Canais de workspace não substituem grupos com ACL própria |

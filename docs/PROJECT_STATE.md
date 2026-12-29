@@ -1,5 +1,7 @@
 # Estado do projeto
 
+Ir para…, status, silenciar, salvos e não lida (migração 1082, `claude/ideias-slack-discord`): tudo é da própria conta, com o acesso conferido na consulta. Verificado com PGlite, PostgreSQL 16 e Chromium 1280 e 390 px. Limites: silenciar mexe no contador do painel e na marca "Novas" (as mensagens de canal e diretas não disparam notificação nem push hoje); thread não tem ponto de leitura, então não há "não lida" em resposta; o evento para outras abas só chega a quem está com uma conversa aberta; status não muda ao vivo nas telas abertas; comunidades ficam fora de silenciar, salvar e não lida. Falta Windows, celular físico e leitor de tela real.
+
 Ações das mensagens nas Comunidades (`claude/botoes-mensagem`, sem migração): sala e fio usam a barra/folha dos canais; em repouso ficam contagens, "N respostas" e, no toque, o "⋯". Verificado em Chromium 1280 (mouse e teclado) e 390 px com toque; falta celular físico e leitor de tela real.
 
 Ensaio de atualização (`claude/ensaio-atualizacao`, sem migração): `tests/upgrade.test.ts` recria o esquema até a 1072 (as migrações publicadas não mudam), grava linhas nos formatos antigos e confere atualização e restauração. Comandos de manutenção exigem banco existente.

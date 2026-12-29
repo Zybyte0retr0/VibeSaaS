@@ -1,5 +1,13 @@
 # Handoff do TalkByte
 
+## Ir para…, status, silenciar, salvos e não lida (`claude/ideias-slack-discord`)
+
+Migração **1082** (sem hash congelado: a sessão principal congela depois do merge). Arquivos: `goto.ts`, `status.ts`, `mutes.ts`, `saved.ts` e as views; `public/goto.js`; o resto em `live.js`. Roteiro: `tests/browser/slack_discord.py`.
+
+- Contador novo de canal ou conversa precisa respeitar `account_mute` (`activeMute` em `mutes.ts`); entrega automática de leitura usa `markRead(..., true)`, que não mexe em ponto preso.
+- Botão novo de mensagem pouco usado entra em "Mais" (`extraMenu` em `views.ts` e `live.js`).
+- Pendente: teste do dono no Windows e em celular físico, com leitor de tela.
+
 ## Ações de segurança ao mesmo tempo (`claude/impasse-sessoes`)
 
 Para travar todas as sessões de uma conta use `lockEverySession` ou `lockAccountSessions` (`access-lock.ts`) no começo da transação, nunca depois de `lockSession`. Os testes "sem impasse" de `tests/recovery.test.ts` só rodam com PostgreSQL.
