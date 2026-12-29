@@ -23,7 +23,7 @@ import type { Mute } from './mutes.ts';
 import { maxTermLength, minTermLength, type SearchScope } from './message-search.ts';
 
 export type Channel = { id: string; name: string; latest?: string };
-export type Message = { id: string; author: string; author_id?: string; body: string; created_at: Date; edited?: boolean; deleted?: boolean; reactions?: Reaction[]; pinned?: boolean; sent?: string | null };
+export type Message = { id: string; author: string; author_id?: string; body: string; created_at: Date; edited?: boolean; deleted?: boolean; reactions?: Reaction[]; pinned?: boolean; sent?: string | null; saved?: boolean };
 
 const entities: Record<string, string> = {
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -232,6 +232,7 @@ export function toolsDetails(inner: string) {
 
 export function workspaceTools(access: Access) {
   return toolsDetails(`<nav aria-label="Mais ferramentas">
+        <a href="/saved">${icon('news')}Salvos</a>
         <a href="/workspaces">${icon('grid')}Workspaces</a>
         <a href="/feed">${icon('rss')}Fontes (RSS)</a>
         ${permits(access.role, 'manage') ? `<a href="/devices?workspace=${access.workspace_id}">${icon('devices')}Dispositivos</a>
@@ -300,7 +301,8 @@ function sendFields(account: string, kind: 'channel' | 'thread' | 'direct', targ
   return `<input type="hidden" name="key" value="${newSendKey()}" data-draft="${account}:${kind}:${escapeHtml(target)}" data-confirmed="${escapeHtml(sent)}">`;
 }
 
-type MutedRooms = { rooms?: Map<string, Mute>; mentions?: Map<string, number> };
+type MutedRooms = { rooms?: Map<string, Mute>; mentions?: Map<string, number>; kept?: boolean };
+const keptNotice = '<p class="kept" role="status">Mantida como não lida até você abrir de novo.</p>';
 
 export function workspacePage(viewer: ListedViewer, access: Access, channels: Channel[], active: Channel, messages: Message[], error = '', scope = '', pins: Pin[] = [], aiSection = '', older?: string, archive = false, muted: MutedRooms = {}) {
   const actionQuery = `?workspace=${access.workspace_id}&amp;v=${scope}`;
@@ -339,16 +341,16 @@ export function workspacePage(viewer: ListedViewer, access: Access, channels: Ch
     <main id="main-content" tabindex="-1" class="conversation">
       <header>${menu}<h1><span>#</span> ${escapeHtml(active.name)}</h1>${topNav(access)}</header>
       ${error ? `<p class="error" role="alert">${escapeHtml(error)}</p>` : ''}
-      <div class="room-tools">${muteMenu('channel', active.id, `/mute${actionQuery}`, muted.rooms?.get(active.id))}</div>
+      <div class="room-tools">${muted.kept ? keptNotice : ''}${muteMenu('channel', active.id, `/mute${actionQuery}`, muted.rooms?.get(active.id))}</div>
       ${retentionBanner(access)}
       ${archive ? `<p class="older-back"><a href="/?channel=${active.id}${channelQuery}">Voltar às mensagens recentes</a></p>` : `<div class="live-status" role="status"></div>
       <div class="presence-line" data-presence hidden><span class="presence-online"></span><span class="presence-typing" role="status" aria-live="polite"></span></div>`}
       ${pinPanel(pins, messages, permits(access.role, 'channels') ? `/messages/pin${actionQuery}` : '', id => `/?channel=${active.id}${channelQuery}&amp;before=${beforeFor(id)}#m-channel-${id}`)}
-      <section tabindex="0" class="history" aria-label="${archive ? 'Mensagens mais antigas' : 'Últimas mensagens'}"${permits(access.role, 'write') ? ' data-react' : ''}${permits(access.role, 'channels') ? ` data-pin="/messages/pin${actionQuery}"` : ''}${archive ? '' : ` aria-live="polite"
+      <section tabindex="0" class="history" aria-label="${archive ? 'Mensagens mais antigas' : 'Últimas mensagens'}"${permits(access.role, 'write') ? ' data-react' : ''}${permits(access.role, 'channels') ? ` data-pin="/messages/pin${actionQuery}"` : ''} data-save="/messages/save${actionQuery}" data-unread="/messages/unread${actionQuery}"${archive ? '' : ` aria-live="polite"
         data-events="/events?channel=${active.id}${channelQuery}&amp;v=${scope}&amp;after=${messages.at(-1)?.id ?? '0'}&amp;since=${pageSince()}"
         data-thread-base="${threadBase}"`}>
         ${olderBox(older && `/?channel=${active.id}${channelQuery}&amp;before=${older}`, messages.length > 0)}
-        ${messages.length ? withDays(messages, message => messageArticle(message, { threadLink: `${threadBase}&amp;message=${message.id}`, viewer: viewer.id, kind: 'channel', action: actionQuery, react: permits(access.role, 'write'), pin: permits(access.role, 'channels') })) : archive ? '<p class="empty">Nenhuma mensagem nesta página.</p>' : '<div class="empty"><span aria-hidden="true">#</span><h2>Comece a conversa</h2><p>Envie a primeira mensagem neste canal.</p></div>'}
+        ${messages.length ? withDays(messages, message => messageArticle(message, { threadLink: `${threadBase}&amp;message=${message.id}`, viewer: viewer.id, kind: 'channel', action: actionQuery, react: permits(access.role, 'write'), pin: permits(access.role, 'channels'), unread: true })) : archive ? '<p class="empty">Nenhuma mensagem nesta página.</p>' : '<div class="empty"><span aria-hidden="true">#</span><h2>Comece a conversa</h2><p>Envie a primeira mensagem neste canal.</p></div>'}
       </section>
       ${archive ? '' : permits(access.role, 'write') ? `<form class="composer" id="composer" method="post" action="/messages${actionQuery}">
         <input type="hidden" name="channel" value="${active.id}">${sendFields(viewer.id, 'channel', active.id, messages)}
@@ -360,7 +362,7 @@ export function workspacePage(viewer: ListedViewer, access: Access, channels: Ch
   </div>`);
 }
 
-type ArticleOptions = { threadLink?: string; viewer?: string; kind: 'channel' | 'thread' | 'direct'; action: string; root?: boolean; edit?: boolean; react?: boolean; pin?: boolean };
+type ArticleOptions = { threadLink?: string; viewer?: string; kind: 'channel' | 'thread' | 'direct'; action: string; root?: boolean; edit?: boolean; react?: boolean; pin?: boolean; unread?: boolean };
 // `root`: a mensagem raiz vista na página da thread; editar ou apagar volta para a própria thread.
 
 // Só o autor vê "Opções" (editar e apagar); o servidor confere de novo. Funciona sem script: são formulários nativos.
@@ -372,6 +374,16 @@ function messageTools(message: Message, options: ArticleOptions) {
         <label>Editar mensagem<textarea name="body" required maxlength="2000" rows="3">${escapeHtml(message.body)}</textarea></label>
         <button class="secondary">Salvar edição</button></form>`}
       <form method="post" action="/messages/delete${options.action}" data-confirm="Apagar esta mensagem para todos? Não dá para desfazer.">${hidden}<button class="secondary danger">Apagar mensagem</button></form>
+    </div></details>`;
+}
+
+// "Mais": o que se usa menos (salvar e marcar como não lida). Formulários nativos; o public/live.js monta igual e envia sem recarregar.
+function extraMenu(message: Message, options: ArticleOptions) {
+  if (message.deleted || !options.viewer) return '';
+  const hidden = `<input type="hidden" name="kind" value="${options.kind}"><input type="hidden" name="id" value="${message.id}">`;
+  return `<details class="msg-extra"><summary>Mais</summary><div class="msg-panel">
+      <form class="save-form" method="post" action="/messages/save${options.action}">${hidden}${options.root ? '<input type="hidden" name="from" value="thread">' : ''}<input type="hidden" name="save" value="${message.saved ? '0' : '1'}"><button class="secondary">${message.saved ? 'Remover dos salvos' : 'Salvar'}</button></form>
+      ${options.unread ? `<form class="unread-form" method="post" action="/messages/unread${options.action}">${hidden}<button class="secondary">Marcar como não lida</button></form>` : ''}
     </div></details>`;
 }
 
@@ -426,7 +438,8 @@ function messageActions(message: Message, options: ArticleOptions) {
     reactionMenu(message, options),
     options.threadLink ? `<a class="open-thread" href="${options.threadLink}">Abrir thread</a>` : '',
     pinTool(message, options),
-    messageTools(message, options)
+    messageTools(message, options),
+    extraMenu(message, options)
   ].filter(Boolean).join('\n        ');
   return actionSheet(`actions-${options.kind}-${message.id}${options.root ? '-root' : ''}`, message.author, actions);
 }
@@ -481,7 +494,7 @@ export function threadPage(viewer: Viewer, access: Access, thread: ChannelThread
     <main id="main-content" tabindex="-1" class="conversation">
       <header>${menu}<h1>Thread em #${escapeHtml(thread.channel.name)}</h1>${topNav(access)}</header>
       ${archive ? `<p><a href="/threads${scope}">Voltar às respostas recentes</a></p>` : '<div class="live-status" role="status"></div><div class="presence-line" data-presence hidden><span class="presence-online"></span><span class="presence-typing" role="status" aria-live="polite"></span></div>'}
-      <section tabindex="0" class="history" aria-label="Mensagem original e respostas" ${live}${permits(access.role, 'write') ? ' data-react' : ''}>
+      <section tabindex="0" class="history" aria-label="Mensagem original e respostas" ${live}${permits(access.role, 'write') ? ' data-react' : ''} data-save="/messages/save?workspace=${access.workspace_id}&amp;v=${revision}">
         <h2>Mensagem original</h2>
         ${daySeparator(dayKey(thread.parent.created_at), new Date(), true)}
         ${messageArticle(thread.parent, { viewer: viewer.id, kind: 'channel', action: `?workspace=${access.workspace_id}&amp;v=${revision}`, root: true, react: permits(access.role, 'write') })}
@@ -503,7 +516,7 @@ type DirectThread = { id: string; peer: string; removed?: boolean; messages: Mes
 
 export function directPage(
   viewer: Viewer, access: Access, contacts: DirectContact[], conversations: DirectContact[], filter: string, scope: string, thread?: DirectThread,
-  statuses: { peer?: string; contacts?: Map<string, string> } = {}, muted: Map<string, Mute> = new Map()
+  statuses: { peer?: string; contacts?: Map<string, string> } = {}, muted: Map<string, Mute> = new Map(), kept = false
 ) {
   const query = `?workspace=${access.workspace_id}`;
   const inbox = `/direct${query}`;
@@ -540,13 +553,13 @@ export function directPage(
     <main id="main-content" tabindex="-1" class="conversation">
       <header>${menu}<h1>${thread ? escapeHtml(thread.peer) : 'Mensagens diretas'}</h1>${topNav(access, 'direct')}</header>
       ${statuses.peer ? `<p class="peer-status">${statuses.peer}</p>` : ''}
-      ${thread ? `<div class="room-tools">${muteMenu('direct', thread.id, `/mute${query}&amp;v=${scope}`, muted.get(thread.id))}</div>` : ''}
+      ${thread ? `<div class="room-tools">${kept ? keptNotice : ''}${muteMenu('direct', thread.id, `/mute${query}&amp;v=${scope}`, muted.get(thread.id))}</div>` : ''}
       ${thread ? `
         ${thread.archive ? `<p><a href="${selected}">Voltar às mensagens recentes</a></p>` : '<div class="live-status" role="status"></div><div class="presence-line" data-presence hidden><span class="presence-online"></span><span class="presence-typing" role="status" aria-live="polite"></span></div>'}
-        <section tabindex="0" class="history" aria-label="Histórico de mensagens"${thread.removed ? '' : ' data-react'} ${thread.archive || thread.removed ? '' :
+        <section tabindex="0" class="history" aria-label="Histórico de mensagens"${thread.removed ? '' : ' data-react'} data-save="/messages/save${query}&amp;v=${scope}" data-unread="/messages/unread${query}&amp;v=${scope}" ${thread.archive || thread.removed ? '' :
           `aria-live="polite" data-events="/direct/events${query}&amp;v=${scope}&amp;conversation=${thread.id}&amp;after=${thread.messages.at(-1)?.id ?? '0'}&amp;since=${pageSince()}"`}>
           ${olderBox(thread.older && `${selected}&amp;before=${thread.older}`, thread.messages.length > 0)}
-          ${thread.messages.length ? withDays(thread.messages, message => messageArticle(message, { viewer: viewer.id, kind: 'direct', action: `${query}&amp;v=${scope}`, edit: !thread.removed, react: !thread.removed })) :
+          ${thread.messages.length ? withDays(thread.messages, message => messageArticle(message, { viewer: viewer.id, kind: 'direct', action: `${query}&amp;v=${scope}`, edit: !thread.removed, react: !thread.removed, unread: true })) :
             '<p class="empty">Nenhuma mensagem nesta página.</p>'}
         </section>
         ${thread.removed ? '<p class="empty" role="status">Esta conta foi removida: não é possível responder nesta conversa. O histórico continua aqui para você.</p>' : ''}

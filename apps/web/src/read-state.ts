@@ -43,7 +43,7 @@ async function lockOwn(tx: Queryable, workspace: string, account: string) {
 
 
 export async function markRead(
-  db: Database, workspace: string, account: string, token: string, kind: 'channel' | 'direct', target: string, upTo: string
+  db: Database, workspace: string, account: string, token: string, kind: 'channel' | 'direct', target: string, upTo: string, delivered = false
 ) {
   if (!/^\d{1,18}$/.test(upTo)) return false;
   const tokenHash = hashToken(token);
@@ -58,8 +58,8 @@ export async function markRead(
         CROSS JOIN LATERAL (SELECT max(id) AS id FROM message WHERE channel_id = c.id) last
         WHERE c.id = $3 AND c.workspace_id = $1 AND last.id IS NOT NULL AND EXISTS (SELECT 1 FROM session WHERE account_id=$2 AND token_hash=$4 AND expires_at > clock_timestamp())
         ON CONFLICT (account_id, channel_id) DO UPDATE
-          SET last_id = GREATEST(channel_read.last_id, EXCLUDED.last_id), updated_at = now()
-      `, [workspace, account, target, tokenHash, upTo]);
+          SET last_id = GREATEST(channel_read.last_id, EXCLUDED.last_id), held = false, updated_at = now() WHERE NOT (channel_read.held AND $6::boolean)
+      `, [workspace, account, target, tokenHash, upTo, delivered]);
       return Boolean(result.affectedRows);
     }
     const { rows: [conversation] } = await tx.query<{ peer_id: string }>(
@@ -74,10 +74,41 @@ export async function markRead(
       CROSS JOIN LATERAL (SELECT max(id) AS id FROM direct_message WHERE conversation_id = access.id) last
       WHERE access.id = $3 AND access.workspace_id = $1 AND access.account_id = $2 AND last.id IS NOT NULL AND EXISTS (SELECT 1 FROM session WHERE account_id=$2 AND token_hash=$4 AND expires_at > clock_timestamp())
       ON CONFLICT (account_id, conversation_id) DO UPDATE
-        SET last_id = GREATEST(direct_read.last_id, EXCLUDED.last_id), updated_at = now()
-    `, [workspace, account, target, tokenHash, upTo]);
+        SET last_id = GREATEST(direct_read.last_id, EXCLUDED.last_id), held = false, updated_at = now() WHERE NOT (direct_read.held AND $6::boolean)
+    `, [workspace, account, target, tokenHash, upTo, delivered]);
     return Boolean(result.affectedRows);
   }).catch(denyConflict(false));
+}
+
+// "Marcar como não lida": o ponto de leitura volta para antes da mensagem (nunca avança) e fica preso (`held`), para a entrega ao
+// vivo não marcar de novo. Abrir a conversa outra vez solta e marca normalmente. Devolve a sala da mensagem, ou undefined sem acesso.
+export async function markUnread(db: Database, workspace: string, account: string, token: string, kind: 'channel' | 'direct', id: string) {
+  if (!/^\d{1,18}$/.test(id)) return undefined;
+  const tokenHash = hashToken(token);
+  return db.transaction(async tx => {
+    if (!await lockSession(tx, account, tokenHash, workspace)) return undefined;
+    await lockOwn(tx, workspace, account);
+    const live = 'EXISTS (SELECT 1 FROM session WHERE account_id=$2 AND token_hash=$4 AND expires_at > clock_timestamp())';
+    const { rows: [row] } = await tx.query<{ target: string }>(kind === 'channel' ? `
+      INSERT INTO channel_read (account_id, channel_id, last_id, held)
+      SELECT $2, c.id, m.id - 1, true FROM message m JOIN channel c ON c.id = m.channel_id
+      JOIN workspace_access access ON access.workspace_id = c.workspace_id AND access.account_id = $2
+      WHERE m.id = $3::bigint AND c.workspace_id = $1 AND m.deleted_at IS NULL AND ${live}
+      ON CONFLICT (account_id, channel_id) DO UPDATE SET last_id = LEAST(channel_read.last_id, EXCLUDED.last_id), held = true, updated_at = now()
+      RETURNING channel_id::text AS target` : `
+      INSERT INTO direct_read (account_id, conversation_id, last_id, held)
+      SELECT $2, access.id, m.id - 1, true FROM direct_message m JOIN direct_read_access access ON access.id = m.conversation_id
+      WHERE m.id = $3::bigint AND access.workspace_id = $1 AND access.account_id = $2 AND m.deleted_at IS NULL AND ${live}
+      ON CONFLICT (account_id, conversation_id) DO UPDATE SET last_id = LEAST(direct_read.last_id, EXCLUDED.last_id), held = true, updated_at = now()
+      RETURNING conversation_id::text AS target`, [workspace, account, id, tokenHash]);
+    return row?.target;
+  }).catch(denyConflict(undefined));
+}
+
+export async function heldRead(db: Queryable, account: string, kind: 'channel' | 'direct', target: string) {
+  const { rows } = await db.query(kind === 'channel' ? 'SELECT 1 FROM channel_read WHERE account_id = $1 AND channel_id = $2::uuid AND held'
+    : 'SELECT 1 FROM direct_read WHERE account_id = $1 AND conversation_id = $2::uuid AND held', [account, target]);
+  return rows.length > 0;
 }
 
 // "Marcar tudo como lido" no workspace ativo. Só canais e conversas que a pessoa pode ler agora.
@@ -94,7 +125,7 @@ export async function markAllRead(db: Database, workspace: string, account: stri
       WHERE c.workspace_id = $1 AND EXISTS (SELECT 1 FROM session WHERE account_id=$2 AND token_hash=$3 AND expires_at > clock_timestamp())
       GROUP BY c.id
       ON CONFLICT (account_id, channel_id) DO UPDATE
-        SET last_id = GREATEST(channel_read.last_id, EXCLUDED.last_id), updated_at = now()
+        SET last_id = GREATEST(channel_read.last_id, EXCLUDED.last_id), held = false, updated_at = now()
     `, [workspace, account, tokenHash]);
     await tx.query(`
       INSERT INTO direct_read (account_id, conversation_id, last_id)
@@ -103,7 +134,7 @@ export async function markAllRead(db: Database, workspace: string, account: stri
       WHERE access.workspace_id = $1 AND access.account_id = $2 AND EXISTS (SELECT 1 FROM session WHERE account_id=$2 AND token_hash=$3 AND expires_at > clock_timestamp())
       GROUP BY access.id
       ON CONFLICT (account_id, conversation_id) DO UPDATE
-        SET last_id = GREATEST(direct_read.last_id, EXCLUDED.last_id), updated_at = now()
+        SET last_id = GREATEST(direct_read.last_id, EXCLUDED.last_id), held = false, updated_at = now()
     `, [workspace, account, tokenHash]);
     return true;
   }).catch(denyConflict(false));
@@ -127,5 +158,5 @@ export function markDelivered(
 ) {
   let last = '';
   for (const { id } of rows) if (id && (id.length > last.length || (id.length === last.length && id > last))) last = id;
-  if (last) void markRead(db, workspace, account, token, kind, target, last).catch(() => undefined);
+  if (last) void markRead(db, workspace, account, token, kind, target, last, true).catch(() => undefined);
 }

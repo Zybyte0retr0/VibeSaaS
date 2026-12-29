@@ -83,7 +83,7 @@ import { factorRequiredPage, legalDocumentPage, privacyCenterPage, publicPrivacy
 import { loadDashboard, touchVisit } from './dashboard.ts';
 import { dashboardPage } from './dashboard-views.ts';
 import { olderPageSize, olderParam } from './older.ts';
-import { isHomePage, markAllRead, markRead, setHomePage, type HomePage } from './read-state.ts';
+import { heldRead, isHomePage, markAllRead, markRead, markUnread, setHomePage, type HomePage } from './read-state.ts';
 import { decideLink, issueCode, listPhones, ownComputers, ownLinks, pendingFor, phoneCookieMaxAge, phoneCookieName, phoneScope, redeemCode, revokePhone,
   type PhoneScope } from './device-link.ts';
 import { linkPage, phonesPage, type PhonesView } from './device-link-views.ts';
@@ -97,6 +97,8 @@ import { checkStatus, clearStatus, directPeer, setStatus, statusOfUsername, visi
 import { statusForm, statusLine } from './status-views.ts';
 import { activeMutes, isMuteDuration, mutedMentions, setMute } from './mutes.ts';
 import { muteLabel } from './mute-views.ts';
+import { attachSaved, changeSaved, listSaved, setSaved } from './saved.ts';
+import { savedHref, savedPage } from './saved-views.ts';
 import { hasHidden } from './text-safety.ts';
 import { agentPage, aiNav, type ChatEntry } from './agent-views.ts';
 import { chatMessages, listChats, setRetention } from './agent-chats.ts';
@@ -1652,6 +1654,30 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         throw new HttpError(405, 'Método não permitido.');
       }
 
+      if (path === '/saved') {
+        const older = (item: Awaited<ReturnType<typeof listSaved>>[number]) =>
+          olderParam(db, item.kind, (item.conversation ?? item.parent ?? item.channel)!, item.message);
+        if (method === 'GET') {
+          const items = await listSaved(db, viewer.id);
+          // O link direto só vale para o workspace ativo desta sessão; os demais passam por "abrir", que troca de workspace antes.
+          const linked = await Promise.all(items.map(async item => item.workspace === viewer.active?.workspace_id ? { ...item, href: savedHref(item, await older(item)) } : item));
+          const notices: Record<string, string> = { done: 'Marcado como concluído.', reopen: 'Reaberto.', remove: 'Removido dos salvos.' };
+          return html(savedPage(linked, notices[url.searchParams.get('ok') ?? '']));
+        }
+        if (method !== 'POST') throw new HttpError(405, 'Método não permitido.');
+        const fields = await form(req, 1024);
+        const id = fields.get('id') ?? '';
+        const action = fields.get('action');
+        if (!validCursor(id) || (action !== 'done' && action !== 'reopen' && action !== 'remove' && action !== 'open')) throw new HttpError(404, 'Item indisponível.');
+        limit(rate.toggle, viewer.id);
+        if (action === 'open') {
+          const [item] = await listSaved(db, viewer.id, id);
+          if (!item || !await selectWorkspace(db, viewer.id, token, { select: item.workspace })) throw new HttpError(404, 'Item indisponível.');
+          return redirect(res, savedHref(item, await older(item)));
+        }
+        if (!await changeSaved(db, viewer.id, token, id, action)) throw new HttpError(404, 'Item indisponível.');
+        return redirect(res, '/saved?ok=' + action);
+      }
       const renderProfile = async (extra: { error?: string; saved?: boolean } = {}, status = 200) => {
         const { rows: [me] } = await db.query<Profile>('SELECT username,name,public_code,discoverable,feed_people FROM account WHERE id=$1', [viewer.id]);
         const q = url.searchParams.get('q')?.trim();
@@ -2932,11 +2958,14 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           return { channels, active, messages, older, pins };
         });
         // Abrir o canal marca as mensagens exibidas como lidas (o cursor só avança). Página antiga não mexe na marca.
-        if (before === null && messages.length) await markRead(db, workspaceId, accountId, token, 'channel', active.id, messages[messages.length - 1].id);
+        // `keep`: volta de "marcar como não lida" (ou de salvar sem script), que não deve marcar a conversa como lida.
+        const keep = url.searchParams.has('keep');
+        if (before === null && !keep && messages.length) await markRead(db, workspaceId, accountId, token, 'channel', active.id, messages[messages.length - 1].id);
         await attachReactions(db, 'channel', messages, accountId);
+        await attachSaved(db, 'channel', messages, accountId);
         html(workspacePage({ ...signedInViewer, access: await listAccess(db, accountId) }, access!, channels, active, messages, error, revision, pins,
           permits(access!.role, 'manage') ? aiNav(`/agent?workspace=${access!.workspace_id}`, await aiChats(accountId, access!.workspace_id, phone), undefined, await notices.unread(accountId, hashToken(token))) : '', older, before !== null,
-          { rooms: (await activeMutes(db, accountId)).channels, mentions: await mutedMentions(db, workspaceId, accountId) }), status);
+          { rooms: (await activeMutes(db, accountId)).channels, mentions: await mutedMentions(db, workspaceId, accountId), kept: keep && await heldRead(db, accountId, 'channel', active.id) }), status);
       }
 
       if (method === 'GET' && path === '/search') {
@@ -2970,6 +2999,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           if (!thread) throw new HttpError(404, 'Thread indisponível.');
           await attachReactions(db, 'channel', [thread.parent], accountId);
           await attachReactions(db, 'thread', thread.replies, accountId);
+          await attachSaved(db, 'channel', [thread.parent], accountId);
+          await attachSaved(db, 'thread', thread.replies, accountId);
           return html(threadPage(viewer, access, thread, before !== null, revision));
         }
         if (method === 'POST' && path === '/threads/reply') {
@@ -3008,10 +3039,12 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             ? await readDirect(db, workspaceId, accountId, conversation, before) : undefined;
           if (conversation !== null && (!selectedWorkspace || !thread)) throw new HttpError(404, 'Conversa indisponível.');
           // Só a visão recente marca como lida; o arquivo (before) mostra mensagens antigas.
-          if (thread && conversation && before === null && thread.messages.length) {
+          const keep = url.searchParams.has('keep');
+          if (thread && conversation && before === null && !keep && thread.messages.length) {
             await markRead(db, workspaceId, accountId, token, 'direct', conversation, thread.messages[thread.messages.length - 1].id);
           }
           if (thread) await attachReactions(db, 'direct', thread.messages, accountId);
+          if (thread) await attachSaved(db, 'direct', thread.messages, accountId);
           const { contacts, conversations } = await listDirect(db, workspaceId, accountId, filter);
           const peer = thread && conversation ? await directPeer(db, accountId, conversation) : undefined;
           const statuses = await visibleStatuses(db, accountId, [...contacts.map(contact => contact.id), ...(peer ? [peer] : [])]);
@@ -3019,7 +3052,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             thread && conversation ? { ...thread, id: conversation, archive: before !== null } : undefined, {
               peer: statusLine(peer ? statuses.get(peer) : undefined),
               contacts: new Map(contacts.flatMap(contact => statuses.has(contact.id) ? [[contact.id, statusLine(statuses.get(contact.id))] as const] : []))
-            }, (await activeMutes(db, accountId)).directs));
+            }, (await activeMutes(db, accountId)).directs, keep && !!conversation && await heldRead(db, accountId, 'direct', conversation)));
         }
         if (method === 'POST' && path === '/direct/start') {
           const peer = (await form(req)).get('peer') ?? '';
@@ -3166,6 +3199,40 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           }
           throw error;
         }
+      }
+      if (method === 'POST' && (path === '/messages/save' || path === '/messages/unread')) {
+        const saving = path === '/messages/save';
+        const fields = await form(req, 1024);
+        const kind = fields.get('kind');
+        const id = fields.get('id') ?? '';
+        const save = fields.get('save');
+        if ((kind !== 'channel' && kind !== 'thread' && kind !== 'direct') || !validCursor(id) || (saving ? save !== '0' && save !== '1' : kind === 'thread')) {
+          throw new HttpError(404, 'Mensagem indisponível.');
+        }
+        limit(rate.toggle, accountId);
+        const json = (req.headers.accept ?? '').includes('application/json');
+        let target: string, spot: { channel: string | null; parent: string | null; conversation: string | null };
+        if (saving) {
+          const where = await setSaved(db, workspaceId, accountId, token, kind, id, save === '1');
+          if (!where) throw new HttpError(404, 'Mensagem indisponível.');
+          liveHub(db).personal(accountId, { type: 'saved', kind, id, saved: save === '1' });
+          if (json) return jsonReply(res, 200, { saved: save === '1' });
+          spot = where;
+          target = (where.conversation ?? where.parent ?? where.channel)!;
+        } else {
+          const room = await markUnread(db, workspaceId, accountId, token, kind as 'channel' | 'direct', id);
+          if (!room) throw new HttpError(404, 'Mensagem indisponível.');
+          liveHub(db).personal(accountId, { type: 'unread', room, id });
+          if (json) return jsonReply(res, 200, { unread: true });
+          spot = { channel: kind === 'channel' ? room : null, parent: null, conversation: kind === 'direct' ? room : null };
+          target = room;
+        }
+        const anchor = `#m-${kind}-${id}`;
+        if (kind === 'channel' && fields.get('from') === 'thread') return redirect(res, `/threads?workspace=${workspaceId}&channel=${spot.channel}&message=${id}${anchor}`);
+        const older = await olderParam(db, kind, target, id);
+        if (spot.conversation) return redirect(res, `/direct?workspace=${workspaceId}&conversation=${spot.conversation}&keep=1${older}${anchor}`);
+        if (spot.parent) return redirect(res, `/threads?workspace=${workspaceId}&channel=${spot.channel}&message=${spot.parent}${older}${anchor}`);
+        return redirect(res, `/?channel=${spot.channel}${workspaceQuery}&keep=1${older}${anchor}`);
       }
       if (method === 'POST' && path === '/mute') {
         const fields = await form(req, 1024);
