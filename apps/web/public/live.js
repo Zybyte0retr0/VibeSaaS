@@ -412,6 +412,34 @@ function ownTools(events, id, body) {
   return details;
 }
 
+// Silenciar em outra aba: ícone e tom apagado no item da lista, e o texto do menu da conversa aberta.
+function applyPersonal(history, change) {
+  if (change.type !== 'mute') return;
+  const target = CSS.escape(String(change.target));
+  const item = document.querySelector('[data-room="' + target + '"]');
+  if (item) {
+    item.classList.toggle('muted', change.muted === true);
+    item.querySelector('.mute-mark')?.remove();
+    item.querySelector('.badge')?.remove();
+    if (change.muted) {
+      const mark = element('span', '', 'mute-mark');
+      mark.append(muteIcon(), element('span', ' (silenciado)', 'sr-only'));
+      item.append(mark);
+    }
+  }
+  const menu = document.querySelector('[data-mute="' + target + '"] > summary');
+  if (menu) menu.textContent = change.label;
+}
+
+function muteIcon() {
+  const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  for (const [name, value] of Object.entries({ viewBox: '0 0 24 24', width: '20', height: '20', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.75', 'aria-hidden': 'true' })) icon.setAttribute(name, value);
+  const path = document.createElementNS(icon.namespaceURI, 'path');
+  path.setAttribute('d', 'M6 9a6 6 0 0 1 9.5-4.9 M18 9v4l2 3H8 M4 16l2-3V9 M10 20a2 2 0 0 0 4 0 M3 3l18 18');
+  icon.append(path);
+  return icon;
+}
+
 function setupChannelFilter(aside) {
   const filter = aside.querySelector('.channel-search');
   if (!filter) return;
@@ -736,6 +764,11 @@ function listen() {
     back.href = '/workspaces';
     status.append(' ', back);
   }
+  // Mudanças feitas pela própria conta em outra aba ou aparelho.
+  stream.addEventListener('personal', event => {
+    if (stopped || !history.isConnected) return;
+    try { applyPersonal(history, JSON.parse(event.data)); } catch { /* quadro inválido é ignorado */ }
+  });
   stream.addEventListener('updated', event => {
     if (stopped || !history.isConnected) return;
     try {
@@ -836,7 +869,7 @@ function mount() {
   });
   for (const item of aside.querySelectorAll('[data-room]')) {
     const seen = read.get(item.dataset.room);
-    if (seen !== undefined && !item.hasAttribute('aria-current') && BigInt(item.dataset.latest) > seen) {
+    if (seen !== undefined && !item.hasAttribute('aria-current') && !item.classList.contains('muted') && BigInt(item.dataset.latest) > seen) {
       item.append(element('small', 'Novas', 'badge'));
     }
   }

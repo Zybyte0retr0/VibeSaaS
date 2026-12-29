@@ -95,6 +95,8 @@ import { blockedPage, connectionsPage, noticesPage, feedSearchPage } from './fee
 import { WebPush, type PushOptions } from './web-push.ts';
 import { checkStatus, clearStatus, directPeer, setStatus, statusOfUsername, visibleStatuses } from './status.ts';
 import { statusForm, statusLine } from './status-views.ts';
+import { activeMutes, isMuteDuration, mutedMentions, setMute } from './mutes.ts';
+import { muteLabel } from './mute-views.ts';
 import { hasHidden } from './text-safety.ts';
 import { agentPage, aiNav, type ChatEntry } from './agent-views.ts';
 import { chatMessages, listChats, setRetention } from './agent-chats.ts';
@@ -2933,7 +2935,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         if (before === null && messages.length) await markRead(db, workspaceId, accountId, token, 'channel', active.id, messages[messages.length - 1].id);
         await attachReactions(db, 'channel', messages, accountId);
         html(workspacePage({ ...signedInViewer, access: await listAccess(db, accountId) }, access!, channels, active, messages, error, revision, pins,
-          permits(access!.role, 'manage') ? aiNav(`/agent?workspace=${access!.workspace_id}`, await aiChats(accountId, access!.workspace_id, phone), undefined, await notices.unread(accountId, hashToken(token))) : '', older, before !== null), status);
+          permits(access!.role, 'manage') ? aiNav(`/agent?workspace=${access!.workspace_id}`, await aiChats(accountId, access!.workspace_id, phone), undefined, await notices.unread(accountId, hashToken(token))) : '', older, before !== null,
+          { rooms: (await activeMutes(db, accountId)).channels, mentions: await mutedMentions(db, workspaceId, accountId) }), status);
       }
 
       if (method === 'GET' && path === '/search') {
@@ -3016,7 +3019,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             thread && conversation ? { ...thread, id: conversation, archive: before !== null } : undefined, {
               peer: statusLine(peer ? statuses.get(peer) : undefined),
               contacts: new Map(contacts.flatMap(contact => statuses.has(contact.id) ? [[contact.id, statusLine(statuses.get(contact.id))] as const] : []))
-            }));
+            }, (await activeMutes(db, accountId)).directs));
         }
         if (method === 'POST' && path === '/direct/start') {
           const peer = (await form(req)).get('peer') ?? '';
@@ -3163,6 +3166,20 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           }
           throw error;
         }
+      }
+      if (method === 'POST' && path === '/mute') {
+        const fields = await form(req, 1024);
+        const kind = fields.get('kind');
+        const target = fields.get('target') ?? '';
+        const duration = fields.get('duration') ?? '';
+        if ((kind !== 'channel' && kind !== 'direct') || !uuid.test(target) || (duration !== 'off' && !isMuteDuration(duration))) {
+          throw new HttpError(404, 'Conversa indisponível.');
+        }
+        limit(rate.toggle, accountId);
+        const result = await setMute(db, workspaceId, accountId, token, kind, target, duration, fields.get('mentions') === '1');
+        if (!result) throw new HttpError(404, 'Conversa indisponível.');
+        liveHub(db).personal(accountId, { type: 'mute', target, muted: result.mute !== null, label: muteLabel(result.mute) });
+        return redirect(res, kind === 'channel' ? `/?channel=${target}${workspaceQuery}` : `/direct?workspace=${workspaceId}&conversation=${target}`);
       }
       if (method === 'POST' && path === '/messages/react') {
         // Reagir exige poder escrever. Resposta idêntica para "não existe", "apagada" e "sem acesso". O limite é por conta, em memória.

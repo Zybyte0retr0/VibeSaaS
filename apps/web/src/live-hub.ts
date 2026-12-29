@@ -125,6 +125,12 @@ export class LiveHub {
     if (conn.kind === 'agent') this.scheduleAgent(agentTickMs); else this.schedule(tickMs);
   }
 
+  // Mudança da própria conta (silenciar, salvar, não lida): vai às outras abas e aparelhos que têm uma conversa aberta. O processo é único.
+  personal(account: string, data: Record<string, unknown>) {
+    const frame = `event: personal\ndata: ${JSON.stringify(data)}\n\n`;
+    for (const conn of this.conns) if ('account' in conn && conn.account === account && conn.kind !== 'notices' && conn.kind !== 'agent') this.write(conn, frame);
+  }
+
   private count(agent: boolean) {
     let total = 0;
     for (const conn of this.conns) if ((conn.kind === 'agent') === agent) total++;

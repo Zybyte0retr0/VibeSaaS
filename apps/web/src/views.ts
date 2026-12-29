@@ -18,6 +18,8 @@ import type { Profile } from './identity.ts';
 import { reactionCodes, type Reaction } from './reaction-codes.ts';
 import type { Pin } from './pins.ts';
 import { stackTables } from './stack-tables.ts';
+import { countBadge, muteMark, muteMenu } from './mute-views.ts';
+import type { Mute } from './mutes.ts';
 import { maxTermLength, minTermLength, type SearchScope } from './message-search.ts';
 
 export type Channel = { id: string; name: string; latest?: string };
@@ -187,6 +189,7 @@ const paths = {
   close: 'M5 5l14 14M19 5 5 19',
   user: 'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M4 21a8 7 0 0 1 16 0',
   send: 'M3 4l18 8-18 8 3-8z M6 12h14',
+  mute: 'M6 9a6 6 0 0 1 9.5-4.9 M18 9v4l2 3H8 M4 16l2-3V9 M10 20a2 2 0 0 0 4 0 M3 3l18 18',
   dm: 'M4 5h11v8H9l-3 3v-3H4z M9 17h6l3 3v-3h2V9h-3',
   news: 'M4 5h13v14H4z M17 9h3v8a2 2 0 0 1-2 2H4 M8 9h5 M8 13h5 M8 16h3',
   rss: 'M5 5a14 14 0 0 1 14 14 M5 11a8 8 0 0 1 8 8 M5.5 18.5h.01',
@@ -263,7 +266,7 @@ export function sidebarFooter(viewer: Pick<Viewer, 'name'>) {
 }
 
 // Only group channels the viewer can already read. Prefixes grant no permissions.
-function channelGroups(channels: Channel[], active: Channel, channelQuery: string) {
+function channelGroups(channels: Channel[], active: Channel, channelQuery: string, muted: MutedRooms = {}) {
   const groups = new Map<string, Channel[]>();
   const loose: Channel[] = [];
   for (const channel of channels) {
@@ -276,7 +279,7 @@ function channelGroups(channels: Channel[], active: Channel, channelQuery: strin
     }
   }
   for (const group of groups.values()) if (group.length === 1) loose.push(group[0]);
-  const links = (items: Channel[]) => items.map(channel => `<a data-switch data-channel="${escapeHtml(channel.name)}" data-room="${channel.id}" data-latest="${channel.latest ?? 0}" href="/?channel=${channel.id}${channelQuery}" ${channel.id === active.id ? 'aria-current="page"' : ''}><span>#</span> ${escapeHtml(channel.name)}</a>`).join('');
+  const links = (items: Channel[]) => items.map(channel => `<a data-switch data-channel="${escapeHtml(channel.name)}" data-room="${channel.id}" data-latest="${channel.latest ?? 0}" href="/?channel=${channel.id}${channelQuery}" ${channel.id === active.id ? 'aria-current="page"' : ''}${muted.rooms?.has(channel.id) ? ' class="muted"' : ''}><span>#</span> ${escapeHtml(channel.name)}${muteMark(muted.rooms?.get(channel.id))}${channel.id === active.id ? '' : countBadge(muted.mentions?.get(channel.id) ?? 0)}</a>`).join('');
   return links(loose) + Array.from(groups, ([prefix, group]) => group.length < 2 ? '' :
     `<details class="channel-group" open><summary>${escapeHtml(prefix)} <small>${group.length}</small></summary>${links(group)}</details>`
   ).join('');
@@ -297,7 +300,9 @@ function sendFields(account: string, kind: 'channel' | 'thread' | 'direct', targ
   return `<input type="hidden" name="key" value="${newSendKey()}" data-draft="${account}:${kind}:${escapeHtml(target)}" data-confirmed="${escapeHtml(sent)}">`;
 }
 
-export function workspacePage(viewer: ListedViewer, access: Access, channels: Channel[], active: Channel, messages: Message[], error = '', scope = '', pins: Pin[] = [], aiSection = '', older?: string, archive = false) {
+type MutedRooms = { rooms?: Map<string, Mute>; mentions?: Map<string, number> };
+
+export function workspacePage(viewer: ListedViewer, access: Access, channels: Channel[], active: Channel, messages: Message[], error = '', scope = '', pins: Pin[] = [], aiSection = '', older?: string, archive = false, muted: MutedRooms = {}) {
   const actionQuery = `?workspace=${access.workspace_id}&amp;v=${scope}`;
   const channelQuery = `&amp;workspace=${access.workspace_id}`;
   const threadBase = `/threads?workspace=${access.workspace_id}&amp;channel=${active.id}`;
@@ -320,7 +325,7 @@ export function workspacePage(viewer: ListedViewer, access: Access, channels: Ch
         <h2>Canais</h2>
         <input type="search" class="channel-search" aria-label="Filtrar canais" placeholder="Filtrar canais" autocomplete="off">
         <small data-filter-info role="status"></small>
-        ${channelGroups(channels, active, channelQuery)}
+        ${channelGroups(channels, active, channelQuery, muted)}
       </nav>
       ${aiSection}
       ${permits(access.role, 'channels') ? `<form class="channel-form" method="post" action="/channels${actionQuery}">
@@ -334,6 +339,7 @@ export function workspacePage(viewer: ListedViewer, access: Access, channels: Ch
     <main id="main-content" tabindex="-1" class="conversation">
       <header>${menu}<h1><span>#</span> ${escapeHtml(active.name)}</h1>${topNav(access)}</header>
       ${error ? `<p class="error" role="alert">${escapeHtml(error)}</p>` : ''}
+      <div class="room-tools">${muteMenu('channel', active.id, `/mute${actionQuery}`, muted.rooms?.get(active.id))}</div>
       ${retentionBanner(access)}
       ${archive ? `<p class="older-back"><a href="/?channel=${active.id}${channelQuery}">Voltar às mensagens recentes</a></p>` : `<div class="live-status" role="status"></div>
       <div class="presence-line" data-presence hidden><span class="presence-online"></span><span class="presence-typing" role="status" aria-live="polite"></span></div>`}
@@ -497,7 +503,7 @@ type DirectThread = { id: string; peer: string; removed?: boolean; messages: Mes
 
 export function directPage(
   viewer: Viewer, access: Access, contacts: DirectContact[], conversations: DirectContact[], filter: string, scope: string, thread?: DirectThread,
-  statuses: { peer?: string; contacts?: Map<string, string> } = {}
+  statuses: { peer?: string; contacts?: Map<string, string> } = {}, muted: Map<string, Mute> = new Map()
 ) {
   const query = `?workspace=${access.workspace_id}`;
   const inbox = `/direct${query}`;
@@ -512,7 +518,7 @@ export function directPage(
       ${searchForm(access)}
       <nav aria-label="Conversas diretas">
         <h2>Conversas</h2>
-        ${conversations.map(item => `<a data-switch data-room="${item.id}" data-latest="${item.latest ?? 0}" href="${inbox}&amp;conversation=${item.id}" ${thread?.id === item.id ? 'aria-current="page"' : ''}>${avatar(item.name)}${escapeHtml(item.name)}</a>`).join('')}
+        ${conversations.map(item => `<a data-switch data-room="${item.id}" data-latest="${item.latest ?? 0}" href="${inbox}&amp;conversation=${item.id}" ${thread?.id === item.id ? 'aria-current="page"' : ''}${muted.has(item.id) ? ' class="muted"' : ''}>${avatar(item.name)}${escapeHtml(item.name)}${muteMark(muted.get(item.id))}</a>`).join('')}
       </nav>
       <form action="/direct" method="get">
         <input name="workspace" type="hidden" value="${access.workspace_id}">
@@ -534,6 +540,7 @@ export function directPage(
     <main id="main-content" tabindex="-1" class="conversation">
       <header>${menu}<h1>${thread ? escapeHtml(thread.peer) : 'Mensagens diretas'}</h1>${topNav(access, 'direct')}</header>
       ${statuses.peer ? `<p class="peer-status">${statuses.peer}</p>` : ''}
+      ${thread ? `<div class="room-tools">${muteMenu('direct', thread.id, `/mute${query}&amp;v=${scope}`, muted.get(thread.id))}</div>` : ''}
       ${thread ? `
         ${thread.archive ? `<p><a href="${selected}">Voltar às mensagens recentes</a></p>` : '<div class="live-status" role="status"></div><div class="presence-line" data-presence hidden><span class="presence-online"></span><span class="presence-typing" role="status" aria-live="polite"></span></div>'}
         <section tabindex="0" class="history" aria-label="Histórico de mensagens"${thread.removed ? '' : ' data-react'} ${thread.archive || thread.removed ? '' :
