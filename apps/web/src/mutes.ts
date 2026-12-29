@@ -19,6 +19,20 @@ const until: Record<MuteDuration, string> = {
   tomorrow: "(date_trunc('day', clock_timestamp() AT TIME ZONE 'America/Sao_Paulo') + interval '1 day 8 hours') AT TIME ZONE 'America/Sao_Paulo'"
 };
 
+// Instruções fixas por tipo de sala e por prazo; os valores entram sempre por parâmetro. $1 = conta, $2 = sala, $3 = sessão.
+const column = { channel: 'channel_id', direct: 'conversation_id' } as const;
+const live = 'EXISTS (SELECT 1 FROM session WHERE account_id = $1 AND token_hash = $3 AND expires_at > clock_timestamp())';
+const statements = (kind: MuteKind) => ({
+  remove: `DELETE FROM account_mute WHERE account_id = $1 AND ${column[kind]} = $2::uuid AND ${live}`,
+  save: new Map(muteDurations.map(duration => [duration, `
+    INSERT INTO account_mute (account_id, ${column[kind]}, mentions, until_at)
+    SELECT $1, $2::uuid, $4::boolean, ${until[duration]} WHERE ${live}
+    ON CONFLICT (account_id, ${column[kind]}) WHERE ${column[kind]} IS NOT NULL
+      DO UPDATE SET mentions = EXCLUDED.mentions, until_at = EXCLUDED.until_at, created_at = clock_timestamp()
+    RETURNING until_at, mentions`]))
+});
+const writes = { channel: statements('channel'), direct: statements('direct') };
+
 // undefined: sem sessão ou sem acesso ao canal ou à conversa (a mesma resposta). `mute` null: reativado.
 export async function setMute(
   db: Database, workspace: string, account: string, token: string, kind: MuteKind, target: string, duration: MuteDuration | 'off', mentions: boolean
@@ -31,18 +45,12 @@ export async function setMute(
       ? 'SELECT c.id FROM channel c JOIN workspace_access a ON a.workspace_id = c.workspace_id WHERE c.workspace_id = $1 AND a.account_id = $2 AND c.id = $3::uuid'
       : 'SELECT id FROM direct_read_access WHERE workspace_id = $1 AND account_id = $2 AND id = $3::uuid', [workspace, account, target]);
     if (!room) return undefined;
-    const column = kind === 'channel' ? 'channel_id' : 'conversation_id';
-    const live = 'EXISTS (SELECT 1 FROM session WHERE account_id = $1 AND token_hash = $3 AND expires_at > clock_timestamp())';
     if (duration === 'off') {
-      await tx.query(`DELETE FROM account_mute WHERE account_id = $1 AND ${column} = $2::uuid AND ${live}`, [account, target, tokenHash]);
+      await tx.query(writes[kind].remove, [account, target, tokenHash]);
       return { mute: null };
     }
-    const { rows: [row] } = await tx.query<{ until_at: Date | null; mentions: boolean }>(`
-      INSERT INTO account_mute (account_id, ${column}, mentions, until_at)
-      SELECT $1, $2::uuid, $4::boolean, ${until[duration]} WHERE ${live}
-      ON CONFLICT (account_id, ${column}) WHERE ${column} IS NOT NULL
-        DO UPDATE SET mentions = EXCLUDED.mentions, until_at = EXCLUDED.until_at, created_at = clock_timestamp()
-      RETURNING until_at, mentions`, [account, target, tokenHash, kind === 'channel' && mentions]);
+    const { rows: [row] } = await tx.query<{ until_at: Date | null; mentions: boolean }>(
+      writes[kind].save.get(duration)!, [account, target, tokenHash, kind === 'channel' && mentions]);
     return row ? { mute: { until: row.until_at, mentions: row.mentions } } : undefined;
   }).catch(denyConflict(undefined));
 }

@@ -20,6 +20,21 @@ const visible = {
     JOIN direct_read_access a ON a.id = m.conversation_id
     WHERE a.workspace_id = $1 AND a.account_id = $2 AND m.id = $3::bigint AND m.deleted_at IS NULL FOR SHARE OF m`
 } as const;
+const live = 'EXISTS (SELECT 1 FROM session WHERE account_id = $1 AND token_hash = $3 AND expires_at > clock_timestamp())';
+// Instruções fixas por tipo; os valores entram sempre por parâmetro. $1 = conta, $2 = mensagem, $3 = sessão.
+const statements = (field: string) => ({
+  remove: `DELETE FROM saved_message WHERE account_id = $1 AND ${field} = $2::bigint AND ${live}`,
+  count: `SELECT count(*)::int AS total, COALESCE(bool_or(${field} = $2::bigint), false) AS there FROM saved_message WHERE account_id = $1`,
+  add: `INSERT INTO saved_message (account_id, ${field}) SELECT $1, $2::bigint WHERE ${live}
+    ON CONFLICT (account_id, ${field}) WHERE ${field} IS NOT NULL DO NOTHING`,
+  found: `SELECT ${field}::text AS id FROM saved_message WHERE account_id = $1 AND ${field} = ANY($2::bigint[])`
+});
+const own = { channel: statements(column.channel), thread: statements(column.thread), direct: statements(column.direct) };
+const changes = {
+  remove: `DELETE FROM saved_message WHERE account_id = $1 AND id = $2::bigint AND ${live}`,
+  done: `UPDATE saved_message SET done_at = clock_timestamp() WHERE account_id = $1 AND id = $2::bigint AND ${live}`,
+  reopen: `UPDATE saved_message SET done_at = NULL WHERE account_id = $1 AND id = $2::bigint AND ${live}`
+};
 export type SavedWhere = { channel: string | null; parent: string | null; conversation: string | null };
 
 // undefined: sem sessão, sem acesso, apagada ou inexistente (a mesma resposta).
@@ -33,19 +48,15 @@ export async function setSaved(
     await tx.query('SELECT account_id FROM membership WHERE workspace_id = $1 AND account_id = $2 FOR SHARE', [workspace, account]).catch(accessLockError);
     const { rows: [where] } = await tx.query<SavedWhere>(visible[kind], [workspace, account, id]).catch(accessLockError);
     if (!where) return undefined;
-    const field = column[kind];
-    const live = 'EXISTS (SELECT 1 FROM session WHERE account_id = $1 AND token_hash = $3 AND expires_at > clock_timestamp())';
     if (!save) {
-      await tx.query(`DELETE FROM saved_message WHERE account_id = $1 AND ${field} = $2::bigint AND ${live}`, [account, id, tokenHash]);
+      await tx.query(own[kind].remove, [account, id, tokenHash]);
       return where;
     }
-    const { rows: [count] } = await tx.query<{ total: number; there: boolean }>(
-      `SELECT count(*)::int AS total, COALESCE(bool_or(${field} = $2::bigint), false) AS there FROM saved_message WHERE account_id = $1`, [account, id]);
+    const { rows: [count] } = await tx.query<{ total: number; there: boolean }>(own[kind].count, [account, id]);
     if (!count.there && Number(count.total) >= maxSavedMessages) {
       throw new ResourceLimit(`Você já tem ${maxSavedMessages} mensagens salvas. Remova alguma em "Salvos".`, 409);
     }
-    await tx.query(`INSERT INTO saved_message (account_id, ${field}) SELECT $1, $2::bigint WHERE ${live}
-      ON CONFLICT (account_id, ${field}) WHERE ${field} IS NOT NULL DO NOTHING`, [account, id, tokenHash]);
+    await tx.query(own[kind].add, [account, id, tokenHash]);
     return where;
   }).catch(denyConflict(undefined));
 }
@@ -55,19 +66,14 @@ export async function changeSaved(db: Database, account: string, token: string, 
   const tokenHash = hashToken(token);
   return db.transaction(async tx => {
     if (!await lockSession(tx, account, tokenHash)) return false;
-    const live = 'EXISTS (SELECT 1 FROM session WHERE account_id = $1 AND token_hash = $3 AND expires_at > clock_timestamp())';
-    const result = await tx.query(action === 'remove'
-      ? `DELETE FROM saved_message WHERE account_id = $1 AND id = $2::bigint AND ${live}`
-      : `UPDATE saved_message SET done_at = ${action === 'done' ? 'clock_timestamp()' : 'NULL'} WHERE account_id = $1 AND id = $2::bigint AND ${live}`,
-    [account, id, tokenHash]);
+    const result = await tx.query(changes[action], [account, id, tokenHash]);
     return Boolean(result.affectedRows);
   }).catch(denyConflict(false));
 }
 
 export async function attachSaved<T extends { id: string; saved?: boolean }>(db: Queryable, kind: ChangeKind, messages: T[], account: string) {
   if (!messages.length) return;
-  const { rows } = await db.query<{ id: string }>(
-    `SELECT ${column[kind]}::text AS id FROM saved_message WHERE account_id = $1 AND ${column[kind]} = ANY($2::bigint[])`, [account, messages.map(item => item.id)]);
+  const { rows } = await db.query<{ id: string }>(own[kind].found, [account, messages.map(item => item.id)]);
   const found = new Set(rows.map(row => row.id));
   for (const message of messages) message.saved = found.has(message.id);
 }

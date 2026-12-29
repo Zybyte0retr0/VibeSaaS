@@ -20,6 +20,12 @@ const until: Record<string, string> = {
   week: "(date_trunc('week', clock_timestamp() AT TIME ZONE 'America/Sao_Paulo') + interval '7 days') AT TIME ZONE 'America/Sao_Paulo'"
 };
 
+// Instruções montadas uma vez, só com os trechos fixos acima: os valores entram sempre por parâmetro.
+const upserts = new Map(Object.entries(until).map(([duration, expires]) => [duration, `
+  INSERT INTO account_status (account_id, emoji, body, expires_at)
+  SELECT $1, $2, $3, ${expires} FROM session WHERE account_id = $1 AND token_hash = $4 AND expires_at > clock_timestamp()
+  ON CONFLICT (account_id) DO UPDATE SET emoji = EXCLUDED.emoji, body = EXCLUDED.body, expires_at = EXCLUDED.expires_at, updated_at = clock_timestamp()`]));
+
 export type StatusInput = { emoji: string; body: string; duration: string };
 export function checkStatus(input: StatusInput): { emoji: string; body: string; duration: string } | { error: string } {
   const body = input.body.trim();
@@ -35,11 +41,7 @@ export async function setStatus(db: Database, account: string, token: string, va
   const tokenHash = hashToken(token);
   return db.transaction(async tx => {
     if (!await lockSession(tx, account, tokenHash)) return false;
-    const saved = await tx.query(`
-      INSERT INTO account_status (account_id, emoji, body, expires_at)
-      SELECT $1, $2, $3, ${until[value.duration]} FROM session WHERE account_id = $1 AND token_hash = $4 AND expires_at > clock_timestamp()
-      ON CONFLICT (account_id) DO UPDATE SET emoji = EXCLUDED.emoji, body = EXCLUDED.body, expires_at = EXCLUDED.expires_at, updated_at = clock_timestamp()
-    `, [account, value.emoji, value.body, tokenHash]);
+    const saved = await tx.query(upserts.get(value.duration)!, [account, value.emoji, value.body, tokenHash]);
     return Boolean(saved.affectedRows);
   }).catch(denyConflict(false));
 }
