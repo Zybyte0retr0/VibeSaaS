@@ -95,7 +95,8 @@ import { blockedPage, connectionsPage, noticesPage, feedSearchPage } from './fee
 import { WebPush, type PushOptions } from './web-push.ts';
 import { checkStatus, clearStatus, directPeer, setStatus, statusOfUsername, visibleStatuses } from './status.ts';
 import { statusForm, statusLine } from './status-views.ts';
-import { activeMutes, isMuteDuration, mutedMentions, setMute } from './mutes.ts';
+import { isMuteDuration, setMute } from './mutes.ts';
+import { pageMarks } from './marks.ts';
 import { muteLabel } from './mute-views.ts';
 import { gotoItems } from './goto.ts';
 import { attachSaved, changeSaved, listSaved, setSaved } from './saved.ts';
@@ -2974,10 +2975,10 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         const keep = url.searchParams.has('keep');
         if (before === null && !keep && messages.length) await markRead(db, workspaceId, accountId, token, 'channel', active.id, messages[messages.length - 1].id);
         await attachReactions(db, 'channel', messages, accountId);
-        await attachSaved(db, 'channel', messages, accountId);
+        const marks = await pageMarks(db, workspaceId, accountId, 'channel', messages);
         html(workspacePage({ ...signedInViewer, access: await listAccess(db, accountId) }, access!, channels, active, messages, error, revision, pins,
           permits(access!.role, 'manage') ? aiNav(`/agent?workspace=${access!.workspace_id}`, await aiChats(accountId, access!.workspace_id, phone), undefined, await notices.unread(accountId, hashToken(token))) : '', older, before !== null,
-          { rooms: (await activeMutes(db, accountId)).channels, mentions: await mutedMentions(db, workspaceId, accountId), kept: keep && await heldRead(db, accountId, 'channel', active.id) }), status);
+          { rooms: marks.channels, mentions: marks.mentions, kept: keep && await heldRead(db, accountId, 'channel', active.id) }), status);
       }
 
       if (method === 'GET' && path === '/search') {
@@ -3056,7 +3057,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             await markRead(db, workspaceId, accountId, token, 'direct', conversation, thread.messages[thread.messages.length - 1].id);
           }
           if (thread) await attachReactions(db, 'direct', thread.messages, accountId);
-          if (thread) await attachSaved(db, 'direct', thread.messages, accountId);
+          const marks = await pageMarks(db, workspaceId, accountId, 'direct', thread?.messages);
           const { contacts, conversations } = await listDirect(db, workspaceId, accountId, filter);
           const peer = thread && conversation ? await directPeer(db, accountId, conversation) : undefined;
           const statuses = await visibleStatuses(db, accountId, [...contacts.map(contact => contact.id), ...(peer ? [peer] : [])]);
@@ -3064,7 +3065,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             thread && conversation ? { ...thread, id: conversation, archive: before !== null } : undefined, {
               peer: statusLine(peer ? statuses.get(peer) : undefined),
               contacts: new Map(contacts.flatMap(contact => statuses.has(contact.id) ? [[contact.id, statusLine(statuses.get(contact.id))] as const] : []))
-            }, (await activeMutes(db, accountId)).directs, keep && !!conversation && await heldRead(db, accountId, 'direct', conversation)));
+            }, marks.directs, keep && !!conversation && await heldRead(db, accountId, 'direct', conversation)));
         }
         if (method === 'POST' && path === '/direct/start') {
           const peer = (await form(req)).get('peer') ?? '';

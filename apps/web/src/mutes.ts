@@ -1,6 +1,6 @@
 import { hashToken } from './auth.ts';
 import { accessLockError, denyConflict, lockSession } from './access-lock.ts';
-import type { Database, Queryable } from './database.ts';
+import type { Database } from './database.ts';
 
 // Silenciar canal ou conversa direta (migração 1082). Silenciado não soma no contador; nos canais a menção direta continua contando,
 // a menos que a pessoa silencie também as menções. É só da própria conta: ninguém fica sabendo.
@@ -53,31 +53,4 @@ export async function setMute(
       writes[kind].save.get(duration)!, [account, target, tokenHash, kind === 'channel' && mentions]);
     return row ? { mute: { until: row.until_at, mentions: row.mentions } } : undefined;
   }).catch(denyConflict(undefined));
-}
-
-export async function activeMutes(db: Queryable, account: string): Promise<Mutes> {
-  const { rows } = await db.query<{ channel_id: string | null; conversation_id: string | null; mentions: boolean; until_at: Date | null }>(
-    `SELECT channel_id, conversation_id, mentions, until_at FROM account_mute m WHERE account_id = $1 AND ${activeMute('m')}`, [account]);
-  const out: Mutes = { channels: new Map(), directs: new Map() };
-  for (const row of rows) {
-    const mute = { until: row.until_at, mentions: row.mentions };
-    if (row.channel_id) out.channels.set(row.channel_id, mute);
-    else out.directs.set(row.conversation_id!, mute);
-  }
-  return out;
-}
-
-// Menções ainda não lidas nos canais silenciados (sem os que silenciam menções), para o contador da lista. O acesso é o da consulta.
-export async function mutedMentions(db: Queryable, workspace: string, account: string): Promise<Map<string, number>> {
-  const { rows } = await db.query<{ id: string; total: number }>(`
-    SELECT mn.channel_id AS id, count(*)::int AS total FROM account_mute mu
-    JOIN mention mn ON mn.channel_id = mu.channel_id AND mn.account_id = mu.account_id
-    JOIN workspace_access access ON access.workspace_id = mn.workspace_id AND access.account_id = mn.account_id
-    JOIN message m ON m.id = mn.message_id AND m.deleted_at IS NULL
-    JOIN account me ON me.id = mu.account_id
-    LEFT JOIN channel_read r ON r.channel_id = mu.channel_id AND r.account_id = mu.account_id
-    WHERE mu.account_id = $2 AND mn.workspace_id = $1 AND NOT mu.mentions AND ${activeMute('mu')}
-      AND CASE WHEN r.last_id IS NULL THEN m.created_at > GREATEST(me.read_baseline, clock_timestamp() - interval '7 days') ELSE m.id > r.last_id END
-    GROUP BY mn.channel_id`, [workspace, account]);
-  return new Map(rows.map(row => [row.id, Number(row.total)]));
 }
