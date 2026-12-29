@@ -1228,3 +1228,19 @@ article[data-pinned] > .message > strong::after, .community-history article[data
 .saved-done .saved-body { color: var(--muted); }
 .saved-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .saved-actions form { margin: 0; }
+
+/* "Ir para…" (public/goto.js). Sem o script o botão não aparece. */
+.goto-open { display: none; }
+[data-goto-ready] .goto-open { display: inline-flex; align-items: center; justify-content: center; min-width: 2.75rem; min-height: 2.75rem; flex: none; }
+.goto { box-sizing: border-box; width: min(34rem, calc(100vw - 1rem)); max-height: min(32rem, calc(100dvh - 2rem)); margin: 10dvh auto auto; padding: var(--space-3); border: 1px solid var(--control); border-radius: var(--radius); background: var(--surface); color: var(--text); }
+.goto[open] { display: flex; flex-direction: column; gap: var(--space-2); }
+.goto::backdrop { background: var(--overlay); }
+.goto-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.goto h2 { margin: 0; font-size: var(--fs-md); }
+.goto input { width: 100%; box-sizing: border-box; }
+.goto ul { list-style: none; margin: 0; padding: 0; overflow-y: auto; min-height: 0; }
+.goto li { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); min-height: 2.75rem; padding: 0 var(--space-2); border: 1px solid transparent; border-radius: var(--radius-sm); cursor: pointer; }
+.goto li[aria-selected="true"] { border-color: var(--highlight); background: var(--hover); }
+.goto-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.goto li small { color: var(--muted); flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.goto-status { margin: 0; font-size: var(--fs-xs); color: var(--muted); }

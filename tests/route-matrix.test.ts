@@ -46,7 +46,7 @@ const pub = (path: string, covers: string[] = [path]): Entry => get(path, covers
 
 const assetPaths = ['/style.css', '/manifest.webmanifest', '/system-theme.js', '/appearance.js', '/settings-device.js', '/pwa-client.js',
   '/pwa-offline.js', '/pwa/offline.html', '/pwa/offline.css', '/pwa/icon-180.png', '/pwa/icon-192.png', '/pwa/icon-512.png', '/panels.js',
-  '/live.js', '/mux.js', '/posts-live.js', '/limits.js', '/agent.js', '/remote.js', '/community.js', '/community-thread.js', '/community-reactions.js', '/passkey.js', '/link.js', '/desktop-link.js', '/desktop-backup.js'];
+  '/live.js', '/mux.js', '/posts-live.js', '/limits.js', '/agent.js', '/remote.js', '/community.js', '/community-thread.js', '/community-reactions.js', '/passkey.js', '/link.js', '/desktop-link.js', '/desktop-backup.js', '/goto.js'];
 const bridgePaths = ['/api/bridge/v1/pair', '/api/bridge/v1/heartbeat', '/api/bridge/v1/rotate', '/api/bridge/v1/requests/next', '/api/bridge/v1/requests/decide',
   '/api/bridge/v1/sessions/next', '/api/bridge/v1/sessions/transition', '/api/bridge/v1/agent/limit', '/api/bridge/v1/agent/next',
   '/api/bridge/v1/agent/state', '/api/bridge/v1/agent/event', '/api/bridge/v1/agent/grant', '/api/bridge/v1/agent/dispatch'];
@@ -78,6 +78,7 @@ export const ROUTES: Entry[] = [
   { ...post('/messages/save', ['/messages/save'], { body: f => ({ kind: 'channel', id: f.message, save: '1' }) }), path: f => `/messages/save?workspace=${f.ws}`, cross: true, workspace: true },
   { ...post('/messages/unread', ['/messages/unread'], { body: f => ({ kind: 'channel', id: f.message }) }), path: f => `/messages/unread?workspace=${f.ws}`, cross: true, workspace: true },
   get('/saved', ['/saved'], { alsoGet: true }), post('/saved', [], { body: () => ({ id: '999999', action: 'done' }), cross: true, alsoGet: true }),
+  get('/goto.json', ['/goto.json']),
   post('/profile/status', ['/profile/status'], { body: () => ({ emoji: '☕', body: 'café', duration: '1h' }) }),
   get('/settings/privacy', ['/settings/privacy']),
   post('/settings/privacy/correct', ['/settings/privacy/correct'], { body: () => ({ name: 'Dona', username: 'dona-matriz' }) }),

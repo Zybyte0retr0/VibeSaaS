@@ -97,6 +97,7 @@ import { checkStatus, clearStatus, directPeer, setStatus, statusOfUsername, visi
 import { statusForm, statusLine } from './status-views.ts';
 import { activeMutes, isMuteDuration, mutedMentions, setMute } from './mutes.ts';
 import { muteLabel } from './mute-views.ts';
+import { gotoItems } from './goto.ts';
 import { attachSaved, changeSaved, listSaved, setSaved } from './saved.ts';
 import { savedHref, savedPage } from './saved-views.ts';
 import { hasHidden } from './text-safety.ts';
@@ -142,6 +143,7 @@ const publicDirectory = new URL(
   import.meta.url
 );
 const assets = new Map([
+  ['/goto.js', ['goto.js', 'text/javascript']],
   ['/style.css', ['style.css', 'text/css']],
   ['/manifest.webmanifest', ['manifest.webmanifest', 'application/manifest+json']],
   ['/system-theme.js', ['system-theme.js', 'text/javascript']],
@@ -382,6 +384,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
   const publicPrivacyLimit = new Limiter(5, 3_600_000);
   // Busca de mensagens: 30 por minuto por conta (processo único, como os demais limites em memória).
   const searchLimit = new Limiter(30, 60_000);
+  const gotoLimit = new Limiter(60, 60_000);
   const feedSearchLimit = new Limiter(30, 60_000);
   const reactLimit = new Limiter(60, 60_000);
   // Verificação da cadeia da trilha: relê a tabela inteira, então 4 por minuto por responsável.
@@ -632,6 +635,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         // Avisos da conta (exclusão agendada, 2FA recém-ativada) no topo de toda página de sessão.
         const banners = accountBanners(viewer?.notice);
         if (banners) content = content.replace('<p class="network-status" data-connection-status role="status"></p>', marker => marker + banners);
+        // "Ir para…" só existe com sessão.
+        if (viewer) content = content.replace('</body>', () => '<script src="/goto.js" defer></script></body>');
         const send = (body: string) => void res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8' }).end(body);
         // Contador de avisos do Feed: uma contagem curta por índice, só nas páginas que têm o lugar dele.
         if (!viewer || !content.includes(unreadMarker)) return send(content);
@@ -1654,6 +1659,13 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         throw new HttpError(405, 'Método não permitido.');
       }
 
+      if (method === 'GET' && path === '/goto.json') {
+        if (!gotoLimit.take(viewer.id)) throw new HttpError(429, 'Muitas aberturas seguidas. Aguarde um minuto.', 60);
+        const active = viewer.active;
+        const items = await gotoItems(db, viewer.id, active, await listAccess(db, viewer.id),
+          active ? hashToken(viewer.scope + ':' + active.access_version) : '', Boolean(phone));
+        return jsonReply(res, 200, { items });
+      }
       if (path === '/saved') {
         const older = (item: Awaited<ReturnType<typeof listSaved>>[number]) =>
           olderParam(db, item.kind, (item.conversation ?? item.parent ?? item.channel)!, item.message);

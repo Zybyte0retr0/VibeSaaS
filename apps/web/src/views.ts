@@ -189,6 +189,7 @@ const paths = {
   close: 'M5 5l14 14M19 5 5 19',
   user: 'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M4 21a8 7 0 0 1 16 0',
   send: 'M3 4l18 8-18 8 3-8z M6 12h14',
+  jump: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14 M16 16l5 5',
   mute: 'M6 9a6 6 0 0 1 9.5-4.9 M18 9v4l2 3H8 M4 16l2-3V9 M10 20a2 2 0 0 0 4 0 M3 3l18 18',
   dm: 'M4 5h11v8H9l-3 3v-3H4z M9 17h6l3 3v-3h2V9h-3',
   news: 'M4 5h13v14H4z M17 9h3v8a2 2 0 0 1-2 2H4 M8 9h5 M8 13h5 M8 16h3',
@@ -220,6 +221,7 @@ export function topNav(access?: Access, current?: TopDestination) {
   const item = (href: string, key: keyof typeof paths, label: string, id: TopDestination) =>
     `<a href="${href}" title="${label}"${id === current ? ' aria-current="page"' : ''}>${icon(key)}<span class="label">${label}</span>${id === 'posts' ? unreadMarker : ''}</a>`;
   return `<nav class="top-nav" aria-label="Atalhos principais">
+    <button type="button" class="goto-open secondary" data-goto title="Ir para… (Ctrl+K ou Cmd+K)" aria-label="Ir para…" aria-keyshortcuts="Control+K Meta+K">${icon('jump')}</button>
     ${item('/dashboard', 'dash', 'Dashboard', 'dashboard')}${access && permits(access.role, 'write') ? item(`/direct?workspace=${access.workspace_id}`, 'dm', 'Mensagens diretas', 'direct') : ''}
     ${item('/posts', 'news', 'Feed', 'posts')}${item('/communities', 'group', 'Comunidades', 'communities')}${item('/skills', 'bolt', 'Skills', 'skills')}
   </nav>`;
