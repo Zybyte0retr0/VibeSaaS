@@ -4,6 +4,7 @@ import { openDatabase } from './database.ts';
 import { parseTrustedProxies } from './client-ip.ts';
 import { createTalkByteServer } from './server.ts';
 import { syncLedgerFile } from './lifecycle.ts';
+import { startBackups, type BackupSchedule } from './backup-schedule.ts';
 import { lookup } from 'node:dns/promises';
 import { checkExposure, parseAllowedHosts, type Exposure } from './host-guard.ts';
 
@@ -45,9 +46,12 @@ if (process.env.TALKBYTE_DELETION_LEDGER_FILE) {
 }
 const server = createTalkByteServer(db, origin, undefined, undefined, parseTrustedProxies(process.env.TALKBYTE_TRUSTED_PROXIES),
   undefined, undefined, allowedHosts);
+// Backup local só existe com o PGlite em disco; com PostgreSQL use pg_dump (docs/BACKUP.md).
+let backups: BackupSchedule | undefined;
 let closing = false;
 async function closeDatabase() {
   try {
+    await backups?.stop();
     await db.close();
   } catch {
     console.error('Falha ao fechar o banco local.');
@@ -64,6 +68,7 @@ server.on('error', error => {
 });
 server.listen(port, host, () => {
   console.log(`TalkByte escutando em ${host}:${port}`);
+  if (db.backup) backups = startBackups(db, db.backup);
   if (warning) console.warn(warning);
 });
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {

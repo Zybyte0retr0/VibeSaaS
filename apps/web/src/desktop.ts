@@ -2,6 +2,8 @@ import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdir } from 'node:fs/promises';
 import path, { dirname } from 'node:path';
+import { backupSettings } from './backup.ts';
+import { startBackups } from './backup-schedule.ts';
 import { openDatabase } from './database.ts';
 import { createTalkByteServer } from './server.ts';
 
@@ -28,10 +30,12 @@ export function serverData(env: Record<string, string | undefined>, platform: st
 
 // Called only by the desktop main process. Never honor environment overrides for
 // public origins, network interfaces, database servers or the installation path.
-export async function startDesktop(root: string) {
+export async function startDesktop(root: string, onPreMigrationBackup?: () => void) {
   const data = desktopData(root);
   await mkdir(data, { recursive: true, mode: 0o700 });
-  const db = await openDatabase(data, { keyDir: dirname(data) });
+  // `{}`: nenhuma variável de ambiente muda a pasta, o registro de exclusões nem desliga o backup do app instalado.
+  const db = await openDatabase(data, { keyDir: dirname(data), backup: backupSettings(data, {}), onPreMigrationBackup });
+  const backups = startBackups(db, db.backup!);
   const key = randomBytes(32).toString('hex');
   const server = createTalkByteServer(db, undefined, key);
   let closing: Promise<void> | undefined;
@@ -45,6 +49,7 @@ export async function startDesktop(root: string) {
         await closed;
         clearTimeout(grace);
       }
+      await backups.stop();
       await db.close();
     })();
   }
@@ -53,7 +58,7 @@ export async function startDesktop(root: string) {
     await once(server, 'listening');
     const address = server.address();
     if (!address || typeof address === 'string') throw new Error('Servidor local indisponível.');
-    return { origin: `http://127.0.0.1:${address.port}`, key, close };
+    return { origin: `http://127.0.0.1:${address.port}`, key, close, backups };
   } catch (error) {
     await close();
     throw error;

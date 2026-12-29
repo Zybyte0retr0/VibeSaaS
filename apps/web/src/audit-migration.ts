@@ -26,7 +26,9 @@ export const auditActions = [
   'twofactor.recovery', 'device.rotate', 'device.reuse_detected',
   // Recuperação de conta (migração 1079). O motivo do código do responsável é uma lista fechada e vai no nome da ação.
   'recovery.key_create', 'recovery.key_request', 'recovery.cancel', 'recovery.used', 'recovery.failure', 'recovery.operator_used',
-  'recovery_operator.forgot_password', 'recovery_operator.unknown_twofactor', 'recovery_operator.lost_device', 'recovery_operator.other'
+  'recovery_operator.forgot_password', 'recovery_operator.unknown_twofactor', 'recovery_operator.lost_device', 'recovery_operator.other',
+  // Restauração de um backup local (restore.ts): só o fato, sem nome de arquivo nem conteúdo.
+  'backup.restore'
 ] as const;
 
 export const auditMigration = {

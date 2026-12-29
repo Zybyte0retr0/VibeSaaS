@@ -1186,3 +1186,13 @@ article[data-pinned] > .message > strong::after, .community-history article[data
 /* Recuperação de conta: tela da chave. */
 .recovery-key-panel { display: grid; gap: var(--space-3); width: min(100%, 25rem); }
 .recovery-key-panel p { margin: 0; }
+
+/* Backups do app de computador (desktop-backup.js). */
+[data-desktop-backup] [hidden] { display: none !important; }
+[data-desktop-backup] .backup-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+[data-desktop-backup] [data-backup-warning] { border-inline-start: 3px solid var(--accent); padding-inline-start: var(--space-3); font-weight: 700; color: var(--text); }
+[data-desktop-backup] [data-backup-status] { color: var(--muted); }
+[data-desktop-backup] [data-backup-error]:empty { display: none; }
+[data-desktop-backup] ul { list-style: none; margin: 0; padding: 0; max-height: 32rem; overflow: auto; }
+[data-desktop-backup] li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); margin: 0; padding-block: var(--space-2); border-block-end: 0; border-block-start: 1px solid var(--border); }
+[data-desktop-backup] li span { flex: 1 1 14rem; overflow-wrap: anywhere; }

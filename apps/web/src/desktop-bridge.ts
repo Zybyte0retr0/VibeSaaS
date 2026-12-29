@@ -50,7 +50,7 @@ export type Child = {
   kill(): unknown;
 };
 
-export type Confirmation = { title: string; intro: string; text?: string; accept: string; reject: string };
+export type Confirmation = { title: string; intro: string; text?: string; accept: string; reject: string; height?: number };
 
 export type BridgeHost = {
   fork(): Child;

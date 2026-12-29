@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
 import { eraseDueAccount } from './account-data.ts';
-import type { Database } from './database.ts';
+import type { Database, Queryable } from './database.ts';
 
 // Ciclo de vida dos dados (LGPD, seção 10): registro de exclusões e reaplicação depois de uma restauração.
 // O que o registro guarda: só tipo e identificador (id numérico ou uuid) do que foi apagado. Nunca texto, nome, e-mail nem hash.
@@ -37,7 +37,7 @@ export function parseLedger(text: string): LedgerEntry[] {
   return entries;
 }
 
-export async function exportLedger(db: Database): Promise<{ text: string; last: number }> {
+export async function exportLedger(db: Queryable): Promise<{ text: string; last: number }> {
   let cursor = '0';
   let last = 0;
   const lines: string[] = [];

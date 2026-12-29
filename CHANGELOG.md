@@ -1,5 +1,10 @@
 # Alterações
 
+## Ainda sem versão · Backup automático e restauração (`claude/backup-automatico`)
+
+- **O que muda para quem usa**: o TalkByte guarda uma cópia do banco por dia e outra antes de cada atualização, no próprio computador. No app, Configurações mostra as cópias, faz uma na hora e restaura (com confirmação); se o banco não abrir, o aviso oferece restaurar. A cópia não protege contra perda do disco.
+- **Técnico**: `node scripts/backup.mjs list|create|verify|restore`; restauração preparada à parte, exclusões reaplicadas, sequências avançadas, acessos revogados, banco anterior guardado; ação `backup.restore` na trilha. Sem migração nem dependência. Contrato em [BACKUP](docs/BACKUP.md).
+
 ## Ainda sem versão · Ações das mensagens nas Comunidades (`claude/botoes-mensagem`)
 
 - **O que muda para quem usa**: na sala e no fio, os botões deixam de ficar empilhados embaixo de cada mensagem. Com mouse ou teclado aparecem numa barra no canto; no toque, o "⋯" abre uma folha. Contagens de reação e "N respostas" continuam à vista. Como nos canais, a linha mostra só a hora e mensagens seguidas da mesma pessoa se agrupam. Esc fecha o painel aberto, também nos canais. Ao reagir, o aviso de limite e o de silenciado agora aparecem; antes saía só a mensagem genérica.

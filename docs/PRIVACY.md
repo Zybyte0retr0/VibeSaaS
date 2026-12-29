@@ -98,7 +98,9 @@ Guarda-se o SHA-256 com sal da chave e do código, as datas e o estado. A export
 
 **Backups.** Backup é cópia de dados pessoais e precisa de prazo. `node scripts/prune-backups.mjs --dir CAMINHO_ABSOLUTO --days 35 --keep 3` simula; `--apply` apaga arquivos de backup (nome com o prefixo `talkbyte`, extensões `.dump`, `.sql`, `.sql.gz`, `.tar`, `.tar.gz`, `.tgz`, `.bak`, `.backup`, `.zst`) mais velhos que o prazo, sempre preservando os mais recentes. O prazo definitivo, cópias externas e a imutabilidade delas são PENDENTE_DE_VALIDACAO (dono e jurídico). Os incidentes não entram em expurgo: a guarda de 5 anos vale. Depois de restaurar qualquer backup, reaplique as exclusões: `node scripts/reapply-deletions.mjs --all` (ou abra o servidor com `TALKBYTE_DELETION_LEDGER_FILE` apontando para um arquivo FORA da pasta de backups; o expurgo recusa a pasta que o contenha).
 
-Ordem segura da restauração: pare o servidor; rode `node scripts/reapply-deletions.mjs` sobre o banco atual, com `TALKBYTE_DATA` e `TALKBYTE_DELETION_LEDGER_FILE` iguais aos do servidor, para gravar o registro completo; restaure o backup (no PGlite, a pasta de dados inteira, com `server-secret.key` e `feed-images`); rode o comando de novo com `--all`, ou abra o servidor com a variável definida.
+No banco local (PGlite), o backup automático e a restauração estão em [BACKUP.md](BACKUP.md): 35 dias, no mesmo computador, com o registro de exclusões mantido sozinho. O prazo segue PENDENTE_DE_VALIDACAO.
+
+Restauração manual (PostgreSQL ou cópias feitas por fora): pare o servidor; rode `node scripts/reapply-deletions.mjs` sobre o banco atual, com `TALKBYTE_DATA` e `TALKBYTE_DELETION_LEDGER_FILE` iguais aos do servidor, para gravar o registro completo; restaure o backup (no PGlite, a pasta de dados inteira, com `server-secret.key` e `feed-images`); rode o comando de novo com `--all`, ou abra o servidor com a variável definida.
 
 | Dado | Base e prazo | Observação |
 |---|---|---|
@@ -106,7 +108,7 @@ Ordem segura da restauração: pare o servidor; rode `node scripts/reapply-delet
 | Aviso ao dono (`incident_workspace`) | mesma guarda do incidente | só a ciência muda |
 | Associação de convidado vencido | sem acesso no vencimento; linha removida na varredura seguinte | trilha `member.expire` |
 | Declaração de idade | comprovação de consentimento (art. 8, §2) | `consent_record`, apagada com a conta |
-| Backups | prazo PENDENTE_DE_VALIDACAO (referência: 35 dias) | `scripts/prune-backups.mjs` |
+| Backups | prazo PENDENTE_DE_VALIDACAO (referência: 35 dias) | automático no banco local ([BACKUP.md](BACKUP.md)); `scripts/prune-backups.mjs` para os demais |
 
 ## Painel do controlador do workspace (fase 4, migração 1043)
 
