@@ -1,5 +1,9 @@
 # Handoff do TalkByte
 
+## Ações das mensagens nas Comunidades (`claude/botoes-mensagem`)
+
+Mesma estrutura e estilos dos canais. O link do fio só aparece na mensagem quando há respostas; "Responder" fica sempre na barra. A mensagem original do fio continua sem ações. Ao mudar o HTML em `community-views.ts`, mude o mesmo no `community*.js`: `tests/browser/message_actions.py` compara os dois. Pendente: teste do dono em celular físico e com leitor de tela.
+
 ## Mensagens mais antigas (`claude/mensagens-antigas`)
 
 Sem migração (os índices por sala e id já existiam; a 1080 reservada não foi usada) e sem rota nova: as cinco telas aceitam `before=<id>`. `older.ts` guarda o tamanho da página e o endereço de volta; o carregador está no `public/live.js` e pede a própria página, então a renderização e as checagens são as mesmas.

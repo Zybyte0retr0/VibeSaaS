@@ -16,61 +16,38 @@ function hidden(name, value) {
   input.value = value;
   return input;
 }
-function postForm(action, fields, confirm) {
+function postForm(action, fields) {
   const form = node('form');
   form.method = 'post';
   form.action = action;
-  if (confirm) form.dataset.confirm = confirm;
   for (const [name, value] of fields) form.append(hidden(name, value));
   return form;
 }
-const reasons = [['spam', 'Spam'], ['abuse', 'Abuso'], ['harassment', 'Assédio'], ['illegal', 'Conteúdo ilegal'], ['other', 'Outro']];
-function tools(reply, base, viewer, role, open) {
-  const box = node('div', '', 'message-tools');
+// Mesmas ações e mesma ordem da página (community-views.ts).
+function actions(reply, base, viewer, role, open) {
+  const list = [];
   const own = reply.author_id === viewer;
   const action = `${base}/replies/${reply.id}`;
+  if (history.hasAttribute('data-react')) list.push(communityReactMenu(base, 'reply', reply.id));
   if (own && open) {
-    const details = node('details', '', 'reply-edit');
-    details.append(node('summary', 'Editar'));
+    const details = node('details', '', 'msg-tools reply-edit');
     const form = postForm(`${action}/edit`, []);
     const label = node('label', 'Resposta');
     const area = node('textarea', reply.body ?? '');
     area.name = 'body';
     area.required = true;
     area.maxLength = 2000;
-    area.rows = 2;
+    area.rows = 3;
     label.append(area);
     form.append(label, node('button', 'Salvar', 'secondary'));
-    details.append(form);
-    box.append(details);
+    const panel = node('div', '', 'msg-panel');
+    panel.append(form);
+    details.append(node('summary', 'Editar'), panel);
+    list.push(details);
   }
-  if (own || role !== 'member') {
-    const form = postForm(`${action}/remove`, [], 'Remover esta resposta para todos?');
-    form.append(node('button', 'Remover', 'secondary danger'));
-    box.append(form);
-  }
-  if (!own) {
-    const details = node('details');
-    details.append(node('summary', 'Denunciar'));
-    const report = postForm(`${base}/reports`, [['reply', reply.id]]);
-    const label = node('label', 'Motivo');
-    const select = node('select');
-    select.name = 'reason';
-    for (const [value, text] of reasons) {
-      const option = node('option', text);
-      option.value = value;
-      select.append(option);
-    }
-    label.append(select);
-    report.append(label, node('button', 'Enviar denúncia', 'secondary'));
-    details.append(report);
-    box.append(details);
-    const block = postForm('/community-blocks', [['account', reply.author_id], ['action', 'block'], ['back', base]],
-      `Bloquear ${reply.author}? Você deixará de ver as mensagens dessa pessoa.`);
-    block.append(node('button', 'Bloquear', 'secondary'));
-    box.append(block);
-  }
-  return box;
+  if (own || role !== 'member') list.push(communityRemove(`${action}/remove`, 'Remover esta resposta para todos?'));
+  if (!own) list.push(...communityReport(base, 'reply', reply.id, reply.author_id, reply.author));
+  return actionSheet('actions-reply-' + reply.id, reply.author, list);
 }
 
 // Preenche (ou refaz) o conteúdo de uma resposta já presente ou nova.
@@ -80,14 +57,16 @@ function fill(article, reply, base, viewer, role, open) {
   const time = node('time', dateFormat.format(new Date(reply.created_at)));
   time.dateTime = reply.created_at;
   body.append(node('strong', reply.author), time);
-  if (reply.edited && !reply.removed) body.append(document.createTextNode(' '), node('small', '(editada)', 'edited'));
   if (reply.removed) {
     const removed = node('p', '', 'removed');
     removed.append(node('em', 'Resposta removida.'));
     body.append(removed);
   } else {
-    body.append(node('p', reply.body), tools(reply, base, viewer, role, open));
+    body.append(node('p', reply.body));
+    if (reply.edited) body.append(node('small', '(editada)', 'edited'));
+    body.append(actions(reply, base, viewer, role, open));
   }
+  shortTime(article);
 }
 
 function setupPresence(stream) {
@@ -139,6 +118,14 @@ function setupPresence(stream) {
   });
 }
 
+// Só a hora, agrupamento e painéis, como nos canais; vale também para a mensagem original e as páginas antigas.
+if (history) {
+  document.querySelectorAll('.thread-root article').forEach(shortTime);
+  history.querySelectorAll(':scope > article').forEach(tidyArticle);
+  history.addEventListener('older-loaded', event => event.detail.forEach(tidyArticle));
+  setupMessagePanels(history);
+}
+
 if (history?.dataset.threadEvents) {
   const { base, viewer, role } = history.dataset;
   const open = history.dataset.open === '1';
@@ -170,6 +157,7 @@ if (history?.dataset.threadEvents) {
     fill(article, reply, base, viewer, role, open);
     appendDay(history, reply.created_at);
     history.append(article);
+    groupArticle(article);
     if (follow) history.scrollTop = history.scrollHeight;
   });
   // Edição e remoção: o texto novo vem no evento; o cursor composto do servidor garante ordem e ausência de repetição perdida.

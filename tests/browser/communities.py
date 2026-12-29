@@ -70,8 +70,9 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT,
         owner.get_by_label("Mensagem").fill("Olá, Dev com SI. Texto sintético.")
         owner.get_by_role("button", name="Enviar").click()
         expect(member.get_by_text("Olá, Dev com SI.")).to_be_visible(timeout=8000)
-        assert member.locator(".community-history a:not(.thread-link)").count() == 0, "texto não pode virar link"
+        assert member.locator(".community-history a:not(.thread-link):not(.msg-actions a.open-thread)").count() == 0, "texto não pode virar link"
 
+        member.locator(".community-history article").first.hover()  # a barra de ações aparece com o mouse
         member.get_by_text("Denunciar").first.click()
         member.get_by_role("button", name="Enviar denúncia").first.click()
         expect(member.get_by_text("Denúncia registrada")).to_be_visible()
@@ -82,6 +83,7 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT,
         owner.goto(origin + base)
 
         member.once("dialog", lambda dialog: dialog.accept())
+        member.locator(".community-history article").first.hover()
         member.get_by_role("button", name="Bloquear").first.click()
         expect(member.get_by_text("Olá, Dev com SI.")).to_have_count(0, timeout=8000)
         member.goto(origin + "/community-blocks")

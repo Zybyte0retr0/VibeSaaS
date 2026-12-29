@@ -289,6 +289,10 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], cwd=ROOT, s
             assert load_older(page, ".community-history", f"sala {label}")[:2] == (50, 100)
             shot(page, f"sala-{label}-carregadas")
             oldest = page.locator(".community-history article").first
+            if oldest.locator(".msg-more").is_visible():  # no toque, o "⋯" abre a folha
+                oldest.locator(".msg-more").click()
+            else:
+                oldest.hover()
             oldest.locator(".react-add summary").click()
             oldest.locator('.react-menu form[data-code="up"] button').click()
             expect(oldest.locator(".reactions .count").first).to_have_text("1")
