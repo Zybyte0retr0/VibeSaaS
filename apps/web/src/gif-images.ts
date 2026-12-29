@@ -7,8 +7,9 @@ export const maxGifSide = 1024;
 export const maxGifFrames = 300;
 // Soma da área de todos os quadros: limita o trabalho de desenhar (um arquivo pequeno pode anunciar muitos pixels).
 export const maxGifPixels = 40_000_000;
-// Centésimos de segundo. Abaixo disso os navegadores já ignoram o valor; o piso vale também para quem não ignora.
-export const minGifDelay = 10;
+// Centésimos de segundo. Os navegadores só trocam atrasos de 0 e 1 por 10; de 2 em diante respeitam. A mesma regra vale aqui.
+export const minGifDelay = 2;
+const defaultGifDelay = 10;
 
 export type CleanGif = { width: number; height: number; animated: boolean; data: Buffer; still: Buffer };
 
@@ -56,10 +57,23 @@ function parse(input: Buffer) {
     return input.subarray(offset, offset += length);
   };
   const byte = () => take(1)[0];
+  // Percorre os sub-blocos sem criar um objeto por bloco: um arquivo com blocos de 1 byte teria mais de um milhão deles.
+  const skip = () => {
+    let total = 0;
+    for (let length = byte(); length; length = byte()) {
+      if (offset + length > input.length) throw broken();
+      offset += length;
+      total += length;
+    }
+    return total;
+  };
   const blocks = () => {
-    const parts: Buffer[] = [];
-    for (let length = byte(); length; length = byte()) parts.push(take(length));
-    return parts;
+    const start = offset, out = Buffer.allocUnsafe(skip());
+    for (let from = start, to = 0; input[from]; from += input[from] + 1) {
+      if (input[from] === 1) out[to++] = input[from + 1];
+      else to += input.copy(out, to, from + 1, from + 1 + input[from]);
+    }
+    return out;
   };
   const table = (packed: number) => packed & 0x80 ? take(3 * (2 << (packed & 7))) : Buffer.alloc(0);
 
@@ -79,13 +93,16 @@ function parse(input: Buffer) {
     if (kind === 0x3b) break;
     if (kind === 0x21) {
       const label = byte();
-      const parts = blocks();
       if (label === 0xf9) {
-        const [body] = parts;
-        if (parts.length !== 1 || body.length !== 4) throw broken();
+        const single = input[offset] === 4 && input[offset + 5] === 0;
+        const body = blocks();
+        if (!single) throw broken();
         const disposal = (body[0] >> 2) & 7;
         control = { disposal: disposal > 3 ? 0 : disposal, transparent: body[0] & 1 ? body[3] : null, delay: body.readUInt16LE(1) };
-      } else if (label === 0x01) control = { disposal: 0, transparent: null, delay: 0 }; // Texto desenhado: descartado.
+      } else {
+        skip();
+        if (label === 0x01) control = { disposal: 0, transparent: null, delay: 0 }; // Texto desenhado: descartado.
+      }
       continue;
     }
     if (kind !== 0x2c) throw broken();
@@ -98,7 +115,7 @@ function parse(input: Buffer) {
     if (!local.length && !global.length) throw broken();
     const minCode = byte();
     if (minCode < 2 || minCode > 8) throw broken();
-    const data = Buffer.concat(blocks());
+    const data = blocks();
     const used = checkLzw(data, minCode, w * h);
     const clean = Buffer.from(descriptor);
     clean[8] &= local.length ? 0xc7 : 0x40; // Fica só: tabela local, entrelaçamento e o tamanho da tabela.
@@ -119,7 +136,7 @@ function build(screen: Buffer, global: Buffer, frames: Frame[]) {
   if (animated) out.push(loop);
   for (const frame of frames) {
     const control = Buffer.from([0x21, 0xf9, 0x04, (frame.disposal << 2) | (frame.transparent === null ? 0 : 1), 0, 0, frame.transparent ?? 0, 0]);
-    control.writeUInt16LE(animated ? Math.max(frame.delay, minGifDelay) : 0, 4);
+    control.writeUInt16LE(animated ? frame.delay < minGifDelay ? defaultGifDelay : frame.delay : 0, 4);
     out.push(control, Buffer.from([0x2c]), frame.descriptor, frame.table, Buffer.from([frame.minCode]));
     for (let at = 0; at < frame.data.length; at += 255) {
       const part = frame.data.subarray(at, at + 255);

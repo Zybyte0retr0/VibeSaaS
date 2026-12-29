@@ -10,8 +10,9 @@ import { AnimatedImage, InvalidImage, sanitizeImage } from './feed-images.ts';
 import { sanitizeGif } from './gif-images.ts';
 
 export const maxPhotoBytes = 1024 * 1024;
+export const maxGifBytes = 3 * 1024 * 1024;
 export const maxPhotoSide = 2048;
-export const photoTooLarge = 'A foto deve ter até 1 MB.';
+export const photoTooLarge = 'A foto deve ter até 1 MB (GIF até 3 MB).';
 
 export type PhotoInfo = { v: string; animated: boolean };
 export type CleanPhoto = { mime: string; data: Buffer; still: Buffer | null; animated: boolean; width: number; height: number };
@@ -46,9 +47,10 @@ function withOrientation(data: Buffer, orientation: number) {
 }
 
 export function preparePhoto(input: Buffer): CleanPhoto {
-  if (input.length > maxPhotoBytes) throw new InvalidImage(photoTooLarge, 413);
   const signature = input.toString('latin1', 0, 6);
-  if (signature === 'GIF87a' || signature === 'GIF89a') {
+  const isGif = signature === 'GIF87a' || signature === 'GIF89a';
+  if (input.length > (isGif ? maxGifBytes : maxPhotoBytes)) throw new InvalidImage(photoTooLarge, 413);
+  if (isGif) {
     const gif = sanitizeGif(input);
     return { mime: 'image/gif', data: gif.data, still: gif.animated ? gif.still : null, animated: gif.animated, width: gif.width, height: gif.height };
   }

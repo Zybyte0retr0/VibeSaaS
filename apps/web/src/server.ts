@@ -51,7 +51,7 @@ import {
 } from './posts.ts';
 import { feedLive } from './feed-live.ts';
 import { InvalidImage, maxImageBytes, readImage, sanitizeImage } from './feed-images.ts';
-import { maxPhotoBytes, photoTooLarge, preparePhoto, removePhoto, renderAvatars, savePhoto, sendPhoto } from './photos.ts';
+import { maxGifBytes, photoTooLarge, preparePhoto, removePhoto, renderAvatars, savePhoto, sendPhoto } from './photos.ts';
 import { getDevProfile, listAuthorPosts, saveDevProfile } from './devprofile.ts';
 import { appealDecisions, appealNotice, appealQueue, decideAppeal, listNotices } from './profile-appeals.ts';
 import { decideProfileReport, profileDecisions, profileQueue, reportProfile } from './profile-reports.ts';
@@ -1683,7 +1683,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
       if (method === 'POST' && path === '/profile/photo') {
         if (!photoLimit.take(viewer.id)) throw new HttpError(429, 'Muitos envios de foto. Aguarde alguns minutos.', 600);
         if (req.headers['content-type']?.split(';')[0] !== 'multipart/form-data') throw new HttpError(415, 'Formato de formulário inválido.');
-        const file = (await uploadForm(req, maxPhotoBytes + 4096, photoTooLarge)).get('photo') as File | string | null;
+        const file = (await uploadForm(req, maxGifBytes + 4096, photoTooLarge)).get('photo') as File | string | null;
         if (!file || typeof file === 'string' || !file.size) return await renderProfile(undefined, { error: 'Escolha uma imagem.' }, 400);
         try {
           if (!await savePhoto(db, viewer.id, token, preparePhoto(Buffer.from(await file.arrayBuffer())))) throw new HttpError(403, 'Sessão inválida.');

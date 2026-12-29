@@ -2,7 +2,7 @@
 
 ## Ainda sem versão · Foto de perfil, inclusive GIF (`claude/foto-perfil`)
 
-- **O que muda para quem usa**: em Perfil dá para enviar, trocar e remover a foto (PNG, JPEG, WebP ou GIF até 1 MB), com prévia. Ela aparece nas conversas, comunidades, Feed, perfis e barra lateral. Um GIF animado fica parado; só a ligação o anima enquanto a pessoa fala. A moderação que limpa um perfil também remove a foto.
+- **O que muda para quem usa**: em Perfil dá para enviar, trocar e remover a foto (PNG, JPEG, WebP ou GIF; GIF até 3 MB), com prévia. Foto parada grande, como a de celular, é reduzida no próprio navegador antes do envio (sem JavaScript, até 1 MB). Ela aparece nas conversas, comunidades, Feed, perfis e barra lateral. Um GIF animado fica parado; só a ligação o anima enquanto a pessoa fala. A moderação que limpa um perfil também remove a foto.
 - **Técnico**: migração 1080 (`account_photo` no banco), `GET /avatars/:id` e `/avatars/:id/animated` com acesso conferido, GIF reconstruído sem dependência (`gif-images.ts`). A exportação da conta inclui a foto. Restaurar backup não devolve foto removida.
 
 ## Ainda sem versão · Ligação de voz (`claude/ligacao-voz`)

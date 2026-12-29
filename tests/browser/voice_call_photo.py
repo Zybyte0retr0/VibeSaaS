@@ -1,6 +1,6 @@
 """After npm run build: foto de perfil na ligação de voz, duas contas no Chromium, sem nada simulado nas imagens.
 
-Ana envia um GIF animado pelo formulário do Perfil; Beto a vê na ligação. Parada em silêncio, animada só enquanto Ana fala
+Ana envia um GIF animado de 2 MB pelo formulário do Perfil; Beto a vê na ligação. Parada em silêncio, animada só enquanto Ana fala
 (microfone falso com fala e silêncio alternados), parada ao silenciar e, com movimento reduzido, só o anel. Também confere o
 cache privado curto de /avatars e que a troca não baixa a imagem de novo. Defina SHOTS para as telas (escala 2).
 """
@@ -117,7 +117,8 @@ with tempfile.TemporaryDirectory() as folder, \
         write_wav(quiet, 0, 3)
         gif_path = os.path.join(folder, "foto.gif")
         with open(gif_path, "wb") as out:
-            out.write(animated_gif())
+            out.write(animated_gif(1024, 4))
+        assert 2 * 1024 * 1024 < os.path.getsize(gif_path) < 3 * 1024 * 1024, os.path.getsize(gif_path)
         external, served = [], []
 
         def register(name, viewport, audio):

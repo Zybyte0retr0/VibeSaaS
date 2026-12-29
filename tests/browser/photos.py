@@ -5,10 +5,13 @@ comunidade, Feed, Meu perfil e barra lateral: o src é sempre a versão parada, 
 Remove a foto, confere a volta à inicial (também quando a imagem falha) e o envio sem JavaScript.
 Set SHOTS to a directory to save screenshots. Rode com: python tests/browser/csp_guard.py tests/browser/photos.py
 """
+import base64
 import os
 import shutil
+import struct
 import subprocess
 import tempfile
+import zlib
 from urllib.parse import urlparse
 
 from playwright.sync_api import expect, sync_playwright
@@ -33,7 +36,7 @@ createInterface({ input: process.stdin }).on('line', async () => {
 """
 
 
-def animated_gif(side=96):
+def animated_gif(side=96, frames=2):
     def lzw(pixels):
         codes = []
         for index, pixel in enumerate(pixels):
@@ -69,7 +72,7 @@ def animated_gif(side=96):
 
     size = side.to_bytes(2, "little")
     palette = bytes([250, 204, 21, 220, 38, 38, 12, 12, 12, 255, 255, 255])
-    return b"GIF89a" + size + size + b"\x81\x00\x00" + palette + frame(.08) + frame(.24) + b"\x3b"
+    return b"GIF89a" + size + size + b"\x81\x00\x00" + palette + (frame(.08) + frame(.24)) * (frames // 2) + b"\x3b"
 
 
 def shot(page, name):
@@ -113,6 +116,102 @@ def send(page, text):
     page.locator("#composer textarea").fill(text)
     with page.expect_navigation():
         page.locator("#composer button:not([type=button])").last.click()
+
+
+# JPEG "de celular": 4000 x 3000 com ruído (vários MB), metade de cima vermelha, e EXIF mandando girar 90 graus.
+def phone_jpeg(page):
+    data = base64.b64decode(page.evaluate("""() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 4000; canvas.height = 3000;
+      const context = canvas.getContext('2d');
+      const image = context.createImageData(4000, 3000);
+      for (let at = 0; at < image.data.length; at += 4) {
+        const top = at < image.data.length / 2, noise = Math.random() * 90;
+        image.data.set([top ? 165 + noise : noise, noise, top ? noise : 165 + noise, 255], at);
+      }
+      context.putImageData(image, 0, 0);
+      return canvas.toDataURL('image/jpeg', 0.95).split(',')[1];
+    }"""))
+    exif = bytes.fromhex("ffe100224578696600004d4d002a000000080001011200030000000100060000" + "00000000")
+    return data[:2] + exif + data[2:]
+
+
+def animated_png():
+    def chunk(kind, body):
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0)) +
+            chunk(b"acTL", struct.pack(">II", 2, 0)) + chunk(b"IDAT", zlib.compress(b"\0\0\0\0")) + chunk(b"IEND", b""))
+
+
+# Foto parada grande é reduzida no navegador, de pé; a animada é recusada; Salvar durante o ajuste espera.
+def phone_photos(page, origin, width):
+    page.goto(origin + "/profile")
+    field, status = page.get_by_label("Escolher imagem"), page.locator("[data-photo-status]")
+    photo = phone_jpeg(page)
+    assert 2 * 1024 * 1024 < len(photo) < 12 * 1024 * 1024, len(photo)
+    field.set_input_files({"name": "celular.jpg", "mimeType": "image/jpeg", "buffer": photo})
+    expect(status).to_contain_text("Foto ajustada para envio (768 × 1024)", timeout=30000)
+    assert field.evaluate("input => input.files[0].size <= 1024 * 1024 && input.files[0].type === 'image/jpeg'")
+    shot(page, f"{width}-ajuste")
+    press(page, "Salvar foto")
+    expect(page.get_by_text("Foto salva.")).to_be_visible()
+    saved = page.locator(".photo-now .avatar > img")
+    expect(saved).to_have_js_property("complete", True)
+    # Girada 90 graus: o topo vermelho do arquivo vai para a direita.
+    size, left, right = saved.evaluate("""image => {
+      const canvas = document.createElement('canvas');
+      canvas.width = image.naturalWidth; canvas.height = image.naturalHeight;
+      const context = canvas.getContext('2d');
+      context.drawImage(image, 0, 0);
+      const red = x => context.getImageData(x, canvas.height / 2, 1, 1).data[0];
+      return [[canvas.width, canvas.height], red(10), red(canvas.width - 10)];
+    }""")
+    assert size == [768, 1024] and right > 140 > left, (size, left, right)
+
+    # PNG grande com transparência vira WebP, ainda transparente.
+    field.evaluate("""async input => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 2600; canvas.height = 2600;
+      canvas.getContext('2d').fillRect(600, 600, 1400, 1400);
+      const list = new DataTransfer();
+      list.items.add(new File([await new Promise(done => canvas.toBlob(done))], 'logo.png', { type: 'image/png' }));
+      input.files = list.files;
+      input.dispatchEvent(new Event('change'));
+    }""")
+    expect(status).to_contain_text("Foto ajustada para envio (1024 × 1024)", timeout=30000)
+    assert field.evaluate("async input => input.files[0].type === 'image/webp'"
+                          " && (await createImageBitmap(input.files[0])).width === 1024")
+    press(page, "Salvar foto")
+    expect(page.get_by_text("Foto salva.")).to_be_visible()
+
+    field.set_input_files({"name": "anim.png", "mimeType": "image/png", "buffer": animated_png()})
+    expect(status).to_have_text("Só GIF pode ser animado. Envie um GIF, ou uma imagem parada em PNG, JPEG ou WebP.")
+    assert field.evaluate("input => input.files.length") == 0
+    field.set_input_files({"name": "enorme.jpg", "mimeType": "image/jpeg", "buffer": photo[:100] + bytes(26 * 1024 * 1024)})
+    expect(status).to_have_text("Arquivo grande demais. Escolha uma imagem de até 25 MB.")
+    field.set_input_files({"name": "grande.gif", "mimeType": "image/gif", "buffer": b"GIF89a" + bytes(3 * 1024 * 1024)})
+    expect(status).to_have_text("O GIF deve ter até 3 MB.")
+
+    # Salvar antes de o ajuste terminar: o envio espera e vai a foto reduzida.
+    page.evaluate("""() => {
+      const real = window.createImageBitmap.bind(window);
+      window.createImageBitmap = async (...args) => { await new Promise(done => setTimeout(done, 1500)); return real(...args); };
+    }""")
+    field.set_input_files({"name": "celular.jpg", "mimeType": "image/jpeg", "buffer": photo})
+    expect(status).to_have_text("Preparando a foto…")
+    with page.expect_navigation(timeout=30000):
+        page.get_by_role("button", name="Salvar foto").click()
+    expect(page.get_by_text("Foto salva.")).to_be_visible()
+
+    # Espaços e alinhamento do cartão.
+    box = lambda selector: page.locator(selector).first.bounding_box()
+    avatar, label = box(".photo-now"), box("#foto form label")
+    assert label["y"] - (avatar["y"] + avatar["height"]) >= 12, (avatar, label)
+    save, remove = box("#foto form button"), box("#foto form + form button")
+    assert remove["y"] - (save["y"] + save["height"]) >= 8, (save, remove)
+    if width > 1000:
+        assert abs(box("#foto")["y"] - box("section[aria-labelledby='my-profile']")["y"]) < 1
+    shot(page, f"{width}-perfil-celular")
 
 
 def run(width, browser, origin, app, path):
@@ -203,7 +302,7 @@ def run(width, browser, origin, app, path):
     assert bia.locator(".history .avatar").first.inner_text() == "A"
     bia.unroute("**/avatars/**")
 
-    ana.goto(origin + "/profile")
+    phone_photos(ana, origin, width)
     press(ana, "Remover foto")
     expect(ana.get_by_text("Foto removida.")).to_be_visible()
     expect(ana.locator(".avatar > img")).to_have_count(0)

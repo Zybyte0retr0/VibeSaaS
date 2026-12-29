@@ -6,7 +6,7 @@ Migração **1080** (`node scripts/freeze-migrations.mjs` só na `main`, depois 
 
 - Tela nova com avatar de pessoa: passe o id a `avatar(nome, id)`; `renderAvatars` (`photos.ts`) resolve em uma consulta. No JavaScript, `talkbytePhoto`.
 - Pendente: teste do dono no Windows e em celular físico, com um GIF real e leitor de tela.
-- Limites: sem redimensionamento no servidor; GIF anima a até 10 quadros por segundo (sem análise de piscadas); foto de quem não é encontrável não tem caminho de denúncia à plataforma; cópias de segurança guardam a foto removida por até 35 dias.
+- Limites: GIF até 3 MB; foto parada até 1 MB no servidor (o navegador reduz antes de enviar, `avatar.js`; o servidor não redimensiona); GIF mantém a velocidade do arquivo, como nos navegadores (só atraso 0 ou 1 vira 10 centésimos), sem análise de piscadas; foto de quem não é encontrável não tem caminho de denúncia à plataforma; cópias de segurança guardam a foto removida por até 35 dias.
 
 ## Ligação de voz (`claude/ligacao-voz`)
 

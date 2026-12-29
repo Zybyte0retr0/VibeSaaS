@@ -880,7 +880,7 @@ function photoSection(me: Profile, photo: PhotoView) {
             <p>${photo.current ? photo.animated ? 'Sua foto é um GIF animado. Ele aparece parado.' : 'Esta é a sua foto atual.' : 'Você ainda não tem foto. Aparece a inicial do seu nome.'}</p></div>
           <form method="post" action="/profile/photo" enctype="multipart/form-data">
             <label>Escolher imagem<input type="file" name="photo" accept="image/png,image/jpeg,image/webp,image/gif" required data-photo-input aria-describedby="photo-help"></label>
-            <small id="photo-help">PNG, JPEG, WebP ou GIF, até 1 MB. GIF até 1024 pixels por lado. <strong>O GIF só se mexe enquanto você fala numa ligação.</strong> Quem pode ver você no TalkByte vê a foto.</small>
+            <small id="photo-help">PNG, JPEG, WebP ou GIF. GIF até 3 MB e 1024 pixels por lado. Foto parada grande é reduzida no seu navegador antes do envio (sem JavaScript: até 1 MB). <strong>O GIF só se mexe enquanto você fala numa ligação.</strong> Quem pode ver você no TalkByte vê a foto.</small>
             <p role="status" data-photo-status></p>
             <button>Salvar foto</button>
           </form>
