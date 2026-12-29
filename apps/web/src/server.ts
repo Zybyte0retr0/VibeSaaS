@@ -118,6 +118,8 @@ import { getBridgeIdentity, hasOpenPairing, heartbeat, listDevices, newPairing, 
 import { openStream, validCursor } from './live.ts';
 import { streamMux, virtualRequests, virtualResponses } from './stream-mux.ts';
 import { createGate, liveHub } from './live-hub.ts';
+import { callRoutes } from './call-routes.ts';
+import { callsFor, parseIceServers } from './calls.ts';
 import { canType, canTypeInCommunity, canTypeInThread, setPresenceHidden } from './presence.ts';
 import { applySecurityHeaders, sessionCookieName } from './security-headers.ts';
 import { sendStatic } from './static-files.ts';
@@ -150,6 +152,9 @@ const assets = new Map([
   ['/pwa/icon-512.png', ['pwa/icon-512.png', 'image/png']],
   ['/panels.js', ['panels.js', 'text/javascript']],
   ['/live.js', ['live.js', 'text/javascript']],
+  ['/call.js', ['call.js', 'text/javascript']],
+  ['/call-voice.js', ['call-voice.js', 'text/javascript']],
+  ['/call-status.js', ['call-status.js', 'text/javascript']],
   ['/posts-live.js', ['posts-live.js', 'text/javascript']],
   ['/mux.js', ['mux.js', 'text/javascript']],
   ['/limits.js', ['limits.js', 'text/javascript']],
@@ -321,6 +326,9 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           : limited.has(JSON.stringify([chat.device_id, chat.adapter, chat.model])) ? 'limited' as const : chat.busy ? 'busy' as const : 'online' as const }));
   }
   const bindStream = workspaceEvents(db);
+  const calls = callsFor(db);
+  // O app de computador não aceita ajustes de rede pelo ambiente (desktop.ts).
+  const call = callRoutes(calls, parseIceServers(desktopKey ? undefined : process.env.TALKBYTE_ICE_SERVERS));
   const communityStream = communityEvents(db);
   const streams = new Map<string, number>();
   function reserveMessageStream(account: string, res: ServerResponse) {
@@ -914,6 +922,13 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         if (viewer) agents.forgetOwner(viewer.id);
         res.setHeader('Set-Cookie', sessionCookie('', 0, secure));
         return redirect(res, '/login');
+      }
+
+      // Ligação de voz: antes da escolha do workspace ativo, porque a ligação continua enquanto a pessoa navega (calls.ts confere o acesso).
+      if (path === '/call/room' || path === '/call/events' || path === '/call/join' || path === '/call/signal' || path === '/call/mute'
+          || path === '/call/alive' || path === '/call/leave' || path === '/call/decline') {
+        return await call({ req, res, url, viewer, token, form: limit => form(req, limit), html: render => html(render),
+          fail: (status, message, retryAfter) => new HttpError(status, message, retryAfter) });
       }
 
       // Aparelho ligado não administra computadores, permissões nem outros vínculos: isso continua no computador.
@@ -3262,6 +3277,6 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
   // Lembretes estimados de limite (só para quem ligou): conferidos a cada 30 s.
   const reminders = setInterval(() => void notices.sweep().catch(() => console.error('Falha ao verificar lembretes de limite.')), 30_000);
   reminders.unref();
-  server.once('close', () => { feedEvents.close(); clearInterval(cleanup); clearInterval(lease); clearInterval(reminders); stopRetention(); });
+  server.once('close', () => { calls.close(); feedEvents.close(); clearInterval(cleanup); clearInterval(lease); clearInterval(reminders); stopRetention(); });
   return server;
 }

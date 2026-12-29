@@ -1,5 +1,13 @@
 # Handoff do TalkByte
 
+## Ligação de voz (`claude/ligacao-voz`)
+
+Sem migração. Contrato, limites e privacidade em [LIGACAO](docs/LIGACAO.md): `calls.ts` (estado e autorização), `call-routes.ts`, `call-views.ts`, `public/call*.js`, `desktop-call.ts`.
+
+- **Falta ligar a foto de perfil**: `callsFor(db).photos` devolve vazio; apontar para os dados do recurso de foto (contrato `{v, animated}`) e servir a versão com cache pela URL.
+- Precisa de `https` fora do próprio computador e de TURN entre redes diferentes. Um processo só. O app instalado (servidor local) não tem com quem ligar.
+- Pendente: teste do dono no Windows, em celular físico, com áudio real e entre redes.
+
 ## Ações de segurança ao mesmo tempo (`claude/impasse-sessoes`)
 
 Para travar todas as sessões de uma conta use `lockEverySession` ou `lockAccountSessions` (`access-lock.ts`) no começo da transação, nunca depois de `lockSession`. Os testes "sem impasse" de `tests/recovery.test.ts` só rodam com PostgreSQL.

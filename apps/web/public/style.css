@@ -1196,3 +1196,51 @@ article[data-pinned] > .message > strong::after, .community-history article[data
 [data-desktop-backup] ul { list-style: none; margin: 0; padding: 0; max-height: 32rem; overflow: auto; }
 [data-desktop-backup] li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); margin: 0; padding-block: var(--space-2); border-block-end: 0; border-block-start: 1px solid var(--border); }
 [data-desktop-backup] li span { flex: 1 1 14rem; overflow-wrap: anywhere; }
+
+/* Ligação de voz: botão do cabeçalho, linha de quem está nela, chamada recebida e a janela própria. */
+a.call-button { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); flex: none; min-height: var(--control-h-sm); min-width: var(--control-h-sm); padding: var(--space-1) var(--space-3); border: 1px solid var(--control); border-radius: var(--radius); color: var(--text); font-size: var(--fs-sm); font-weight: 700; text-decoration: none; white-space: nowrap; }
+a.call-button:hover { background: var(--raised); }
+a.call-button.live { border-color: var(--highlight); background: var(--selected); }
+.conversation header > .call-button { margin-left: var(--space-3); }
+.call-bar { padding: var(--space-1) var(--space-5); color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.call-bar[hidden], .call-people[hidden] { display: none; }
+.call-incoming { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin: var(--space-2) 0; padding: var(--space-2) var(--space-3); border: 2px solid var(--highlight); border-radius: var(--radius); background: var(--panel); color: var(--text); }
+.call-incoming p { margin: 0; flex: 1 1 100%; font-weight: 700; }
+.call-incoming a.call-button { min-height: var(--control-h); background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+@media (max-width: 90rem) {
+  /* Cabeçalho numa linha só: sem ninguém na ligação o botão é só o ícone (o nome segue para leitor de tela e dica); com gente, o texto
+     aparece e os atalhos viram ícones. */
+  .conversation header > .call-button:not(.live) .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .conversation header:has(> .call-button.live) .top-nav a { width: var(--control-h); padding: 0; justify-content: center; }
+  .conversation header:has(> .call-button.live) .top-nav .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+@media (max-width: 45rem) {
+  a.call-button { padding-inline: var(--space-1); }
+  .conversation header > .call-button { margin-left: 0; }
+  .conversation header:has(> .call-button.live) .top-nav a { width: auto; }
+  .conversation header > .call-button .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .call-bar { padding-inline: var(--space-3); }
+}
+.call-page { max-width: 56rem; margin: 0 auto; padding: var(--space-4); }
+.call-page > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.call-where { font-weight: 700; overflow-wrap: anywhere; }
+.call-page section { display: grid; gap: var(--space-4); }
+.call-page section[hidden], .call-page [hidden] { display: none; }
+.call-page select { width: 100%; min-height: var(--control-h); padding: var(--space-2); background: var(--canvas); color: var(--text); border: 1px solid var(--control); border-radius: var(--radius); font: inherit; }
+.call-warning { margin: 0; padding: var(--space-3) var(--space-4); border: 1px solid var(--highlight); border-radius: var(--radius); background: var(--panel); }
+.call-level meter { width: 100%; height: 1rem; }
+.call-status { min-height: 1.4em; margin: 0 0 var(--space-2); color: var(--muted); }
+.call-tiles { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr)); }
+.call-tile { display: grid; justify-items: center; align-content: start; gap: var(--space-1); padding: var(--space-4); border: 2px solid var(--border); border-radius: var(--radius-lg); background: var(--panel); text-align: center; overflow-wrap: anywhere; min-width: 0; }
+.call-tile .avatar { width: 4rem; height: 4rem; font-size: var(--fs-xl); overflow: hidden; }
+.call-tile .avatar img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
+/* Anel de "falando": amarelo nos temas escuros, contorno e texto juntos (não depende só de cor). */
+.call-tile.speaking { border-color: var(--highlight); }
+.call-tile.speaking .avatar { outline: 4px solid var(--highlight); outline-offset: 3px; }
+.call-talking { min-height: 1.4em; font-weight: 700; color: var(--highlight); }
+.call-muted { min-height: 1.4em; color: var(--danger); font-weight: 700; }
+.call-connection { color: var(--muted); font-size: var(--fs-sm); }
+.call-volume { width: 100%; }
+.call-volume input { padding: 0; accent-color: var(--accent); }
+.call-controls { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+.call-devices { display: grid; gap: var(--space-3); grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr)); }

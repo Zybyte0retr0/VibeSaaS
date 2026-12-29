@@ -41,6 +41,10 @@ export const rates = {
   pin: [[10, 10 * second], [30, minute]],
   change: [[20, 10 * second], [maxMessageChangesPerHour, hour]],
   accountForm: [[15, minute]],
+  // Ligação de voz: entrar, sinalização (ofertas e candidatos de até 5 pares) e mudo/sinal de vida.
+  callJoin: [[10, 10 * second], [40, minute]],
+  callSignal: [[300, 10 * second], [900, minute]],
+  callState: [[40, 10 * second], [180, minute]],
   inviteFailure: [[10, 10 * minute]],
   // Antes do login (chave: endereço). `passwordCost` limita o custo do scrypt; 900 por hora mantém o teto antigo de adivinhação.
   passwordCost: [[60, minute], [900, hour]],
