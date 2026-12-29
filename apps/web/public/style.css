@@ -835,7 +835,7 @@ legend { font-size: var(--fs-sm); padding-inline: var(--space-1); }
 .top-nav a:hover { background: var(--raised); color: var(--text); border-color: var(--border); }
 .top-nav a[aria-current="page"] { color: var(--text); border-color: var(--highlight); background: var(--selected); }
 .top-nav svg { flex: none; }
-@media (max-width: 56rem) {
+@media (max-width: 72rem) {
   .top-nav a { width: var(--control-h); min-height: var(--control-h); padding: 0; justify-content: center; }
   .top-nav .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
@@ -1234,6 +1234,8 @@ article[data-pinned] > .message > strong::after, .community-history article[data
 /* "Ir para…" (public/goto.js). Sem o script o botão não aparece. */
 .goto-open { display: none; }
 [data-goto-ready] .goto-open { display: inline-flex; align-items: center; justify-content: center; min-width: 2.75rem; min-height: 2.75rem; flex: none; }
+/* No cabeçalho da conversa é só o ícone: sem folga lateral, para sobrar espaço aos atalhos no celular. */
+.conversation header .goto-open { padding: 0; }
 .goto { box-sizing: border-box; width: min(34rem, calc(100vw - 1rem)); max-height: min(32rem, calc(100dvh - 2rem)); margin: 10dvh auto auto; padding: var(--space-3); border: 1px solid var(--control); border-radius: var(--radius); background: var(--surface); color: var(--text); }
 .goto[open] { display: flex; flex-direction: column; gap: var(--space-2); }
 .goto::backdrop { background: var(--overlay); }
