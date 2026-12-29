@@ -93,6 +93,8 @@ import { feedPreferences, listNotifications, markNoticesRead, saveFeedPreference
 import { listBlocked, listConnections, searchPeople, searchPosts, setFeedBlock } from './feed-people.ts';
 import { blockedPage, connectionsPage, noticesPage, feedSearchPage } from './feed-people-views.ts';
 import { WebPush, type PushOptions } from './web-push.ts';
+import { checkStatus, clearStatus, directPeer, setStatus, statusOfUsername, visibleStatuses } from './status.ts';
+import { statusForm, statusLine } from './status-views.ts';
 import { hasHidden } from './text-safety.ts';
 import { agentPage, aiNav, type ChatEntry } from './agent-views.ts';
 import { chatMessages, listChats, setRetention } from './agent-chats.ts';
@@ -342,7 +344,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
   const rate = Object.fromEntries(Object.entries(rates).map(([name, windows]) => [name, new Rate(windows)])) as Record<keyof typeof rates, Rate>;
   // Baldes separados por finalidade: um formulário nunca gasta a cota do outro.
   const pairFailures = new Rate(rates.secretFailure), trackFailures = new Rate(rates.secretFailure), deviceFailures = new Rate(rates.secretFailure);
-  const accountForms = new Map(['privacy', 'profile', 'devprofile', 'profilereport', 'profileappeal', 'feedblock'].map(name => [name, new Rate(rates.accountForm)]));
+  const accountForms = new Map(['privacy', 'profile', 'devprofile', 'profilereport', 'profileappeal', 'feedblock', 'status'].map(name => [name, new Rate(rates.accountForm)]));
   const later = 'Aguarde um minuto e tente novamente.';
   function limit(bucket: Rate, key: string, message = later) {
     const wait = bucket.wait(key);
@@ -1648,6 +1650,27 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         throw new HttpError(405, 'Método não permitido.');
       }
 
+      const renderProfile = async (extra: { error?: string; saved?: boolean } = {}, status = 200) => {
+        const { rows: [me] } = await db.query<Profile>('SELECT username,name,public_code,discoverable,feed_people FROM account WHERE id=$1', [viewer.id]);
+        const q = url.searchParams.get('q')?.trim();
+        if (q) limitForm('profile', viewer.id);
+        const found = q ? await findProfile(db, q, url.searchParams.get('by') === 'code') ?? null : undefined;
+        const own = (await visibleStatuses(db, viewer.id, [viewer.id])).get(viewer.id);
+        return html(profilePage(me, found, statusForm(own, extra.error, extra.saved),
+          found ? statusLine(await statusOfUsername(db, viewer.id, found.username)) : ''), status);
+      };
+      if (method === 'POST' && path === '/profile/status') {
+        limitForm('status', viewer.id);
+        const fields = await form(req, 2048);
+        if (fields.has('clear')) {
+          if (!await clearStatus(db, viewer.id, token)) throw new HttpError(403, 'Sessão inválida.');
+        } else {
+          const value = checkStatus({ emoji: fields.get('emoji') ?? '', body: fields.get('body') ?? '', duration: fields.get('duration') ?? '' });
+          if ('error' in value) return await renderProfile({ error: value.error }, 400);
+          if (!await setStatus(db, viewer.id, token, value)) throw new HttpError(403, 'Sessão inválida.');
+        }
+        return redirect(res, '/profile?status=1#status');
+      }
       if (path === '/profile') {
         if (method === 'POST') {
           const fields = await form(req);
@@ -1660,12 +1683,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           }
           return redirect(res, '/profile');
         }
-        if (method === 'GET') {
-          const { rows: [me] } = await db.query<Profile>('SELECT username,name,public_code,discoverable,feed_people FROM account WHERE id=$1', [viewer.id]);
-          const q = url.searchParams.get('q')?.trim();
-          if (q) limitForm('profile', viewer.id);
-          return html(profilePage(me, q ? await findProfile(db, q, url.searchParams.get('by') === 'code') ?? null : undefined));
-        }
+        if (method === 'GET') return await renderProfile({ saved: url.searchParams.has('status') });
       }
 
       if (path === '/feed' || path.startsWith('/feed/')) {
@@ -1819,7 +1837,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           const profile = await getDevProfile(db, viewer.id, profileMatch[1]);
           if (!profile) throw new HttpError(404, 'Perfil indisponível.');
           return html(devProfilePage(viewer.id, moderator, profile, await listAuthorPosts(db, viewer.id, profile.account_id, url.searchParams.get('before') ?? ''),
-            url.searchParams.has('reported') ? 'Denúncia enviada à moderação.' : ''));
+            url.searchParams.has('reported') ? 'Denúncia enviada à moderação.' : '',
+            statusLine((await visibleStatuses(db, viewer.id, [profile.account_id])).get(profile.account_id))));
         }
         if (path === '/posts/profile') {
           const { rows: [me] } = await db.query<{ username: string }>('SELECT username FROM account WHERE id=$1', [viewer.id]);
@@ -2991,8 +3010,13 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           }
           if (thread) await attachReactions(db, 'direct', thread.messages, accountId);
           const { contacts, conversations } = await listDirect(db, workspaceId, accountId, filter);
+          const peer = thread && conversation ? await directPeer(db, accountId, conversation) : undefined;
+          const statuses = await visibleStatuses(db, accountId, [...contacts.map(contact => contact.id), ...(peer ? [peer] : [])]);
           return html(directPage(viewer, access, contacts, conversations, filter, revision,
-            thread && conversation ? { ...thread, id: conversation, archive: before !== null } : undefined));
+            thread && conversation ? { ...thread, id: conversation, archive: before !== null } : undefined, {
+              peer: statusLine(peer ? statuses.get(peer) : undefined),
+              contacts: new Map(contacts.flatMap(contact => statuses.has(contact.id) ? [[contact.id, statusLine(statuses.get(contact.id))] as const] : []))
+            }));
         }
         if (method === 'POST' && path === '/direct/start') {
           const peer = (await form(req)).get('peer') ?? '';

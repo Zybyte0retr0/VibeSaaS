@@ -120,6 +120,11 @@ function jobs(config: RetentionConfig): Job[] {
     // Código do responsável vencido (migração 1079): some; o identificador fica no registro de exclusões.
     { name: 'recovery_code', lock: 40, params: [1], sql: `DELETE FROM account_recovery_pending WHERE id IN (
       SELECT id FROM account_recovery_pending WHERE expires_at < clock_timestamp() AND $1::int > 0 ORDER BY expires_at${limit} FOR UPDATE SKIP LOCKED)` },
+    // Status vencido (já não aparece na leitura) e silenciamento vencido (já não vale).
+    { name: 'account_status', lock: 43, params: [1], sql: `DELETE FROM account_status WHERE account_id IN (
+      SELECT account_id FROM account_status WHERE expires_at < clock_timestamp() AND $1::int > 0 ORDER BY expires_at${limit} FOR UPDATE SKIP LOCKED)` },
+    { name: 'account_mute', lock: 44, params: [1], sql: `DELETE FROM account_mute WHERE id IN (
+      SELECT id FROM account_mute WHERE until_at < clock_timestamp() AND $1::int > 0 ORDER BY until_at${limit} FOR UPDATE SKIP LOCKED)` },
     { name: 'stepup_grant', lock: 26, params: [1], sql: `DELETE FROM account_stepup_grant WHERE (family, purpose) IN (
       SELECT family, purpose FROM account_stepup_grant WHERE expires_at < clock_timestamp() - make_interval(days => $1::int)
       ORDER BY expires_at${limit} FOR UPDATE SKIP LOCKED)` },

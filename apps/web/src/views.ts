@@ -496,7 +496,8 @@ export function threadPage(viewer: Viewer, access: Access, thread: ChannelThread
 type DirectThread = { id: string; peer: string; removed?: boolean; messages: Message[]; older?: string; archive: boolean };
 
 export function directPage(
-  viewer: Viewer, access: Access, contacts: DirectContact[], conversations: DirectContact[], filter: string, scope: string, thread?: DirectThread
+  viewer: Viewer, access: Access, contacts: DirectContact[], conversations: DirectContact[], filter: string, scope: string, thread?: DirectThread,
+  statuses: { peer?: string; contacts?: Map<string, string> } = {}
 ) {
   const query = `?workspace=${access.workspace_id}`;
   const inbox = `/direct${query}`;
@@ -523,12 +524,16 @@ export function directPage(
           `<option value="${contact.id}">${escapeHtml(contact.name)}</option>`).join('')}</select></label>
         <button class="secondary">Abrir conversa</button>
       </form>` : '<p class="side-empty">Nenhum membro disponível.</p>'}
+      ${contacts.length ? `<details class="people-list"${statuses.contacts?.size ? ' open' : ''}><summary>Pessoas do workspace</summary><ul>${contacts.map(contact =>
+        `<li><form action="/direct/start${query}&amp;v=${scope}" method="post"><input type="hidden" name="peer" value="${contact.id}">
+          <button class="secondary">${escapeHtml(contact.name)}</button></form>${statuses.contacts?.get(contact.id) ?? ''}</li>`).join('')}</ul></details>` : ''}
       ${workspaceTools(access)}
       </div>
       ${sidebarFooter(viewer)}
     </aside>
     <main id="main-content" tabindex="-1" class="conversation">
       <header>${menu}<h1>${thread ? escapeHtml(thread.peer) : 'Mensagens diretas'}</h1>${topNav(access, 'direct')}</header>
+      ${statuses.peer ? `<p class="peer-status">${statuses.peer}</p>` : ''}
       ${thread ? `
         ${thread.archive ? `<p><a href="${selected}">Voltar às mensagens recentes</a></p>` : '<div class="live-status" role="status"></div><div class="presence-line" data-presence hidden><span class="presence-online"></span><span class="presence-typing" role="status" aria-live="polite"></span></div>'}
         <section tabindex="0" class="history" aria-label="Histórico de mensagens"${thread.removed ? '' : ' data-react'} ${thread.archive || thread.removed ? '' :
@@ -862,7 +867,8 @@ export function feedPage(data: Awaited<ReturnType<typeof listFeed>>, filter: Fee
   </main>`);
 }
 
-export function profilePage(me: Profile, found?: Pick<Profile, 'name' | 'username' | 'public_code'> | null) {
+// `status`: seção do próprio status (status-views.ts); `foundStatus`: linha já escapada do status da pessoa encontrada.
+export function profilePage(me: Profile, found?: Pick<Profile, 'name' | 'username' | 'public_code'> | null, status = '', foundStatus = '') {
   return page('Perfil e pessoas', `<main id="main-content" class="access-panel profile" tabindex="-1">
     <header class="feed-title">${brand}<nav aria-label="Navegação"><a href="/">Voltar ao workspace</a></nav></header>
     <h1>Perfil e pessoas</h1><p><a href="/settings">Configurações de aparência</a></p>
@@ -873,6 +879,7 @@ export function profilePage(me: Profile, found?: Pick<Profile, 'name' | 'usernam
           ${identityFields(me)}
           <button>Salvar perfil</button>
         </form>
+        ${status}
       </section>
       <div>
         <section aria-labelledby="my-code">
@@ -894,7 +901,7 @@ export function profilePage(me: Profile, found?: Pick<Profile, 'name' | 'usernam
           </form>
           ${found === undefined ? '' : found ? `<div role="status" class="profile-result">
             ${avatar(found.name)}<div><strong>${escapeHtml(found.name)}</strong>
-            <div>@${escapeHtml(found.username)}</div><small>Código público · ${escapeHtml(found.public_code)}</small></div>
+            <div>@${escapeHtml(found.username)}</div><small>Código público · ${escapeHtml(found.public_code)}</small>${foundStatus}</div>
           </div>` : '<p role="status">Nenhum perfil público encontrado.</p>'}
         </section>
       </div>

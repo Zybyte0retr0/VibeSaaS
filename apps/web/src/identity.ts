@@ -33,8 +33,8 @@ const blockedWords = new Set([
 ]);
 const maxWord = Math.max(...[...blockedWords].map(word => word.length));
 
-export function validNickname(name: string) {
-  if (!name.trim() || name.length > 60 || hasHidden(name) || !/[\p{L}\p{N}\p{P}\p{S}]/u.test(name)) return false;
+export function validNickname(name: string, max = 60) {
+  if (!name.trim() || name.length > max || hasHidden(name) || !/[\p{L}\p{N}\p{P}\p{S}]/u.test(name)) return false;
   // Os filtros abaixo olham o texto sem os invisíveis permitidos, para eles não separarem um telefone ou uma palavra.
   const text = stripHidden(name).replace(/\p{Default_Ignorable_Code_Point}/gu, '').normalize('NFKC');
   if (/[^\s@]\s*@\s*[^\s@]+\s*\.\s*[^\s@]|(?:\p{Nd}[\s().+-]*){8}|https?:\/\//iu.test(text)) return false;

@@ -53,6 +53,15 @@ const sections: Section[] = [
       UNION ALL
       SELECT id, account_id, CASE kind WHEN 'key' THEN 'key_request' ELSE 'operator_code' END, created_at, NULL, ready_at, expires_at FROM account_recovery_pending) r
     WHERE account_id = $1 AND id > $2::uuid ORDER BY id LIMIT ${pageSize}` },
+  // Status, silenciamentos e salvos (migração 1082). Do salvo saem só o identificador e as datas: o texto da mensagem é de quem a escreveu.
+  { name: 'status', start: nil, sql: `
+    SELECT account_id::text AS k, emoji, body, expires_at, updated_at FROM account_status WHERE account_id = $1 AND account_id > $2::uuid LIMIT ${pageSize}` },
+  { name: 'mutes', start: nil, sql: `
+    SELECT id::text AS k, channel_id, conversation_id, mentions, until_at, created_at FROM account_mute
+    WHERE account_id = $1 AND id > $2::uuid ORDER BY id LIMIT ${pageSize}` },
+  { name: 'saved_messages', start: '0', sql: `
+    SELECT id::text AS k, message_id::text AS channel_message_id, reply_id::text AS thread_reply_id, direct_id::text AS direct_message_id, created_at, done_at
+    FROM saved_message WHERE account_id = $1 AND id > $2::bigint ORDER BY id LIMIT ${pageSize}` },
   { name: 'consent_history', start: '0', sql: `
     SELECT id::text AS k, purpose, version, granted, source, recorded_at FROM consent_record
     WHERE account_id = $1 AND id > $2::bigint ORDER BY id LIMIT ${pageSize}` },
@@ -200,7 +209,7 @@ export const exportSections = sections.map(section => section.name);
 // LGPD-039: portabilidade (art. 18, V) cobre só o que a pessoa forneceu ou produziu. Registros de segurança, de consentimento, de
 // solicitações, de moderação e as listas feitas por terceiros (seguidores, participação em workspaces) saem do modo "portability".
 export const portableSections: readonly string[] = ['channel_messages', 'thread_replies', 'direct_messages', 'community_messages', 'community_replies', 'ai_chat_messages', 'posts',
-  'comments', 'likes', 'post_reactions', 'post_images', 'saved_posts', 'following', 'blocked', 'skills', 'feed_sources', 'feed_favorites'];
+  'comments', 'likes', 'post_reactions', 'post_images', 'saved_posts', 'following', 'blocked', 'skills', 'feed_sources', 'feed_favorites', 'status', 'mutes', 'saved_messages'];
 export const exportLabels: Record<string, string> = {
   workspaces: 'Workspaces de que participo', devices: 'Dispositivos do Bridge', sessions: 'Sessões', security_alerts: 'Alertas de segurança', recovery: 'Recuperação de conta (datas e estado)',
   consent_history: 'Histórico de consentimentos', privacy_requests: 'Solicitações de privacidade', processing_blocks: 'Bloqueios de tratamento',
@@ -209,7 +218,8 @@ export const exportLabels: Record<string, string> = {
   direct_reactions: 'Reações em mensagens diretas', community_reactions: 'Reações em comunidades', community_reply_reactions: 'Reações em fios de comunidades', post_images: 'Prints anexados (com o arquivo)',
   likes: 'Curtidas', saved_posts: 'Publicações salvas', following: 'Quem eu sigo', followers: 'Quem me segue', blocked: 'Pessoas bloqueadas',
   communities: 'Comunidades', ai_chats: 'Chats de IA', ai_chat_messages: 'Mensagens de chats de IA com histórico ligado', limit_notices: 'Avisos de limite', linked_phones: 'Aparelhos ligados (celular)', limit_meters: 'Últimos estados de cota informados', notification_preferences: 'Preferências de notificação', feed_notifications: 'Avisos do Feed', push_devices: 'Aparelhos com notificação push', skills: 'Skills', trusted_devices: 'Dispositivos lembrados', passkeys: 'Passkeys (só metadados)',
-  feed_sources: 'Fontes do Feed', feed_favorites: 'Favoritos do Feed', reserved_usernames: 'Nomes de usuário antigos reservados'
+  feed_sources: 'Fontes do Feed', feed_favorites: 'Favoritos do Feed', reserved_usernames: 'Nomes de usuário antigos reservados',
+  status: 'Meu status', mutes: 'Canais e conversas silenciados', saved_messages: 'Mensagens salvas para depois'
 };
 export type ExportMode = 'access' | 'portability';
 export type ExportOptions = { mode?: ExportMode; only?: readonly string[] };
@@ -397,7 +407,8 @@ export function eraseDueAccount(db: Database, account: string, sweepLock = false
       'DELETE FROM security_alert WHERE account_id = $1', 'DELETE FROM account_seen_device WHERE account_id = $1', 'DELETE FROM account_stepup_grant WHERE account_id = $1',
       'DELETE FROM limit_notice WHERE owner_id = $1', 'DELETE FROM device_phone WHERE owner_id = $1', 'DELETE FROM device_link_code WHERE owner_id = $1', 'DELETE FROM notification_pref WHERE account_id = $1', 'DELETE FROM push_subscription WHERE account_id = $1',
       'DELETE FROM feed_entry WHERE account_id = $1', 'DELETE FROM feed_import WHERE account_id = $1',
-      'DELETE FROM feed_source WHERE account_id = $1', 'DELETE FROM data_block WHERE account_id = $1'
+      'DELETE FROM feed_source WHERE account_id = $1', 'DELETE FROM data_block WHERE account_id = $1',
+      'DELETE FROM account_status WHERE account_id = $1', 'DELETE FROM account_mute WHERE account_id = $1', 'DELETE FROM saved_message WHERE account_id = $1'
     ]) await tx.query(sql, [account]);
     // Publicações e comentários: o texto some, a estrutura da discussão fica (mesma forma da remoção por moderação).
     await tx.query(`UPDATE post SET body = NULL, code = NULL, code_language = NULL, removed_at = clock_timestamp()

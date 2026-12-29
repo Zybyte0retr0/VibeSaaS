@@ -74,6 +74,7 @@ export const ROUTES: Entry[] = [
   get('/', ['/']), post('/logout', ['/logout']), get('/settings', ['/settings'], { alsoGet: true }),
   post('/settings', [], { body: () => ({ theme: 'classic' }), alsoGet: true }),
   post('/settings/home', ['/settings/home'], { body: () => ({ home: 'workspace' }) }),
+  post('/profile/status', ['/profile/status'], { body: () => ({ emoji: '☕', body: 'café', duration: '1h' }) }),
   get('/settings/privacy', ['/settings/privacy']),
   post('/settings/privacy/correct', ['/settings/privacy/correct'], { body: () => ({ name: 'Dona', username: 'dona-matriz' }) }),
   post('/settings/privacy/preference', ['/settings/privacy/preference'], { body: () => ({ purpose: 'presence', choice: 'on' }) }),
