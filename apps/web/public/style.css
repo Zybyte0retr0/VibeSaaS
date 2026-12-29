@@ -1218,8 +1218,9 @@ article[data-pinned] > .message > strong::after, .community-history article[data
 /* "Mais" da mensagem, ponto de "não lida" e página Salvos. */
 .msg-extra summary { width: fit-content; font-size: var(--fs-xs); color: var(--muted); cursor: pointer; border-radius: var(--radius-sm); padding: 0 var(--space-1); }
 .msg-extra form { display: grid; margin: 0; }
-.unread-from { border-top: 2px solid var(--highlight); }
-.unread-from::before { content: "Não lidas"; display: block; flex-basis: 100%; color: var(--highlight); font-size: var(--fs-xs); font-weight: 700; }
+.history article.unread-from { position: relative; margin-top: var(--space-4); border-top: 2px solid var(--highlight); }
+.history article.unread-from::before { content: "Não lidas"; position: absolute; bottom: 100%; left: 0; margin-bottom: 4px; color: var(--highlight); font-size: var(--fs-xs); font-weight: 700; line-height: 1; }
+#status { margin-top: var(--space-4); }
 .kept { margin: 0 auto 0 0; align-self: center; font-size: var(--fs-xs); color: var(--muted); }
 .saved-list { list-style: none; padding: 0; display: grid; gap: var(--space-3); }
 .saved-list article { border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-3); }
