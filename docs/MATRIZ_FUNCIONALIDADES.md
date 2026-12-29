@@ -21,7 +21,7 @@ A classificação descreve o TalkByte. A validação vale para os fluxos exercit
 | Mensagens | Pesquisa nas mensagens (canal, thread e conversa direta) | Implementado e validado | Migração 1037, `tests/message-search.test.ts`. Comunidades fora |
 | Mensagens | Reações, edição, exclusão e fixados | Implementado e validado | `reactions.ts`, `message-edit.ts`, `pins.ts` e testes |
 | Mensagens | Anexos | Dependente de infraestrutura adicional | Requer isolamento, quotas, inspeção de conteúdo, expiração e autorização por download |
-| Tempo real | Voz, seleção de microfone e saída, silêncio | Dependente de infraestrutura adicional | Avaliar sinalização autenticada, WebRTC, consentimento, TURN, limites de custo e política de retenção antes de prototipar |
+| Tempo real | Voz, seleção de microfone e saída, silêncio | Implementado parcialmente | `calls.ts`, `tests/calls.test.ts` e `tests/browser/voice_call.py`. Canal e conversa direta, 6 pessoas, sem gravação. Sem TURN próprio, sem Comunidades; Windows, celular e redes diferentes não testados |
 | Tempo real | Vídeo, câmera, compartilhamento de janela ou tela | Fora do escopo atual | Exigem revisão de captura, seleção explícita, indicadores, revogação imediata e isolamento. Sem ativação de permissões nesta entrega |
 | Notificações | Alertas | Implementado parcialmente | `limits.js`, `agent-notices.ts`, `live.js`. Avisos de limites e mensagens novas na interface |
 | Notificações | Aviso de menção, silenciar canal ou espaço, preferências gerais | Implementado parcialmente | Preferências por tipo de aviso de IA e Web Push opcional (`TALKBYTE_WEB_PUSH=1`), sem teste com serviço real. Sem menções nem silenciar canal |

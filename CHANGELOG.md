@@ -5,6 +5,11 @@
 - **O que muda para quem usa**: Ctrl+K (ou Cmd+K, ou o botão) pula para canais, pessoas, comunidades, salas e páginas. No Perfil há um status com emoji e prazo, visto na conversa direta, na lista de pessoas e no perfil. Canais e conversas podem ser silenciados por 1 h, até amanhã ou até reativar (menções continuam contando, salvo se você pedir). Em cada mensagem, "Mais" tem "Salvar" (lista em "Salvos") e "Marcar como não lida".
 - **Técnico**: `goto.ts`, `status.ts`, `mutes.ts`, `saved.ts`, `markUnread` em `read-state.ts`; rotas `/goto.json`, `/profile/status`, `/mute`, `/saved`, `/messages/save` e `/messages/unread`; evento SSE `personal` para as outras abas. Sem dependência.
 
+## Ainda sem versão · Ligação de voz (`claude/ligacao-voz`)
+
+- **O que muda para quem usa**: canais e conversas diretas ganham "Ligar". A ligação abre numa janela própria, com até 6 pessoas, mudo, escolha de microfone e saída e volume por pessoa. Quem fala ganha um anel e, se tiver foto animada, ela se mexe só enquanto fala. Em conversa direta aparece "Fulano está ligando". Quem está na ligação pode ver o seu IP; entre redes diferentes é preciso TURN.
+- **Técnico**: WebRTC em malha, sinalização em memória por SSE, microfone liberado só na página da ligação, `TALKBYTE_ICE_SERVERS` opcional. Sem migração nem dependência. Contrato em [LIGACAO](docs/LIGACAO.md).
+
 ## Ainda sem versão · Ações de segurança ao mesmo tempo (`claude/impasse-sessoes`)
 
 - **O que muda para quem usa**: "Não fui eu" apertado em dois aparelhos, ou recuperar a conta enquanto alguém entra e troca a senha, podia mostrar um erro e exigir nova tentativa. Agora uma ação espera a outra.

@@ -58,6 +58,11 @@ for (const engine of engines) {
       // O script só é pedido com sessão.
       assert.match(await h.page('/settings', owner), /src="\/goto\.js"/);
       assert.doesNotMatch(await (await h.get('/login')).text(), /goto\.js/);
+      // A janela da ligação fica sem ele: navegar dali derrubaria a chamada.
+      const geral = (await h.db.query<{ id: string }>("SELECT id FROM channel WHERE workspace_id = $1 AND name = 'projeto'", [space.id])).rows[0].id;
+      const call = await h.page(`/call/room?workspace=${space.id}&channel=${geral}`, owner);
+      assert.match(call, /data-call-room/);
+      assert.doesNotMatch(call, /goto\.js/);
     } finally { await h.close(); }
   });
 }

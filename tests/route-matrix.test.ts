@@ -46,7 +46,7 @@ const pub = (path: string, covers: string[] = [path]): Entry => get(path, covers
 
 const assetPaths = ['/style.css', '/manifest.webmanifest', '/system-theme.js', '/appearance.js', '/settings-device.js', '/pwa-client.js',
   '/pwa-offline.js', '/pwa/offline.html', '/pwa/offline.css', '/pwa/icon-180.png', '/pwa/icon-192.png', '/pwa/icon-512.png', '/panels.js',
-  '/live.js', '/mux.js', '/posts-live.js', '/limits.js', '/agent.js', '/remote.js', '/community.js', '/community-thread.js', '/community-reactions.js', '/passkey.js', '/link.js', '/desktop-link.js', '/desktop-backup.js', '/goto.js'];
+  '/live.js', '/call.js', '/call-voice.js', '/call-status.js', '/mux.js', '/posts-live.js', '/limits.js', '/agent.js', '/remote.js', '/community.js', '/community-thread.js', '/community-reactions.js', '/passkey.js', '/link.js', '/desktop-link.js', '/desktop-backup.js', '/goto.js'];
 const bridgePaths = ['/api/bridge/v1/pair', '/api/bridge/v1/heartbeat', '/api/bridge/v1/rotate', '/api/bridge/v1/requests/next', '/api/bridge/v1/requests/decide',
   '/api/bridge/v1/sessions/next', '/api/bridge/v1/sessions/transition', '/api/bridge/v1/agent/limit', '/api/bridge/v1/agent/next',
   '/api/bridge/v1/agent/state', '/api/bridge/v1/agent/event', '/api/bridge/v1/agent/grant', '/api/bridge/v1/agent/dispatch'];
@@ -167,6 +167,14 @@ export const ROUTES: Entry[] = [
   post('/settings/trusted/remove', ['/settings/trusted/remove'], { body: f => ({ id: f.fake }) }),
   post('/settings/trusted/remove-all', ['/settings/trusted/remove-all']),
   post('/settings/sessions/revoke-others', ['/settings/sessions/revoke-others']),
+  // Ligação de voz (docs/LIGACAO.md): só quem escreve no workspace; as operações por participante exigem ser o próprio participante.
+  { ...get('/call/room', ['/call/room']), path: f => `/call/room?workspace=${f.ws}&channel=${f.channel}`, need: 'write', cross: true },
+  { ...get('/call/events', ['/call/events']), path: f => `/call/events?workspace=${f.ws}&channel=${f.channel}`, need: 'write', cross: true, sse: true },
+  { ...post('/call/join', ['/call/join']), path: f => `/call/join?workspace=${f.ws}`, need: 'write', cross: true, body: f => ({ channel: f.channel }) },
+  { ...post('/call/decline', ['/call/decline']), path: f => `/call/decline?workspace=${f.ws}`, need: 'write', cross: true, body: f => ({ conversation: f.conversation }) },
+  ...(['signal', 'mute', 'alive', 'leave'] as const).map(verb => ({ ...post(`/call/${verb}`, [`/call/${verb}`]),
+    // "alive" responde só o motivo ({"gone":"unknown"}) para um participante que não existe; não há conteúdo a vazar.
+    cross: verb !== 'alive', need: verb === 'alive' ? undefined : 'write' as const, body: () => ({ peer: 'x'.repeat(22), to: 'y'.repeat(22) }) })),
   get('/dashboard', ['/dashboard']), post('/dashboard/read', ['/dashboard/read']),
   get('/profile', ['/profile']), post('/profile', [], { body: f => ({ username: '', name: 'A', visible: f.fake }), alsoGet: true }),
   // Workspaces, acesso, convites
