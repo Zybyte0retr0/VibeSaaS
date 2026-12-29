@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { accessLockError, denyConflict, lockAccountSessions, lockSession, refusePhone } from './access-lock.ts';
+import { denyConflict, lockAccountSessions, lockEverySession, lockSession, refusePhone } from './access-lock.ts';
 import { createSession, hashPassword, hashToken } from './auth.ts';
 import { recordAuditStrict } from './audit.ts';
 import type { Database, Queryable } from './database.ts';
@@ -184,7 +184,7 @@ export async function recoverAccount(db: Database, identifier: string, secret: s
   const account = found?.id ?? nobody;
   return db.transaction(async (tx): Promise<RecoverResult> => {
     // Todas as sessões antes de qualquer outra trava (a ordem da troca de senha e da exclusão).
-    await tx.query('SELECT token_hash FROM session WHERE account_id = $1 ORDER BY token_hash FOR UPDATE', [account]).catch(accessLockError);
+    await lockEverySession(tx, account);
     await lockRecovery(tx, account);
     await promote(tx, account);
     const { rows: [key] } = await tx.query<Secret>('SELECT salt, key_hash FROM account_recovery_key WHERE account_id = $1 FOR UPDATE', [account]);

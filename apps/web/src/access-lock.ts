@@ -24,11 +24,19 @@ export async function refusePhone(tx: Queryable, tokenHash: string) {
   if (rows.length) throw new PhoneSessionError();
 }
 
-// Para quem vai encerrar as outras sessões: trava TODAS as da conta, na ordem de token_hash (a mesma da exclusão), antes de qualquer
-// outra trava da conta. Falso se a própria sessão já não vale.
+// Trava TODAS as sessões da conta, na ordem de token_hash. A trava consultiva vem antes: um login no meio cria sessões, e quem as trava
+// de novo mais tarde (revocation.ts) as encontraria já presas por outra transação que espera pelas primeiras (impasse). Por isso, uma
+// transação por conta de cada vez. Nunca chame depois de lockSession: subir de FOR SHARE também trava uma na outra.
+export async function lockEverySession(tx: Queryable, account: string) {
+  await tx.query("SELECT pg_advisory_xact_lock(hashtext('talkbyte.account.sessions'), hashtext($1))", [account]).catch(accessLockError);
+  const { rows } = await tx.query<{ token_hash: string; scope_version: string; valid: boolean }>(`
+    SELECT token_hash, scope_version, expires_at > clock_timestamp() AS valid FROM session WHERE account_id = $1 ORDER BY token_hash FOR UPDATE`, [account]).catch(accessLockError);
+  return rows;
+}
+
+// Para quem vai encerrar as outras sessões, antes de qualquer outra trava da conta. Falso se a própria sessão já não vale.
 export async function lockAccountSessions(tx: Queryable, account: string, tokenHash: string) {
-  const { rows } = await tx.query<{ token_hash: string; valid: boolean }>(`
-    SELECT token_hash, expires_at > clock_timestamp() AS valid FROM session WHERE account_id = $1 ORDER BY token_hash FOR UPDATE`, [account]).catch(accessLockError);
+  const rows = await lockEverySession(tx, account);
   return rows.some(row => row.token_hash === tokenHash && row.valid);
 }
 

@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import pg from 'pg';
 import { eraseDueAccount, exportChunks } from '../apps/web/src/account-data.ts';
+import { lockAccountSessions } from '../apps/web/src/access-lock.ts';
 import { createPasswordSession, hashToken } from '../apps/web/src/auth.ts';
 import { parseTrustedProxies } from '../apps/web/src/client-ip.ts';
 import { openDatabase, type Database } from '../apps/web/src/database.ts';
@@ -19,6 +20,8 @@ import { insertWorkspace } from '../apps/web/src/workspaces.ts';
 import { exportLedger, reapplyDeletions } from '../apps/web/src/lifecycle.ts';
 import { requireActiveFactor } from '../apps/web/src/privileged.ts';
 import { cancelRecovery, isKeyShape, issueOperatorCode, normalizeKey, recoverAccount } from '../apps/web/src/recovery.ts';
+import { revokeCredentials } from '../apps/web/src/revocation.ts';
+import { notMe } from '../apps/web/src/security-alerts.ts';
 import { createTalkByteServer } from '../apps/web/src/server.ts';
 import { changePassword, confirmTwoFactor, startTwoFactor, totpCode } from '../apps/web/src/two-factor.ts';
 
@@ -332,6 +335,47 @@ test('corridas: dois usos da mesma chave, troca de senha e login junto com a rec
     const both = await Promise.all(tokens.map(token => cancelRecovery(db, id, token, true)));
     assert.ok(both.some(Boolean));
     assert.ok(await app.count('SELECT 1 FROM session WHERE account_id = $1', [id]) <= 1);
+  } finally { await app.close(); }
+});
+
+// Quem encerra sessões trava as da conta e, mais tarde, confere de novo (revocation.ts). Um login no meio cria uma sessão que o outro lado
+// trava primeiro: sem a trava por conta, um esperava pelo outro e o PostgreSQL cancelava um dos dois.
+test('sem impasse: login entre as duas travas da troca de senha, junto com a recuperação', { skip: !socket }, async () => {
+  const app = await setup();
+  try {
+    const { db } = app;
+    const ana = await app.register('Ana');
+    let recovering: ReturnType<typeof recoverAccount> | undefined;
+    await db.transaction(async tx => {
+      assert.ok(await lockAccountSessions(tx, ana.id, hashToken(ana.token)));
+      // Primeira na ordem das travas (token_hash).
+      await db.query(`INSERT INTO session (token_hash, account_id, expires_at) VALUES ($1, $2, clock_timestamp() + interval '1 hour')`, ['0'.repeat(64), ana.id]);
+      recovering = recoverAccount(db, ana.email, ana.key, fresh);
+      recovering.catch(() => {});
+      for (let waiting = 0, tries = 0; !waiting; tries++) {
+        assert.ok(tries < 200, 'a recuperação deveria estar esperando');
+        await new Promise(done => setTimeout(done, 25));
+        waiting = (await db.query<{ n: number }>(`SELECT count(*)::int AS n FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock'`)).rows[0].n;
+      }
+      await revokeCredentials(tx, { account: ana.id, keep: hashToken(ana.token), passkeys: false });
+    });
+    assert.ok((await recovering!).ok);
+    assert.equal(await app.count('SELECT 1 FROM session WHERE account_id = $1', [ana.id]), 1);
+  } finally { await app.close(); }
+});
+
+test('sem impasse: "Não fui eu" em duas sessões ao mesmo tempo', { skip: !socket }, async () => {
+  const app = await setup();
+  try {
+    const { db } = app;
+    const ana = await app.register('Ana');
+    for (let round = 0; round < 5; round++) {
+      const tokens = await Promise.all([1, 2].map(async () => (await app.login(ana.email, passphrase)).split('=')[1]));
+      const both = await Promise.all(tokens.map(token => notMe(db, ana.id, token, 'all')));
+      assert.equal(both.filter(Boolean).length, 1, 'a que perde a corrida já foi encerrada');
+      assert.equal(await app.count('SELECT 1 FROM session WHERE account_id = $1', [ana.id]), 1);
+    }
   } finally { await app.close(); }
 });
 
