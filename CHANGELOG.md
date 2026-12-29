@@ -1,5 +1,10 @@
 # Alterações
 
+## Ainda sem versão · Ligação de voz (`claude/ligacao-voz`)
+
+- **O que muda para quem usa**: canais e conversas diretas ganham "Ligar". A ligação abre numa janela própria, com até 6 pessoas, mudo, escolha de microfone e saída e volume por pessoa. Quem fala ganha um anel e, se tiver foto animada, ela se mexe só enquanto fala. Em conversa direta aparece "Fulano está ligando". Quem está na ligação pode ver o seu IP; entre redes diferentes é preciso TURN.
+- **Técnico**: WebRTC em malha, sinalização em memória por SSE, microfone liberado só na página da ligação, `TALKBYTE_ICE_SERVERS` opcional. Sem migração nem dependência. Contrato em [LIGACAO](docs/LIGACAO.md).
+
 ## Ainda sem versão · Ações de segurança ao mesmo tempo (`claude/impasse-sessoes`)
 
 - **O que muda para quem usa**: "Não fui eu" apertado em dois aparelhos, ou recuperar a conta enquanto alguém entra e troca a senha, podia mostrar um erro e exigir nova tentativa. Agora uma ação espera a outra.

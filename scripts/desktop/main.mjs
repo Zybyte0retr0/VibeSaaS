@@ -9,6 +9,7 @@ import { confirmationDocument, confirmationStyle, createBridgeSupervisor, decisi
 import { launchBackend, runBackupTask, bounded, StartupFailure } from './dist/apps/web/src/desktop-host.js';
 import { backupDate, parseBackupAction, restoreConfirmation, restoreSummary, restoreWarning }
   from './dist/apps/web/src/desktop-backup.js';
+import { allowPermission, callWindowUrl } from './dist/apps/web/src/desktop-call.js';
 import { testProfile } from './dist/apps/web/src/desktop-profile.js';
 
 app.setName('TalkByte');
@@ -52,10 +53,16 @@ let window;
 let connection;
 let quitting = false;
 let recovering = false;
+const callContents = new Set();
+// Fechar ou esconder a janela principal também sai da ligação (a janela da ligação não fica para trás).
+function closeCalls() {
+  for (const other of BrowserWindow.getAllWindows()) if (callContents.has(other.webContents)) other.destroy();
+}
 
 async function shutdown(restart = false) {
   if (quitting) return;
   quitting = true;
+  closeCalls();
   if (window && !window.isDestroyed()) window.hide();
   // O Bridge sai antes do servidor: nada fica órfão nem continua pedindo a um servidor fechado.
   await bridge?.close().catch(() => {});
@@ -86,6 +93,7 @@ async function shutdown(restart = false) {
 async function recover(code) {
   if (quitting || recovering) return;
   recovering = true;
+  closeCalls();
   if (window && !window.isDestroyed()) window.hide();
   // Só quando o banco não abre: oferece o backup mais recente que confere.
   const latest = code === 'unavailable'
@@ -110,6 +118,7 @@ async function recover(code) {
 // Fecha o Bridge e o servidor em ordem, troca o banco num worker à parte e reabre o aplicativo.
 async function restore(id) {
   quitting = true;
+  closeCalls();
   if (window && !window.isDestroyed()) window.hide();
   await bridge?.close().catch(() => {});
   let message;
@@ -242,16 +251,43 @@ async function start() {
   });
   const contents = window.webContents;
   const local = url => connection && url.startsWith(connection.origin + '/');
-  contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  // Única janela extra: a da ligação de voz, da própria origem, com as mesmas preferências seguras e sem preload.
+  contents.setWindowOpenHandler(({ url }) => callWindowUrl(url, connection?.origin) ? {
+    action: 'allow',
+    overrideBrowserWindowOptions: {
+      title, width: 520, height: 720, minWidth: 360, minHeight: 480, backgroundColor: '#09090B', autoHideMenuBar: true,
+      webPreferences: { ...webPreferences, partition: 'talkbyte-preview', preload: undefined }
+    }
+  } : { action: 'deny' });
+  contents.on('did-create-window', child => {
+    const inner = child.webContents;
+    callContents.add(inner);
+    child.setMenu(null);
+    inner.setWindowOpenHandler(() => ({ action: 'deny' }));
+    const stay = (event, url) => { if (!callWindowUrl(url, connection?.origin)) event.preventDefault(); };
+    inner.on('will-navigate', stay);
+    inner.on('will-redirect', stay);
+    child.once('closed', () => callContents.delete(inner));
+  });
+  // Fechar a janela principal também sai da ligação.
+  window.on('closed', closeCalls);
   contents.on('will-navigate', (event, url) => { if (!local(url)) event.preventDefault(); });
   contents.on('render-process-gone', () => void recover('screen'));
   window.on('page-title-updated', (event, name) => {
     event.preventDefault();
     window.setTitle(name.replace(/ · TalkByte$/, '') + ' · ' + title);
   });
-  // Só notificações, só para a página local: o consentimento continua sendo o botão da tela de Notificações.
-  contents.session.setPermissionRequestHandler((_sender, permission, allow, details) =>
-    allow(permission === 'notifications' && details.isMainFrame && Boolean(local(details.requestingUrl))));
+  // Notificações para a página local (o consentimento continua sendo o botão da tela) e microfone só para a janela da ligação.
+  contents.session.setPermissionRequestHandler((sender, permission, allow, details) =>
+    allow(allowPermission({
+      permission, callWindow: callContents.has(sender), mainFrame: details.isMainFrame, requestingUrl: details.requestingUrl,
+      mediaTypes: details.mediaTypes
+    }, connection?.origin)));
+  // O "check" (ex.: nomes dos microfones) só muda para mídia; as demais consultas seguem o padrão do Electron.
+  contents.session.setPermissionCheckHandler((sender, permission, _requestingOrigin, details) => permission !== 'media' || allowPermission({
+    permission, callWindow: callContents.has(sender), mainFrame: details.isMainFrame, requestingUrl: details.requestingUrl,
+    mediaTypes: details.mediaType ? [details.mediaType] : []
+  }, connection?.origin));
   const style = 'body{display:grid;place-content:center;height:100vh;margin:0;background:#09090b;color:#f3f3f6;font:16px system-ui}strong{color:#ff454f}small{color:#bbb}';
   const digest = createHash('sha256').update(style).digest('base64');
   const splash = `<!doctype html><html lang="pt-BR"><meta charset="utf-8">

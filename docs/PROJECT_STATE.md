@@ -1,5 +1,7 @@
 # Estado do projeto
 
+Ligação de voz (`claude/ligacao-voz`, sem migração): canal e conversa direta, WebRTC em malha (6 pessoas), sinalização em memória autorizada a cada operação e revalidada a cada segundo, microfone só em `/call/room`. Verificado com PGlite, PostgreSQL 16 e Chromium com microfone falso (2 e 3 contas, 1280 e 390 px). Falta Windows, app instalado, celular, redes diferentes e ligar a foto de perfil. Ver [LIGACAO](LIGACAO.md).
+
 Ações das mensagens nas Comunidades (`claude/botoes-mensagem`, sem migração): sala e fio usam a barra/folha dos canais; em repouso ficam contagens, "N respostas" e, no toque, o "⋯". Verificado em Chromium 1280 (mouse e teclado) e 390 px com toque; falta celular físico e leitor de tela real.
 
 Ensaio de atualização (`claude/ensaio-atualizacao`, sem migração): `tests/upgrade.test.ts` recria o esquema até a 1072 (as migrações publicadas não mudam), grava linhas nos formatos antigos e confere atualização e restauração. Comandos de manutenção exigem banco existente.
