@@ -1,5 +1,8 @@
 # Estado do projeto
 
+Foto de perfil (migração 1080, `claude/foto-perfil`): envio e remoção em Perfil; PNG, JPEG, WebP e GIF reconstruídos sem metadados (JPEG mantém só a orientação); GIF animado aparece parado, com o quadro animado em endereço próprio para a ligação. Visível a quem divide workspace, comunidade ou conversa direta, ou vê a pessoa no Feed; bloqueio esconde nos dois sentidos, com o mesmo 404 de "sem foto". Verificado com `tests/photos.test.ts` e `tests/browser/photos.py` (1280 e 390 px); falta Windows e celular físico.
+
+
 Ações das mensagens nas Comunidades (`claude/botoes-mensagem`, sem migração): sala e fio usam a barra/folha dos canais; em repouso ficam contagens, "N respostas" e, no toque, o "⋯". Verificado em Chromium 1280 (mouse e teclado) e 390 px com toque; falta celular físico e leitor de tela real.
 
 Ensaio de atualização (`claude/ensaio-atualizacao`, sem migração): `tests/upgrade.test.ts` recria o esquema até a 1072 (as migrações publicadas não mudam), grava linhas nos formatos antigos e confere atualização e restauração. Comandos de manutenção exigem banco existente.

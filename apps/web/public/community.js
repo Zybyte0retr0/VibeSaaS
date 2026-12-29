@@ -150,6 +150,7 @@ if (history?.dataset.communityEvents) {
     article.dataset.group = message.group;
     const avatar = node('span', Array.from(message.author)[0]?.toUpperCase() ?? '', 'avatar');
     avatar.setAttribute('aria-hidden', 'true');
+    window.talkbytePhoto?.(avatar, message.author_id, message.photo);
     const body = node('div', '', 'message');
     const time = node('time', dateFormat.format(new Date(message.created_at)));
     time.dateTime = message.created_at;

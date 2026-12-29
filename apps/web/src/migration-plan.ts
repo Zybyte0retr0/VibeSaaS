@@ -1,3 +1,4 @@
+import { photoMigration } from './photo-migration.ts';
 import { workspaceMigration } from './workspace-migration.ts';
 import { identityGuardMigration, identityMigration } from './identity-migration.ts';
 import { migrations } from './migrations.ts';
@@ -138,7 +139,8 @@ export const orderedMigrations = [
   usernameQuarantineMigration,
   credentialMigration,
   sendKeyMigration,
-  recoveryMigration
+  recoveryMigration,
+  photoMigration
 ];
 if (new Set(orderedMigrations.map(item => item.version)).size !== orderedMigrations.length) {
   throw new Error('Identificadores de migração duplicados.');

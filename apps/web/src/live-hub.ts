@@ -1,3 +1,4 @@
+import { livePhotos, photoFields } from './photos.ts';
 import type { ServerResponse } from 'node:http';
 import { createHmac, randomBytes } from 'node:crypto';
 import { scoped, scopedRead } from './row-security.ts';
@@ -397,6 +398,7 @@ export class LiveHub {
     const news = await read(tx => this.fetchRounds(conns, conn => kind === 'thread' ? conn.parent! : conn.target,
       (keys, afters) => this.workspaceNews(tx, kind, keys, afters)));
     const valid = await this.validateWorkspace(conns);
+    const photos = await livePhotos(this.db, [...news.values()].flat());
     for (const conn of conns) {
       if (!open(conn.res)) continue;
       if (!valid.has(conn)) { this.revoke(conn); continue; }
@@ -405,7 +407,7 @@ export class LiveHub {
       if (!rows.length) { this.write(conn, ': heartbeat\n\n'); continue; }
       for (const row of rows) {
         // `mine` só diz à própria conexão se ela é a autora (para mostrar "Opções"); o id da conta nunca sai.
-        const data = JSON.stringify({ ...row, group: authorGroup(row.author_id), author_id: undefined, mine: conn.account !== undefined && conn.account === row.author_id });
+        const data = JSON.stringify({ ...row, group: authorGroup(row.author_id), ...photoFields(photos, row.author_id), mine: conn.account !== undefined && conn.account === row.author_id });
         if (!this.write(conn, `id: ${row.id}\nevent: message\ndata: ${data}\n\n`)) break;
         conn.after = row.id;
         this.stats.deliveries++;
@@ -662,6 +664,7 @@ export class LiveHub {
     }
     const counts = await this.replyChanges(alive);
     const pins = await this.pinChanges(alive);
+    const photos = await livePhotos(this.db, [...news.values()].flat());
     for (const conn of alive) {
       if (!open(conn.res)) continue;
       conn.validatedAt = Date.now();
@@ -670,7 +673,7 @@ export class LiveHub {
         conn.after = row.id;
         if (hidden?.has(row.author_id)) continue;
         const { author_id, ...rest } = row;
-        if (!this.write(conn, `id: ${row.id}\nevent: message\ndata: ${JSON.stringify({ ...rest, group: authorGroup(author_id), author_id })}\n\n`)) break;
+        if (!this.write(conn, `id: ${row.id}\nevent: message\ndata: ${JSON.stringify({ ...rest, group: authorGroup(author_id), author_id, photo: photos.get(author_id) })}\n\n`)) break;
         conn.cursor = row.id;
         this.stats.deliveries++;
       }
@@ -913,6 +916,7 @@ export class LiveHub {
         changes.set(row.parent, list);
       }
     }
+    const photos = await livePhotos(this.db, [...news.values()].flat());
     for (const conn of conns) {
       if (!open(conn.res)) continue;
       conn.validatedAt = Date.now();
@@ -921,7 +925,7 @@ export class LiveHub {
         conn.after = row.id;
         if (hidden?.has(row.author_id)) continue;
         const { author_id, ...rest } = row;
-        if (!this.write(conn, `id: ${row.id}\nevent: message\ndata: ${JSON.stringify({ ...rest, group: authorGroup(author_id), author_id })}\n\n`)) break;
+        if (!this.write(conn, `id: ${row.id}\nevent: message\ndata: ${JSON.stringify({ ...rest, group: authorGroup(author_id), author_id, photo: photos.get(author_id) })}\n\n`)) break;
         conn.cursor = row.id;
         this.stats.deliveries++;
       }

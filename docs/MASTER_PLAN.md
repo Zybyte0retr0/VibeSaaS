@@ -58,6 +58,8 @@ Todos os 49 PRs estão em rascunho e empilhados. Nada foi para a `main`. Ver a d
 
 **Recuperação de conta (migração 1079, `claude/recuperacao-conta`):** feita sem e-mail, com chave da pessoa e código do responsável do servidor ([contrato](RECUPERACAO_DE_CONTA.md)).
 
+Foto de perfil, inclusive GIF parado fora das ligações (`claude/foto-perfil`, migração 1080): em revisão. A animação durante a fala depende da frente `claude/ligacao-voz`.
+
 ## 1. Visão e regras
 
 ### O que o TalkByte é

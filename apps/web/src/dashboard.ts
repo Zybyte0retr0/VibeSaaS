@@ -11,7 +11,7 @@ const visitMinutes = 30;
 const firstWindowDays = 7;
 const maxWindowDays = 30;
 
-export type Unread = { id: string; name: string; unread: number; latest: string };
+export type Unread = { id: string; name: string; unread: number; latest: string; peer_id?: string };
 export type MentionItem = { id: string; channel_id: string; channel: string; author: string; excerpt: string; created_at: Date; older?: boolean };
 export type WorkspaceNews = { channels: Unread[]; directs: Unread[]; mentions: MentionItem[] };
 export type Dashboard = {
@@ -69,7 +69,7 @@ export async function workspaceNews(db: Queryable, workspace: string, account: s
     WHERE c.workspace_id = $1 AND n.unread > 0
     ORDER BY n.latest DESC LIMIT 30`, [workspace, account]);
   const { rows: directs } = await db.query<Unread>(`
-    SELECT access.id, peer.name, n.unread, n.latest::text AS latest
+    SELECT access.id, peer.id AS peer_id, peer.name, n.unread, n.latest::text AS latest
     FROM direct_read_access access
     JOIN account peer ON peer.id = access.peer_id
     JOIN account me ON me.id = access.account_id

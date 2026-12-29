@@ -1,5 +1,14 @@
 # Handoff do TalkByte
 
+## Foto de perfil (`claude/foto-perfil`)
+
+Migração **1080** (`node scripts/freeze-migrations.mjs` só na `main`, depois do merge). Contrato com a ligação: `<span class="avatar">inicial<img src="/avatars/<id>?v=…" data-animated="/avatars/<id>/animated?v=…"></span>`; o `src` é sempre parado e só a janela da ligação troca pelo animado (nunca com `prefers-reduced-motion`). JSON ao vivo leva `photo: {v, animated}`; nas mensagens de canal, thread e direta o `author_id` só vai junto de uma foto.
+
+- Tela nova com avatar de pessoa: passe o id a `avatar(nome, id)`; `renderAvatars` (`photos.ts`) resolve em uma consulta. No JavaScript, `talkbytePhoto`.
+- Pendente: teste do dono no Windows e em celular físico, com um GIF real e leitor de tela.
+- Limites: sem redimensionamento no servidor; GIF anima a até 10 quadros por segundo (sem análise de piscadas); foto de quem não é encontrável não tem caminho de denúncia à plataforma; cópias de segurança guardam a foto removida por até 35 dias.
+
+
 ## Ações de segurança ao mesmo tempo (`claude/impasse-sessoes`)
 
 Para travar todas as sessões de uma conta use `lockEverySession` ou `lockAccountSessions` (`access-lock.ts`) no começo da transação, nunca depois de `lockSession`. Os testes "sem impasse" de `tests/recovery.test.ts` só rodam com PostgreSQL.

@@ -46,7 +46,7 @@ const pub = (path: string, covers: string[] = [path]): Entry => get(path, covers
 
 const assetPaths = ['/style.css', '/manifest.webmanifest', '/system-theme.js', '/appearance.js', '/settings-device.js', '/pwa-client.js',
   '/pwa-offline.js', '/pwa/offline.html', '/pwa/offline.css', '/pwa/icon-180.png', '/pwa/icon-192.png', '/pwa/icon-512.png', '/panels.js',
-  '/live.js', '/mux.js', '/posts-live.js', '/limits.js', '/agent.js', '/remote.js', '/community.js', '/community-thread.js', '/community-reactions.js', '/passkey.js', '/link.js', '/desktop-link.js', '/desktop-backup.js'];
+  '/live.js', '/mux.js', '/posts-live.js', '/limits.js', '/agent.js', '/remote.js', '/community.js', '/community-thread.js', '/community-reactions.js', '/passkey.js', '/link.js', '/desktop-link.js', '/desktop-backup.js', '/avatar.js'];
 const bridgePaths = ['/api/bridge/v1/pair', '/api/bridge/v1/heartbeat', '/api/bridge/v1/rotate', '/api/bridge/v1/requests/next', '/api/bridge/v1/requests/decide',
   '/api/bridge/v1/sessions/next', '/api/bridge/v1/sessions/transition', '/api/bridge/v1/agent/limit', '/api/bridge/v1/agent/next',
   '/api/bridge/v1/agent/state', '/api/bridge/v1/agent/event', '/api/bridge/v1/agent/grant', '/api/bridge/v1/agent/dispatch'];
@@ -162,6 +162,9 @@ export const ROUTES: Entry[] = [
   post('/settings/trusted/remove-all', ['/settings/trusted/remove-all']),
   post('/settings/sessions/revoke-others', ['/settings/sessions/revoke-others']),
   get('/dashboard', ['/dashboard']), post('/dashboard/read', ['/dashboard/read']),
+  // Foto de perfil: o envio é multipart (tests/photos.test.ts); sem foto ou sem permissão, 404.
+  { ...get('', ['re:/^\\/avatars\\/([0-9a-f-]{36})(\\/animated)?$/']), path: f => `/avatars/${f.fake}` },
+  post('/profile/photo', ['/profile/photo'], { body: () => ({}) }), post('/profile/photo/remove', ['/profile/photo/remove'], { body: () => ({}) }),
   get('/profile', ['/profile']), post('/profile', [], { body: f => ({ username: '', name: 'A', visible: f.fake }), alsoGet: true }),
   // Workspaces, acesso, convites
   get('/workspaces', ['/workspaces']), post('/workspaces/create', ['/workspaces/create'], { body: () => ({ name: 'Novo' }) }),

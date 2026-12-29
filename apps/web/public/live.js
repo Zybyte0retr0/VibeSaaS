@@ -755,6 +755,7 @@ function listen() {
     article.dataset.id = event.lastEventId;
     const avatar = element('div', Array.from(message.author)[0]?.toUpperCase() ?? '', 'avatar');
     avatar.setAttribute('aria-hidden', 'true');
+    window.talkbytePhoto?.(avatar, message.author_id, message.photo);
     const body = element('div', '', 'message');
     const time = element('time', dateFormat.format(new Date(message.created_at)));
     time.dateTime = message.created_at;

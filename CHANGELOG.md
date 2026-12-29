@@ -1,5 +1,10 @@
 # Alterações
 
+## Ainda sem versão · Foto de perfil, inclusive GIF (`claude/foto-perfil`)
+
+- **O que muda para quem usa**: em Perfil dá para enviar, trocar e remover a foto (PNG, JPEG, WebP ou GIF até 1 MB), com prévia. Ela aparece nas conversas, comunidades, Feed, perfis e barra lateral. Um GIF animado fica parado; só a ligação (outra entrega) o anima enquanto a pessoa fala. A moderação que limpa um perfil também remove a foto.
+- **Técnico**: migração 1080 (`account_photo` no banco), `GET /avatars/:id` e `/avatars/:id/animated` com acesso conferido, GIF reconstruído sem dependência (`gif-images.ts`). A exportação da conta inclui a foto. Restaurar backup não devolve foto removida.
+
 ## Ainda sem versão · Ações de segurança ao mesmo tempo (`claude/impasse-sessoes`)
 
 - **O que muda para quem usa**: "Não fui eu" apertado em dois aparelhos, ou recuperar a conta enquanto alguém entra e troca a senha, podia mostrar um erro e exigir nova tentativa. Agora uma ação espera a outra.
