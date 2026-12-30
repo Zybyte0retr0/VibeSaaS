@@ -5,6 +5,8 @@
   const $ = name => root?.querySelector(`[data-call-${name}]`);
   const voice = window.talkbyteVoice;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  // Vale a preferência do sistema e a de Aparência deste dispositivo.
+  const calm = () => reduced.matches || document.documentElement.dataset.motion === 'reduce';
   const reasons = {
     replaced: 'Você entrou na ligação em outra janela. Esta foi encerrada.',
     revoked: 'Você não tem mais acesso a esta ligação.',
@@ -115,7 +117,7 @@
       image.dataset.animated = base + '/animated' + version;
       // Carregada antes, para não piscar na primeira fala.
       span.preload = new Image();
-      if (!reduced.matches) span.preload.src = image.dataset.animated;
+      if (!calm()) span.preload.src = image.dataset.animated;
     }
     span.append(image);
     return span;
@@ -145,12 +147,12 @@
 
   // Sem aria-live: o leitor de tela encontra "falando" ao passar pelo participante, sem anúncio a cada fala.
   function showSpeaking(element, value) {
-    if (element.classList.contains('speaking') === value && !(value && reduced.matches)) return;
+    if (element.classList.contains('speaking') === value && !(value && calm())) return;
     element.classList.toggle('speaking', value);
     element.querySelector('.call-talking').textContent = value ? 'falando' : '';
     const image = element.querySelector('img[data-animated]');
     if (!image) return;
-    const wanted = value && !reduced.matches ? image.dataset.animated : image.dataset.still;
+    const wanted = value && !calm() ? image.dataset.animated : image.dataset.still;
     if (image.getAttribute('src') !== wanted) image.setAttribute('src', wanted);
   }
 

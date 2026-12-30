@@ -165,7 +165,7 @@ function messageArticle(message: CommunityMessage, base: string, viewer: string,
     own ? '' : reportActions(base, 'message', message.id, message.author_id, message.author)
   ].filter(Boolean).join('\n        ');
   return `<article id="m-${message.id}" data-id="${message.id}"${pinned ? ' data-pinned' : ''} data-group="${authorGroup(message.author_id)}">
-    ${avatar(message.author)}
+    ${avatar(message.author, message.author_id)}
     <div class="message"><strong>${e(message.author)}</strong>
       <time datetime="${message.created_at.toISOString()}">${dateFormatter.format(message.created_at)}</time>
       ${message.removed ? '<p class="removed"><em>Mensagem removida.</em></p>' : `<p>${e(message.body ?? '')}</p>
@@ -254,7 +254,7 @@ function replyArticle(reply: CommunityReply, base: string, viewer: string, role:
     own ? '' : reportActions(base, 'reply', reply.id, reply.author_id, reply.author)
   ].filter(Boolean).join('\n        ');
   return `<article id="r-${reply.id}" data-id="${reply.id}" data-author-id="${reply.author_id}" data-group="${authorGroup(reply.author_id)}">
-    ${avatar(reply.author)}
+    ${avatar(reply.author, reply.author_id)}
     <div class="message"><strong>${e(reply.author)}</strong>
       <time datetime="${reply.created_at.toISOString()}">${dateFormatter.format(reply.created_at)}</time>
       ${reply.removed ? '<p class="removed"><em>Resposta removida.</em></p>' : `<p>${e(reply.body ?? '')}</p>${reply.edited ? '<small class="edited">(editada)</small>' : ''}
@@ -283,7 +283,7 @@ export function communityThreadPage(viewer: Viewer, community: Community, member
       <section class="thread-root" aria-label="Mensagem original">
         ${daySeparator(dayKey(root.created_at), new Date(), true)}
         <article data-id="${root.id}">
-          ${avatar(root.author)}
+          ${avatar(root.author, root.author_id)}
           <div class="message"><strong>${e(root.author)}</strong>
             <time datetime="${root.created_at.toISOString()}">${dateFormatter.format(root.created_at)}</time>
             ${root.removed ? '<p class="removed"><em>Mensagem removida. O fio ficou somente para leitura.</em></p>' : `<p>${e(root.body ?? '')}</p>`}
@@ -316,7 +316,7 @@ export function membersPage(community: Community, members: { account_id: string;
     ${header()}
     <h1>Membros de ${e(community.name)}</h1>
     <p><a href="${base}">Voltar às salas</a></p>
-    <ul>${members.map(member => `<li><div>${avatar(member.name)} <strong>${e(member.name)}</strong> <small>${roleLabels[member.role]}</small></div>
+    <ul>${members.map(member => `<li><div>${avatar(member.name, member.account_id)} <strong>${e(member.name)}</strong> <small>${roleLabels[member.role]}</small></div>
       ${member.account_id === viewer ? '' : `<details><summary>Denunciar</summary><form method="post" action="${base}/reports">
         <input type="hidden" name="account" value="${member.account_id}"><label>Motivo<select name="reason">${reasons}</select></label>
         <button class="secondary">Enviar denúncia</button></form></details>

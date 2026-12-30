@@ -30,7 +30,7 @@ Todas exigem sessão; os `POST` exigem `Origin`. `GET /call/room?workspace=&chan
 | `POST /call/mute`, `/call/alive`, `/call/leave` | `peer` (e `muted`) | `alive` devolve `{ok}` ou `{gone}` |
 | `POST /call/decline?workspace=` | `conversation` | recusa a chamada direta |
 
-Participante: `{peer, account, name, muted, photo: {v, animated} | null}`. A foto usa `/avatars/<conta>?v=` e `/avatars/<conta>/animated?v=`; a origem dos dados é `callsFor(db).photos` (`calls.ts`), que hoje devolve vazio: **ligar ao recurso de foto de perfil quando ele entrar**.
+Participante: `{peer, account, name, muted, photo: {v, animated} | null}`. A foto usa `/avatars/<conta>?v=` e `/avatars/<conta>/animated?v=`; os dados vêm de `callsFor(db).photos` (`calls.ts`, `accountPhotos` em `photos.ts`). A imagem fica em cache privado por 60 s (`Vary: Cookie`). A animada só toca enquanto a pessoa fala, nunca com movimento reduzido (sistema ou Aparência).
 
 ## Limites
 
@@ -50,4 +50,4 @@ A janela `/call/room` da origem local é a única extra permitida, com as mesmas
 
 ## Testes
 
-`tests/calls.test.ts` (autorização, isolamento, revogação, limites, cabeçalhos, Electron), `tests/route-matrix.test.ts` e `tests/browser/voice_call.py` (2 e 3 contas com microfone falso, áudio por `getStats`, 1280 e 390 px). Falta testar: Windows, app instalado, celular físico, Firefox e Safari, leitor de tela, redes diferentes com TURN e áudio real (eco e ruído).
+`tests/calls.test.ts` (autorização, isolamento, revogação, limites, cabeçalhos, Electron), `tests/route-matrix.test.ts` e `tests/browser/voice_call_photo.py` (GIF enviado pelo formulário, duas contas), `tests/browser/voice_call.py` (2 e 3 contas com microfone falso, áudio por `getStats`, 1280 e 390 px). Falta testar: Windows, app instalado, celular físico, Firefox e Safari, leitor de tela, redes diferentes com TURN e áudio real (eco e ruído).

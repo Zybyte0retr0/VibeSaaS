@@ -154,6 +154,16 @@ test('autorização e isolamento da sinalização, limites, revogação no meio 
   const aStream = await listen(ana, a.peer);
   const b = await enter(beto);
   assert.deepEqual(b.participants.map(item => [item.name, item.photo]), [['Ana', null]]);
+  // A foto vem dos dados do perfil; removida (pela pessoa ou pela moderação), a linha some e volta a inicial.
+  const { rows: [{ v }] } = await db.query<{ v: string }>(`INSERT INTO account_photo (account_id, mime, bytes, animated, width, height)
+    VALUES ($1, 'image/png', decode('00','hex'), false, 1, 1) RETURNING version::text AS v`, [beto.id]);
+  assert.deepEqual([...await calls.photos([ana.id, beto.id])], [[beto.id, { v, animated: false }]]);
+  const rejoin = async () => await (await join(beto)).json() as { peer: string; self: { photo: unknown } };
+  assert.deepEqual((await rejoin()).self.photo, { v, animated: false });
+  await db.query('DELETE FROM account_photo WHERE account_id=$1', [beto.id]);
+  const cleared = await rejoin();
+  assert.equal(cleared.self.photo, null);
+  b.peer = cleared.peer;
   const bStream = await listen(beto, b.peer);
   const c = await enter(caio, { channel: other });
   const cStream = await listen(caio, c.peer);

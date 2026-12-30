@@ -23,7 +23,10 @@ export type CleanImage = { mime: 'image/png' | 'image/jpeg' | 'image/webp'; widt
 
 const broken = () => new InvalidImage('Arquivo de imagem inválido ou corrompido. Envie um PNG, JPEG ou WebP.');
 
-const animated = () => new InvalidImage('Imagem animada não é aceita. Envie um print parado.');
+export class AnimatedImage extends InvalidImage {
+  constructor() { super('Imagem animada não é aceita. Envie um print parado.'); }
+}
+const animated = () => new AnimatedImage();
 
 function sized(width: number, height: number) {
   if (width < 1 || height < 1) throw broken();

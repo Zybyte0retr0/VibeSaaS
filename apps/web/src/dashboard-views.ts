@@ -21,7 +21,7 @@ export function dashboardPage(viewer: Viewer, access: Access | undefined, data: 
   const news = data.workspace;
   const unreadTotal = news ? news.channels.reduce((sum, item) => sum + item.unread, 0) + news.directs.reduce((sum, item) => sum + item.unread, 0) : 0;
   const rows = (items: Unread[], href: (item: Unread) => string, mark = '') => list(items.map(item =>
-    `<a href="${href(item)}">${mark ? `<span aria-hidden="true">${mark}</span>` : avatar(item.name)}<span class="dash-name">${escapeHtml(item.name)}</span>${badge(item.unread)}</a>`));
+    `<a href="${href(item)}">${mark ? `<span aria-hidden="true">${mark}</span>` : avatar(item.name, item.peer_id)}<span class="dash-name">${escapeHtml(item.name)}</span>${badge(item.unread)}</a>`));
   const cards = [
     access && news ? card('dash-direct', 'Mensagens diretas', news.directs.length,
       news.directs.length ? rows(news.directs, item => `/direct?${space}&amp;conversation=${item.id}`) : empty('Nenhuma mensagem direta nova.')) : '',

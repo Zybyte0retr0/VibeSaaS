@@ -2,17 +2,25 @@
 
 ## Ir para…, status, silenciar, salvos e não lida (`claude/ideias-slack-discord`)
 
-Migração **1082** (sem hash congelado: a sessão principal congela depois do merge). Arquivos: `goto.ts`, `status.ts`, `mutes.ts`, `saved.ts` e as views; `public/goto.js`; o resto em `live.js`. Roteiro: `tests/browser/slack_discord.py`.
+Migração **1082** (hashes de 1080 e 1082 congelados). Arquivos: `goto.ts`, `status.ts`, `mutes.ts`, `saved.ts` e as views; `public/goto.js`; o resto em `live.js`. Roteiro: `tests/browser/slack_discord.py`.
 
 - Contador novo de canal ou conversa precisa respeitar `account_mute` (`activeMute` em `mutes.ts`); entrega automática de leitura usa `markRead(..., true)`, que não mexe em ponto preso.
 - Botão novo de mensagem pouco usado entra em "Mais" (`extraMenu` em `views.ts` e `live.js`).
 - Pendente: teste do dono no Windows e em celular físico, com leitor de tela.
 
+## Foto de perfil (`claude/foto-perfil`)
+
+Migração **1080**. Contrato com a ligação: `<span class="avatar">inicial<img src="/avatars/<id>?v=…" data-animated="/avatars/<id>/animated?v=…"></span>`; o `src` é sempre parado e só a janela da ligação troca pelo animado (nunca com movimento reduzido). `/avatars` usa `private, max-age=60` e `Vary: Cookie`: a troca não pisca, e remoção ou bloqueio chegam em até um minuto ao navegador que já tinha a imagem. JSON ao vivo leva `photo: {v, animated}`; nas mensagens de canal, thread e direta o `author_id` só vai junto de uma foto.
+
+- Tela nova com avatar de pessoa: passe o id a `avatar(nome, id)`; `renderAvatars` (`photos.ts`) resolve em uma consulta. No JavaScript, `talkbytePhoto`.
+- Pendente: teste do dono no Windows e em celular físico, com um GIF real e leitor de tela.
+- Limites: GIF até 3 MB; foto parada até 1 MB no servidor (o navegador reduz antes de enviar, `avatar.js`; o servidor não redimensiona); GIF mantém a velocidade do arquivo, como nos navegadores (só atraso 0 ou 1 vira 10 centésimos), sem análise de piscadas; foto de quem não é encontrável não tem caminho de denúncia à plataforma; cópias de segurança guardam a foto removida por até 35 dias.
+
 ## Ligação de voz (`claude/ligacao-voz`)
 
 Sem migração. Contrato, limites e privacidade em [LIGACAO](docs/LIGACAO.md): `calls.ts` (estado e autorização), `call-routes.ts`, `call-views.ts`, `public/call*.js`, `desktop-call.ts`.
 
-- **Falta ligar a foto de perfil**: `callsFor(db).photos` devolve vazio; apontar para os dados do recurso de foto (contrato `{v, animated}`) e servir a versão com cache pela URL.
+- Foto de perfil ligada (`accountPhotos`); prova em `tests/browser/voice_call_photo.py`.
 - Precisa de `https` fora do próprio computador e de TURN entre redes diferentes. Um processo só. O app instalado (servidor local) não tem com quem ligar.
 - Pendente: teste do dono no Windows, em celular físico, com áudio real e entre redes.
 

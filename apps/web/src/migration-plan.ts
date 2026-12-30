@@ -1,3 +1,4 @@
+import { photoMigration } from './photo-migration.ts';
 import { workspaceMigration } from './workspace-migration.ts';
 import { identityGuardMigration, identityMigration } from './identity-migration.ts';
 import { migrations } from './migrations.ts';
@@ -140,6 +141,7 @@ export const orderedMigrations = [
   credentialMigration,
   sendKeyMigration,
   recoveryMigration,
+  photoMigration,
   personalMigration
 ];
 if (new Set(orderedMigrations.map(item => item.version)).size !== orderedMigrations.length) {

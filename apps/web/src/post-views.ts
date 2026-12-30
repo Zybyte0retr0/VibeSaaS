@@ -98,7 +98,7 @@ export function postArticle(item: PostItem, viewer: string, moderator: boolean, 
   const act = (path: string, label: string, pressed?: boolean, danger = false) =>
     `<form method="post" action="/posts/${item.id}/${path}"><button class="secondary${danger ? ' danger' : ''}"${pressed === undefined ? '' : ` aria-pressed="${pressed}"`}>${label}</button></form>`;
   return `<article class="post-card" data-post="${item.id}" aria-labelledby="post-${item.id}-author">
-    <div class="post-head">${avatar(item.author)}<div><strong id="post-${item.id}-author">${item.author_username ? `<a href="/posts/u/${e(item.author_username)}">${e(item.author)}</a>` : e(item.author)}</strong>
+    <div class="post-head">${avatar(item.author, item.author_id)}<div><strong id="post-${item.id}-author">${item.author_username ? `<a href="/posts/u/${e(item.author_username)}">${e(item.author)}</a>` : e(item.author)}</strong>
       <small><a href="/posts/${item.id}"><time datetime="${item.created_at.toISOString()}">${dateFormatter.format(item.created_at)}</time></a> · ${e(topicLabels[item.topic] ?? item.topic)}${item.edited ? ' · editado' : ''}</small></div></div>
     ${item.kind ? `<p class="post-kind post-kind-${e(item.kind)}">${e(kindLabels[item.kind] ?? item.kind)}</p>` : ''}
     <p class="post-body">${linkify(item.body, links)}</p>
@@ -178,7 +178,7 @@ export function postPage(viewer: string, moderator: boolean, post: PostItem, com
     <label>Comentário editado<textarea name="body" required maxlength="2000" rows="2">${e(item.body ?? '')}</textarea></label><button class="secondary">Salvar</button></form></details>` : '';
   const report = (item: CommentItem) => item.author_id === viewer ? '' : `<details class="post-report"><summary>Denunciar</summary><form method="post" action="/posts/comments/${item.id}/report">
     <label for="comment-reason-${item.id}">Motivo</label><select id="comment-reason-${item.id}" name="reason">${reasonOptions()}</select><button class="secondary">Enviar denúncia</button></form></details>`;
-  const comment = (item: CommentItem, root: boolean): string => `<li data-comment="${item.id}"><div class="post-head">${avatar(item.author)}
+  const comment = (item: CommentItem, root: boolean): string => `<li data-comment="${item.id}"><div class="post-head">${avatar(item.author, item.author_id)}
     <div><strong>${e(item.author)}</strong> <small><time datetime="${item.created_at.toISOString()}">${dateFormatter.format(item.created_at)}</time>${item.edited && !item.removed ? ' · editado' : ''}</small></div></div>
     ${item.removed ? '<p class="removed"><em>Comentário removido.</em></p>' : `<p class="post-body">${linkify(item.body ?? '', links)}</p>`}
     ${item.removed ? '' : `<div class="post-tools">${remove(item)}</div>${edit(item)}${report(item)}`}
@@ -242,8 +242,8 @@ export function postModerationPage(queue: NonNullable<Awaited<ReturnType<typeof 
           <button class="secondary">Decidir</button></form></li>`).join('')}</ul>` : '<p>Nenhuma denúncia aberta.</p>'}
     </section>
     <section aria-labelledby="open-profiles"><h2 id="open-profiles">Perfis denunciados</h2>
-      <p><small>Mostra o título e a bio vistos na denúncia. Limpar apaga título, bio e linguagens; a pessoa pode escrever de novo.</small></p>
-      ${profiles.length ? `<ul>${profiles.map(item => `<li><div><strong>${e(item.target)}</strong> (@${e(item.username)}) · ${reportReasons[item.reason]}
+      <p><small>Mostra o título e a bio vistos na denúncia. Limpar apaga título, bio, linguagens e a foto de perfil; a pessoa pode preencher de novo.</small></p>
+      ${profiles.length ? `<ul>${profiles.map(item => `<li><div>${avatar(item.target, item.target_id)} <strong>${e(item.target)}</strong> (@${e(item.username)}) · ${reportReasons[item.reason]}
         <blockquote>${item.headline_seen ? `<strong>${e(item.headline_seen)}</strong><br>` : ''}${item.bio_seen ? e(item.bio_seen) : '<em>Sem bio.</em>'}</blockquote></div>
         <form method="post" action="/posts/moderation/profile/${item.id}"><label for="profile-decision-${item.id}">Decisão</label><select id="profile-decision-${item.id}" name="decision">
           <option value="dismiss">Arquivar</option><option value="clear">Limpar o perfil</option><option value="suspend">Limpar e suspender do Feed</option></select>

@@ -1,3 +1,4 @@
+import { livePhotos, photoFields } from './photos.ts';
 import { currentStream, streamBinding } from './workspace-events.ts';
 import { authorGroup, liveHub, type WorkspaceConn } from './live-hub.ts';
 import type { ServerResponse } from 'node:http';
@@ -66,6 +67,7 @@ export async function streamMessages(
   const profile = spec.account ? await presenceProfile(db, spec.account) : undefined;
   if (!await currentStream(response)) return false;
   delivered?.(initial.rows);
+  const photos = await livePhotos(db, initial.rows as { author_id?: string }[]);
   response.writeHead(200, {
     'Content-Type': 'text/event-stream; charset=utf-8',
     'X-Accel-Buffering': 'no',
@@ -77,7 +79,7 @@ export async function streamMessages(
       response.write(': heartbeat\n\n');
       continue;
     }
-    if (!response.write(`id: ${message.id}\nevent: message\ndata: ${JSON.stringify({ ...message, group: authorGroup(message.author_id), author_id: undefined, mine: spec.account !== undefined && spec.account === message.author_id })}\n\n`)) {
+    if (!response.write(`id: ${message.id}\nevent: message\ndata: ${JSON.stringify({ ...message, group: authorGroup(message.author_id), ...photoFields(photos, message.author_id), mine: spec.account !== undefined && spec.account === message.author_id })}\n\n`)) {
       response.end();
       return true;
     }

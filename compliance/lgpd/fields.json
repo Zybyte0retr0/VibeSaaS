@@ -73,6 +73,14 @@
       "Prazo e descarte a validar"
     ],
     [
+      "account_photo",
+      "account_id, version, mime, bytes, still, still_mime, animated, width, height, updated_at",
+      "Conta",
+      "Foto de perfil enviada pela própria pessoa (imagem reconstruída, sem metadados)",
+      "Restrito, potencialmente pessoal (imagem da pessoa)",
+      "Até remover, trocar, moderação ou exclusão da conta; cópias de segurança por até 35 dias"
+    ],
+    [
       "account_recovery_code",
       "account_id, salt, hash, used_at, bits",
       "Segurança",

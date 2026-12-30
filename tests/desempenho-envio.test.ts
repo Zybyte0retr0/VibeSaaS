@@ -131,9 +131,10 @@ for (const [engine, open] of engines) {
         assert(many[index] <= few[index] + 1, `${path}: ${few[index]} consultas com poucos itens, ${many[index]} com muitos`);
       }
       // Teto por tela: subir um número destes pede justificativa (uma consulta nova por requisição).
+      // Canal e sala: +1 pela busca das fotos dos autores (photos.ts), uma por página, qualquer que seja o número de mensagens.
       console.log('consultas', engine, few.join(' '), '->', many.join(' '));
       // Canal: +1, as marcas pessoais (silenciados, menções neles e salvos, marks.ts). Diretas: +2, as marcas e os status dos contatos.
-      const budget = [12, 17, 8, 5, 13, 7];
+      const budget = [12, 18, 8, 5, 14, 7];
       for (const [index, path] of pages.entries()) assert(many[index] <= budget[index], `${path}: ${many[index]} consultas, teto ${budget[index]}`);
     } finally { await app.close(); await close(); }
   });

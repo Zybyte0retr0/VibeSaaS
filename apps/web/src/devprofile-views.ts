@@ -18,7 +18,7 @@ export function devProfilePage(viewer: string, moderator: boolean, profile: DevP
     ${header(moderator, profile.is_self ? '/posts/profile' : '')}
     ${status(message)}
     <section class="dev-card" aria-labelledby="dev-name">
-      <div class="post-head">${avatar(profile.name)}<div><h1 id="dev-name">${e(profile.name)}</h1><small>@${e(profile.username)}</small>${personStatus}</div></div>
+      <div class="post-head">${avatar(profile.name, profile.account_id)}<div><h1 id="dev-name">${e(profile.name)}</h1><small>@${e(profile.username)}</small>${personStatus}</div></div>
       ${profile.headline ? `<p class="dev-headline">${e(profile.headline)}</p>` : ''}
       ${profile.bio ? `<p class="post-body">${e(profile.bio)}</p>` : profile.is_self ? '<p><small>Você ainda não escreveu uma bio.</small></p>' : ''}
       ${profile.languages.length ? `<ul class="dev-languages" aria-label="Linguagens">${profile.languages.map(item =>
@@ -62,7 +62,7 @@ const appealLabels = { none: '', open: 'Recurso em análise pela moderação.', 
 
 function noticesSection(notices: ProfileNotice[]) {
   return `<section class="moderation-notices" aria-labelledby="profile-notices"><h2 id="profile-notices">Avisos da moderação</h2>
-    <p><small>Quem denunciou não é revelado. Você pode recorrer uma vez por aviso, em até ${appealDays} dias.</small></p>
+    <p><small>Quem denunciou não é revelado. Você pode recorrer uma vez por aviso, em até ${appealDays} dias. A foto de perfil removida não volta com o recurso; envie outra.</small></p>
     <ul>${notices.map(item => `<li><p><strong>${item.decision === 'suspend' ? 'Perfil limpo e conta suspensa do Feed' : 'Perfil limpo'}</strong>
       em <time datetime="${item.created_at.toISOString()}">${dates.format(item.created_at)}</time> · motivo da denúncia: ${reportReasons[item.reason]}.
       ${item.suspended_until ? `Suspensão até <time datetime="${item.suspended_until.toISOString()}">${dates.format(item.suspended_until)}</time>.` : ''}</p>

@@ -9,7 +9,7 @@ import type { Message } from './views.ts';
 import { markDelivered } from './read-state.ts';
 import { sendKey } from './send-key.ts';
 
-export type DirectContact = { id: string; name: string; latest?: string };
+export type DirectContact = { id: string; name: string; latest?: string; peer_id?: string };
 
 export async function listDirect(db: Database, workspace: string, account: string, filter: string) {
   const { rows: contacts } = await db.query<DirectContact>(`
@@ -23,7 +23,7 @@ export async function listDirect(db: Database, workspace: string, account: strin
   `, [workspace, account, filter]);
   return scopedRead(db, 'chat', account, workspace, async tx => {
     const { rows: conversations } = await tx.query<DirectContact>(`
-      SELECT access.id, peer.name,
+      SELECT access.id, peer.id AS peer_id, peer.name,
         (SELECT m.id::text FROM direct_message m WHERE m.conversation_id = ANY(ARRAY[access.id]) ORDER BY m.conversation_id, m.id DESC LIMIT 1) AS latest
       FROM direct_read_access access
       JOIN direct_conversation c ON c.id = access.id

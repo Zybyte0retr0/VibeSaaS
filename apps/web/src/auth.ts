@@ -46,7 +46,7 @@ export type AccountNotice = {
   recovery?: { kind: 'key' | 'operator'; ready: Date }[];
 };
 // getViewer roda em toda requisição e por isso carrega só o workspace ativo. A lista completa (listAccess) é lida só pelas telas que a mostram.
-export type Viewer = { rotateDue?: boolean; id: string; name: string; active: Access | undefined; scope: string; theme: Theme; notice?: AccountNotice };
+export type Viewer = { rotateDue?: boolean; id: string; name: string; active: Access | undefined; scope: string; theme: Theme; notice?: AccountNotice; photo?: { v: string; animated: boolean } };
 export type ListedViewer = Viewer & { access: Access[] };
 
 const permissions = {
@@ -103,7 +103,7 @@ export async function getViewer(db: Database, token: string, rotateAfter = rotat
   // O acesso é conferido no banco a cada requisição: remoção, bloqueio e vencimento valem na seguinte.
   const { rows: [first] } = await db.query<{ id: string; name: string; scope_version: string; theme: Theme;
     deletion_due_at: Date | null; deletion_block_kind: 'workspace' | 'community' | null; deletion_block_name: string | null; totp_since: Date | null;
-    has_totp: boolean; rotate_due: boolean; unseen_alerts: number; recovery_pending: boolean } & (AccessRow | { workspace_id: null })>(`
+    has_totp: boolean; rotate_due: boolean; unseen_alerts: number; recovery_pending: boolean; photo: { v: string; animated: boolean } | null } & (AccessRow | { workspace_id: null })>(`
     SELECT account.id, account.name, account.theme, account.deletion_due_at, account.deletion_block_kind, account.deletion_block_name,
       (SELECT t.enabled_at FROM account_totp t WHERE t.account_id = account.id AND t.enabled_at > now() - interval '7 days') AS totp_since,
       EXISTS (SELECT 1 FROM account_totp t WHERE t.account_id = account.id AND t.enabled_at IS NOT NULL) AS has_totp,
@@ -111,6 +111,7 @@ export async function getViewer(db: Database, token: string, rotateAfter = rotat
       (SELECT count(*)::int FROM security_alert a WHERE a.account_id = account.id AND a.seen_at IS NULL) AS unseen_alerts,
       EXISTS (SELECT 1 FROM account_recovery_pending p WHERE p.account_id = account.id
         AND (p.expires_at > now() OR (p.expires_at IS NULL AND p.ready_at > now()))) AS recovery_pending,
+      (SELECT json_build_object('v', p.version, 'animated', p.animated) FROM account_photo p WHERE p.account_id = account.id) AS photo,
       session.scope_version, chosen.*
     FROM session
     JOIN account ON account.id = session.account_id
@@ -151,5 +152,5 @@ export async function getViewer(db: Database, token: string, rotateAfter = rotat
       'SELECT id::text, kind, detail, created_at FROM security_alert WHERE account_id = $1 AND seen_at IS NULL ORDER BY id DESC LIMIT 3', [first.id]);
     notice.alerts = { total: first.unseen_alerts, items: items.map(item => ({ id: item.id, kind: item.kind, detail: item.detail, at: item.created_at })) };
   }
-  return { rotateDue: first.rotate_due, id: first.id, name: first.name, active, scope: first.scope_version, theme: first.theme, notice };
+  return { rotateDue: first.rotate_due, id: first.id, name: first.name, active, scope: first.scope_version, theme: first.theme, notice, ...(first.photo ? { photo: first.photo } : {}) };
 }

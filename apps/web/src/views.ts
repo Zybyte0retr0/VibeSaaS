@@ -58,6 +58,7 @@ export function page(title: string, content: string, script: string | string[] =
     <a class="skip-link" href="#main-content">Pular para o conteúdo</a>
     <p class="network-status" data-connection-status role="status"></p>
     ${stackTables(content)}
+    <script src="/avatar.js" defer></script>
     <script src="/live.js" defer></script>
     <script src="/panels.js" defer></script>
     <script src="/pwa-client.js" defer></script>${scripts.map(item => `
@@ -209,8 +210,9 @@ const paths = {
 export function icon(key: keyof typeof paths) {
   return `<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[key]}"/></svg>`;
 }
-export function avatar(name: string) {
-  return `<span class="avatar" aria-hidden="true">${escapeHtml(Array.from(name)[0]?.toUpperCase() ?? '')}</span>`;
+// Com o id da conta, o servidor põe a foto da pessoa ao enviar a página (photos.ts, renderAvatars).
+export function avatar(name: string, account?: string) {
+  return `<span class="avatar" aria-hidden="true"${account ? ` data-avatar="${escapeHtml(account)}"` : ''}>${escapeHtml(Array.from(name)[0]?.toUpperCase() ?? '')}</span>`;
 }
 export const menu = `<button class="drawer-open" aria-controls="sidebar" aria-expanded="false">${icon('menu')}<span class="label"> Menu</span></button>`;
 export const closeMenu = `<button class="drawer-close" aria-label="Fechar menu">${icon('close')}</button>`;
@@ -266,8 +268,8 @@ export function searchForm(access: Access, term = '', scope: SearchScope = 'all'
 }
 
 // Footer shared by every signed-in sidebar: profile, settings gear and sign out.
-export function sidebarFooter(viewer: Pick<Viewer, 'name'>) {
-  return `<footer><a href="/profile" aria-label="Perfil e pessoas" title="Perfil e pessoas · ${escapeHtml(viewer.name)}">${avatar(viewer.name)}<span><span class="name">${escapeHtml(viewer.name)}</span><small>Perfil</small></span></a><a class="gear" href="/settings" aria-label="Configurações" title="Configurações">${icon('gear')}</a><form method="post" action="/logout"><button>Sair</button></form></footer>`;
+export function sidebarFooter(viewer: Pick<Viewer, 'name'> & { id?: string }) {
+  return `<footer><a href="/profile" aria-label="Perfil e pessoas" title="Perfil e pessoas · ${escapeHtml(viewer.name)}">${avatar(viewer.name, viewer.id)}<span><span class="name">${escapeHtml(viewer.name)}</span><small>Perfil</small></span></a><a class="gear" href="/settings" aria-label="Configurações" title="Configurações">${icon('gear')}</a><form method="post" action="/logout"><button>Sair</button></form></footer>`;
 }
 
 // Only group channels the viewer can already read. Prefixes grant no permissions.
@@ -471,7 +473,7 @@ export function olderBox(href: string | undefined, hasMessages: boolean) {
 
 function messageArticle(message: Message, options: ArticleOptions) {
   return `<article id="m-${options.kind}-${message.id}" data-id="${message.id}"${message.pinned ? ' data-pinned' : ''} data-group="${authorGroup(message.author_id)}"${options.root ? ' data-root' : ''}${message.deleted ? ' data-deleted' : ''}>
-    ${avatar(message.author)}
+    ${avatar(message.author, message.author_id)}
     <div class="message"><strong>${escapeHtml(message.author)}</strong>
       <time datetime="${message.created_at.toISOString()}">${dateFormatter.format(message.created_at)}</time>
       <p${message.deleted ? ' class="deleted"' : ''}>${message.deleted ? 'Mensagem apagada.' : messageHtml(message.body)}</p>${message.edited && !message.deleted ? '<small class="edited">(editado)</small>' : ''}
@@ -537,7 +539,7 @@ export function directPage(
       ${searchForm(access)}
       <nav aria-label="Conversas diretas">
         <h2>Conversas</h2>
-        ${conversations.map(item => `<a data-switch data-room="${item.id}" data-latest="${item.latest ?? 0}" href="${inbox}&amp;conversation=${item.id}" ${thread?.id === item.id ? 'aria-current="page"' : ''}${muted.has(item.id) ? ' class="muted"' : ''}>${avatar(item.name)}${escapeHtml(item.name)}${muteMark(muted.get(item.id))}</a>`).join('')}
+        ${conversations.map(item => `<a data-switch data-room="${item.id}" data-latest="${item.latest ?? 0}" href="${inbox}&amp;conversation=${item.id}" ${thread?.id === item.id ? 'aria-current="page"' : ''}${muted.has(item.id) ? ' class="muted"' : ''}>${avatar(item.name, item.peer_id)}${escapeHtml(item.name)}${muteMark(muted.get(item.id))}</a>`).join('')}
       </nav>
       <form action="/direct" method="get">
         <input name="workspace" type="hidden" value="${access.workspace_id}">
@@ -894,14 +896,34 @@ export function feedPage(data: Awaited<ReturnType<typeof listFeed>>, filter: Fee
   </main>`);
 }
 
+export type PhotoView = { account: string; current: boolean; animated: boolean; error?: string; notice?: string };
+
+// Foto de perfil: envio e remoção por formulário comum (funciona sem script). A prévia (avatar.js) é um quadro parado.
+function photoSection(me: Profile, photo: PhotoView) {
+  return `<section id="foto" aria-labelledby="photo-title">
+          <h2 id="photo-title">Foto de perfil</h2>
+          ${photo.error ? `<p class="error" role="alert">${escapeHtml(photo.error)}</p>` : ''}${photo.notice ? `<p role="status">${escapeHtml(photo.notice)}</p>` : ''}
+          <div class="photo-now">${avatar(me.name, photo.account)}<canvas data-photo-preview width="192" height="192" hidden role="img" aria-label="Prévia da foto escolhida"></canvas>
+            <p>${photo.current ? photo.animated ? 'Sua foto é um GIF animado. Ele aparece parado.' : 'Esta é a sua foto atual.' : 'Você ainda não tem foto. Aparece a inicial do seu nome.'}</p></div>
+          <form method="post" action="/profile/photo" enctype="multipart/form-data">
+            <label>Escolher imagem<input type="file" name="photo" accept="image/png,image/jpeg,image/webp,image/gif" required data-photo-input aria-describedby="photo-help"></label>
+            <small id="photo-help">PNG, JPEG, WebP ou GIF. GIF até 3 MB e 1024 pixels por lado. Foto parada grande é reduzida no seu navegador antes do envio (sem JavaScript: até 1 MB). <strong>O GIF só se mexe enquanto você fala numa ligação.</strong> Quem pode ver você no TalkByte vê a foto.</small>
+            <p role="status" data-photo-status></p>
+            <button>Salvar foto</button>
+          </form>
+          ${photo.current ? '<form method="post" action="/profile/photo/remove"><button class="secondary danger">Remover foto</button></form>' : ''}
+        </section>`;
+}
+
 // `status`: seção do próprio status (status-views.ts); `foundStatus`: linha já escapada do status da pessoa encontrada.
-export function profilePage(me: Profile, found?: Pick<Profile, 'name' | 'username' | 'public_code'> | null, status = '', foundStatus = '') {
+export function profilePage(me: Profile, found?: Pick<Profile, 'name' | 'username' | 'public_code'> & { id?: string } | null, photo?: PhotoView, status = '', foundStatus = '') {
   return page('Perfil e pessoas', `<main id="main-content" class="access-panel profile" tabindex="-1">
     <header class="feed-title">${brand}<nav aria-label="Navegação"><a href="/">Voltar ao workspace</a></nav></header>
     <h1>Perfil e pessoas</h1><p><a href="/settings">Configurações de aparência</a></p>
     <div class="profile-grid">
+      ${photo ? photoSection(me, photo) : ''}
       <section aria-labelledby="my-profile">
-        <h2 id="my-profile">${avatar(me.name)} @${escapeHtml(me.username)}</h2>
+        <h2 id="my-profile">@${escapeHtml(me.username)}</h2>
         <form method="post" action="/profile">
           ${identityFields(me)}
           <button>Salvar perfil</button>
@@ -927,7 +949,7 @@ export function profilePage(me: Profile, found?: Pick<Profile, 'name' | 'usernam
             <button>Buscar</button>
           </form>
           ${found === undefined ? '' : found ? `<div role="status" class="profile-result">
-            ${avatar(found.name)}<div><strong>${escapeHtml(found.name)}</strong>
+            ${avatar(found.name, found.id)}<div><strong>${escapeHtml(found.name)}</strong>
             <div>@${escapeHtml(found.username)}</div><small>Código público · ${escapeHtml(found.public_code)}</small>${foundStatus}</div>
           </div>` : '<p role="status">Nenhum perfil público encontrado.</p>'}
         </section>
@@ -965,6 +987,7 @@ export function settingsPage(selected: Theme, saved: boolean, logo = false, opti
   return page('Configurações', `<main id="main-content" class="access-panel settings" tabindex="-1">
     <header>${brand}<nav aria-label="Navegação"><a href="/">Voltar ao workspace</a></nav></header>
     <h1>Configurações</h1>
+    <p><a href="/profile#foto">Foto de perfil</a></p>
     <form method="post" action="/settings">
       <fieldset><legend>Aparência</legend>
         <p>Escolha o tema da sua conta. Ele acompanha você em todos os workspaces.</p>

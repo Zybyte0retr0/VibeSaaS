@@ -162,6 +162,10 @@ Aditiva: `account_recovery_code.bits` (padrão 50; novos 80); em `device`, `toke
 
 Aditiva: cria `feed_notification` (índices de caixa de entrada, não lidos e unicidade parcial), as colunas `notification_pref.feed_comments`, `feed_reactions`, `feed_follows` e `feed_mentions` (padrão `true`) e índices de busca e de listas; os índices trigram só são criados onde a `pg_trgm` da 1026 já existe. Sem GRANT novo. Travas: sessão → taxa advisory por conta (curtir e descurtir passam a usar `talkbyte.post.react`) → suspensão → publicação → par de contas (`talkbyte.post.pair`, compartilhada para aviso e seguir, exclusiva para bloquear; destinatários em ordem de conta) → aviso. `READ COMMITTED`. Retenção: trava 36. A criação dos índices bloqueia escritas em `post`, `account` e `account_follow` enquanto roda. Ensaio: `tests/feed-notices.test.ts` com `TALKBYTE_TEST_SOCKET`.
 
+## Migração 1080 · foto de perfil
+
+Aditiva: cria `account_photo` (bytes no banco), amplia a lista fechada de `deletion_ledger` com `account_photo` e cria dois gatilhos que registram a versão apagada ou trocada. Sem GRANT novo: nenhuma leitura passa pelos papéis de `row-security.ts`. Escrita: sessão → linha da foto.
+
 ## Migração 1079 · recuperação de conta
 
 Aditiva: tabelas `account_recovery_key` e `account_recovery_pending`, função e gatilhos `talkbyte_recovery_ledger`, e os tipos novos acrescentados a `deletion_ledger_kind_check` e `security_alert_kind_check` por blocos `DO` que preservam a lista vigente. Sem GRANT novo. Travas: sessão(ões) → taxa da 2FA → advisory `talkbyte.account.recovery` → linhas. `READ COMMITTED`. Retenção: trava 40. Ensaio: `tests/recovery.test.ts` com `TALKBYTE_TEST_SOCKET`.
