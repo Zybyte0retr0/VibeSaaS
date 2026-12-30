@@ -45,7 +45,7 @@ export function noticesPage(moderator: boolean, result: { items: NoticeItem[]; n
     ${pager(result.next && `/posts/notifications?before=${result.next}`, 'Avisos mais antigos')}`);
 }
 
-const person = (item: Person, extra = '') => `<li><div class="post-head">${avatar(item.name)}<div><strong>${item.username
+const person = (item: Person, extra = '') => `<li><div class="post-head">${avatar(item.name, item.account_id)}<div><strong>${item.username
   ? `<a href="/posts/u/${e(item.username)}">${e(item.name)}</a>` : e(item.name)}</strong>${item.username ? `<small>@${e(item.username)}</small>` : ''}</div></div>${extra}</li>`;
 
 export function connectionsPage(moderator: boolean, profile: { username: string; name: string; is_self: boolean }, side: 'followers' | 'following',

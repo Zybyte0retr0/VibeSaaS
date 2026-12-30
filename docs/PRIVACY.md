@@ -11,6 +11,14 @@
 
 Nenhum SDK de publicidade ou telemetria é usado nesta fase. O inventário, o fluxo de acesso, correção, exclusão e exportação de dados e a resposta a incidentes precisam de revisão antes da abertura a usuários. Avalie finalidade, base legal e fornecedores conforme a operação real. O inventário registra o comportamento observado do código.
 
+## Foto de perfil (migração 1080)
+
+| Dados | Finalidade e origem | Retenção |
+| --- | --- | --- |
+| Foto de perfil (imagem reconstruída, sem EXIF, GPS, XMP ou comentários; JPEG mantém só a orientação) | Identificação visual, enviada pela própria pessoa (opcional) | Até remover, trocar, limpeza pela moderação ou exclusão da conta. Cópias de segurança: até 35 dias. Vai na exportação da conta |
+
+Vê a foto quem divide workspace, comunidade ou conversa direta com a pessoa, ou a vê no Feed; bloqueios valem nos dois sentidos. O navegador guarda a imagem por até 60 segundos (cache privado da sessão); remoção e bloqueio valem nele depois desse prazo. O `deletion_ledger` guarda só o identificador da versão apagada, para a restauração de um backup não devolvê-la.
+
 ## Retenção configurável (migração 1040)
 
 Um agendador só (`apps/web/src/retention.ts`) roda a cada `TALKBYTE_RETENTION_INTERVAL_MINUTES` (padrão 10). Valor ausente ou inválido volta ao padrão; `0` desliga a tarefa onde indicado; valor abaixo do piso vira o piso. Cada tarefa tem trava consultiva própria e grava a CONTAGEM do que apagou em `retention_run` (sem dados pessoais). Todos os prazos abaixo são propostas técnicas, não prazos legais.

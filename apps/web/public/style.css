@@ -447,6 +447,16 @@ header:has(.unread:not([hidden])) .connected { display: none; }
   flex: none; background: var(--raised); color: var(--text); border-radius: 50%; font-weight: 700;
 }
 .options .avatar { width: 1.7rem; height: 1.7rem; }
+/* Foto de perfil por cima da inicial; o fundo cobre a letra em imagem transparente. */
+.avatar { position: relative; overflow: hidden; }
+.avatar > img { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; object-fit: cover; border-radius: 50%; background: var(--raised); }
+.photo-now { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.photo-now .avatar, .photo-now canvas { width: 6rem; height: 6rem; font-size: var(--fs-2xl); }
+.photo-now canvas { border-radius: 50%; border: 2px solid var(--highlight); }
+.photo-now p { flex: 1; min-width: 12rem; margin: 0; }
+.photo-now { margin-bottom: var(--space-4); }
+#foto form + form { margin-top: var(--space-3); }
+#foto [role="status"]:empty { margin: 0; }
 .message { flex: 1; display: grid; grid-template-columns: minmax(0, max-content) minmax(3rem, 1fr) auto; column-gap: var(--space-2); align-items: baseline; }
 .message strong { color: var(--text); font-size: var(--fs-base); }
 .message time, .message a, .post time { font-size: var(--fs-xs); color: var(--muted); }
@@ -630,6 +640,7 @@ button:disabled { cursor: default; background: var(--raised); color: var(--muted
 }
 .profile-grid > section { align-self: start; }
 .profile-grid section + section { margin-top: var(--space-4); }
+.profile-grid > section + section { margin-top: 0; }
 .profile h2, .profile-result { display: flex; align-items: center; gap: var(--space-3); margin-top: 0; }
 .profile h2 svg { color: var(--highlight); }
 .profile-code { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }

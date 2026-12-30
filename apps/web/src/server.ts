@@ -51,6 +51,7 @@ import {
 } from './posts.ts';
 import { feedLive } from './feed-live.ts';
 import { InvalidImage, maxImageBytes, readImage, sanitizeImage } from './feed-images.ts';
+import { maxGifBytes, photoTooLarge, preparePhoto, removePhoto, renderAvatars, savePhoto, sendPhoto } from './photos.ts';
 import { getDevProfile, listAuthorPosts, saveDevProfile } from './devprofile.ts';
 import { appealDecisions, appealNotice, appealQueue, decideAppeal, listNotices } from './profile-appeals.ts';
 import { decideProfileReport, profileDecisions, profileQueue, reportProfile } from './profile-reports.ts';
@@ -151,6 +152,7 @@ const assets = new Map([
   ['/pwa/icon-192.png', ['pwa/icon-192.png', 'image/png']],
   ['/pwa/icon-512.png', ['pwa/icon-512.png', 'image/png']],
   ['/panels.js', ['panels.js', 'text/javascript']],
+  ['/avatar.js', ['avatar.js', 'text/javascript']],
   ['/live.js', ['live.js', 'text/javascript']],
   ['/call.js', ['call.js', 'text/javascript']],
   ['/call-voice.js', ['call-voice.js', 'text/javascript']],
@@ -376,6 +378,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
   const exportLimit = new Limiter(3, 3_600_000);
   const feedEvents = feedLive(db);
   const uploadLimit = new Limiter(20, 600_000);
+  const photoLimit = new Limiter(10, 600_000);
   // Código de vínculo: limites por conta, além das tentativas contadas no banco (device-link.ts).
   const linkIssueLimit = new Limiter(10, 600_000);
   const linkRedeemLimit = new Limiter(10, 300_000);
@@ -634,7 +637,10 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         // Avisos da conta (exclusão agendada, 2FA recém-ativada) no topo de toda página de sessão.
         const banners = accountBanners(viewer?.notice);
         if (banners) content = content.replace('<p class="network-status" data-connection-status role="status"></p>', marker => marker + banners);
-        const send = (body: string) => void res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8' }).end(body);
+        const write = (body: string) => void res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8' }).end(body);
+        // Fotos de perfil: uma consulta por página, com a mesma regra de acesso da imagem. Falhou, fica a inicial.
+        const send = (body: string): void | Promise<void> => viewer && body.includes('data-avatar="')
+          ? renderAvatars(db, viewer, body, path === '/posts' || path.startsWith('/posts/')).then(write, () => write(body)) : write(body);
         // Contador de avisos do Feed: uma contagem curta por índice, só nas páginas que têm o lugar dele.
         if (!viewer || !content.includes(unreadMarker)) return send(content);
         return unreadCount(db, viewer.id).then(count => send(content.replaceAll(unreadMarker, unreadBadge(count))),
@@ -1663,6 +1669,36 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         throw new HttpError(405, 'Método não permitido.');
       }
 
+      // Foto de perfil (photos.ts). Sem permissão e sem foto respondem o mesmo 404.
+      const avatarMatch = method === 'GET' ? path.match(/^\/avatars\/([0-9a-f-]{36})(\/animated)?$/) : null;
+      if (avatarMatch) {
+        if (!await sendPhoto(db, req, res, viewer.id, avatarMatch[1], Boolean(avatarMatch[2]))) throw new HttpError(404, 'Imagem indisponível.');
+        return;
+      }
+      async function renderProfile(found?: Parameters<typeof profilePage>[1], photo: { error?: string; notice?: string } = {}, status = 200) {
+        const { rows: [me] } = await db.query<Profile>('SELECT username,name,public_code,discoverable,feed_people FROM account WHERE id=$1', [viewer!.id]);
+        const { rows: [current] } = await db.query<{ animated: boolean }>('SELECT animated FROM account_photo WHERE account_id=$1', [viewer!.id]);
+        return html(profilePage(me, found, { account: viewer!.id, current: Boolean(current), animated: Boolean(current?.animated), ...photo }), status);
+      }
+      if (method === 'POST' && path === '/profile/photo') {
+        if (!photoLimit.take(viewer.id)) throw new HttpError(429, 'Muitos envios de foto. Aguarde alguns minutos.', 600);
+        if (req.headers['content-type']?.split(';')[0] !== 'multipart/form-data') throw new HttpError(415, 'Formato de formulário inválido.');
+        const file = (await uploadForm(req, maxGifBytes + 4096, photoTooLarge)).get('photo') as File | string | null;
+        if (!file || typeof file === 'string' || !file.size) return await renderProfile(undefined, { error: 'Escolha uma imagem.' }, 400);
+        try {
+          if (!await savePhoto(db, viewer.id, token, preparePhoto(Buffer.from(await file.arrayBuffer())))) throw new HttpError(403, 'Sessão inválida.');
+        } catch (error) {
+          if (error instanceof InvalidImage) return await renderProfile(undefined, { error: error.message }, error.status);
+          throw error;
+        }
+        return redirect(res, '/profile?photo=saved#foto');
+      }
+      if (method === 'POST' && path === '/profile/photo/remove') {
+        limitForm('profile', viewer.id);
+        await form(req);
+        if (!await removePhoto(db, viewer.id, token)) throw new HttpError(403, 'Sessão inválida.');
+        return redirect(res, '/profile?photo=removed#foto');
+      }
       if (path === '/profile') {
         if (method === 'POST') {
           const fields = await form(req);
@@ -1676,10 +1712,12 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           return redirect(res, '/profile');
         }
         if (method === 'GET') {
-          const { rows: [me] } = await db.query<Profile>('SELECT username,name,public_code,discoverable,feed_people FROM account WHERE id=$1', [viewer.id]);
           const q = url.searchParams.get('q')?.trim();
           if (q) limitForm('profile', viewer.id);
-          return html(profilePage(me, q ? await findProfile(db, q, url.searchParams.get('by') === 'code') ?? null : undefined));
+          const found = q ? await findProfile(db, q, url.searchParams.get('by') === 'code') ?? null : undefined;
+          const id = found ? (await db.query<{ id: string }>('SELECT id FROM account WHERE username=$1', [found.username])).rows[0]?.id : undefined;
+          const change = url.searchParams.get('photo');
+          return await renderProfile(found && { ...found, id }, { notice: change === 'saved' ? 'Foto salva.' : change === 'removed' ? 'Foto removida.' : undefined });
         }
       }
 

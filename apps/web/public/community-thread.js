@@ -153,6 +153,7 @@ if (history?.dataset.threadEvents) {
     article.dataset.authorId = reply.author_id;
     const avatar = node('span', Array.from(reply.author)[0]?.toUpperCase() ?? '', 'avatar');
     avatar.setAttribute('aria-hidden', 'true');
+    window.talkbytePhoto?.(avatar, reply.author_id, reply.photo);
     article.append(avatar, node('div', '', 'message'));
     fill(article, reply, base, viewer, role, open);
     appendDay(history, reply.created_at);

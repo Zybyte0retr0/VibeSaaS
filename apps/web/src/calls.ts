@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import type { ServerResponse } from 'node:http';
 import { hashToken } from './auth.ts';
 import type { Database } from './database.ts';
+import { accountPhotos } from './photos.ts';
 
 // Ligação de voz (docs/LIGACAO.md). O áudio vai direto entre os navegadores (WebRTC em malha); aqui só ficam quem está em cada
 // ligação e a troca de sinalização. Tudo em memória, como a presença: vale para UM processo e some no reinício (quem estava na
@@ -80,8 +81,8 @@ export function cleanSignal(type: string, text: string): { description: { type: 
 }
 
 export class Calls {
-  /** Fotos de perfil por conta; sem isso, todos aparecem com a inicial. */
-  photos: (accounts: string[]) => Promise<Map<string, Photo>> = async () => new Map();
+  /** Fotos de perfil por conta; sem foto (ou removida), a pessoa aparece com a inicial. */
+  photos: (accounts: string[]) => Promise<Map<string, Photo>> = accounts => accountPhotos(this.db, accounts);
   private readonly calls = new Map<string, Call>();
   private readonly people = new Map<string, Participant>();
   private readonly accounts = new Map<string, Participant>();

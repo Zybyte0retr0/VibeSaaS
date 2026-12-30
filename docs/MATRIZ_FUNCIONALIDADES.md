@@ -5,7 +5,7 @@ A classificação descreve o TalkByte. A validação vale para os fluxos exercit
 | Área | Recursos | Estado | Evidência e limite |
 | --- | --- | --- | --- |
 | Conta | Cadastro, login, logout, 2FA e passkeys | Implementado e validado | `tests/browser/auth_forms.py`, `tests/login-two-factor.test.ts`, `tests/passkeys.test.ts` e `tests/desktop.test.ts`. Sem recuperação de conta por e-mail |
-| Conta | Perfil, avatar, busca de pessoas | Implementado parcialmente | `identity.ts` e `devprofile.ts`. Iniciais e busca opcional. Sem foto personalizada |
+| Conta | Perfil, avatar, busca de pessoas | Implementado parcialmente | `identity.ts`, `devprofile.ts` e `photos.ts`. Foto de perfil (inclusive GIF, animado só na ligação) e busca opcional |
 | Conta | Disponibilidade pessoal | Implementado parcialmente | `presence.ts`: online e digitando, com opção de ficar oculto |
 | Contatos | Diretório de contatos | Implementado parcialmente | `direct.ts` lista membros permitidos, sem amizade bilateral |
 | Contatos | Mensagens diretas individuais | Implementado e validado | `workspace.test.ts` cobre privacidade, paginação e revogação |

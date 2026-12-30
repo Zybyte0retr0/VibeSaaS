@@ -42,7 +42,7 @@ export async function reportProfile(db: Database, reporter: string, token: strin
 }
 
 export type ProfileReportItem = {
-  id: string; reason: keyof typeof reportReasons; target: string; username: string; headline_seen: string; bio_seen: string; created_at: Date;
+  id: string; reason: keyof typeof reportReasons; target_id: string; target: string; username: string; headline_seen: string; bio_seen: string; created_at: Date;
 };
 
 // Só moderação. Nunca inclui quem denunciou, nem casos contra o próprio moderador.
@@ -50,7 +50,7 @@ export async function profileQueue(db: Queryable, viewer: string, token: string)
   if (!isModerator(viewer)) return;
   await requireActiveFactor(db, viewer, 'moderator', token);
   const { rows } = await db.query<ProfileReportItem & { id: string }>(`
-    SELECT r.id, r.reason, a.name AS target, a.username, r.headline_seen, r.bio_seen, r.created_at
+    SELECT r.id, r.reason, r.target_id, a.name AS target, a.username, r.headline_seen, r.bio_seen, r.created_at
     FROM profile_report r JOIN account a ON a.id=r.target_id
     WHERE r.state='open' AND r.target_id<>$1 ORDER BY r.created_at, r.id LIMIT 100`, [viewer]);
   return rows;
@@ -83,6 +83,8 @@ export async function decideProfileReport(db: Database, actor: string, token: st
       noticeId = (await tx.query<{ id: string }>(`INSERT INTO profile_notice (target_id, decision, reason, headline_before, bio_before, languages_before)
         VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`, [row.target_id, decision, first.reason, before?.headline ?? '', before?.bio ?? '', before?.languages ?? []])).rows[0].id;
       await tx.query(`UPDATE dev_profile SET headline='', bio='', languages='{}', updated_at=now() WHERE account_id=$1`, [row.target_id]);
+      // A foto sai junto e não volta com um recurso aceito (os bytes são apagados).
+      await tx.query('DELETE FROM account_photo WHERE account_id=$1', [row.target_id]);
       await tx.query(`UPDATE profile_report SET state='actioned', decision=$3, handled_by=$2, decided_at=clock_timestamp()
         WHERE target_id=$1 AND state='open'`, [row.target_id, actor, decision]);
     }

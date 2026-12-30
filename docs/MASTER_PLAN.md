@@ -16,7 +16,7 @@ Cada etapa da seção 8 traz arquivos, dados, telas, testes e critério de pront
 
 | Parte | Estado | Onde |
 | --- | --- | --- |
-| Ligação de voz | **Feita em `claude/ligacao-voz`** (canal e conversa direta, só áudio, 6 pessoas). Falta TURN, ligar a foto de perfil e testar no Windows, celular e entre redes | `docs/LIGACAO.md` |
+| Ligação de voz | **Feita em `claude/ligacao-voz`** (canal e conversa direta, só áudio, 6 pessoas). Falta TURN e testar no Windows, celular e entre redes | `docs/LIGACAO.md` |
 | Várias abas e Bridge contínuo | **Feito em `claude/abas-e-bridge-continuo`.** Um fluxo ao vivo por navegador e Bridge atendendo em sequência, com aprovação a cada mensagem. Falta Windows, celular e modelo real; #132/#133 ainda precisam adotar o laço | `docs/REMOTE_PROTOCOL.md` |
 | Base (canais, convites, mensagens diretas, threads, Feed RSS/Atom, Bridge, Remote Control com Ollama) | Pronta e testada, com correções de concorrência CRITICAL-01, 09, 10, 13 e 14 | PRs #19 a #46 |
 | Desktop Windows e Linux (Electron, NSIS, DEB, AppImage) | Preview 7 em rascunho. Instalação nativa no Windows ainda não testada | PR #46 |
@@ -58,6 +58,8 @@ Todos os 49 PRs estão em rascunho e empilhados. Nada foi para a `main`. Ver a d
 ---
 
 **Recuperação de conta (migração 1079, `claude/recuperacao-conta`):** feita sem e-mail, com chave da pessoa e código do responsável do servidor ([contrato](RECUPERACAO_DE_CONTA.md)).
+
+Foto de perfil, inclusive GIF parado fora das ligações (`claude/foto-perfil`, migração 1080): em revisão. A animação durante a fala está ligada à ligação de voz.
 
 ## 1. Visão e regras
 

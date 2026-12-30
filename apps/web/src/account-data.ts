@@ -1,3 +1,4 @@
+import { exportPhoto } from './photos.ts';
 import { Limiter } from './rate-limit.ts';
 import { randomBytes } from 'node:crypto';
 import { hashToken } from './auth.ts';
@@ -231,11 +232,12 @@ export async function* exportChunks(db: Database, account: string, options: Expo
     'SELECT headline, bio, languages, updated_at FROM dev_profile WHERE account_id = $1', [account]);
   const { rows: notices } = await db.query(`SELECT decision, reason, suspended_until, headline_before, bio_before, created_at, appeal_state, appeal_text, appealed_at, appeal_decided_at
     FROM profile_notice WHERE target_id = $1 ORDER BY created_at, id LIMIT 100`, [account]);
+  const photo = await exportPhoto(db, account);
   yield '{"format":"talkbyte-export-1","generated_at":' + JSON.stringify(new Date().toISOString()) +
     ',"scope":' + JSON.stringify('Somente dados desta conta. Fora do arquivo: senha e hashes, tokens e chaves (inclusive os dos dispositivos lembrados), credenciais de dispositivos, ' +
       'prompts e respostas de IA (voláteis; só entram os dos chats em que você ligou o histórico) e dados de outras pessoas além do nome público.') +
     ',"mode":' + JSON.stringify(plan.mode) + ',"sections_included":' + JSON.stringify(plan.names) + ',"sections_omitted":' + JSON.stringify(plan.omitted) +
-    ',"account":' + JSON.stringify(profile ?? null) + ',"dev_profile":' + JSON.stringify(dev ?? null) +
+    ',"account":' + JSON.stringify(profile ?? null) + ',"dev_profile":' + JSON.stringify(dev ?? null) + ',"photo":' + JSON.stringify(photo) +
     (plan.mode === 'access' ? ',"profile_notices":' + JSON.stringify(notices) : '');
   for (const section of sections) {
     if (!plan.names.includes(section.name)) continue;
@@ -387,7 +389,7 @@ export function eraseDueAccount(db: Database, account: string, sweepLock = false
       'DELETE FROM account_follow WHERE follower_id = $1 OR followed_id = $1',
       'DELETE FROM feed_notification WHERE account_id = $1 OR actor_id = $1',
       'DELETE FROM account_block WHERE blocker_id = $1 OR blocked_id = $1',
-      'DELETE FROM dev_profile WHERE account_id = $1', 'DELETE FROM dashboard_visit WHERE account_id = $1',
+      'DELETE FROM dev_profile WHERE account_id = $1', 'DELETE FROM account_photo WHERE account_id = $1', 'DELETE FROM dashboard_visit WHERE account_id = $1',
       'DELETE FROM channel_read WHERE account_id = $1', 'DELETE FROM direct_read WHERE account_id = $1',
       'DELETE FROM mention WHERE account_id = $1', 'DELETE FROM account_totp WHERE account_id = $1',
       'DELETE FROM account_recovery_code WHERE account_id = $1', 'DELETE FROM account_code_miss WHERE account_id = $1',
