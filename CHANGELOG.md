@@ -1,5 +1,10 @@
 # Alterações
 
+## Ainda sem versão · Ir para…, status, silenciar, salvos e não lida (migração 1082, `claude/ideias-slack-discord`)
+
+- **O que muda para quem usa**: Ctrl+K (ou Cmd+K, ou o botão) pula para canais, pessoas, comunidades, salas e páginas. No Perfil há um status com emoji e prazo, visto na conversa direta, na lista de pessoas e no perfil. Canais e conversas podem ser silenciados por 1 h, até amanhã ou até reativar (menções continuam contando, salvo se você pedir). Em cada mensagem, "Mais" tem "Salvar" (lista em "Salvos") e "Marcar como não lida".
+- **Técnico**: `goto.ts`, `status.ts`, `mutes.ts`, `saved.ts`, `markUnread` em `read-state.ts`; rotas `/goto.json`, `/profile/status`, `/mute`, `/saved`, `/messages/save` e `/messages/unread`; evento SSE `personal` para as outras abas. Sem dependência.
+
 ## Ainda sem versão · Foto de perfil, inclusive GIF (`claude/foto-perfil`)
 
 - **O que muda para quem usa**: em Perfil dá para enviar, trocar e remover a foto (PNG, JPEG, WebP ou GIF; GIF até 3 MB), com prévia. Foto parada grande, como a de celular, é reduzida no próprio navegador antes do envio (sem JavaScript, até 1 MB). Ela aparece nas conversas, comunidades, Feed, perfis e barra lateral. Um GIF animado fica parado; só a ligação o anima enquanto a pessoa fala. A moderação que limpa um perfil também remove a foto.

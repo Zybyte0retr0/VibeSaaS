@@ -129,7 +129,7 @@ with (
             if shots:
                 p.screenshot(path=shots / f"{label}.png")
 
-        for w, h in [(1920, 1080), (1366, 768), (1024, 640), (819, 512), (390, 844)]:
+        for w, h in [(1920, 1080), (1366, 768), (1280, 800), (1153, 700), (1024, 640), (819, 512), (390, 844)]:
             p.set_viewport_size({"width": w, "height": h})
             check()
             # Start away from both ends so stray wheel events cannot go unnoticed.

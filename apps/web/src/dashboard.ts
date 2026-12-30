@@ -3,6 +3,7 @@ import { communityNews, type CommunityNews } from './communities.ts';
 import { trendingPosts, type TrendingPost } from './posts.ts';
 import { accessLockError, denyConflict, lockSession } from './access-lock.ts';
 import { hashToken } from './auth.ts';
+import { activeMute } from './mutes.ts';
 
 // Dashboard inicial. Cada bloco vem de uma consulta própria: comunidades e Feed não leem tabelas de workspace
 // e o workspace não lê tabelas de comunidades. O painel só junta os resultados.
@@ -60,13 +61,17 @@ const unreadMention = `CASE WHEN r.last_id IS NULL
 
 export async function workspaceNews(db: Queryable, workspace: string, account: string): Promise<WorkspaceNews> {
   const { rows: channels } = await db.query<Unread>(`
-    SELECT c.id, c.name, n.unread, n.latest::text AS latest
+    SELECT c.id, c.name, CASE WHEN mu.id IS NULL THEN n.unread ELSE ment.total END AS unread, n.latest::text AS latest
     FROM channel c
     JOIN workspace_access access ON access.workspace_id = c.workspace_id AND access.account_id = $2
     JOIN account me ON me.id = $2
     LEFT JOIN channel_read r ON r.channel_id = c.id AND r.account_id = $2
     ${latestUnread('message', 'channel_id', 'c.id')}
-    WHERE c.workspace_id = $1 AND n.unread > 0
+    LEFT JOIN account_mute mu ON mu.account_id = $2 AND mu.channel_id = c.id AND ${activeMute('mu')}
+    -- Silenciado: só as menções não lidas contam, e nem elas quando a pessoa silenciou também as menções.
+    LEFT JOIN LATERAL (SELECT count(*)::int AS total FROM mention mn JOIN message m ON m.id = mn.message_id AND m.deleted_at IS NULL
+      WHERE mu.id IS NOT NULL AND NOT mu.mentions AND mn.account_id = $2 AND mn.channel_id = c.id AND ${unreadMention}) ment ON true
+    WHERE c.workspace_id = $1 AND n.unread > 0 AND (mu.id IS NULL OR ment.total > 0)
     ORDER BY n.latest DESC LIMIT 30`, [workspace, account]);
   const { rows: directs } = await db.query<Unread>(`
     SELECT access.id, peer.id AS peer_id, peer.name, n.unread, n.latest::text AS latest
@@ -76,6 +81,7 @@ export async function workspaceNews(db: Queryable, workspace: string, account: s
     LEFT JOIN direct_read r ON r.conversation_id = access.id AND r.account_id = access.account_id
     ${latestUnread('direct_message', 'conversation_id', 'access.id')}
     WHERE access.workspace_id = $1 AND access.account_id = $2 AND n.unread > 0
+      AND NOT EXISTS (SELECT 1 FROM account_mute mu WHERE mu.account_id = $2 AND mu.conversation_id = access.id AND ${activeMute('mu')})
     ORDER BY n.latest DESC LIMIT 30`, [workspace, account]);
   const { rows: mentions } = await db.query<MentionItem>(`
     SELECT mn.message_id::text AS id, c.id AS channel_id, c.name AS channel, author.name AS author,
@@ -90,6 +96,7 @@ export async function workspaceNews(db: Queryable, workspace: string, account: s
     JOIN account me ON me.id = mn.account_id
     LEFT JOIN channel_read r ON r.channel_id = c.id AND r.account_id = mn.account_id
     WHERE mn.account_id = $2 AND mn.workspace_id = $1 AND ${unreadMention}
+      AND NOT EXISTS (SELECT 1 FROM account_mute mu WHERE mu.account_id = $2 AND mu.channel_id = c.id AND mu.mentions AND ${activeMute('mu')})
     ORDER BY mn.message_id DESC LIMIT 10`, [workspace, account]);
   return { channels, directs, mentions };
 }

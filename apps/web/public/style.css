@@ -846,7 +846,7 @@ legend { font-size: var(--fs-sm); padding-inline: var(--space-1); }
 .top-nav a:hover { background: var(--raised); color: var(--text); border-color: var(--border); }
 .top-nav a[aria-current="page"] { color: var(--text); border-color: var(--highlight); background: var(--selected); }
 .top-nav svg { flex: none; }
-@media (max-width: 56rem) {
+@media (max-width: 72rem) {
   .top-nav a { width: var(--control-h); min-height: var(--control-h); padding: 0; justify-content: center; }
   .top-nav .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
@@ -1078,7 +1078,7 @@ article[data-pinned] > .message > strong::after, .community-history article[data
 :is(.history, .community-history) article:hover .msg-actions, :is(.history, .community-history) article:focus-within .msg-actions, .msg-actions:has(details[open]) { opacity: 1; }
 :is(.history, .community-history) article:has(.msg-actions details[open]) { z-index: 3; }
 .msg-actions .react-add { position: static; }
-.msg-actions .react-add summary, .msg-actions .msg-tools summary, .msg-actions .pin-form button, .msg-actions .msg-action, .msg-actions a.open-thread { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: 2rem; min-height: 2rem; padding: 0 var(--space-2); border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--text); font-size: var(--fs-xs); font-weight: 600; list-style: none; white-space: nowrap; }
+.msg-actions .react-add summary, .msg-actions .msg-tools summary, .msg-actions .msg-extra summary, .msg-actions .pin-form button, .msg-actions .msg-action, .msg-actions a.open-thread { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: 2rem; min-height: 2rem; padding: 0 var(--space-2); border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--text); font-size: var(--fs-xs); font-weight: 600; list-style: none; white-space: nowrap; }
 .msg-actions form { margin: 0; }
 .msg-actions summary::-webkit-details-marker { display: none; }
 .msg-actions summary:hover, .msg-actions .pin-form button:hover, .msg-actions .msg-action:hover, .msg-actions a.open-thread:hover { background: var(--hover); }
@@ -1096,7 +1096,7 @@ article[data-pinned] > .message > strong::after, .community-history article[data
     .msg-actions[popover] { position: fixed; inset: auto 0 0 0; flex-direction: column; align-items: stretch; gap: var(--space-2); width: auto; max-width: none; max-height: 80dvh; overflow-y: auto; padding: var(--space-3); border-color: var(--control); }
     .msg-actions[popover]:not(:popover-open) { display: none; }
     .msg-actions::backdrop { background: var(--overlay); }
-    .msg-actions .react-add summary, .msg-actions .msg-tools summary, .msg-actions .pin-form button, .msg-actions .msg-action, .msg-actions a.open-thread, .msg-actions .msg-panel button, .msg-close { width: 100%; min-height: 2.75rem; border-color: var(--border); font-size: var(--fs-sm); }
+    .msg-actions .react-add summary, .msg-actions .msg-tools summary, .msg-actions .msg-extra summary, .msg-actions .pin-form button, .msg-actions .msg-action, .msg-actions a.open-thread, .msg-actions .msg-panel button, .msg-close { width: 100%; min-height: 2.75rem; border-color: var(--border); font-size: var(--fs-sm); }
     .msg-actions > form { display: flex; }
     .msg-actions .react-menu .reaction, .community-history .reaction { min-width: 2.75rem; min-height: 2.75rem; }
     .message .thread-link { min-height: 2.75rem; }
@@ -1207,6 +1207,58 @@ article[data-pinned] > .message > strong::after, .community-history article[data
 [data-desktop-backup] ul { list-style: none; margin: 0; padding: 0; max-height: 32rem; overflow: auto; }
 [data-desktop-backup] li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); margin: 0; padding-block: var(--space-2); border-block-end: 0; border-block-start: 1px solid var(--border); }
 [data-desktop-backup] li span { flex: 1 1 14rem; overflow-wrap: anywhere; }
+
+/* Status personalizado (status-views.ts). */
+.status-line, .peer-status { display: block; margin: 0; color: var(--muted); font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.peer-status { padding: 0 var(--space-4) var(--space-1); }
+.people-list ul { list-style: none; margin: var(--space-2) 0 0; padding: 0; display: grid; gap: var(--space-2); }
+.people-list form { margin: 0; }
+.people-list button { width: 100%; text-align: left; }
+
+/* Silenciar canal ou conversa (mute-views.ts). */
+.room-tools { display: flex; justify-content: flex-end; padding: 0 var(--space-4); }
+.mute-menu { font-size: var(--fs-xs); max-width: 100%; min-width: 0; }
+.mute-menu:not([open]) > form { display: none; }
+.mute-menu summary { cursor: pointer; color: var(--muted); padding: var(--space-1); border-radius: var(--radius-sm); text-align: right; }
+.mute-menu form { display: grid; gap: var(--space-2); margin: 0; padding: var(--space-3); border: 1px solid var(--control); border-radius: var(--radius); background: var(--surface); max-width: 26rem; }
+.mute-menu p { margin: 0; }
+.mute-options { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+#sidebar a.muted { color: var(--muted); }
+#sidebar a .mute-mark { margin-left: auto; display: inline-flex; }
+#sidebar a .mute-mark svg { width: 1rem; height: 1rem; }
+
+/* "Mais" da mensagem, ponto de "não lida" e página Salvos. */
+.msg-extra summary { width: fit-content; font-size: var(--fs-xs); color: var(--muted); cursor: pointer; border-radius: var(--radius-sm); padding: 0 var(--space-1); }
+.msg-extra form { display: grid; margin: 0; }
+.history article.unread-from { position: relative; margin-top: var(--space-4); border-top: 2px solid var(--highlight); }
+.history article.unread-from::before { content: "Não lidas"; position: absolute; bottom: 100%; left: 0; margin-bottom: 4px; color: var(--highlight); font-size: var(--fs-xs); font-weight: 700; line-height: 1; }
+#status { margin-top: var(--space-4); }
+.kept { margin: 0 auto 0 0; align-self: center; font-size: var(--fs-xs); color: var(--muted); }
+.saved-list { list-style: none; padding: 0; display: grid; gap: var(--space-3); }
+.saved-list article { border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-3); }
+.saved-list p { margin: 0 0 var(--space-2); }
+.saved-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.saved-done .saved-body { color: var(--muted); }
+.saved-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.saved-actions form { margin: 0; }
+
+/* "Ir para…" (public/goto.js). Sem o script o botão não aparece. */
+.goto-open { display: none; }
+[data-goto-ready] .goto-open { display: inline-flex; align-items: center; justify-content: center; min-width: 2.75rem; min-height: 2.75rem; flex: none; }
+/* No cabeçalho da conversa é só o ícone: sem folga lateral, para sobrar espaço aos atalhos no celular. */
+.conversation header .goto-open { padding: 0; }
+.goto { box-sizing: border-box; width: min(34rem, calc(100vw - 1rem)); max-height: min(32rem, calc(100dvh - 2rem)); margin: 10dvh auto auto; padding: var(--space-3); border: 1px solid var(--control); border-radius: var(--radius); background: var(--surface); color: var(--text); }
+.goto[open] { display: flex; flex-direction: column; gap: var(--space-2); }
+.goto::backdrop { background: var(--overlay); }
+.goto-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.goto h2 { margin: 0; font-size: var(--fs-md); }
+.goto input { width: 100%; box-sizing: border-box; }
+.goto ul { list-style: none; margin: 0; padding: 0; overflow-y: auto; min-height: 0; }
+.goto li { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); min-height: 2.75rem; padding: 0 var(--space-2); border: 1px solid transparent; border-radius: var(--radius-sm); cursor: pointer; }
+.goto li[aria-selected="true"] { border-color: var(--highlight); background: var(--hover); }
+.goto-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.goto li small { color: var(--muted); flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.goto-status { margin: 0; font-size: var(--fs-xs); color: var(--muted); }
 
 /* Ligação de voz: botão do cabeçalho, linha de quem está nela, chamada recebida e a janela própria. */
 a.call-button { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); flex: none; min-height: var(--control-h-sm); min-width: var(--control-h-sm); padding: var(--space-1) var(--space-3); border: 1px solid var(--control); border-radius: var(--radius); color: var(--text); font-size: var(--fs-sm); font-weight: 700; text-decoration: none; white-space: nowrap; }

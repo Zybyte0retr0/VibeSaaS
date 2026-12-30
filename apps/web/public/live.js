@@ -200,7 +200,7 @@ function applyUpdate(history, change) {
     text.className = 'deleted';
     text.textContent = 'Mensagem apagada.';
     message.querySelector('.edited')?.remove();
-    for (const gone of message.querySelectorAll('.msg-tools, .reactions, .react-add, .pin-form')) gone.remove();
+    for (const gone of message.querySelectorAll('.msg-tools, .msg-extra, .reactions, .react-add, .pin-form')) gone.remove();
     if (!message.querySelector('.msg-actions > :not(.msg-close)')) message.querySelector('.msg-bar')?.remove();
     return;
   }
@@ -333,7 +333,7 @@ function actionSheet(target, author, actions) {
 // Painéis abertos dentro da barra ou da folha: rola até caberem na tela; Esc fecha o painel e devolve o foco a quem o abriu.
 function setupMessagePanels(box) {
   box.addEventListener('toggle', event => {
-    if (event.target.matches?.('.msg-tools[open], .react-add[open]')) event.target.querySelector('.msg-panel, .react-menu')?.scrollIntoView({ block: 'nearest' });
+    if (event.target.matches?.('.msg-tools[open], .msg-extra[open], .react-add[open]')) event.target.querySelector('.msg-panel, .react-menu')?.scrollIntoView({ block: 'nearest' });
   }, true);
   box.addEventListener('keydown', event => {
     if (event.key !== 'Escape') return;
@@ -410,6 +410,102 @@ function ownTools(events, id, body) {
   panel.append(form('/messages/edit', label, save), erase);
   details.append(element('summary', 'Opções'), panel);
   return details;
+}
+
+// "Mais" de uma mensagem recebida ao vivo, igual ao da página (extraMenu em views.ts).
+function extraMenu(history, article) {
+  const hidden = (name, value) => { const input = document.createElement('input'); input.type = 'hidden'; input.name = name; input.value = value; return input; };
+  const kind = reactionContext(history, article).kind;
+  const panel = element('div', '', 'msg-panel');
+  const form = (className, action, label, ...fields) => {
+    const node = element('form', '', className);
+    node.method = 'post';
+    node.action = action;
+    node.append(hidden('kind', kind), hidden('id', article.dataset.id), ...fields, element('button', label, 'secondary'));
+    return node;
+  };
+  panel.append(form('save-form', history.dataset.save, 'Salvar', hidden('save', '1')));
+  if (history.dataset.unread) panel.append(form('unread-form', history.dataset.unread, 'Marcar como não lida'));
+  const details = element('details', '', 'msg-extra');
+  details.append(element('summary', 'Mais'), panel);
+  return details;
+}
+
+function setSavedButton(history, kind, id, saved) {
+  for (const form of history.querySelectorAll('.save-form')) {
+    if (form.elements.kind.value !== kind || form.elements.id.value !== String(id)) continue;
+    form.elements.save.value = saved ? '0' : '1';
+    form.querySelector('button').textContent = saved ? 'Remover dos salvos' : 'Salvar';
+  }
+}
+
+// Daqui para baixo está "não lida": linha na conversa. `listen` para de marcar como lida pelo evento.
+function keepUnread(history, id) {
+  history.querySelector('.unread-from')?.classList.remove('unread-from');
+  history.querySelector('article[data-id="' + CSS.escape(String(id)) + '"]:not([data-root])')?.classList.add('unread-from');
+  history.dispatchEvent(new CustomEvent('keep-unread', { detail: String(id) }));
+}
+
+// Salvar e marcar como não lida sem recarregar. Sem script, os formulários navegam e voltam à mensagem.
+function setupExtras(history, status) {
+  history.addEventListener('submit', async event => {
+    const form = event.target.closest?.('.save-form, .unread-form');
+    if (!form) return;
+    event.preventDefault();
+    const button = form.querySelector('button');
+    const saving = form.classList.contains('save-form');
+    button.disabled = true;
+    try {
+      const response = await fetch(form.action, {
+        method: 'POST', credentials: 'same-origin', redirect: 'error', signal: AbortSignal.timeout(8000),
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' }, body: new URLSearchParams(new FormData(form))
+      });
+      if (!response.ok) throw new Error(await response.text());
+      const data = await response.json();
+      if (saving) setSavedButton(history, form.elements.kind.value, form.elements.id.value, data.saved === true);
+      else keepUnread(history, form.elements.id.value);
+      const sheet = form.closest('.msg-actions');
+      form.closest('details').open = false;
+      try { if (sheet?.matches(':popover-open')) sheet.hidePopover(); } catch { /* navegador sem popover */ }
+      status.textContent = saving ? (data.saved ? 'Mensagem salva.' : 'Removida dos salvos.') : 'Marcada como não lida.';
+    } catch {
+      status.textContent = saving ? 'Não foi possível salvar esta mensagem.' : 'Não foi possível marcar como não lida.';
+    }
+    button.disabled = false;
+  });
+}
+
+// Mudanças feitas em outra aba ou aparelho. Silenciar: ícone e tom apagado no item da lista, e o texto do menu da conversa aberta.
+function applyPersonal(history, change) {
+  if (change.type === 'saved') return setSavedButton(history, change.kind, change.id, change.saved === true);
+  if (change.type === 'unread') {
+    if (change.room === document.querySelector('[data-room][aria-current]')?.dataset.room) keepUnread(history, change.id);
+    return;
+  }
+  if (change.type !== 'mute') return;
+  const target = CSS.escape(String(change.target));
+  const item = document.querySelector('[data-room="' + target + '"]');
+  if (item) {
+    item.classList.toggle('muted', change.muted === true);
+    item.querySelector('.mute-mark')?.remove();
+    item.querySelector('.badge')?.remove();
+    if (change.muted) {
+      const mark = element('span', '', 'mute-mark');
+      mark.append(muteIcon(), element('span', ' (silenciado)', 'sr-only'));
+      item.append(mark);
+    }
+  }
+  const menu = document.querySelector('[data-mute="' + target + '"] > summary');
+  if (menu) menu.textContent = change.label;
+}
+
+function muteIcon() {
+  const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  for (const [name, value] of Object.entries({ viewBox: '0 0 24 24', width: '20', height: '20', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.75', 'aria-hidden': 'true' })) icon.setAttribute(name, value);
+  const path = document.createElementNS(icon.namespaceURI, 'path');
+  path.setAttribute('d', 'M6 9a6 6 0 0 1 9.5-4.9 M18 9v4l2 3H8 M4 16l2-3V9 M10 20a2 2 0 0 0 4 0 M3 3l18 18');
+  icon.append(path);
+  return icon;
 }
 
 function setupChannelFilter(aside) {
@@ -701,8 +797,15 @@ function listen() {
   });
   let lastId = BigInt(new URL(history.dataset.events, location.href).searchParams.get('after'));
 
+  // Voltando de "marcar como não lida" (?keep=1), ou marcada agora: nada aqui conta como lido até sair e voltar.
+  let held = new URL(location.href).searchParams.has('keep') && !!document.querySelector('.kept');
+  if (held) history.querySelector('article[id="' + CSS.escape(location.hash.slice(1)) + '"]')?.classList.add('unread-from');
+  history.addEventListener('keep-unread', event => {
+    held = true;
+    if (active) read.set(active, BigInt(event.detail) - 1n);
+  });
   function markRead() {
-    if (!atEnd() || document.hidden) return;
+    if (held || !atEnd() || document.hidden) return;
     banner.hidden = true;
     unread = 0;
     if (active) read.set(active, lastId);
@@ -720,6 +823,7 @@ function listen() {
   stream.addEventListener('revoked', revoke);
   setupPresence(stream, history);
   setupReactions(history, status);
+  setupExtras(history, status);
   setupMessagePanels(history);
   function revoke() {
     if (stopped) return;
@@ -736,6 +840,11 @@ function listen() {
     back.href = '/workspaces';
     status.append(' ', back);
   }
+  // Mudanças feitas pela própria conta em outra aba ou aparelho.
+  stream.addEventListener('personal', event => {
+    if (stopped || !history.isConnected) return;
+    try { applyPersonal(history, JSON.parse(event.data)); } catch { /* quadro inválido é ignorado */ }
+  });
   stream.addEventListener('updated', event => {
     if (stopped || !history.isConnected) return;
     try {
@@ -774,6 +883,7 @@ function listen() {
     }
     if (history.dataset.pin && !message.deleted) actions.push(pinForm(history, event.lastEventId, false));
     if (message.mine && !message.deleted) actions.push(ownTools(history.dataset.events, event.lastEventId, message.body));
+    if (history.dataset.save && !message.deleted) actions.push(extraMenu(history, article));
     if (actions.length) body.append(actionBar(history, event.lastEventId, message.author, actions));
     article.append(avatar, body);
     history.querySelector('.empty')?.remove();
@@ -837,7 +947,7 @@ function mount() {
   });
   for (const item of aside.querySelectorAll('[data-room]')) {
     const seen = read.get(item.dataset.room);
-    if (seen !== undefined && !item.hasAttribute('aria-current') && BigInt(item.dataset.latest) > seen) {
+    if (seen !== undefined && !item.hasAttribute('aria-current') && !item.classList.contains('muted') && BigInt(item.dataset.latest) > seen) {
       item.append(element('small', 'Novas', 'badge'));
     }
   }

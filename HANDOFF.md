@@ -1,8 +1,16 @@
 # Handoff do TalkByte
 
+## Ir para…, status, silenciar, salvos e não lida (`claude/ideias-slack-discord`)
+
+Migração **1082** (hashes de 1080 e 1082 congelados). Arquivos: `goto.ts`, `status.ts`, `mutes.ts`, `saved.ts` e as views; `public/goto.js`; o resto em `live.js`. Roteiro: `tests/browser/slack_discord.py`.
+
+- Contador novo de canal ou conversa precisa respeitar `account_mute` (`activeMute` em `mutes.ts`); entrega automática de leitura usa `markRead(..., true)`, que não mexe em ponto preso.
+- Botão novo de mensagem pouco usado entra em "Mais" (`extraMenu` em `views.ts` e `live.js`).
+- Pendente: teste do dono no Windows e em celular físico, com leitor de tela.
+
 ## Foto de perfil (`claude/foto-perfil`)
 
-Migração **1080** (`node scripts/freeze-migrations.mjs` só na `main`, depois do merge). Contrato com a ligação: `<span class="avatar">inicial<img src="/avatars/<id>?v=…" data-animated="/avatars/<id>/animated?v=…"></span>`; o `src` é sempre parado e só a janela da ligação troca pelo animado (nunca com movimento reduzido). `/avatars` usa `private, max-age=60` e `Vary: Cookie`: a troca não pisca, e remoção ou bloqueio chegam em até um minuto ao navegador que já tinha a imagem. JSON ao vivo leva `photo: {v, animated}`; nas mensagens de canal, thread e direta o `author_id` só vai junto de uma foto.
+Migração **1080**. Contrato com a ligação: `<span class="avatar">inicial<img src="/avatars/<id>?v=…" data-animated="/avatars/<id>/animated?v=…"></span>`; o `src` é sempre parado e só a janela da ligação troca pelo animado (nunca com movimento reduzido). `/avatars` usa `private, max-age=60` e `Vary: Cookie`: a troca não pisca, e remoção ou bloqueio chegam em até um minuto ao navegador que já tinha a imagem. JSON ao vivo leva `photo: {v, animated}`; nas mensagens de canal, thread e direta o `author_id` só vai junto de uma foto.
 
 - Tela nova com avatar de pessoa: passe o id a `avatar(nome, id)`; `renderAvatars` (`photos.ts`) resolve em uma consulta. No JavaScript, `talkbytePhoto`.
 - Pendente: teste do dono no Windows e em celular físico, com um GIF real e leitor de tela.

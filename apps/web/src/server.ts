@@ -84,7 +84,7 @@ import { factorRequiredPage, legalDocumentPage, privacyCenterPage, publicPrivacy
 import { loadDashboard, touchVisit } from './dashboard.ts';
 import { dashboardPage } from './dashboard-views.ts';
 import { olderPageSize, olderParam } from './older.ts';
-import { isHomePage, markAllRead, markRead, setHomePage, type HomePage } from './read-state.ts';
+import { heldRead, isHomePage, markAllRead, markRead, markUnread, setHomePage, type HomePage } from './read-state.ts';
 import { decideLink, issueCode, listPhones, ownComputers, ownLinks, pendingFor, phoneCookieMaxAge, phoneCookieName, phoneScope, redeemCode, revokePhone,
   type PhoneScope } from './device-link.ts';
 import { linkPage, phonesPage, type PhonesView } from './device-link-views.ts';
@@ -94,6 +94,14 @@ import { feedPreferences, listNotifications, markNoticesRead, saveFeedPreference
 import { listBlocked, listConnections, searchPeople, searchPosts, setFeedBlock } from './feed-people.ts';
 import { blockedPage, connectionsPage, noticesPage, feedSearchPage } from './feed-people-views.ts';
 import { WebPush, type PushOptions } from './web-push.ts';
+import { checkStatus, clearStatus, directPeer, setStatus, statusOfUsername, visibleStatuses } from './status.ts';
+import { statusForm, statusLine } from './status-views.ts';
+import { isMuteDuration, setMute } from './mutes.ts';
+import { pageMarks } from './marks.ts';
+import { muteLabel } from './mute-views.ts';
+import { gotoItems } from './goto.ts';
+import { attachSaved, changeSaved, listSaved, setSaved } from './saved.ts';
+import { savedHref, savedPage } from './saved-views.ts';
 import { hasHidden } from './text-safety.ts';
 import { agentPage, aiNav, type ChatEntry } from './agent-views.ts';
 import { chatMessages, listChats, setRetention } from './agent-chats.ts';
@@ -139,6 +147,7 @@ const publicDirectory = new URL(
   import.meta.url
 );
 const assets = new Map([
+  ['/goto.js', ['goto.js', 'text/javascript']],
   ['/style.css', ['style.css', 'text/css']],
   ['/manifest.webmanifest', ['manifest.webmanifest', 'application/manifest+json']],
   ['/system-theme.js', ['system-theme.js', 'text/javascript']],
@@ -352,7 +361,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
   const rate = Object.fromEntries(Object.entries(rates).map(([name, windows]) => [name, new Rate(windows)])) as Record<keyof typeof rates, Rate>;
   // Baldes separados por finalidade: um formulário nunca gasta a cota do outro.
   const pairFailures = new Rate(rates.secretFailure), trackFailures = new Rate(rates.secretFailure), deviceFailures = new Rate(rates.secretFailure);
-  const accountForms = new Map(['privacy', 'profile', 'devprofile', 'profilereport', 'profileappeal', 'feedblock'].map(name => [name, new Rate(rates.accountForm)]));
+  const accountForms = new Map(['privacy', 'profile', 'devprofile', 'profilereport', 'profileappeal', 'feedblock', 'status'].map(name => [name, new Rate(rates.accountForm)]));
   const later = 'Aguarde um minuto e tente novamente.';
   function limit(bucket: Rate, key: string, message = later) {
     const wait = bucket.wait(key);
@@ -387,6 +396,7 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
   const publicPrivacyLimit = new Limiter(5, 3_600_000);
   // Busca de mensagens: 30 por minuto por conta (processo único, como os demais limites em memória).
   const searchLimit = new Limiter(30, 60_000);
+  const gotoLimit = new Limiter(60, 60_000);
   const feedSearchLimit = new Limiter(30, 60_000);
   const reactLimit = new Limiter(60, 60_000);
   // Verificação da cadeia da trilha: relê a tabela inteira, então 4 por minuto por responsável.
@@ -637,6 +647,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         // Avisos da conta (exclusão agendada, 2FA recém-ativada) no topo de toda página de sessão.
         const banners = accountBanners(viewer?.notice);
         if (banners) content = content.replace('<p class="network-status" data-connection-status role="status"></p>', marker => marker + banners);
+        // "Ir para…" só existe com sessão. Na janela da ligação não: sair da página derrubaria a chamada.
+        if (viewer && !content.includes(' data-call-room ')) content = content.replace('</body>', () => '<script src="/goto.js" defer></script></body>');
         const write = (body: string) => void res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8' }).end(body);
         // Fotos de perfil: uma consulta por página, com a mesma regra de acesso da imagem. Falhou, fica a inicial.
         const send = (body: string): void | Promise<void> => viewer && body.includes('data-avatar="')
@@ -1669,26 +1681,72 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
         throw new HttpError(405, 'Método não permitido.');
       }
 
+      if (method === 'GET' && path === '/goto.json') {
+        if (!gotoLimit.take(viewer.id)) throw new HttpError(429, 'Muitas aberturas seguidas. Aguarde um minuto.', 60);
+        const active = viewer.active;
+        const items = await gotoItems(db, viewer.id, active, await listAccess(db, viewer.id),
+          active ? hashToken(viewer.scope + ':' + active.access_version) : '', Boolean(phone));
+        return jsonReply(res, 200, { items });
+      }
+      if (path === '/saved') {
+        const older = (item: Awaited<ReturnType<typeof listSaved>>[number]) =>
+          olderParam(db, item.kind, (item.conversation ?? item.parent ?? item.channel)!, item.message);
+        if (method === 'GET') {
+          const items = await listSaved(db, viewer.id);
+          // O link direto só vale para o workspace ativo desta sessão; os demais passam por "abrir", que troca de workspace antes.
+          const linked = await Promise.all(items.map(async item => item.workspace === viewer.active?.workspace_id ? { ...item, href: savedHref(item, await older(item)) } : item));
+          const notices: Record<string, string> = { done: 'Marcado como concluído.', reopen: 'Reaberto.', remove: 'Removido dos salvos.' };
+          return html(savedPage(linked, notices[url.searchParams.get('ok') ?? '']));
+        }
+        if (method !== 'POST') throw new HttpError(405, 'Método não permitido.');
+        const fields = await form(req, 1024);
+        const id = fields.get('id') ?? '';
+        const action = fields.get('action');
+        if (!validCursor(id) || (action !== 'done' && action !== 'reopen' && action !== 'remove' && action !== 'open')) throw new HttpError(404, 'Item indisponível.');
+        limit(rate.toggle, viewer.id);
+        if (action === 'open') {
+          const [item] = await listSaved(db, viewer.id, id);
+          if (!item || !await selectWorkspace(db, viewer.id, token, { select: item.workspace })) throw new HttpError(404, 'Item indisponível.');
+          return redirect(res, savedHref(item, await older(item)));
+        }
+        if (!await changeSaved(db, viewer.id, token, id, action)) throw new HttpError(404, 'Item indisponível.');
+        return redirect(res, '/saved?ok=' + action);
+      }
       // Foto de perfil (photos.ts). Sem permissão e sem foto respondem o mesmo 404.
       const avatarMatch = method === 'GET' ? path.match(/^\/avatars\/([0-9a-f-]{36})(\/animated)?$/) : null;
       if (avatarMatch) {
         if (!await sendPhoto(db, req, res, viewer.id, avatarMatch[1], Boolean(avatarMatch[2]))) throw new HttpError(404, 'Imagem indisponível.');
         return;
       }
-      async function renderProfile(found?: Parameters<typeof profilePage>[1], photo: { error?: string; notice?: string } = {}, status = 200) {
+      type ProfileExtra = { photo?: { error?: string; notice?: string }; error?: string; saved?: boolean };
+      async function renderProfile(extra: ProfileExtra = {}, status = 200, found?: Parameters<typeof profilePage>[1]) {
         const { rows: [me] } = await db.query<Profile>('SELECT username,name,public_code,discoverable,feed_people FROM account WHERE id=$1', [viewer!.id]);
         const { rows: [current] } = await db.query<{ animated: boolean }>('SELECT animated FROM account_photo WHERE account_id=$1', [viewer!.id]);
-        return html(profilePage(me, found, { account: viewer!.id, current: Boolean(current), animated: Boolean(current?.animated), ...photo }), status);
+        const own = (await visibleStatuses(db, viewer!.id, [viewer!.id])).get(viewer!.id);
+        return html(profilePage(me, found, { account: viewer!.id, current: Boolean(current), animated: Boolean(current?.animated), ...extra.photo },
+          statusForm(own, extra.error, extra.saved), found ? statusLine(await statusOfUsername(db, viewer!.id, found.username)) : ''), status);
+      }
+      if (method === 'POST' && path === '/profile/status') {
+        limitForm('status', viewer.id);
+        const fields = await form(req, 2048);
+        if (fields.has('clear')) {
+          if (!await clearStatus(db, viewer.id, token)) throw new HttpError(403, 'Sessão inválida.');
+        } else {
+          const value = checkStatus({ emoji: fields.get('emoji') ?? '', body: fields.get('body') ?? '', duration: fields.get('duration') ?? '' });
+          if ('error' in value) return await renderProfile({ error: value.error }, 400);
+          if (!await setStatus(db, viewer.id, token, value)) throw new HttpError(403, 'Sessão inválida.');
+        }
+        return redirect(res, '/profile?status=1#status');
       }
       if (method === 'POST' && path === '/profile/photo') {
         if (!photoLimit.take(viewer.id)) throw new HttpError(429, 'Muitos envios de foto. Aguarde alguns minutos.', 600);
         if (req.headers['content-type']?.split(';')[0] !== 'multipart/form-data') throw new HttpError(415, 'Formato de formulário inválido.');
         const file = (await uploadForm(req, maxGifBytes + 4096, photoTooLarge)).get('photo') as File | string | null;
-        if (!file || typeof file === 'string' || !file.size) return await renderProfile(undefined, { error: 'Escolha uma imagem.' }, 400);
+        if (!file || typeof file === 'string' || !file.size) return await renderProfile({ photo: { error: 'Escolha uma imagem.' } }, 400);
         try {
           if (!await savePhoto(db, viewer.id, token, preparePhoto(Buffer.from(await file.arrayBuffer())))) throw new HttpError(403, 'Sessão inválida.');
         } catch (error) {
-          if (error instanceof InvalidImage) return await renderProfile(undefined, { error: error.message }, error.status);
+          if (error instanceof InvalidImage) return await renderProfile({ photo: { error: error.message } }, error.status);
           throw error;
         }
         return redirect(res, '/profile?photo=saved#foto');
@@ -1717,7 +1775,9 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           const found = q ? await findProfile(db, q, url.searchParams.get('by') === 'code') ?? null : undefined;
           const id = found ? (await db.query<{ id: string }>('SELECT id FROM account WHERE username=$1', [found.username])).rows[0]?.id : undefined;
           const change = url.searchParams.get('photo');
-          return await renderProfile(found && { ...found, id }, { notice: change === 'saved' ? 'Foto salva.' : change === 'removed' ? 'Foto removida.' : undefined });
+          return await renderProfile({
+            photo: { notice: change === 'saved' ? 'Foto salva.' : change === 'removed' ? 'Foto removida.' : undefined }, saved: url.searchParams.has('status')
+          }, 200, found && { ...found, id });
         }
       }
 
@@ -1872,7 +1932,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           const profile = await getDevProfile(db, viewer.id, profileMatch[1]);
           if (!profile) throw new HttpError(404, 'Perfil indisponível.');
           return html(devProfilePage(viewer.id, moderator, profile, await listAuthorPosts(db, viewer.id, profile.account_id, url.searchParams.get('before') ?? ''),
-            url.searchParams.has('reported') ? 'Denúncia enviada à moderação.' : ''));
+            url.searchParams.has('reported') ? 'Denúncia enviada à moderação.' : '',
+            statusLine((await visibleStatuses(db, viewer.id, [profile.account_id])).get(profile.account_id))));
         }
         if (path === '/posts/profile') {
           const { rows: [me] } = await db.query<{ username: string }>('SELECT username FROM account WHERE id=$1', [viewer.id]);
@@ -2964,10 +3025,14 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           return { channels, active, messages, older, pins };
         });
         // Abrir o canal marca as mensagens exibidas como lidas (o cursor só avança). Página antiga não mexe na marca.
-        if (before === null && messages.length) await markRead(db, workspaceId, accountId, token, 'channel', active.id, messages[messages.length - 1].id);
+        // `keep`: volta de "marcar como não lida" (ou de salvar sem script), que não deve marcar a conversa como lida.
+        const keep = url.searchParams.has('keep');
+        if (before === null && !keep && messages.length) await markRead(db, workspaceId, accountId, token, 'channel', active.id, messages[messages.length - 1].id);
         await attachReactions(db, 'channel', messages, accountId);
+        const marks = await pageMarks(db, workspaceId, accountId, 'channel', messages);
         html(workspacePage({ ...signedInViewer, access: await listAccess(db, accountId) }, access!, channels, active, messages, error, revision, pins,
-          permits(access!.role, 'manage') ? aiNav(`/agent?workspace=${access!.workspace_id}`, await aiChats(accountId, access!.workspace_id, phone), undefined, await notices.unread(accountId, hashToken(token))) : '', older, before !== null), status);
+          permits(access!.role, 'manage') ? aiNav(`/agent?workspace=${access!.workspace_id}`, await aiChats(accountId, access!.workspace_id, phone), undefined, await notices.unread(accountId, hashToken(token))) : '', older, before !== null,
+          { rooms: marks.channels, mentions: marks.mentions, kept: keep && await heldRead(db, accountId, 'channel', active.id) }), status);
       }
 
       if (method === 'GET' && path === '/search') {
@@ -3001,6 +3066,8 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           if (!thread) throw new HttpError(404, 'Thread indisponível.');
           await attachReactions(db, 'channel', [thread.parent], accountId);
           await attachReactions(db, 'thread', thread.replies, accountId);
+          await attachSaved(db, 'channel', [thread.parent], accountId);
+          await attachSaved(db, 'thread', thread.replies, accountId);
           return html(threadPage(viewer, access, thread, before !== null, revision));
         }
         if (method === 'POST' && path === '/threads/reply') {
@@ -3039,13 +3106,20 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
             ? await readDirect(db, workspaceId, accountId, conversation, before) : undefined;
           if (conversation !== null && (!selectedWorkspace || !thread)) throw new HttpError(404, 'Conversa indisponível.');
           // Só a visão recente marca como lida; o arquivo (before) mostra mensagens antigas.
-          if (thread && conversation && before === null && thread.messages.length) {
+          const keep = url.searchParams.has('keep');
+          if (thread && conversation && before === null && !keep && thread.messages.length) {
             await markRead(db, workspaceId, accountId, token, 'direct', conversation, thread.messages[thread.messages.length - 1].id);
           }
           if (thread) await attachReactions(db, 'direct', thread.messages, accountId);
+          const marks = await pageMarks(db, workspaceId, accountId, 'direct', thread?.messages);
           const { contacts, conversations } = await listDirect(db, workspaceId, accountId, filter);
+          const peer = thread && conversation ? await directPeer(db, accountId, conversation) : undefined;
+          const statuses = await visibleStatuses(db, accountId, [...contacts.map(contact => contact.id), ...(peer ? [peer] : [])]);
           return html(directPage(viewer, access, contacts, conversations, filter, revision,
-            thread && conversation ? { ...thread, id: conversation, archive: before !== null } : undefined));
+            thread && conversation ? { ...thread, id: conversation, archive: before !== null } : undefined, {
+              peer: statusLine(peer ? statuses.get(peer) : undefined),
+              contacts: new Map(contacts.flatMap(contact => statuses.has(contact.id) ? [[contact.id, statusLine(statuses.get(contact.id))] as const] : []))
+            }, marks.directs, keep && !!conversation && await heldRead(db, accountId, 'direct', conversation)));
         }
         if (method === 'POST' && path === '/direct/start') {
           const peer = (await form(req)).get('peer') ?? '';
@@ -3192,6 +3266,54 @@ export function createTalkByteServer(db: Database, publicOrigin?: string, deskto
           }
           throw error;
         }
+      }
+      if (method === 'POST' && (path === '/messages/save' || path === '/messages/unread')) {
+        const saving = path === '/messages/save';
+        const fields = await form(req, 1024);
+        const kind = fields.get('kind');
+        const id = fields.get('id') ?? '';
+        const save = fields.get('save');
+        if ((kind !== 'channel' && kind !== 'thread' && kind !== 'direct') || !validCursor(id) || (saving ? save !== '0' && save !== '1' : kind === 'thread')) {
+          throw new HttpError(404, 'Mensagem indisponível.');
+        }
+        limit(rate.toggle, accountId);
+        const json = (req.headers.accept ?? '').includes('application/json');
+        let target: string, spot: { channel: string | null; parent: string | null; conversation: string | null };
+        if (saving) {
+          const where = await setSaved(db, workspaceId, accountId, token, kind, id, save === '1');
+          if (!where) throw new HttpError(404, 'Mensagem indisponível.');
+          liveHub(db).personal(accountId, { type: 'saved', kind, id, saved: save === '1' });
+          if (json) return jsonReply(res, 200, { saved: save === '1' });
+          spot = where;
+          target = (where.conversation ?? where.parent ?? where.channel)!;
+        } else {
+          const room = await markUnread(db, workspaceId, accountId, token, kind as 'channel' | 'direct', id);
+          if (!room) throw new HttpError(404, 'Mensagem indisponível.');
+          liveHub(db).personal(accountId, { type: 'unread', room, id });
+          if (json) return jsonReply(res, 200, { unread: true });
+          spot = { channel: kind === 'channel' ? room : null, parent: null, conversation: kind === 'direct' ? room : null };
+          target = room;
+        }
+        const anchor = `#m-${kind}-${id}`;
+        if (kind === 'channel' && fields.get('from') === 'thread') return redirect(res, `/threads?workspace=${workspaceId}&channel=${spot.channel}&message=${id}${anchor}`);
+        const older = await olderParam(db, kind, target, id);
+        if (spot.conversation) return redirect(res, `/direct?workspace=${workspaceId}&conversation=${spot.conversation}&keep=1${older}${anchor}`);
+        if (spot.parent) return redirect(res, `/threads?workspace=${workspaceId}&channel=${spot.channel}&message=${spot.parent}${older}${anchor}`);
+        return redirect(res, `/?channel=${spot.channel}${workspaceQuery}&keep=1${older}${anchor}`);
+      }
+      if (method === 'POST' && path === '/mute') {
+        const fields = await form(req, 1024);
+        const kind = fields.get('kind');
+        const target = fields.get('target') ?? '';
+        const duration = fields.get('duration') ?? '';
+        if ((kind !== 'channel' && kind !== 'direct') || !uuid.test(target) || (duration !== 'off' && !isMuteDuration(duration))) {
+          throw new HttpError(404, 'Conversa indisponível.');
+        }
+        limit(rate.toggle, accountId);
+        const result = await setMute(db, workspaceId, accountId, token, kind, target, duration, fields.get('mentions') === '1');
+        if (!result) throw new HttpError(404, 'Conversa indisponível.');
+        liveHub(db).personal(accountId, { type: 'mute', target, muted: result.mute !== null, label: muteLabel(result.mute) });
+        return redirect(res, kind === 'channel' ? `/?channel=${target}${workspaceQuery}` : `/direct?workspace=${workspaceId}&conversation=${target}`);
       }
       if (method === 'POST' && path === '/messages/react') {
         // Reagir exige poder escrever. Resposta idêntica para "não existe", "apagada" e "sem acesso". O limite é por conta, em memória.

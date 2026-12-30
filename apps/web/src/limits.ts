@@ -30,6 +30,7 @@ export async function enforceStartLimit(tx: Queryable, key: string, owner: strin
   }
 }
 export const maxPinsPerRoom = 5;
+export const maxSavedMessages = 500;
 
 // Taxas em memória (rate-limit.ts), por janela deslizante: [máximo, janela em ms]. Várias janelas = rajada e teto sustentado.
 // Por conta nas escritas; folgadas para uso humano intenso. Por endereço só onde ainda não há conta.

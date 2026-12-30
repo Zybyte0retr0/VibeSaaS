@@ -19,10 +19,12 @@ import type { Profile } from './identity.ts';
 import { reactionCodes, type Reaction } from './reaction-codes.ts';
 import type { Pin } from './pins.ts';
 import { stackTables } from './stack-tables.ts';
+import { countBadge, muteMark, muteMenu } from './mute-views.ts';
+import type { Mute } from './mutes.ts';
 import { maxTermLength, minTermLength, type SearchScope } from './message-search.ts';
 
 export type Channel = { id: string; name: string; latest?: string };
-export type Message = { id: string; author: string; author_id?: string; body: string; created_at: Date; edited?: boolean; deleted?: boolean; reactions?: Reaction[]; pinned?: boolean; sent?: string | null };
+export type Message = { id: string; author: string; author_id?: string; body: string; created_at: Date; edited?: boolean; deleted?: boolean; reactions?: Reaction[]; pinned?: boolean; sent?: string | null; saved?: boolean };
 
 const entities: Record<string, string> = {
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -189,6 +191,8 @@ const paths = {
   close: 'M5 5l14 14M19 5 5 19',
   user: 'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M4 21a8 7 0 0 1 16 0',
   send: 'M3 4l18 8-18 8 3-8z M6 12h14',
+  jump: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14 M16 16l5 5',
+  mute: 'M6 9a6 6 0 0 1 9.5-4.9 M18 9v4l2 3H8 M4 16l2-3V9 M10 20a2 2 0 0 0 4 0 M3 3l18 18',
   phone: 'M5 4h4l2 5-2.500 1.500a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A15 15 0 0 1 3 6a2 2 0 0 1 2-2',
   dm: 'M4 5h11v8H9l-3 3v-3H4z M9 17h6l3 3v-3h2V9h-3',
   news: 'M4 5h13v14H4z M17 9h3v8a2 2 0 0 1-2 2H4 M8 9h5 M8 13h5 M8 16h3',
@@ -221,6 +225,7 @@ export function topNav(access?: Access, current?: TopDestination) {
   const item = (href: string, key: keyof typeof paths, label: string, id: TopDestination) =>
     `<a href="${href}" title="${label}"${id === current ? ' aria-current="page"' : ''}>${icon(key)}<span class="label">${label}</span>${id === 'posts' ? unreadMarker : ''}</a>`;
   return `<nav class="top-nav" aria-label="Atalhos principais">
+    <button type="button" class="goto-open secondary" data-goto title="Ir para… (Ctrl+K ou Cmd+K)" aria-label="Ir para…" aria-keyshortcuts="Control+K Meta+K">${icon('jump')}</button>
     ${item('/dashboard', 'dash', 'Dashboard', 'dashboard')}${access && permits(access.role, 'write') ? item(`/direct?workspace=${access.workspace_id}`, 'dm', 'Mensagens diretas', 'direct') : ''}
     ${item('/posts', 'news', 'Feed', 'posts')}${item('/communities', 'group', 'Comunidades', 'communities')}${item('/skills', 'bolt', 'Skills', 'skills')}
   </nav>`;
@@ -233,6 +238,7 @@ export function toolsDetails(inner: string) {
 
 export function workspaceTools(access: Access) {
   return toolsDetails(`<nav aria-label="Mais ferramentas">
+        <a href="/saved">${icon('news')}Salvos</a>
         <a href="/workspaces">${icon('grid')}Workspaces</a>
         <a href="/feed">${icon('rss')}Fontes (RSS)</a>
         ${permits(access.role, 'manage') ? `<a href="/devices?workspace=${access.workspace_id}">${icon('devices')}Dispositivos</a>
@@ -267,7 +273,7 @@ export function sidebarFooter(viewer: Pick<Viewer, 'name'> & { id?: string }) {
 }
 
 // Only group channels the viewer can already read. Prefixes grant no permissions.
-function channelGroups(channels: Channel[], active: Channel, channelQuery: string) {
+function channelGroups(channels: Channel[], active: Channel, channelQuery: string, muted: MutedRooms = {}) {
   const groups = new Map<string, Channel[]>();
   const loose: Channel[] = [];
   for (const channel of channels) {
@@ -280,7 +286,7 @@ function channelGroups(channels: Channel[], active: Channel, channelQuery: strin
     }
   }
   for (const group of groups.values()) if (group.length === 1) loose.push(group[0]);
-  const links = (items: Channel[]) => items.map(channel => `<a data-switch data-channel="${escapeHtml(channel.name)}" data-room="${channel.id}" data-latest="${channel.latest ?? 0}" href="/?channel=${channel.id}${channelQuery}" ${channel.id === active.id ? 'aria-current="page"' : ''}><span>#</span> ${escapeHtml(channel.name)}</a>`).join('');
+  const links = (items: Channel[]) => items.map(channel => `<a data-switch data-channel="${escapeHtml(channel.name)}" data-room="${channel.id}" data-latest="${channel.latest ?? 0}" href="/?channel=${channel.id}${channelQuery}" ${channel.id === active.id ? 'aria-current="page"' : ''}${muted.rooms?.has(channel.id) ? ' class="muted"' : ''}><span>#</span> ${escapeHtml(channel.name)}${muteMark(muted.rooms?.get(channel.id))}${channel.id === active.id ? '' : countBadge(muted.mentions?.get(channel.id) ?? 0)}</a>`).join('');
   return links(loose) + Array.from(groups, ([prefix, group]) => group.length < 2 ? '' :
     `<details class="channel-group" open><summary>${escapeHtml(prefix)} <small>${group.length}</small></summary>${links(group)}</details>`
   ).join('');
@@ -301,7 +307,10 @@ function sendFields(account: string, kind: 'channel' | 'thread' | 'direct', targ
   return `<input type="hidden" name="key" value="${newSendKey()}" data-draft="${account}:${kind}:${escapeHtml(target)}" data-confirmed="${escapeHtml(sent)}">`;
 }
 
-export function workspacePage(viewer: ListedViewer, access: Access, channels: Channel[], active: Channel, messages: Message[], error = '', scope = '', pins: Pin[] = [], aiSection = '', older?: string, archive = false) {
+type MutedRooms = { rooms?: Map<string, Mute>; mentions?: Map<string, number>; kept?: boolean };
+const keptNotice = '<p class="kept" role="status">Mantida como não lida até você abrir de novo.</p>';
+
+export function workspacePage(viewer: ListedViewer, access: Access, channels: Channel[], active: Channel, messages: Message[], error = '', scope = '', pins: Pin[] = [], aiSection = '', older?: string, archive = false, muted: MutedRooms = {}) {
   const actionQuery = `?workspace=${access.workspace_id}&amp;v=${scope}`;
   const channelQuery = `&amp;workspace=${access.workspace_id}`;
   const threadBase = `/threads?workspace=${access.workspace_id}&amp;channel=${active.id}`;
@@ -324,7 +333,7 @@ export function workspacePage(viewer: ListedViewer, access: Access, channels: Ch
         <h2>Canais</h2>
         <input type="search" class="channel-search" aria-label="Filtrar canais" placeholder="Filtrar canais" autocomplete="off">
         <small data-filter-info role="status"></small>
-        ${channelGroups(channels, active, channelQuery)}
+        ${channelGroups(channels, active, channelQuery, muted)}
       </nav>
       ${aiSection}
       ${permits(access.role, 'channels') ? `<form class="channel-form" method="post" action="/channels${actionQuery}">
@@ -339,15 +348,16 @@ export function workspacePage(viewer: ListedViewer, access: Access, channels: Ch
       <header>${menu}<h1><span>#</span> ${escapeHtml(active.name)}</h1>${permits(access.role, 'write') ? callButton(access.workspace_id, 'channel', active.id) : ''}${topNav(access)}</header>
       ${permits(access.role, 'write') ? callBar(access.workspace_id, { kind: 'channel', target: active.id }) : ''}
       ${error ? `<p class="error" role="alert">${escapeHtml(error)}</p>` : ''}
+      <div class="room-tools">${muted.kept ? keptNotice : ''}${muteMenu('channel', active.id, `/mute${actionQuery}`, muted.rooms?.get(active.id))}</div>
       ${retentionBanner(access)}
       ${archive ? `<p class="older-back"><a href="/?channel=${active.id}${channelQuery}">Voltar às mensagens recentes</a></p>` : `<div class="live-status" role="status"></div>
       <div class="presence-line" data-presence hidden><span class="presence-online"></span><span class="presence-typing" role="status" aria-live="polite"></span></div>`}
       ${pinPanel(pins, messages, permits(access.role, 'channels') ? `/messages/pin${actionQuery}` : '', id => `/?channel=${active.id}${channelQuery}&amp;before=${beforeFor(id)}#m-channel-${id}`)}
-      <section tabindex="0" class="history" aria-label="${archive ? 'Mensagens mais antigas' : 'Últimas mensagens'}"${permits(access.role, 'write') ? ' data-react' : ''}${permits(access.role, 'channels') ? ` data-pin="/messages/pin${actionQuery}"` : ''}${archive ? '' : ` aria-live="polite"
+      <section tabindex="0" class="history" aria-label="${archive ? 'Mensagens mais antigas' : 'Últimas mensagens'}"${permits(access.role, 'write') ? ' data-react' : ''}${permits(access.role, 'channels') ? ` data-pin="/messages/pin${actionQuery}"` : ''} data-save="/messages/save${actionQuery}" data-unread="/messages/unread${actionQuery}"${archive ? '' : ` aria-live="polite"
         data-events="/events?channel=${active.id}${channelQuery}&amp;v=${scope}&amp;after=${messages.at(-1)?.id ?? '0'}&amp;since=${pageSince()}"
         data-thread-base="${threadBase}"`}>
         ${olderBox(older && `/?channel=${active.id}${channelQuery}&amp;before=${older}`, messages.length > 0)}
-        ${messages.length ? withDays(messages, message => messageArticle(message, { threadLink: `${threadBase}&amp;message=${message.id}`, viewer: viewer.id, kind: 'channel', action: actionQuery, react: permits(access.role, 'write'), pin: permits(access.role, 'channels') })) : archive ? '<p class="empty">Nenhuma mensagem nesta página.</p>' : '<div class="empty"><span aria-hidden="true">#</span><h2>Comece a conversa</h2><p>Envie a primeira mensagem neste canal.</p></div>'}
+        ${messages.length ? withDays(messages, message => messageArticle(message, { threadLink: `${threadBase}&amp;message=${message.id}`, viewer: viewer.id, kind: 'channel', action: actionQuery, react: permits(access.role, 'write'), pin: permits(access.role, 'channels'), unread: true })) : archive ? '<p class="empty">Nenhuma mensagem nesta página.</p>' : '<div class="empty"><span aria-hidden="true">#</span><h2>Comece a conversa</h2><p>Envie a primeira mensagem neste canal.</p></div>'}
       </section>
       ${archive ? '' : permits(access.role, 'write') ? `<form class="composer" id="composer" method="post" action="/messages${actionQuery}">
         <input type="hidden" name="channel" value="${active.id}">${sendFields(viewer.id, 'channel', active.id, messages)}
@@ -359,7 +369,7 @@ export function workspacePage(viewer: ListedViewer, access: Access, channels: Ch
   </div>`, '/call-status.js');
 }
 
-type ArticleOptions = { threadLink?: string; viewer?: string; kind: 'channel' | 'thread' | 'direct'; action: string; root?: boolean; edit?: boolean; react?: boolean; pin?: boolean };
+type ArticleOptions = { threadLink?: string; viewer?: string; kind: 'channel' | 'thread' | 'direct'; action: string; root?: boolean; edit?: boolean; react?: boolean; pin?: boolean; unread?: boolean };
 // `root`: a mensagem raiz vista na página da thread; editar ou apagar volta para a própria thread.
 
 // Só o autor vê "Opções" (editar e apagar); o servidor confere de novo. Funciona sem script: são formulários nativos.
@@ -371,6 +381,16 @@ function messageTools(message: Message, options: ArticleOptions) {
         <label>Editar mensagem<textarea name="body" required maxlength="2000" rows="3">${escapeHtml(message.body)}</textarea></label>
         <button class="secondary">Salvar edição</button></form>`}
       <form method="post" action="/messages/delete${options.action}" data-confirm="Apagar esta mensagem para todos? Não dá para desfazer.">${hidden}<button class="secondary danger">Apagar mensagem</button></form>
+    </div></details>`;
+}
+
+// "Mais": o que se usa menos (salvar e marcar como não lida). Formulários nativos; o public/live.js monta igual e envia sem recarregar.
+function extraMenu(message: Message, options: ArticleOptions) {
+  if (message.deleted || !options.viewer) return '';
+  const hidden = `<input type="hidden" name="kind" value="${options.kind}"><input type="hidden" name="id" value="${message.id}">`;
+  return `<details class="msg-extra"><summary>Mais</summary><div class="msg-panel">
+      <form class="save-form" method="post" action="/messages/save${options.action}">${hidden}${options.root ? '<input type="hidden" name="from" value="thread">' : ''}<input type="hidden" name="save" value="${message.saved ? '0' : '1'}"><button class="secondary">${message.saved ? 'Remover dos salvos' : 'Salvar'}</button></form>
+      ${options.unread ? `<form class="unread-form" method="post" action="/messages/unread${options.action}">${hidden}<button class="secondary">Marcar como não lida</button></form>` : ''}
     </div></details>`;
 }
 
@@ -425,7 +445,8 @@ function messageActions(message: Message, options: ArticleOptions) {
     reactionMenu(message, options),
     options.threadLink ? `<a class="open-thread" href="${options.threadLink}">Abrir thread</a>` : '',
     pinTool(message, options),
-    messageTools(message, options)
+    messageTools(message, options),
+    extraMenu(message, options)
   ].filter(Boolean).join('\n        ');
   return actionSheet(`actions-${options.kind}-${message.id}${options.root ? '-root' : ''}`, message.author, actions);
 }
@@ -481,7 +502,7 @@ export function threadPage(viewer: Viewer, access: Access, thread: ChannelThread
       <header>${menu}<h1>Thread em #${escapeHtml(thread.channel.name)}</h1>${topNav(access)}</header>
       ${permits(access.role, 'write') ? callBar(access.workspace_id) : ''}
       ${archive ? `<p><a href="/threads${scope}">Voltar às respostas recentes</a></p>` : '<div class="live-status" role="status"></div><div class="presence-line" data-presence hidden><span class="presence-online"></span><span class="presence-typing" role="status" aria-live="polite"></span></div>'}
-      <section tabindex="0" class="history" aria-label="Mensagem original e respostas" ${live}${permits(access.role, 'write') ? ' data-react' : ''}>
+      <section tabindex="0" class="history" aria-label="Mensagem original e respostas" ${live}${permits(access.role, 'write') ? ' data-react' : ''} data-save="/messages/save?workspace=${access.workspace_id}&amp;v=${revision}">
         <h2>Mensagem original</h2>
         ${daySeparator(dayKey(thread.parent.created_at), new Date(), true)}
         ${messageArticle(thread.parent, { viewer: viewer.id, kind: 'channel', action: `?workspace=${access.workspace_id}&amp;v=${revision}`, root: true, react: permits(access.role, 'write') })}
@@ -502,7 +523,8 @@ export function threadPage(viewer: Viewer, access: Access, thread: ChannelThread
 type DirectThread = { id: string; peer: string; removed?: boolean; messages: Message[]; older?: string; archive: boolean };
 
 export function directPage(
-  viewer: Viewer, access: Access, contacts: DirectContact[], conversations: DirectContact[], filter: string, scope: string, thread?: DirectThread
+  viewer: Viewer, access: Access, contacts: DirectContact[], conversations: DirectContact[], filter: string, scope: string, thread?: DirectThread,
+  statuses: { peer?: string; contacts?: Map<string, string> } = {}, muted: Map<string, Mute> = new Map(), kept = false
 ) {
   const query = `?workspace=${access.workspace_id}`;
   const inbox = `/direct${query}`;
@@ -517,7 +539,7 @@ export function directPage(
       ${searchForm(access)}
       <nav aria-label="Conversas diretas">
         <h2>Conversas</h2>
-        ${conversations.map(item => `<a data-switch data-room="${item.id}" data-latest="${item.latest ?? 0}" href="${inbox}&amp;conversation=${item.id}" ${thread?.id === item.id ? 'aria-current="page"' : ''}>${avatar(item.name, item.peer_id)}${escapeHtml(item.name)}</a>`).join('')}
+        ${conversations.map(item => `<a data-switch data-room="${item.id}" data-latest="${item.latest ?? 0}" href="${inbox}&amp;conversation=${item.id}" ${thread?.id === item.id ? 'aria-current="page"' : ''}${muted.has(item.id) ? ' class="muted"' : ''}>${avatar(item.name, item.peer_id)}${escapeHtml(item.name)}${muteMark(muted.get(item.id))}</a>`).join('')}
       </nav>
       <form action="/direct" method="get">
         <input name="workspace" type="hidden" value="${access.workspace_id}">
@@ -529,6 +551,9 @@ export function directPage(
           `<option value="${contact.id}">${escapeHtml(contact.name)}</option>`).join('')}</select></label>
         <button class="secondary">Abrir conversa</button>
       </form>` : '<p class="side-empty">Nenhum membro disponível.</p>'}
+      ${contacts.length ? `<details class="people-list"${statuses.contacts?.size ? ' open' : ''}><summary>Pessoas do workspace</summary><ul>${contacts.map(contact =>
+        `<li><form action="/direct/start${query}&amp;v=${scope}" method="post"><input type="hidden" name="peer" value="${contact.id}">
+          <button class="secondary">${escapeHtml(contact.name)}</button></form>${statuses.contacts?.get(contact.id) ?? ''}</li>`).join('')}</ul></details>` : ''}
       ${workspaceTools(access)}
       </div>
       ${sidebarFooter(viewer)}
@@ -536,12 +561,14 @@ export function directPage(
     <main id="main-content" tabindex="-1" class="conversation">
       <header>${menu}<h1>${thread ? escapeHtml(thread.peer) : 'Mensagens diretas'}</h1>${thread && !thread.removed ? callButton(access.workspace_id, 'direct', thread.id) : ''}${topNav(access, 'direct')}</header>
       ${callBar(access.workspace_id, thread && !thread.removed ? { kind: 'direct', target: thread.id } : undefined)}
+      ${statuses.peer ? `<p class="peer-status">${statuses.peer}</p>` : ''}
+      ${thread ? `<div class="room-tools">${kept ? keptNotice : ''}${muteMenu('direct', thread.id, `/mute${query}&amp;v=${scope}`, muted.get(thread.id))}</div>` : ''}
       ${thread ? `
         ${thread.archive ? `<p><a href="${selected}">Voltar às mensagens recentes</a></p>` : '<div class="live-status" role="status"></div><div class="presence-line" data-presence hidden><span class="presence-online"></span><span class="presence-typing" role="status" aria-live="polite"></span></div>'}
-        <section tabindex="0" class="history" aria-label="Histórico de mensagens"${thread.removed ? '' : ' data-react'} ${thread.archive || thread.removed ? '' :
+        <section tabindex="0" class="history" aria-label="Histórico de mensagens"${thread.removed ? '' : ' data-react'} data-save="/messages/save${query}&amp;v=${scope}" data-unread="/messages/unread${query}&amp;v=${scope}" ${thread.archive || thread.removed ? '' :
           `aria-live="polite" data-events="/direct/events${query}&amp;v=${scope}&amp;conversation=${thread.id}&amp;after=${thread.messages.at(-1)?.id ?? '0'}&amp;since=${pageSince()}"`}>
           ${olderBox(thread.older && `${selected}&amp;before=${thread.older}`, thread.messages.length > 0)}
-          ${thread.messages.length ? withDays(thread.messages, message => messageArticle(message, { viewer: viewer.id, kind: 'direct', action: `${query}&amp;v=${scope}`, edit: !thread.removed, react: !thread.removed })) :
+          ${thread.messages.length ? withDays(thread.messages, message => messageArticle(message, { viewer: viewer.id, kind: 'direct', action: `${query}&amp;v=${scope}`, edit: !thread.removed, react: !thread.removed, unread: true })) :
             '<p class="empty">Nenhuma mensagem nesta página.</p>'}
         </section>
         ${thread.removed ? '<p class="empty" role="status">Esta conta foi removida: não é possível responder nesta conversa. O histórico continua aqui para você.</p>' : ''}
@@ -888,7 +915,8 @@ function photoSection(me: Profile, photo: PhotoView) {
         </section>`;
 }
 
-export function profilePage(me: Profile, found?: Pick<Profile, 'name' | 'username' | 'public_code'> & { id?: string } | null, photo?: PhotoView) {
+// `status`: seção do próprio status (status-views.ts); `foundStatus`: linha já escapada do status da pessoa encontrada.
+export function profilePage(me: Profile, found?: Pick<Profile, 'name' | 'username' | 'public_code'> & { id?: string } | null, photo?: PhotoView, status = '', foundStatus = '') {
   return page('Perfil e pessoas', `<main id="main-content" class="access-panel profile" tabindex="-1">
     <header class="feed-title">${brand}<nav aria-label="Navegação"><a href="/">Voltar ao workspace</a></nav></header>
     <h1>Perfil e pessoas</h1><p><a href="/settings">Configurações de aparência</a></p>
@@ -900,6 +928,7 @@ export function profilePage(me: Profile, found?: Pick<Profile, 'name' | 'usernam
           ${identityFields(me)}
           <button>Salvar perfil</button>
         </form>
+        ${status}
       </section>
       <div>
         <section aria-labelledby="my-code">
@@ -921,7 +950,7 @@ export function profilePage(me: Profile, found?: Pick<Profile, 'name' | 'usernam
           </form>
           ${found === undefined ? '' : found ? `<div role="status" class="profile-result">
             ${avatar(found.name, found.id)}<div><strong>${escapeHtml(found.name)}</strong>
-            <div>@${escapeHtml(found.username)}</div><small>Código público · ${escapeHtml(found.public_code)}</small></div>
+            <div>@${escapeHtml(found.username)}</div><small>Código público · ${escapeHtml(found.public_code)}</small>${foundStatus}</div>
           </div>` : '<p role="status">Nenhum perfil público encontrado.</p>'}
         </section>
       </div>

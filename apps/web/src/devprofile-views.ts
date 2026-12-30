@@ -6,7 +6,7 @@ import { appealDays, maxAppealText, type ProfileNotice } from './profile-appeals
 
 const e = escapeHtml;
 
-export function devProfilePage(viewer: string, moderator: boolean, profile: DevProfile, posts: { items: PostItem[]; next: string | null }, message = '') {
+export function devProfilePage(viewer: string, moderator: boolean, profile: DevProfile, posts: { items: PostItem[]; next: string | null }, message = '', personStatus = '') {
   const more = posts.next ? `<nav class="pager" aria-label="Páginas"><a rel="next" href="/posts/u/${e(profile.username)}?before=${e(posts.next)}">Publicações mais antigas</a></nav>` : '';
   const action = profile.is_self
     ? '<a class="secondary" href="/posts/profile">Editar perfil</a>'
@@ -18,7 +18,7 @@ export function devProfilePage(viewer: string, moderator: boolean, profile: DevP
     ${header(moderator, profile.is_self ? '/posts/profile' : '')}
     ${status(message)}
     <section class="dev-card" aria-labelledby="dev-name">
-      <div class="post-head">${avatar(profile.name, profile.account_id)}<div><h1 id="dev-name">${e(profile.name)}</h1><small>@${e(profile.username)}</small></div></div>
+      <div class="post-head">${avatar(profile.name, profile.account_id)}<div><h1 id="dev-name">${e(profile.name)}</h1><small>@${e(profile.username)}</small>${personStatus}</div></div>
       ${profile.headline ? `<p class="dev-headline">${e(profile.headline)}</p>` : ''}
       ${profile.bio ? `<p class="post-body">${e(profile.bio)}</p>` : profile.is_self ? '<p><small>Você ainda não escreveu uma bio.</small></p>' : ''}
       ${profile.languages.length ? `<ul class="dev-languages" aria-label="Linguagens">${profile.languages.map(item =>
